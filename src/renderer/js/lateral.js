@@ -7,8 +7,16 @@
 
 import { el, $, limpar, encurtarCaminho, SITUACOES } from './ui.js';
 import { estado, ao } from './estado.js';
-import { menuProjeto, selecionar, selecionarAvulso } from './projetos.js';
+import { menuProjeto, selecionar, selecionarAvulso, moverProjeto } from './projetos.js';
 import { listarAbas } from './terminais.js';
+
+let projetoArrastado = null;
+
+function limparDestino() {
+  document.querySelectorAll('.grupo.inserir-antes, .grupo.inserir-depois').forEach((grupo) => {
+    grupo.classList.remove('inserir-antes', 'inserir-depois');
+  });
+}
 
 export async function iniciar() {
   ao('lateral:redesenhar', sincronizar);
@@ -24,6 +32,8 @@ function sincronizar() {
 }
 
 export function desenhar() {
+  // A atividade dos terminais nao deve substituir o elemento durante o arraste.
+  if (projetoArrastado !== null) return;
   const lista = $('#lista-lateral');
   if (!lista) return;
   limpar(lista);
@@ -62,6 +72,29 @@ function grupoProjeto(projeto) {
   const selecionado = !estado.grupoAvulsoSelecionado && estado.projetoSelecionado === projeto.id;
 
   const grupo = el('div', { class: 'grupo', dataset: { id: projeto.id, situacao } });
+  const depoisDoMeio = (evento) => {
+    const caixa = grupo.getBoundingClientRect();
+    return evento.clientY >= caixa.top + caixa.height / 2;
+  };
+  grupo.addEventListener('dragover', (evento) => {
+    if (projetoArrastado === null || projetoArrastado === projeto.id) return;
+    evento.preventDefault();
+    evento.dataTransfer.dropEffect = 'move';
+    limparDestino();
+    grupo.classList.add(depoisDoMeio(evento) ? 'inserir-depois' : 'inserir-antes');
+  });
+  grupo.addEventListener('dragleave', (evento) => {
+    if (!grupo.contains(evento.relatedTarget)) grupo.classList.remove('inserir-antes', 'inserir-depois');
+  });
+  grupo.addEventListener('drop', (evento) => {
+    if (projetoArrastado === null) return;
+    evento.preventDefault();
+    const origem = projetoArrastado;
+    projetoArrastado = null;
+    limparDestino();
+    moverProjeto(origem, projeto.id, depoisDoMeio(evento));
+    desenhar();
+  });
 
   grupo.append(el('div', {
     class: `grupo-cabecalho${selecionado ? ' selecionado' : ''}`,
@@ -69,6 +102,29 @@ function grupoProjeto(projeto) {
     onclick: (evento) => { if (!evento.target.closest('button')) selecionar(projeto.id); },
     oncontextmenu: (evento) => { evento.preventDefault(); menuProjeto(projeto); },
   }, [
+    el('button', {
+      class: 'icone mover-pasta', text: '\u283f', draggable: 'true',
+      title: 'Arraste para mover a pasta. Use as setas para cima/baixo pelo teclado.',
+      'aria-label': `Mover pasta ${projeto.name}`,
+      onclick: (evento) => evento.stopPropagation(),
+      ondragstart: (evento) => {
+        projetoArrastado = projeto.id;
+        evento.dataTransfer.effectAllowed = 'move';
+        evento.dataTransfer.setData('text/plain', String(projeto.id));
+      },
+      ondragend: () => { projetoArrastado = null; limparDestino(); desenhar(); },
+      onkeydown: async (evento) => {
+        if (!['ArrowUp', 'ArrowDown'].includes(evento.key)) return;
+        evento.preventDefault();
+        evento.stopPropagation();
+        const indice = estado.projetos.findIndex((item) => item.id === projeto.id);
+        const abaixo = evento.key === 'ArrowDown';
+        const vizinho = estado.projetos[indice + (abaixo ? 1 : -1)];
+        if (!vizinho) return;
+        await moverProjeto(projeto.id, vizinho.id, abaixo);
+        $(`[data-id="${projeto.id}"] .mover-pasta`)?.focus();
+      },
+    }),
     el('span', { class: 'grupo-cor', title: situacao ? SITUACOES[situacao] : 'Nenhum terminal aberto' }),
     el('div', { class: 'grupo-textos' }, [
       el('div', { class: 'grupo-nome', text: projeto.name }),

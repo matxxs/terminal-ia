@@ -61,8 +61,10 @@ export function progressoAviso(mensagem) {
 /* --------------------------------------------------------------- modais */
 
 let fecharAtual = null;
+let aoFecharAtual = null;
 
-export function abrirModal({ titulo, corpo, acoes = [], aoAbrir }) {
+export function abrirModal({ titulo, corpo, acoes = [], aoAbrir, aoFechar }) {
+  if (fecharAtual) fecharModal();
   const fundo = $('#modal-fundo');
   const modal = $('#modal');
   limpar(modal);
@@ -87,6 +89,7 @@ export function abrirModal({ titulo, corpo, acoes = [], aoAbrir }) {
 
   fundo.classList.remove('oculto');
   fecharAtual = fecharModal;
+  aoFecharAtual = aoFechar;
   aoAbrir?.(areaCorpo);
 
   const primeiro = modal.querySelector('input, textarea, select');
@@ -95,9 +98,12 @@ export function abrirModal({ titulo, corpo, acoes = [], aoAbrir }) {
 }
 
 export function fecharModal() {
+  const callback = aoFecharAtual;
+  aoFecharAtual = null;
   $('#modal-fundo').classList.add('oculto');
   limpar($('#modal'));
   fecharAtual = null;
+  callback?.();
 }
 
 export function modalAberto() { return fecharAtual !== null; }

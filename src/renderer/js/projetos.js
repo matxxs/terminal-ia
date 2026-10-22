@@ -17,6 +17,26 @@ export async function recarregarPerfis() {
 
 const desenhar = () => emitir('lateral:redesenhar');
 
+let reordenando = false;
+
+/** Move apenas a posicao na lista; a pasta em disco permanece no mesmo lugar. */
+export async function moverProjeto(id, destinoId, depois = false) {
+  if (reordenando || id === destinoId) return;
+  const ids = estado.projetos.map((projeto) => projeto.id);
+  if (!ids.includes(id) || !ids.includes(destinoId)) return;
+  ids.splice(ids.indexOf(id), 1);
+  ids.splice(ids.indexOf(destinoId) + (depois ? 1 : 0), 0, id);
+  reordenando = true;
+  try {
+    await window.api.projetos.reordenar(ids);
+    await recarregar();
+  } catch (erro) {
+    aviso(`Nao foi possivel mover a pasta: ${erro.message}`, 'erro');
+  } finally {
+    reordenando = false;
+  }
+}
+
 /** Abre um terminal na pasta do projeto com o perfil escolhido. */
 export async function lancar(projeto, perfil) {
   const valida = await window.api.projetos.validarPasta(projeto.path);
@@ -24,14 +44,15 @@ export async function lancar(projeto, perfil) {
     aviso(`A pasta "${projeto.path}" nao existe mais.`, 'erro');
     return;
   }
-  estado.projetoSelecionado = projeto.id;
-  estado.grupoAvulsoSelecionado = false;
-  await abrirTerminal({
+  const sessao = await abrirTerminal({
     projectId: projeto.id,
     profileId: perfil.id,
     cwd: projeto.path,
     title: `${perfil.name} — ${projeto.name}`,
   });
+  if (!sessao) return;
+  estado.projetoSelecionado = projeto.id;
+  estado.grupoAvulsoSelecionado = false;
   emitir('projeto:selecionado', { tipo: 'projeto', id: projeto.id });
   await recarregar();
 }

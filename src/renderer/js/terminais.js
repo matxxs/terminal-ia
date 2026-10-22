@@ -2,7 +2,7 @@
 
 import { Terminal } from '../vendor/xterm.mjs';
 import { FitAddon } from '../vendor/addon-fit.mjs';
-import { el, $, limpar, aviso, confirmar, encurtarCaminho } from './ui.js';
+import { el, $, limpar, aviso, confirmar, encurtarCaminho, abrirModal, fecharModal } from './ui.js';
 import { estado, ao, emitir } from './estado.js';
 
 const abas = new Map();          // sessionId -> { sessao, term, fit, host, aba, vivo }
@@ -158,6 +158,11 @@ export function reajustar() { ajustar(idAtivo); }
 /* --------------------------------------------------------- ciclo de vida */
 
 export async function abrirTerminal({ projectId = null, profileId = null, cwd = null, title = null, resumeSessionId = null }) {
+  if (!resumeSessionId) {
+    const perfil = estado.perfis.find((item) => item.id === profileId) || estado.perfis[0];
+    title = await solicitarTitulo(title || perfil?.name || 'Shell');
+    if (title === null) return null;
+  }
   try {
     const sessao = await window.api.term.abrir({ projectId, profileId, cwd, title, resumeSessionId, cols: 100, rows: 30 });
     montarAba(sessao);
@@ -188,6 +193,27 @@ export async function restaurarSessoes() {
   if (sessoes.length) ativar(sessoes[0].id);
   atualizarVazio();
   emitir('terminais:alterados');
+}
+
+/** Cancelar, Escape e clique fora encerram a promessa sem abrir um terminal. */
+function solicitarTitulo(padrao, edicao = false) {
+  return new Promise((resolve) => {
+    const campo = el('input', { class: 'campo', value: padrao, placeholder: padrao, 'aria-label': 'Titulo do terminal' });
+    const salvar = (fechar) => { resolve(campo.value.trim() || padrao); fechar(); };
+    campo.addEventListener('keydown', (evento) => {
+      if (evento.key === 'Enter' && !evento.isComposing) { evento.preventDefault(); salvar(fecharModal); }
+    });
+    abrirModal({
+      titulo: edicao ? 'Editar titulo do terminal' : 'Abrir terminal',
+      corpo: [el('div', {}, [el('label', { class: 'rotulo', text: 'Titulo (opcional)' }), campo]),
+        el('p', { class: 'dica', text: 'Deixe vazio para manter o nome sugerido.' })],
+      acoes: [
+        { rotulo: 'Cancelar', aoClicar: (fechar) => fechar() },
+        { rotulo: edicao ? 'Salvar' : 'Abrir', classe: 'primario', aoClicar: salvar },
+      ],
+      aoFechar: () => resolve(null),
+    });
+  });
 }
 
 function montarAba(sessao) {
@@ -242,6 +268,11 @@ function criarAba(sessao) {
     el('span', { class: 'aba-icone', text: sessao.SIGLA_PERFIL || perfil?.icon || 'SH' }),
     el('span', { class: 'aba-rotulo', text: sessao.title }),
     el('span', { class: 'selo-anotacoes oculto' }),
+    el('button', {
+      class: 'terminal-acao', text: '\u270e', title: 'Editar titulo do terminal',
+      'aria-label': 'Editar titulo do terminal',
+      onclick: (evento) => { evento.stopPropagation(); renomear(sessao.id); },
+    }),
     el('button', {
       class: 'terminal-acao', text: '\u270e', title: 'Anotacoes deste terminal (Ctrl+Shift+N)',
       onclick: (evento) => { evento.stopPropagation(); emitir('terminal:notas', { id: sessao.id }); },
@@ -400,28 +431,20 @@ export function fecharAtivo() {
   fecharTerminal(idAtivo);
 }
 
-function renomear(id) {
+async function renomear(id) {
   const item = abas.get(id);
   if (!item) return;
-  const rotulo = item.aba.querySelector('.aba-rotulo');
-  const campo = el('input', { class: 'campo', value: item.sessao.title, style: 'width:150px;padding:2px 5px' });
-  rotulo.replaceWith(campo);
-  campo.focus();
-  campo.select();
-
-  const encerrar = async (salvar) => {
-    const titulo = salvar && campo.value.trim() ? campo.value.trim() : item.sessao.title;
+  const titulo = await solicitarTitulo(item.sessao.title, true);
+  if (titulo === null || !abas.has(id)) return;
+  try {
+    await window.api.term.renomear(id, titulo);
     item.sessao.title = titulo;
-    const novo = el('span', { class: 'aba-rotulo', text: titulo });
-    campo.replaceWith(novo);
-    if (salvar) await window.api.term.renomear(id, titulo);
-  };
-  campo.addEventListener('blur', () => encerrar(true));
-  campo.addEventListener('keydown', (evento) => {
-    evento.stopPropagation();
-    if (evento.key === 'Enter') encerrar(true);
-    if (evento.key === 'Escape') encerrar(false);
-  });
+    item.aba.querySelector('.aba-rotulo').textContent = titulo;
+    emitir('terminais:alterados');
+    emitir('historico:recarregar');
+  } catch (erro) {
+    aviso(`Nao foi possivel editar o titulo: ${erro.message}`, 'erro');
+  }
 }
 
 /* ------------------------------------------------------------- comandos */

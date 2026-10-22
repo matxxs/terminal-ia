@@ -152,6 +152,10 @@ body {
 /* ---------------------------------------- grupo (projeto + seus terminais) */
 
 .grupo { margin-bottom: 10px; }
+.grupo.inserir-antes { box-shadow: 0 -2px 0 var(--acento); }
+.grupo.inserir-depois { box-shadow: 0 2px 0 var(--acento); }
+.mover-pasta { cursor: grab; flex: none; }
+.mover-pasta:active { cursor: grabbing; }
 
 .grupo-cabecalho {
   display: flex;

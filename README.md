@@ -14,6 +14,13 @@ tudo que você anotou nele — vira registro no **histórico do trabalho**.
 
 ![Tela do Terminal IA](docs/tela.png)
 
+As pastas podem ser reordenadas pelo botão de arraste na barra lateral. Também é possível
+focar esse botão e usar as setas para cima/baixo. A ordem é salva entre execuções.
+
+Ao abrir um novo terminal, o campo de título vem preenchido com o nome padrão. O título é
+opcional: deixar o campo vazio mantém o nome sugerido. Depois, use o botão **Editar título**
+na aba ou dê dois cliques no nome para alterá-lo. O título fica salvo com o terminal.
+
 ---
 
 ## Instalação (para usar)
