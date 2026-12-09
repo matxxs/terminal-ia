@@ -29,3 +29,24 @@ test('pareceUmaPergunta', () => {
   assert.equal(pareceUmaPergunta(['ok', 'Allow this command?']), true);
   assert.equal(pareceUmaPergunta(['tudo certo']), false);
 });
+test('após liberar, escrever resolve e leituras são seguras', async () => {
+  const s = new StatusTerminal(80, 24, () => 0);
+  s.liberar();
+  await s.escrever('tarde demais\r\n');
+  s.redimensionar(100, 30);
+  assert.equal(s.estado(), 'ocioso');
+  assert.deepEqual(s.linhasVisiveis(), []);
+});
+test('liberar duas vezes não lança', () => {
+  const s = new StatusTerminal(80, 24, () => 0);
+  s.liberar();
+  assert.doesNotThrow(() => s.liberar());
+});
+test('terminal novo sem escritas é ocupado até o silêncio passar', () => {
+  let t = 5000;
+  const s = new StatusTerminal(80, 24, () => t, 2500);
+  assert.equal(s.estado(), 'ocupado');
+  t += 2500;
+  assert.equal(s.estado(), 'ocioso');
+  s.liberar();
+});

@@ -16,6 +16,7 @@ export class StatusTerminal {
   private agora: () => number;
   private silencioMs: number;
   private ultima: number;
+  private liberado = false;
 
   constructor(cols: number, rows: number, agora: () => number = Date.now, silencioMs = 2500) {
     this.term = new Terminal({ cols, rows, allowProposedApi: true, scrollback: 200 });
@@ -25,25 +26,33 @@ export class StatusTerminal {
   }
 
   escrever(dados: string): Promise<void> {
+    if (this.liberado) return Promise.resolve();
     return new Promise((resolve) => {
-      this.term.write(dados, () => {
-        this.ultima = this.agora();
+      try {
+        this.term.write(dados, () => {
+          this.ultima = this.agora();
+          resolve();
+        });
+      } catch {
         resolve();
-      });
+      }
     });
   }
 
   redimensionar(cols: number, rows: number): void {
+    if (this.liberado) return;
     this.term.resize(cols, rows);
   }
 
   estado(): EstadoTerminal {
+    if (this.liberado) return 'ocioso';
     if (pareceUmaPergunta(this.linhasVisiveis())) return 'pergunta';
     if (this.agora() - this.ultima < this.silencioMs) return 'ocupado';
     return 'ocioso';
   }
 
   linhasVisiveis(): string[] {
+    if (this.liberado) return [];
     const buf = this.term.buffer.active;
     const linhas: string[] = [];
     for (let i = 0; i < buf.length; i++) {
@@ -54,6 +63,8 @@ export class StatusTerminal {
   }
 
   liberar(): void {
+    if (this.liberado) return;
+    this.liberado = true;
     this.term.dispose();
   }
 }
