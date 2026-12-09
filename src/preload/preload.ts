@@ -1,1 +1,37 @@
-import { contextBridge } from 'electron'; contextBridge.exposeInMainWorld('api', {});
+import { contextBridge, ipcRenderer } from 'electron';
+import type { Api } from '../shared/api.ts';
+import type { Evento } from '../shared/eventos.ts';
+
+const api: Api = {
+  config: {
+    obter: (chave, padrao) => ipcRenderer.invoke('config:obter', chave, padrao),
+    salvar: (chave, valor) => ipcRenderer.invoke('config:salvar', chave, valor),
+  },
+  projetos: {
+    escolher: () => ipcRenderer.invoke('projeto:escolher'),
+    adicionar: (caminho) => ipcRenderer.invoke('projeto:adicionar', caminho),
+    listar: () => ipcRenderer.invoke('projeto:listar'),
+    remover: (id) => ipcRenderer.invoke('projeto:remover', id),
+  },
+  clis: { detectar: () => ipcRenderer.invoke('cli:detectar') },
+  terminais: {
+    criar: (projetoId, tipo) => ipcRenderer.invoke('terminal:criar', projetoId, tipo),
+    listar: (projetoId) => ipcRenderer.invoke('terminal:listar', projetoId),
+    escrever: (id, dados) => ipcRenderer.send('terminal:escrever', id, dados),
+    redimensionar: (id, cols, rows) => ipcRenderer.send('terminal:redimensionar', id, cols, rows),
+    fechar: (id) => ipcRenderer.invoke('terminal:fechar', id),
+    reproduzir: (id) => ipcRenderer.invoke('terminal:reproduzir', id),
+  },
+  aoEvento: (cb) => {
+    const h = (_e: unknown, ev: Evento) => cb(ev);
+    ipcRenderer.on('evento', h);
+    return () => { ipcRenderer.removeListener('evento', h); };
+  },
+  aoDados: (cb) => {
+    const h = (_e: unknown, id: string, dados: string) => cb(id, dados);
+    ipcRenderer.on('terminal:dados', h);
+    return () => { ipcRenderer.removeListener('terminal:dados', h); };
+  },
+};
+
+contextBridge.exposeInMainWorld('api', api);

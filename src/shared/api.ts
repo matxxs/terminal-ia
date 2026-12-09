@@ -1,0 +1,17 @@
+import type { Evento, TipoCli } from './eventos.ts';
+import type { Projeto, TerminalReg } from '../main/db.ts';
+
+export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string };
+export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
+export interface Api {
+  config: { obter<T>(chave: string, padrao: T): Promise<T>; salvar(chave: string, valor: unknown): Promise<Resp<null>> };
+  projetos: { escolher(): Promise<Resp<Projeto | null>>; adicionar(caminho: string): Promise<Resp<Projeto>>;
+              listar(): Promise<Projeto[]>; remover(id: number): Promise<Resp<null>> };
+  clis: { detectar(): Promise<CliInfo[]> };
+  terminais: { criar(projetoId: number, tipo: TipoCli): Promise<Resp<TerminalReg>>; listar(projetoId: number): Promise<TerminalReg[]>;
+               escrever(id: string, dados: string): void; redimensionar(id: string, cols: number, rows: number): void;
+               fechar(id: string): Promise<Resp<null>>; reproduzir(id: string): Promise<string> };
+  aoEvento(cb: (e: Evento) => void): () => void;
+  aoDados(cb: (id: string, dados: string) => void): () => void;
+}
+declare global { interface Window { api: Api } }
