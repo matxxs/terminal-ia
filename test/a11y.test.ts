@@ -21,3 +21,8 @@ test('destinoDoTab', () => {
   assert.equal(destinoDoTab(l, { id: 'x' }, false), 0);
   assert.equal(destinoDoTab(l, null, true), 2);
 });
+
+test('destinoDoTab com lista vazia devolve -1', () => {
+  assert.equal(destinoDoTab([], null, false), -1);
+  assert.equal(destinoDoTab([], null, true), -1);
+});

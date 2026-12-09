@@ -27,3 +27,10 @@ test('imagens com alt e botões com nome', () => {
     assert.ok(texto.length > 0 || /aria-label=/.test(m[1]!), m[0]);
   }
 });
+
+test('detalhes de marcos e modal', () => {
+  assert.match(html, /<main[^>]*tabindex="-1"/);
+  assert.match(html, /aria-live="polite"/);
+  assert.match(html, /<div id="modal-fundo" hidden>/);
+  assert.match(html, /id="modal-titulo"/);
+});

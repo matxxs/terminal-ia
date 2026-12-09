@@ -34,3 +34,34 @@ test('tokens.css define as 13 cores de tema', () => {
     assert.match(t, new RegExp(`--${c}\\s*:`), c);
   }
 });
+
+import { TEMAS } from '../src/shared/temas.ts';
+
+test('escala --fs-* em px, todas >= 12px, --fs-xs = 12px', () => {
+  const t = ler('tokens.css');
+  assert.match(t, /--fs-xs:\s*12px/);
+  const valores = [...t.matchAll(/--fs-[a-z]+:\s*([^;]+);/g)].map((m) => m[1]!.trim());
+  assert.ok(valores.length >= 6);
+  for (const v of valores) {
+    const m = /^(\d+(\.\d+)?)px$/.exec(v);
+    assert.ok(m && Number(m[1]) >= 12, v);
+  }
+});
+
+const kebab = (s: string): string => s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+const CHAVES_COR = Object.keys(TEMAS[0]!).filter((k) => !['id', 'nome', 'escuro', 'autor'].includes(k));
+
+test('cores de tokens.css iguais ao tema grafite', () => {
+  const t = ler('tokens.css');
+  assert.equal(CHAVES_COR.length, 13);
+  for (const k of CHAVES_COR) {
+    const m = new RegExp(`--${kebab(k)}:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(t);
+    assert.ok(m, k);
+    assert.equal(m[1]!.toLowerCase(), (TEMAS[0] as unknown as Record<string, string>)[k], k);
+  }
+});
+
+test('tema.ts cobre toda chave de cor de Tema', () => {
+  const fonte = readFileSync(new URL('tema.ts', dir), 'utf8');
+  for (const k of CHAVES_COR) assert.ok(fonte.includes(`['${k}', '--${kebab(k)}']`), k);
+});

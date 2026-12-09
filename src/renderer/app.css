@@ -11,8 +11,8 @@ h2 { font-size: var(--fs-base); }
 
 :where(a, button, input, select, textarea, [tabindex]):focus-visible { outline: var(--foco-anel); outline-offset: 2px; }
 
-#app { display: grid; grid-template-columns: var(--largura-lateral) 1fr; height: 100vh; }
-#lateral { display: flex; flex-direction: column; background: var(--fundo); border-right: 1px solid var(--borda); padding: 16px 12px; overflow-y: auto; }
+#app { display: grid; grid-template-columns: var(--largura-lateral) 1fr; grid-template-rows: minmax(0, 1fr); height: 100vh; }
+#lateral { display: flex; flex-direction: column; background: var(--fundo); border-right: 1px solid var(--borda); padding: 16px 12px; min-height: 0; overflow: hidden; }
 #principal { background: var(--principal); padding: 24px; overflow: auto; }
 #principal:focus { outline: none; }
 
@@ -21,12 +21,12 @@ h2 { font-size: var(--fs-base); }
 .marca-logo .icone { width: 18px; height: 18px; }
 .marca-nome { font-weight: 600; font-size: var(--fs-base); }
 
-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow-y: auto; }
+.marca, .rodape-lateral { flex: none; }
 .nav-secao { margin: 16px 8px 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; color: var(--suave); }
-.nav-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--alvo-min); padding: 6px 10px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
+.nav-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
 .nav-item:hover { background: var(--painel); }
-.nav-item[aria-current="page"], .nav-item[aria-current="true"] { background: var(--painel); border-color: var(--borda); }
-.nav-item[aria-current="true"] { box-shadow: inset 3px 0 0 var(--acento); }
+.nav-item[aria-current="page"], .nav-item[aria-current="true"] { background: var(--painel); border-color: var(--borda); box-shadow: inset 3px 0 0 var(--acento); }
 .nav-item[aria-disabled="true"] { color: var(--suave); cursor: default; }
 .nav-item[aria-disabled="true"]:hover { background: transparent; }
 .nav-rotulo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -35,7 +35,7 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
 .nav-abrir { border: 1px dashed var(--borda); font-weight: 600; }
 .icone { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .nav-projeto .icone { color: var(--acento-texto); }
-.contador { min-width: 24px; padding: 1px 8px; border-radius: 999px; background: var(--principal); font-size: var(--fs-xs); text-align: center; }
+.contador { min-width: 24px; padding: 1px 8px; border: 1px solid var(--borda); border-radius: 999px; background: var(--painel); color: var(--texto); font-size: var(--fs-xs); text-align: center; }
 
 .rodape-lateral { display: flex; align-items: center; gap: 10px; padding: 12px 8px 0; margin-top: 12px; }
 .avatar { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--borda); color: var(--texto); font-size: var(--fs-sm); font-weight: 600; }
@@ -52,8 +52,10 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
 input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--fundo); color: var(--texto); font: inherit; }
 
 #avisos { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
-#modal-fundo { position: fixed; inset: 0; display: grid; place-items: center; background: var(--fundo); z-index: 60; }
+#modal-fundo { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--fundo) 75%, transparent); z-index: 60; }
 #modal-fundo[hidden] { display: none; }
 #modal { min-width: 360px; max-width: 560px; padding: 20px; background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); }
 #modal-corpo { margin: 12px 0 16px; }
 #modal-acoes { display: flex; justify-content: flex-end; gap: 8px; }
+.aviso { padding: 10px 14px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
+.aviso-erro { border-color: var(--vermelho); color: var(--vermelho); }

@@ -41,6 +41,7 @@ function criarItem(i: Item, atual: Tela | null): HTMLElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'nav-item';
+  b.dataset.foco = 'nav-' + i.tela;
   b.append(icone(ICONES[i.tela as keyof typeof ICONES] ?? ICONES.terminais));
   const t = document.createElement('span');
   t.className = 'nav-rotulo';
@@ -59,14 +60,20 @@ function criarItem(i: Item, atual: Tela | null): HTMLElement {
   return b;
 }
 
-function secao(titulo: string): HTMLElement {
+function secao(titulo: string, mono?: string): HTMLElement {
   const h = document.createElement('div');
   h.className = 'nav-secao';
   h.textContent = titulo;
+  if (mono) {
+    const m = document.createElement('span');
+    m.className = 'nav-mono';
+    m.textContent = mono;
+    h.append(m);
+  }
   return h;
 }
 
-export function montarLateral(estado: EstadoLateral): void {
+export function montarLateral(estado: EstadoLateral): () => void {
   const raiz = document.getElementById('lateral')!;
   let atual: Tela | null = null;
 
@@ -101,8 +108,13 @@ export function montarLateral(estado: EstadoLateral): void {
       const n = estado.contagem[p.id] ?? 0;
       const c = document.createElement('span');
       c.className = 'contador';
-      c.textContent = String(n);
-      c.setAttribute('aria-label', `${n} ${n === 1 ? 'terminal' : 'terminais'}`);
+      const num = document.createElement('span');
+      num.setAttribute('aria-hidden', 'true');
+      num.textContent = String(n);
+      const leitor = document.createElement('span');
+      leitor.className = 'so-leitor';
+      leitor.textContent = `${n} ${n === 1 ? 'terminal' : 'terminais'}`;
+      c.append(num, leitor);
       b.append(t, c);
       if (p.id === estado.projetoAtivo) b.setAttribute('aria-current', 'true');
       b.addEventListener('click', () => estado.aoEscolherProjeto(p.id));
@@ -121,7 +133,7 @@ export function montarLateral(estado: EstadoLateral): void {
     nav.append(abrir);
 
     const ativo = estado.projetos.find((p) => p.id === estado.projetoAtivo);
-    nav.append(secao(ativo ? `EM ${ativo.nome}` : 'NO PROJETO'));
+    nav.append(ativo ? secao('EM ', ativo.nome) : secao('NO PROJETO'));
     nav.append(criarItem({ tela: 'terminais', rotulo: 'Terminais' }, atual));
     nav.append(criarItem({ tela: 'orquestrar', rotulo: 'Orquestrar', breve: true }, atual));
     nav.append(criarItem({ tela: 'memoria', rotulo: 'Memória e conhecimento', breve: true }, atual));
@@ -156,4 +168,5 @@ export function montarLateral(estado: EstadoLateral): void {
 
   aoMudarTela((t) => { atual = t; desenhar(); });
   desenhar();
+  return desenhar;
 }

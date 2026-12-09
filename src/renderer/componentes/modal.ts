@@ -14,15 +14,19 @@ function aoTeclar(e: KeyboardEvent): void {
   if (e.key !== 'Tab') return;
   const modal = document.getElementById('modal')!;
   const focaveis = [...modal.querySelectorAll<HTMLElement>(SELETOR_FOCAVEL)];
-  if (focaveis.length === 0) { e.preventDefault(); return; }
   e.preventDefault();
+  if (focaveis.length === 0) return;
   focaveis[destinoDoTab(focaveis, document.activeElement, e.shiftKey)]!.focus();
 }
 
+// Política: abrirModal com outro modal já aberto fecha o anterior primeiro (resolve a promessa dele
+// e devolve o foco ao gatilho dele); o novo modal então guarda seu próprio gatilho.
+// Os botões de ação fecham o modal depois que aoClicar roda.
 export function abrirModal(opts: {
   titulo: string; corpo: HTMLElement;
   acoes: { rotulo: string; primaria?: boolean; aoClicar: () => void }[];
 }): Promise<void> {
+  fechar?.();
   return new Promise((resolve) => {
     gatilho = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     gatilhoFoco = gatilho?.getAttribute('data-foco') ?? null;
@@ -35,7 +39,7 @@ export function abrirModal(opts: {
       b.type = 'button';
       b.className = a.primaria ? 'btn btn-primario' : 'btn';
       b.textContent = a.rotulo;
-      b.addEventListener('click', a.aoClicar);
+      b.addEventListener('click', () => { a.aoClicar(); fecharModal(); });
       return b;
     }));
     fechar = () => {
@@ -47,7 +51,7 @@ export function abrirModal(opts: {
       if ((!alvo || !alvo.isConnected) && gatilhoFoco !== null) {
         alvo = document.querySelector<HTMLElement>(`[data-foco="${CSS.escape(gatilhoFoco)}"]`);
       }
-      alvo?.focus();
+      (alvo ?? document.getElementById('principal'))?.focus();
       resolve();
     };
     if (!instalado) { document.addEventListener('keydown', aoTeclar); instalado = true; }
