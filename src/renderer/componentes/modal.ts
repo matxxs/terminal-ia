@@ -1,4 +1,6 @@
 import { SELETOR_FOCAVEL, destinoDoTab } from '../a11y.ts';
+import { executarAcao } from './acao.ts';
+import { avisar } from './avisos.ts';
 
 let gatilho: HTMLElement | null = null;
 let gatilhoFoco: string | null = null;
@@ -34,15 +36,20 @@ export function abrirModal(opts: {
     const corpo = document.getElementById('modal-corpo')!;
     corpo.replaceChildren(opts.corpo);
     const acoes = document.getElementById('modal-acoes')!;
+    let instancia: (() => void) | null = null;
     acoes.replaceChildren(...opts.acoes.map((a) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = a.primaria ? 'btn btn-primario' : 'btn';
       b.textContent = a.rotulo;
-      b.addEventListener('click', () => { a.aoClicar(); fecharModal(); });
+      b.addEventListener('click', () => {
+        const minha = instancia; // fecha só esta instância, nunca um modal aberto depois
+        void executarAcao(a.aoClicar, () => minha?.(), () => fechar === minha, (t) => avisar(t, 'erro'),
+          (p) => { for (const x of acoes.querySelectorAll('button')) x.disabled = p; });
+      });
       return b;
     }));
-    fechar = () => {
+    instancia = fechar = () => {
       fundo().hidden = true;
       corpo.replaceChildren();
       acoes.replaceChildren();
