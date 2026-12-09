@@ -25,7 +25,12 @@ export function acharNoPath(nome: string, env: Env, plataforma: string): string 
   const exts = win ? (variavel(env, 'PATHEXT') ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean) : [];
   for (const d of dirs) {
     const base = path.join(d, nome);
-    if (ehArquivo(base)) return base;
+    if (!win) {
+      if (ehArquivo(base)) return base;
+      continue;
+    }
+    // No Windows só vale o que tem extensão executável: o shim npm sem extensão não roda no pty.
+    if (exts.some((e) => nome.toLowerCase().endsWith(e.toLowerCase())) && ehArquivo(base)) return base;
     for (const e of exts) {
       const c = base + e.toLowerCase();
       if (ehArquivo(c)) return c;

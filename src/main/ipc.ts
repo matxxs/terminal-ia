@@ -2,12 +2,14 @@ import { dialog, ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
+import path from 'node:path';
 import type { Banco, Projeto } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { CliInfo, Resp } from '../shared/api.ts';
 import { TIPOS_CLI } from '../shared/eventos.ts';
 import type { Evento, TipoCli } from '../shared/eventos.ts';
 import { detectarClis } from './clis.ts';
+import { limitarTamanho } from '../shared/tamanho.ts';
 
 const NOMES: Record<TipoCli, string> = {
   claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', comum: 'Terminal',
@@ -16,7 +18,7 @@ const NOMES: Record<TipoCli, string> = {
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 
-export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty): void {
+export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: () => BrowserWindow | null): void {
   const proteger = <A extends unknown[], R>(msg: string, fn: (...a: A) => Resp<R>) => (...a: A): Resp<R> => {
     try {
       return fn(...a);
@@ -45,8 +47,10 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty): void {
     return ok(null);
   }));
 
-  const adicionar = (caminho: unknown): Resp<Projeto> => {
-    if (typeof caminho !== 'string' || !caminho) return falha('Caminho inválido.');
+  const adicionar = (bruto: unknown): Resp<Projeto> => {
+    if (typeof bruto !== 'string' || !bruto || !path.isAbsolute(bruto)) return falha('Caminho inválido.');
+    if (/^[\\/]{2}/.test(bruto)) return falha('Pastas de rede (\\\\servidor\\pasta) não são aceitas. Use uma pasta local.');
+    const caminho = path.resolve(bruto);
     let pasta = false;
     try {
       pasta = statSync(caminho).isDirectory();
@@ -58,7 +62,9 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty): void {
   };
   ipcMain.handle('projeto:escolher', async (): Promise<Resp<Projeto | null>> => {
     try {
-      const r = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+      const pai = janela();
+      const opcoes = { properties: ['openDirectory' as const] };
+      const r = pai && !pai.isDestroyed() ? await dialog.showOpenDialog(pai, opcoes) : await dialog.showOpenDialog(opcoes);
       if (r.canceled || !r.filePaths[0]) return ok(null);
       return adicionar(r.filePaths[0]);
     } catch {
@@ -111,7 +117,8 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty): void {
     if (typeof id === 'string' && typeof dados === 'string') gerenciador.escrever(id, dados);
   });
   ipcMain.on('terminal:redimensionar', (_e, id: unknown, cols: unknown, rows: unknown) => {
-    if (typeof id === 'string' && typeof cols === 'number' && typeof rows === 'number') gerenciador.redimensionar(id, cols, rows);
+    const t = limitarTamanho(cols, rows);
+    if (typeof id === 'string' && t) gerenciador.redimensionar(id, t.cols, t.rows);
   });
 }
 

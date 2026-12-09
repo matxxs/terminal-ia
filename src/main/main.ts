@@ -1,15 +1,20 @@
 import { app, BrowserWindow, Notification } from 'electron';
+import type { Tray } from 'electron';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Banco } from './db.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
 import { criarBandeja } from './bandeja.ts';
 
 app.setName('terminal-ia-v2');
+app.setAppUserModelId('terminal-ia-v2');
 app.setPath('userData', path.join(app.getPath('appData'), 'terminal-ia-v2'));
 
 let win: BrowserWindow | null = null;
+let bandeja: Tray | null = null; // referência forte: senão o ícone some por coleta de lixo
 let saindo = false;
+let avisou = false;
 
 function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   const w = new BrowserWindow({
@@ -17,11 +22,18 @@ function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
     webPreferences: { preload: path.join(__dirname, '../preload/preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  const pagina = pathToFileURL(path.join(__dirname, '../renderer/index.html')).href;
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', (ev, url) => {
+    if (url.split('#')[0] !== pagina) ev.preventDefault();
+  });
   void w.loadFile(path.join(__dirname, '../renderer/index.html'));
   w.on('close', (ev) => {
-    if (saindo || gerenciador.quantosVivos() === 0) return;
+    if (saindo || !bandeja || gerenciador.quantosVivos() === 0) return;
     ev.preventDefault();
     w.hide();
+    if (avisou) return;
+    avisou = true;
     try {
       new Notification({ title: 'Terminal IA', body: 'Os terminais continuam rodando em segundo plano.' }).show();
     } catch {
@@ -50,15 +62,16 @@ if (!app.requestSingleInstanceLock()) {
     const cb = criarCallbacks(banco, () => win);
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados);
     gerenciador = g;
-    registrarIpc(banco, g);
-    criarBandeja(g, () => mostrar(g), () => { saindo = true; });
+    registrarIpc(banco, g, () => win);
+    bandeja = criarBandeja(() => mostrar(g), () => { saindo = true; g.encerrarTodos(); app.quit(); });
     win = criarJanela(g);
   }).catch(() => app.exit(1));
   app.on('before-quit', () => { saindo = true; });
   app.on('will-quit', () => {
     try { gerenciador?.encerrarTodos(); } catch { /* ignora */ }
     try { banco?.fechar(); } catch { /* ignora */ }
+    banco = null;
   });
-  // Com a janela oculta na bandeja o app continua vivo; só sai pelo menu "Sair" ou sem terminais.
-  app.on('window-all-closed', () => { if (!gerenciador || gerenciador.quantosVivos() === 0) app.quit(); });
+  // Oculta na bandeja o app segue vivo; sem bandeja ou sem terminais vivos, sai ao fechar a janela.
+  app.on('window-all-closed', () => { if (!bandeja || !gerenciador || gerenciador.quantosVivos() === 0) app.quit(); });
 }
