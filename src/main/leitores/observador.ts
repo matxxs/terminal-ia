@@ -10,6 +10,7 @@ interface Opcoes {
   cwd: string;
   home?: string;
   aoEvento: (e: Evento) => void;
+  intervaloMs?: number; // espera pela pasta de sessões (padrão 5000)
 }
 
 export class ObservadorSessoes {
@@ -17,27 +18,30 @@ export class ObservadorSessoes {
   private watcher: FSWatcher | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private offsets = new Map<string, number>();
-  private restos = new Map<string, string>();
+  private restos = new Map<string, Buffer>();
   private lendo = new Map<string, Promise<void>>();
   private iniciados = new Set<string>();
   private parado = false;
+  private inicioEm = 0;
 
   constructor(opcoes: Opcoes) {
     this.opcoes = opcoes;
   }
 
   iniciar(): void {
+    if (this.watcher || this.timer) return;
     this.parado = false;
+    this.inicioEm = Date.now();
     const pasta = pastaDeSessoes(this.opcoes.cwd, this.opcoes.home);
     if (existsSync(pasta)) {
-      this.observar(pasta);
+      this.observar(pasta, true);
       return;
     }
     this.timer = setInterval(() => {
       if (!existsSync(pasta)) return;
       this.limparTimer();
-      this.observar(pasta);
-    }, 5000);
+      this.observar(pasta, false);
+    }, this.opcoes.intervaloMs ?? 5000);
   }
 
   async parar(): Promise<void> {
@@ -53,28 +57,41 @@ export class ObservadorSessoes {
     this.timer = null;
   }
 
-  private observar(pasta: string): void {
-    // Histórico existente é ignorado: offset = tamanho atual.
-    const percorrer = (dir: string, nivel: number): void => {
-      let itens;
-      try { itens = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-      for (const i of itens) {
-        const p = join(dir, i.name);
-        if (i.isDirectory() && nivel < 3) percorrer(p, nivel + 1);
-        else if (i.isFile() && p.endsWith('.jsonl')) {
+  private varrer(dir: string, nivel: number, historico: boolean): void {
+    let itens;
+    try { itens = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const i of itens) {
+      const p = join(dir, i.name);
+      if (i.isDirectory() && nivel < 3) this.varrer(p, nivel + 1, historico);
+      else if (i.isFile() && p.endsWith('.jsonl')) {
+        if (historico) {
           try { this.offsets.set(p, statSync(p).size); } catch { /* sumiu */ }
+        } else {
+          if (!this.offsets.has(p)) this.offsets.set(p, 0);
+          this.ler(p);
         }
       }
-    };
-    percorrer(pasta, 0);
-    const w = chokidar.watch(pasta, { ignoreInitial: true, depth: 3 });
+    }
+  }
+
+  private observar(pasta: string, historico: boolean): void {
+    // Histórico só existe se a pasta já estava lá no iniciar(); senão tudo é novo.
+    this.varrer(pasta, 0, historico);
+    const w = chokidar.watch(pasta, { ignoreInitial: false, depth: 3 });
     w.on('add', (p) => {
       if (!p.endsWith('.jsonl')) return;
       if (!this.offsets.has(p)) this.offsets.set(p, 0);
       this.ler(p);
     });
     w.on('change', (p) => {
-      if (p.endsWith('.jsonl')) this.ler(p);
+      if (!p.endsWith('.jsonl')) return;
+      if (!this.offsets.has(p)) {
+        try {
+          const st = statSync(p);
+          this.offsets.set(p, st.birthtimeMs > this.inicioEm ? 0 : st.size);
+        } catch { return; }
+      }
+      this.ler(p);
     });
     w.on('error', () => { /* observação é best-effort */ });
     this.watcher = w;
@@ -82,35 +99,40 @@ export class ObservadorSessoes {
 
   private ler(arquivo: string): void {
     const anterior = this.lendo.get(arquivo) ?? Promise.resolve();
-    const atual = anterior.then(() => this.lerNovo(arquivo)).catch(() => {});
-    this.lendo.set(arquivo, atual);
+    this.lendo.set(arquivo, anterior.then(() => this.lerNovo(arquivo)).catch(() => {}));
   }
 
   private lerNovo(arquivo: string): Promise<void> {
     return new Promise((resolve) => {
-      const inicio = this.offsets.get(arquivo) ?? 0;
+      let inicio = this.offsets.get(arquivo) ?? 0;
       let tamanho: number;
       try { tamanho = statSync(arquivo).size; } catch { resolve(); return; }
       if (tamanho < inicio) { // arquivo truncado/recriado
+        inicio = 0;
         this.offsets.set(arquivo, 0);
         this.restos.delete(arquivo);
-        resolve();
-        return;
       }
       if (tamanho === inicio) { resolve(); return; }
-      const chunks: Buffer[] = [];
+      let lido = inicio;
       const s = createReadStream(arquivo, { start: inicio, end: tamanho - 1 });
-      s.on('data', (c) => chunks.push(Buffer.from(c)));
-      s.on('error', () => resolve());
-      s.on('end', () => {
-        const buf = Buffer.concat(chunks);
-        this.offsets.set(arquivo, inicio + buf.length);
-        const texto = (this.restos.get(arquivo) ?? '') + buf.toString('utf8');
-        const partes = texto.split('\n');
-        this.restos.set(arquivo, partes.pop() ?? '');
-        for (const l of partes) if (l.trim()) this.emitir(l);
-        resolve();
+      s.on('data', (c) => {
+        try {
+          const chunk = c as Buffer;
+          lido += chunk.length;
+          this.offsets.set(arquivo, lido);
+          const resto = this.restos.get(arquivo);
+          const buf = resto && resto.length ? Buffer.concat([resto, chunk]) : chunk;
+          const fim = buf.lastIndexOf(0x0a);
+          this.restos.set(arquivo, Buffer.from(buf.subarray(fim + 1)));
+          if (fim < 0) return;
+          for (const l of buf.subarray(0, fim).toString('utf8').split('\n')) {
+            if (l.trim()) this.emitir(l);
+          }
+        } catch { /* nunca derruba o processo */ }
       });
+      s.on('error', () => resolve());
+      s.on('end', () => resolve());
+      s.on('close', () => resolve());
     });
   }
 
@@ -119,7 +141,7 @@ export class ObservadorSessoes {
     for (const e of interpretarLinha(linha, this.opcoes.terminalId)) {
       if (e.tipo === 'agente.iniciou') this.iniciados.add(e.agenteId);
       else if (e.tipo === 'agente.terminou' && !this.iniciados.has(e.agenteId)) continue;
-      this.opcoes.aoEvento(e);
+      try { this.opcoes.aoEvento(e); } catch { /* destino pode ter sido destruído */ }
     }
   }
 }
