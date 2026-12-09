@@ -1,1 +1,28 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; script-src 'self'"><title>Terminal IA</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css"></head><body><div id="app"></div><script type="module" src="app.js"></script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; script-src 'self'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal IA</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="xterm.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="pular" href="#principal">Pular para o conteúdo</a>
+<div id="app">
+  <aside id="lateral" aria-label="Navegação"></aside>
+  <main id="principal" tabindex="-1"></main>
+</div>
+<div id="avisos" role="status" aria-live="polite" aria-atomic="false"></div>
+<div id="modal-fundo" hidden>
+  <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo" tabindex="-1">
+    <h2 id="modal-titulo"></h2>
+    <div id="modal-corpo"></div>
+    <div id="modal-acoes"></div>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

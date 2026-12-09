@@ -1,0 +1,39 @@
+@font-face { font-family: 'Inter'; font-weight: 400; font-style: normal; font-display: swap; src: url('fontes/inter-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Inter'; font-weight: 600; font-style: normal; font-display: swap; src: url('fontes/inter-latin-600-normal.woff2') format('woff2'); }
+
+:root {
+  --fundo: #1e1f23;
+  --painel: #2c2d31;
+  --principal: #323338;
+  --borda: #4a4c53;
+  --borda-campo: #7d818c;
+  --texto: #f2f3f5;
+  --suave: #c4c7ce;
+  --acento: #5865f2;
+  --acento-texto: #a5adff;
+  --sobre-acento: #ffffff;
+  --verde: #4ade80;
+  --amarelo: #fbbf24;
+  --vermelho: #f87171;
+  --acento-suave: color-mix(in srgb, var(--acento) 18%, transparent);
+
+  --fonte-ui: 'Inter', system-ui, sans-serif;
+  --fonte-mono: 'Cascadia Mono', Consolas, monospace;
+
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-base: 16px;
+  --fs-lg: 20px;
+  --fs-xl: 28px;
+
+  --raio: 10px;
+  --raio-btn: 8px;
+  --alvo-min: 32px;
+  --foco-anel: 2px solid var(--acento-texto);
+  --largura-lateral: 260px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}

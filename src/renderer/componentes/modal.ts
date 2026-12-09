@@ -1,0 +1,61 @@
+import { SELETOR_FOCAVEL, destinoDoTab } from '../a11y.ts';
+
+let gatilho: HTMLElement | null = null;
+let gatilhoFoco: string | null = null;
+let instalado = false;
+let fechar: (() => void) | null = null;
+
+function fundo(): HTMLElement { return document.getElementById('modal-fundo')!; }
+function aberto(): boolean { return !fundo().hidden; }
+
+function aoTeclar(e: KeyboardEvent): void {
+  if (!aberto()) return;
+  if (e.key === 'Escape') { e.preventDefault(); fechar?.(); return; }
+  if (e.key !== 'Tab') return;
+  const modal = document.getElementById('modal')!;
+  const focaveis = [...modal.querySelectorAll<HTMLElement>(SELETOR_FOCAVEL)];
+  if (focaveis.length === 0) { e.preventDefault(); return; }
+  e.preventDefault();
+  focaveis[destinoDoTab(focaveis, document.activeElement, e.shiftKey)]!.focus();
+}
+
+export function abrirModal(opts: {
+  titulo: string; corpo: HTMLElement;
+  acoes: { rotulo: string; primaria?: boolean; aoClicar: () => void }[];
+}): Promise<void> {
+  return new Promise((resolve) => {
+    gatilho = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    gatilhoFoco = gatilho?.getAttribute('data-foco') ?? null;
+    document.getElementById('modal-titulo')!.textContent = opts.titulo;
+    const corpo = document.getElementById('modal-corpo')!;
+    corpo.replaceChildren(opts.corpo);
+    const acoes = document.getElementById('modal-acoes')!;
+    acoes.replaceChildren(...opts.acoes.map((a) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = a.primaria ? 'btn btn-primario' : 'btn';
+      b.textContent = a.rotulo;
+      b.addEventListener('click', a.aoClicar);
+      return b;
+    }));
+    fechar = () => {
+      fundo().hidden = true;
+      corpo.replaceChildren();
+      acoes.replaceChildren();
+      fechar = null;
+      let alvo: HTMLElement | null = gatilho;
+      if ((!alvo || !alvo.isConnected) && gatilhoFoco !== null) {
+        alvo = document.querySelector<HTMLElement>(`[data-foco="${CSS.escape(gatilhoFoco)}"]`);
+      }
+      alvo?.focus();
+      resolve();
+    };
+    if (!instalado) { document.addEventListener('keydown', aoTeclar); instalado = true; }
+    fundo().hidden = false;
+    const modal = document.getElementById('modal')!;
+    const primeiro = modal.querySelector<HTMLElement>(SELETOR_FOCAVEL);
+    (primeiro ?? modal).focus();
+  });
+}
+
+export function fecharModal(): void { fechar?.(); }
