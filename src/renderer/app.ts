@@ -4,6 +4,7 @@ import { irPara, aoMudarTela, type Tela } from './roteador.ts';
 import { montarLateral } from './componentes/lateral.ts';
 import { avisar } from './componentes/avisos.ts';
 import { mesclarProjeto } from './projetos-lista.ts';
+import { montarBoasVindas } from './telas/boas-vindas.ts';
 import type { Projeto } from '../main/db.ts';
 
 const TITULOS: Record<Tela, string> = {
@@ -11,10 +12,13 @@ const TITULOS: Record<Tela, string> = {
   memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', uso: 'Uso e custos',
 };
 
-function desenharTela(tela: Tela, boasVindas: boolean): void {
+type Boas = Parameters<typeof montarBoasVindas>[2];
+
+function desenharTela(tela: Tela, boasVindas: () => Boas, aoConcluir: () => void): void {
   const principal = document.getElementById('principal')!;
+  if (tela === 'inicio') { montarBoasVindas(principal, aoConcluir, boasVindas()); return; }
   const h = document.createElement('h1');
-  h.textContent = tela === 'inicio' && boasVindas ? 'Boas-vindas' : TITULOS[tela];
+  h.textContent = TITULOS[tela];
   principal.replaceChildren(h);
 }
 
@@ -26,7 +30,7 @@ async function iniciar(): Promise<void> {
   const idTema = await window.api.config.obter<string>('tema', 'grafite');
   aplicarTema(TEMAS.find((t) => t.id === idTema) ?? TEMAS[0]!);
 
-  const nome = (await window.api.config.obter<string>('usuario.nome', '')).trim();
+  let nome = (await window.api.config.obter<string>('usuario.nome', '')).trim();
   let projetos: Projeto[] = await window.api.projetos.listar();
   const contagem: Record<number, number> = {};
   const recontar = async (): Promise<void> => {
@@ -37,7 +41,7 @@ async function iniciar(): Promise<void> {
   let ativo: number | null = projetos[0]?.id ?? null;
 
   const estado = {
-    nome, projetos, contagem,
+    get nome() { return nome; }, projetos, contagem,
     get projetoAtivo() { return ativo; },
     aoEscolherPasta: () => { void adicionar(); },
     aoEscolherProjeto: (id: number) => { ativo = id; irPara('terminais'); },
@@ -56,8 +60,25 @@ async function iniciar(): Promise<void> {
     irPara('terminais');
   }
 
-  aoMudarTela((t) => desenharTela(t, nome === ''));
+  const contexto = (): Boas => ({
+    nomeSalvo: nome,
+    aoSalvarNome: (n) => { nome = n; redesenhar(); },
+    aoAbrirProjeto: async (p) => {
+      projetos = mesclarProjeto(projetos, p);
+      estado.projetos = projetos;
+      ativo = p.id;
+      await recontar();
+      redesenhar();
+    },
+  });
+  aoMudarTela((t) => desenharTela(t, contexto, () => irPara('terminais')));
   irPara(nome === '' ? 'inicio' : 'terminais');
+  // irPara move o foco para #principal; no primeiro uso, o campo de nome é o destino seguinte.
+  if (nome === '') document.getElementById('bv-nome')?.focus();
 }
+
+// Soltar um arquivo fora da área de soltar não pode navegar a janela para ele.
+window.addEventListener('dragover', (e) => { e.preventDefault(); });
+window.addEventListener('drop', (e) => { e.preventDefault(); });
 
 void iniciar();

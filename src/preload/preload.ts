@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api } from '../shared/api.ts';
 import type { Evento } from '../shared/eventos.ts';
 
@@ -22,6 +22,7 @@ const api: Api = {
     fechar: (id) => ipcRenderer.invoke('terminal:fechar', id),
     reproduzir: (id) => ipcRenderer.invoke('terminal:reproduzir', id),
   },
+  caminhoDoArquivo: (arquivo) => webUtils.getPathForFile(arquivo),
   aoEvento: (cb) => {
     const h = (_e: unknown, ev: Evento) => cb(ev);
     ipcRenderer.on('evento', h);

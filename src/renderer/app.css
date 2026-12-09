@@ -59,3 +59,45 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 #modal-acoes { display: flex; justify-content: flex-end; gap: 8px; }
 .aviso { padding: 10px 14px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
 .aviso-erro { border-color: var(--vermelho); color: var(--vermelho); }
+
+.bv { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px; }
+.bv-cabeca { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; margin-bottom: 12px; }
+.bv-cabeca h1 { font-size: var(--fs-xl); }
+.bv-marca { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--acento); color: var(--sobre-acento); }
+.bv-marca-icone { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bv-sub, .bv-desc { margin: 0; color: var(--suave); font-size: var(--fs-md); }
+.bv-cartao { display: flex; flex-direction: column; gap: 12px; }
+.bv-bloqueado { opacity: .72; }
+.bv-topo { display: flex; gap: 12px; align-items: flex-start; }
+.bv-selo { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--acento); color: var(--sobre-acento); font-weight: 600; font-size: var(--fs-md); }
+.bv-bloqueado .bv-selo { background: var(--borda); color: var(--texto); }
+.bv-cab { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bv-corpo { padding-left: 44px; display: flex; flex-direction: column; gap: 12px; }
+.bv-form { display: flex; flex-direction: column; gap: 6px; }
+.bv-form label { font-size: var(--fs-sm); font-weight: 600; }
+.bv-linha { display: flex; gap: 8px; }
+.bv-linha input { flex: 1; min-width: 0; }
+.bv-erro { margin: 0; min-height: 0; color: var(--vermelho); font-size: var(--fs-sm); }
+.bv-erro-nota { color: var(--vermelho); }
+.bv-clis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.bv-cli { display: flex; align-items: flex-start; gap: 10px; padding: 10px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--fundo); }
+.bv-cli-ausente { border-style: dashed; }
+.bv-logo { flex: none; width: 24px; height: 24px; margin-top: 2px; }
+.bv-logo-mono { background: currentColor; color: var(--texto); -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain; }
+.bv-cli-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bv-cli-nome { font-weight: 600; font-size: var(--fs-md); }
+.bv-situacao { font-size: var(--fs-sm); }
+.bv-ok { color: var(--verde); }
+.bv-ausente { color: var(--amarelo); }
+.bv-instrucao { font-size: var(--fs-xs); color: var(--suave); }
+.bv-zona { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px; border: 1px dashed var(--acento-texto); border-radius: var(--raio); background: var(--acento-suave); }
+.bv-zona p { margin: 0; color: var(--suave); }
+.bv-zona-sobre { border-style: solid; background: color-mix(in srgb, var(--acento) 32%, transparent); }
+.bv-zona-icone { width: 28px; height: 28px; fill: none; stroke: var(--acento-texto); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.bv-recentes-t { margin: 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--suave); }
+.bv-recentes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.bv-recente { display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
+.bv-recente:hover:not(:disabled) { background: var(--principal); border-color: var(--borda); }
+.bv-recente:disabled { cursor: default; }
+.bv-recente-nome { font-family: var(--fonte-mono); font-size: var(--fs-md); }
+.bv-recente-caminho { font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); overflow-wrap: anywhere; }
