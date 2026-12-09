@@ -1,0 +1,5 @@
+{"type":"assistant","timestamp":"2026-12-09T16:00:00.000Z","message":{"usage":{"input_tokens":120,"output_tokens":45},"content":[{"type":"text","text":"Vou dividir o trabalho."},{"type":"tool_use","id":"toolu_A","name":"Task","input":{"description":"Escrever testes","subagent_type":"general-purpose"}}]}}
+{"type":"assistant","timestamp":"2026-12-09T16:00:05.000Z","message":{"usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"tool_use","id":"toolu_B","name":"Edit","input":{"file_path":"src/routes/pedidos.py"}}]}}
+{"type":"user","timestamp":"2026-12-09T16:01:00.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_A","content":"ok"}]}}
+linha-que-nao-e-json
+{"type":"summary","summary":"x"}
