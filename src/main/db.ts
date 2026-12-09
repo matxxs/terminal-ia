@@ -1,0 +1,148 @@
+import { DatabaseSync } from 'node:sqlite';
+import type { Evento, TipoCli } from '../shared/eventos.ts';
+import { eventoValido } from '../shared/eventos.ts';
+
+export interface Projeto { id: number; caminho: string; nome: string; ultimoUso: number }
+export interface TerminalReg { id: string; projetoId: number; tipo: TipoCli; titulo: string; criadoEm: number }
+
+export const VERSAO_SCHEMA = 1;
+
+function nomeDaPasta(caminho: string): string {
+  const partes = caminho.split(/[\\/]/).filter((p) => p.length > 0);
+  return partes[partes.length - 1] ?? caminho;
+}
+
+export class Banco {
+  private db: DatabaseSync;
+
+  constructor(caminho: string) {
+    this.db = new DatabaseSync(caminho);
+    this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+    this.migrar();
+  }
+
+  private migrar(): void {
+    const row = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
+    if (row.user_version < 1) {
+      this.db.exec(`
+        CREATE TABLE config(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+        CREATE TABLE projetos(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          caminho TEXT UNIQUE NOT NULL,
+          nome TEXT NOT NULL,
+          ultimo_uso INTEGER NOT NULL);
+        CREATE TABLE terminais(
+          id TEXT PRIMARY KEY,
+          projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE,
+          tipo TEXT NOT NULL,
+          titulo TEXT NOT NULL,
+          criado_em INTEGER NOT NULL);
+        CREATE TABLE eventos(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ts INTEGER NOT NULL,
+          terminal_id TEXT NOT NULL REFERENCES terminais(id) ON DELETE CASCADE,
+          tipo TEXT NOT NULL,
+          payload_json TEXT NOT NULL);
+        CREATE INDEX idx_eventos_terminal_ts ON eventos(terminal_id, ts);
+        PRAGMA user_version = 1;
+      `);
+    }
+  }
+
+  obterConfig<T>(chave: string, padrao: T): T {
+    const r = this.db.prepare('SELECT valor FROM config WHERE chave = ?').get(chave) as { valor: string } | undefined;
+    if (!r) return padrao;
+    try {
+      return JSON.parse(r.valor) as T;
+    } catch {
+      return padrao;
+    }
+  }
+
+  salvarConfig(chave: string, valor: unknown): void {
+    this.db
+      .prepare('INSERT INTO config(chave, valor) VALUES(?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor')
+      .run(chave, JSON.stringify(valor));
+  }
+
+  adicionarProjeto(caminho: string, agora: number = Date.now()): Projeto {
+    this.db
+      .prepare(
+        'INSERT INTO projetos(caminho, nome, ultimo_uso) VALUES(?, ?, ?) ON CONFLICT(caminho) DO UPDATE SET ultimo_uso = excluded.ultimo_uso',
+      )
+      .run(caminho, nomeDaPasta(caminho), agora);
+    const r = this.db
+      .prepare('SELECT id, caminho, nome, ultimo_uso AS ultimoUso FROM projetos WHERE caminho = ?')
+      .get(caminho) as unknown as Projeto;
+    return { id: Number(r.id), caminho: r.caminho, nome: r.nome, ultimoUso: Number(r.ultimoUso) };
+  }
+
+  listarProjetos(): Projeto[] {
+    const rows = this.db
+      .prepare('SELECT id, caminho, nome, ultimo_uso AS ultimoUso FROM projetos ORDER BY ultimo_uso DESC, id DESC')
+      .all() as unknown as Projeto[];
+    return rows.map((r) => ({ id: Number(r.id), caminho: r.caminho, nome: r.nome, ultimoUso: Number(r.ultimoUso) }));
+  }
+
+  removerProjeto(id: number): void {
+    this.db.prepare('DELETE FROM projetos WHERE id = ?').run(id);
+  }
+
+  criarTerminal(
+    r: { id: string; projetoId: number; tipo: TipoCli; titulo: string },
+    agora: number = Date.now(),
+  ): TerminalReg {
+    this.db
+      .prepare('INSERT INTO terminais(id, projeto_id, tipo, titulo, criado_em) VALUES(?, ?, ?, ?, ?)')
+      .run(r.id, r.projetoId, r.tipo, r.titulo, agora);
+    return { id: r.id, projetoId: r.projetoId, tipo: r.tipo, titulo: r.titulo, criadoEm: agora };
+  }
+
+  listarTerminais(projetoId: number): TerminalReg[] {
+    const rows = this.db
+      .prepare(
+        'SELECT id, projeto_id AS projetoId, tipo, titulo, criado_em AS criadoEm FROM terminais WHERE projeto_id = ? ORDER BY criado_em, rowid',
+      )
+      .all(projetoId) as unknown as TerminalReg[];
+    return rows.map((r) => ({
+      id: r.id,
+      projetoId: Number(r.projetoId),
+      tipo: r.tipo,
+      titulo: r.titulo,
+      criadoEm: Number(r.criadoEm),
+    }));
+  }
+
+  removerTerminal(id: string): void {
+    this.db.prepare('DELETE FROM terminais WHERE id = ?').run(id);
+  }
+
+  gravarEvento(e: Evento): void {
+    const { tipo, terminalId, ts, ...resto } = e;
+    this.db
+      .prepare('INSERT INTO eventos(ts, terminal_id, tipo, payload_json) VALUES(?, ?, ?, ?)')
+      .run(ts, terminalId, tipo, JSON.stringify(resto));
+  }
+
+  listarEventos(terminalId: string, limite: number = 500): Evento[] {
+    const rows = this.db
+      .prepare(
+        'SELECT ts, terminal_id AS terminalId, tipo, payload_json AS payload FROM eventos WHERE terminal_id = ? ORDER BY ts, id LIMIT ?',
+      )
+      .all(terminalId, limite) as unknown as { ts: number; terminalId: string; tipo: string; payload: string }[];
+    const saida: Evento[] = [];
+    for (const r of rows) {
+      try {
+        const e: unknown = { ...JSON.parse(r.payload), tipo: r.tipo, terminalId: r.terminalId, ts: Number(r.ts) };
+        if (eventoValido(e)) saida.push(e);
+      } catch {
+        // linha corrompida: descarta
+      }
+    }
+    return saida;
+  }
+
+  fechar(): void {
+    this.db.close();
+  }
+}
