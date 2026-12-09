@@ -7,8 +7,12 @@ const TOKENS: [keyof Tema, string][] = [
   ['amarelo', '--amarelo'], ['vermelho', '--vermelho'],
 ];
 
+/** Disparado em `document` depois de aplicar um tema (o xterm relê as cores dos tokens). */
+export const EVENTO_TEMA = 'tema-aplicado';
+
 export function aplicarTema(t: Tema): void {
   const estilo = document.documentElement.style;
   for (const [chave, token] of TOKENS) estilo.setProperty(token, t[chave] as string);
   document.documentElement.style.colorScheme = t.escuro ? 'dark' : 'light';
+  document.dispatchEvent(new CustomEvent(EVENTO_TEMA, { detail: t.id }));
 }

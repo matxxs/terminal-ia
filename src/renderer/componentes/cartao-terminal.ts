@@ -1,0 +1,335 @@
+// Cartão de um terminal: cabeçalho (logo, título, status em texto, botões), xterm e caixa de mensagem.
+// O xterm é carregado com import() dentro de montarCartao: este módulo continua carregável em Node.
+import type { Terminal } from '@xterm/xterm';
+import type { FitAddon } from '@xterm/addon-fit';
+import type { Api } from '../../shared/api.ts';
+import type { EstadoTerminal } from '../../shared/eventos.ts';
+import type { TerminalReg } from '../../main/db.ts';
+import { TEXTO_SEM_ESTADO, textoDoEstado } from './estado-texto.ts';
+import { temaXterm } from './xterm-tema.ts';
+import { logoCli } from './logo-cli.ts';
+import { abrirModal } from './modal.ts';
+import { avisar } from './avisos.ts';
+import { EVENTO_TEMA } from '../tema.ts';
+import {
+  aposReproducao, deveRedimensionar, notaDoEstado, precisaConfirmarFechar, rotuloMensagem, type Tamanho,
+} from '../telas/terminais-logica.ts';
+
+export { textoDoEstado } from './estado-texto.ts';
+
+export interface GanchosCartao {
+  estadoInicial?: EstadoTerminal | null;
+  /** Criado agora: a reprodução é recente e as respostas automáticas do xterm seguem para o PTY. */
+  novo?: boolean;
+  aoPedirRecolher?: (recolher: boolean) => void;
+  aoPedirMaximizar?: (maximizar: boolean) => void;
+}
+
+export interface Cartao {
+  el: HTMLElement;
+  atualizarEstado(e: EstadoTerminal): void;
+  ajustar(): void;
+  receberDados(dados: string): void;
+  estado(): EstadoTerminal | null;
+  recolhido(): boolean;
+  definirRecolhido(v: boolean): void;
+  maximizado(): boolean;
+  definirMaximizado(v: boolean): void;
+  focarRecolher(): void;
+  focarMensagem(): void;
+  destruir(): void;
+}
+
+const NS = 'http://www.w3.org/2000/svg';
+const ICONES = {
+  recolher: 'M5 12h14',
+  expandir: 'M12 5v14M5 12h14',
+  maximizar: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  restaurar: 'M9 4v5H4M15 4v5h5M15 20v-5h5M9 20v-5H4',
+  fechar: 'M6 6l12 12M18 6L6 18',
+};
+const ATRASO_AJUSTE_MS = 100;
+const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
+
+function trocarIcone(b: HTMLButtonElement, d: string): void {
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('aria-hidden', 'true');
+  s.setAttribute('class', 'icone');
+  const p = document.createElementNS(NS, 'path');
+  p.setAttribute('d', d);
+  s.append(p);
+  b.replaceChildren(s);
+}
+
+function botaoIcone(rotulo: string, d: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'ct-btn';
+  b.setAttribute('aria-label', rotulo);
+  trocarIcone(b, d);
+  return b;
+}
+
+function temaAtual() {
+  const css = getComputedStyle(document.documentElement);
+  return temaXterm((token) => css.getPropertyValue(token), document.documentElement.style.colorScheme === 'light');
+}
+
+export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, ganchos: GanchosCartao = {}): Cartao {
+  let estadoAtual: EstadoTerminal | null = ganchos.estadoInicial ?? null;
+  let recolhido = false;
+  let maximizado = false;
+  let destruido = false;
+  let fechando = false;
+  let term: Terminal | null = null;
+  let fit: FitAddon | null = null;
+  let vivo = false; // reprodução já escrita: dados novos vão direto ao xterm
+  let falhou = false;
+  let pendentes: string[] = [];
+  let ultimoTamanho: Tamanho | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let ignorarRespostas = false;
+  const base = `ct-${t.id}`;
+  const rotulo = rotuloMensagem(t.tipo);
+
+  const el = document.createElement('div');
+  el.className = 'ct';
+  el.setAttribute('role', 'listitem');
+  el.dataset.terminal = t.id;
+
+  const cab = document.createElement('div');
+  cab.className = 'ct-cab';
+  const caixaLogo = document.createElement('span');
+  caixaLogo.className = 'ct-logo';
+  caixaLogo.append(logoCli(t.tipo, 'ct-logo-img'));
+  const info = document.createElement('div');
+  info.className = 'ct-info';
+  const titulo = document.createElement('h2');
+  titulo.className = 'ct-titulo';
+  titulo.id = `${base}-titulo`;
+  titulo.textContent = t.titulo;
+  const estadoEl = document.createElement('p');
+  const ponto = document.createElement('span');
+  ponto.className = 'ct-ponto';
+  ponto.setAttribute('aria-hidden', 'true');
+  const estadoTexto = document.createElement('span');
+  estadoEl.append(ponto, estadoTexto);
+  info.append(titulo, estadoEl);
+
+  const botoes = document.createElement('div');
+  botoes.className = 'ct-botoes';
+  const btnRecolher = botaoIcone(`Recolher ${t.titulo}`, ICONES.recolher);
+  btnRecolher.setAttribute('aria-expanded', 'true');
+  btnRecolher.setAttribute('aria-controls', `${base}-corpo`);
+  const btnMax = botaoIcone(`Maximizar ${t.titulo}`, ICONES.maximizar);
+  btnMax.setAttribute('aria-pressed', 'false');
+  const btnFechar = botaoIcone(`Fechar ${t.titulo}`, ICONES.fechar);
+  botoes.append(btnRecolher, btnMax, btnFechar);
+  cab.append(caixaLogo, info, botoes);
+
+  // Os botões do cabeçalho vêm antes do xterm na ordem do DOM: o xterm captura Tab.
+  const corpo = document.createElement('div');
+  corpo.className = 'ct-corpo';
+  corpo.id = `${base}-corpo`;
+  const caixaXterm = document.createElement('div');
+  caixaXterm.className = 'ct-xterm-caixa';
+  const area = document.createElement('div');
+  area.className = 'ct-xterm';
+  area.setAttribute('role', 'group');
+  area.setAttribute('aria-label', `Terminal ${t.titulo}`);
+  caixaXterm.append(area);
+  const msg = document.createElement('div');
+  msg.className = 'ct-msg';
+  const label = document.createElement('label');
+  label.className = 'so-leitor';
+  label.htmlFor = `${base}-msg`;
+  label.textContent = rotulo;
+  const seta = document.createElement('span');
+  seta.className = 'ct-msg-seta';
+  seta.setAttribute('aria-hidden', 'true');
+  seta.textContent = '›';
+  const entrada = document.createElement('input');
+  entrada.id = `${base}-msg`;
+  entrada.type = 'text';
+  entrada.autocomplete = 'off';
+  entrada.spellcheck = false;
+  msg.append(label, seta, entrada);
+  const nota = document.createElement('p');
+  nota.className = 'ct-nota';
+  nota.hidden = true;
+  corpo.append(caixaXterm, nota, msg);
+  el.append(cab, corpo);
+
+  const morto = (): boolean => estadoAtual === 'encerrado' || estadoAtual === 'indisponivel';
+  const pintarEstado = (): void => {
+    estadoTexto.textContent = estadoAtual ? textoDoEstado(estadoAtual) : TEXTO_SEM_ESTADO;
+    estadoEl.className = `ct-estado ct-estado-${estadoAtual ?? 'nenhum'}`;
+    // readOnly (e não disabled): o campo continua focável e o foco não some quando o terminal morre.
+    entrada.readOnly = morto();
+    entrada.placeholder = morto() ? `${textoDoEstado(estadoAtual!)}: não recebe mensagens` : `${rotulo}…`;
+    const explicacao = notaDoEstado(estadoAtual);
+    nota.textContent = explicacao ?? '';
+    nota.hidden = explicacao === null;
+  };
+  pintarEstado();
+
+  const ajustar = (): void => {
+    if (!term || !fit || destruido || recolhido) return;
+    if (area.clientWidth === 0 || area.clientHeight === 0) return; // escondido: nunca manda tamanho 0
+    try { fit.fit(); } catch { return; }
+    const novo = { cols: term.cols, rows: term.rows };
+    if (!deveRedimensionar(ultimoTamanho, novo)) return;
+    ultimoTamanho = novo;
+    api.terminais.redimensionar(t.id, novo.cols, novo.rows);
+  };
+  const agendarAjuste = (): void => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; ajustar(); }, ATRASO_AJUSTE_MS);
+  };
+  const observador = new ResizeObserver(() => agendarAjuste());
+  observador.observe(area);
+  const aoTema = (): void => { if (term) term.options.theme = temaAtual(); };
+  document.addEventListener(EVENTO_TEMA, aoTema);
+
+  const definirRecolhido = (v: boolean): void => {
+    recolhido = v;
+    corpo.hidden = v;
+    el.classList.toggle('ct-recolhido', v);
+    btnRecolher.setAttribute('aria-expanded', String(!v));
+    trocarIcone(btnRecolher, v ? ICONES.expandir : ICONES.recolher);
+    if (!v) agendarAjuste();
+  };
+  const definirMaximizado = (v: boolean): void => {
+    maximizado = v;
+    el.classList.toggle('ct-max', v);
+    btnMax.setAttribute('aria-pressed', String(v));
+    trocarIcone(btnMax, v ? ICONES.restaurar : ICONES.maximizar);
+    agendarAjuste();
+  };
+
+  btnRecolher.addEventListener('click', () => {
+    if (ganchos.aoPedirRecolher) ganchos.aoPedirRecolher(!recolhido); else definirRecolhido(!recolhido);
+  });
+  btnMax.addEventListener('click', () => {
+    if (ganchos.aoPedirMaximizar) ganchos.aoPedirMaximizar(!maximizado); else definirMaximizado(!maximizado);
+  });
+  btnFechar.addEventListener('click', () => { void pedirFechar(); });
+  entrada.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    if (morto() || entrada.value.trim() === '') return;
+    api.terminais.escrever(t.id, entrada.value + '\r');
+    entrada.value = '';
+  });
+
+  async function pedirFechar(): Promise<void> {
+    if (fechando || destruido) return;
+    if (precisaConfirmarFechar(estadoAtual)) {
+      let confirmou = false;
+      const corpoModal = document.createElement('p');
+      corpoModal.className = 'ct-confirmar';
+      corpoModal.textContent = 'O processo deste terminal será encerrado e o que estiver rodando nele para. Para só tirar da frente, use Recolher.';
+      await abrirModal({
+        titulo: `Fechar ${t.titulo}?`, corpo: corpoModal,
+        acoes: [
+          { rotulo: 'Cancelar', aoClicar: () => {} },
+          { rotulo: 'Fechar terminal', primaria: true, aoClicar: () => { confirmou = true; } },
+        ],
+      });
+      if (!confirmou || destruido) return;
+    }
+    fechando = true;
+    let r: Awaited<ReturnType<Api['terminais']['fechar']>>;
+    try { r = await api.terminais.fechar(t.id); } catch { r = { ok: false, erro: 'Não foi possível fechar o terminal.' }; }
+    fechando = false;
+    if (!r.ok) { avisar(r.erro, 'erro'); return; }
+    aoFechar();
+  }
+
+  const falhar = (): void => {
+    falhou = true;
+    pendentes = [];
+    const p = document.createElement('p');
+    p.className = 'ct-falha';
+    p.textContent = 'Não foi possível carregar o terminal. Feche esta tela e abra de novo.';
+    area.replaceChildren(p);
+  };
+
+  void (async () => {
+    let xterm: typeof import('@xterm/xterm');
+    let addonFit: typeof import('@xterm/addon-fit');
+    try {
+      [xterm, addonFit] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]);
+    } catch {
+      if (!destruido) falhar();
+      return;
+    }
+    if (destruido) return;
+    let novoTerm: Terminal;
+    try {
+      const css = getComputedStyle(document.documentElement);
+      novoTerm = new xterm.Terminal({
+        fontFamily: css.getPropertyValue('--fonte-mono').trim() || 'monospace',
+        fontSize: 13,
+        scrollback: 5000,
+        cursorBlink: false,
+        theme: temaAtual(),
+        ...(EH_WINDOWS ? { windowsPty: { backend: 'conpty' as const } } : {}),
+      });
+      const f = new addonFit.FitAddon();
+      novoTerm.loadAddon(f);
+      novoTerm.open(area);
+      novoTerm.textarea?.setAttribute('aria-label', `Entrada do terminal ${t.titulo}`);
+      novoTerm.onData((d) => { if (!ignorarRespostas) api.terminais.escrever(t.id, d); });
+      term = novoTerm;
+      fit = f;
+    } catch {
+      falhar();
+      return;
+    }
+    ajustar();
+    let reproducao = '';
+    try { reproducao = await api.terminais.reproduzir(t.id); } catch { reproducao = ''; }
+    if (destruido) return; // destruir() já descartou o xterm
+    if (reproducao) {
+      // Reprodução de um terminal antigo pode conter perguntas ao terminal (ex.: posição do cursor) já
+      // respondidas: o xterm responderia de novo e o texto apareceria como digitado na CLI.
+      if (ganchos.novo) novoTerm.write(reproducao);
+      else { ignorarRespostas = true; novoTerm.write(reproducao, () => { ignorarRespostas = false; }); }
+    }
+    for (const p of aposReproducao(reproducao, pendentes)) novoTerm.write(p);
+    pendentes = [];
+    vivo = true;
+  })();
+
+  return {
+    el,
+    atualizarEstado(e) { estadoAtual = e; pintarEstado(); },
+    ajustar,
+    receberDados(dados) {
+      if (destruido || falhou) return;
+      if (vivo && term) term.write(dados); else pendentes.push(dados);
+    },
+    estado: () => estadoAtual,
+    recolhido: () => recolhido,
+    definirRecolhido,
+    maximizado: () => maximizado,
+    definirMaximizado,
+    focarRecolher: () => btnRecolher.focus(),
+    focarMensagem: () => { if (recolhido) btnRecolher.focus(); else entrada.focus(); },
+    destruir() {
+      if (destruido) return;
+      destruido = true;
+      vivo = false;
+      pendentes = [];
+      if (timer) clearTimeout(timer);
+      timer = null;
+      observador.disconnect();
+      document.removeEventListener(EVENTO_TEMA, aoTema);
+      try { term?.dispose(); } catch { /* ignora */ }
+      term = null;
+      fit = null;
+    },
+  };
+}

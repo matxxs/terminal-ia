@@ -5,6 +5,7 @@ import { montarLateral } from './componentes/lateral.ts';
 import { avisar } from './componentes/avisos.ts';
 import { mesclarProjeto } from './projetos-lista.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
+import { montarSemProjeto, montarTerminais } from './telas/terminais.ts';
 import type { Projeto } from '../main/db.ts';
 
 const TITULOS: Record<Tela, string> = {
@@ -13,10 +14,17 @@ const TITULOS: Record<Tela, string> = {
 };
 
 type Boas = Parameters<typeof montarBoasVindas>[2];
+interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void }
 
-function desenharTela(tela: Tela, boasVindas: () => Boas, aoConcluir: () => void): void {
+// Limpeza da tela atual (a de terminais solta xterm e assinaturas; os PTYs seguem vivos no main).
+let limparTela: (() => void) | null = null;
+
+function desenharTela(tela: Tela, m: Montadores): void {
   const principal = document.getElementById('principal')!;
-  if (tela === 'inicio') { montarBoasVindas(principal, aoConcluir, boasVindas()); return; }
+  limparTela?.();
+  limparTela = null;
+  if (tela === 'inicio') { montarBoasVindas(principal, m.aoConcluir, m.boasVindas()); return; }
+  if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
   principal.replaceChildren(h);
@@ -71,7 +79,19 @@ async function iniciar(): Promise<void> {
       redesenhar();
     },
   });
-  aoMudarTela((t) => desenharTela(t, contexto, () => irPara('terminais')));
+  const terminais = (raiz: HTMLElement): (() => void) => {
+    const projeto = projetos.find((p) => p.id === ativo);
+    if (!projeto) return montarSemProjeto(raiz, () => { void adicionar(); });
+    return montarTerminais(raiz, projeto, {
+      aoMudarQuantidade: (n) => {
+        if (contagem[projeto.id] === n) return;
+        contagem[projeto.id] = n;
+        redesenhar();
+      },
+      aoFecharProjeto: () => { ativo = null; irPara('inicio'); },
+    });
+  };
+  aoMudarTela((t) => desenharTela(t, { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais }));
   irPara(nome === '' ? 'inicio' : 'terminais');
   // irPara move o foco para #principal; no primeiro uso, o campo de nome é o destino seguinte.
   if (nome === '') document.getElementById('bv-nome')?.focus();
