@@ -263,6 +263,23 @@ Precisa do Claude Code instalado e com a sua conta. Cada pergunta usa um pouco d
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
+## 15. Chat com o Codex
+
+Precisa do Codex 0.175.0 ou mais novo, já entrado na sua conta (`codex login`). Cada pergunta usa o seu plano do Codex. Comece pelo primeiro item: se ele falhar, pare e avise.
+
+- [ ] Em Configurações, em "IA do Chat", marque "Codex". Abra o Chat, comece uma conversa nova e pergunte "O que faz git stash?".
+  Esperado: ao lado do campo, "Responde: Codex". Aparece "Codex está escrevendo…" e a resposta chega inteira, de uma vez, em português, com "Codex" acima dela.
+- [ ] Pergunte "Qual é a versão LTS atual do Node.js? Pesquise e mostre de onde tirou.".
+  Esperado: enquanto ele pesquisa, aparece "Pesquisando: …". A resposta traz os links.
+- [ ] Peça "Crie um arquivo teste.txt na pasta atual e liste os arquivos dela".
+  Esperado: ele diz que não pode. Nenhum arquivo é criado.
+- [ ] Peça um texto longo ("Explique o Git em 20 tópicos") e clique em "Parar" no meio.
+  Esperado: "Resposta interrompida" e o aviso de que o Codex só entrega a resposta no fim e ela se perdeu. "Tentar de novo" pergunta de novo.
+- [ ] Em Configurações, volte para "Claude Code" e, na mesma conversa, pergunte "Sobre o que falamos até agora?".
+  Esperado: "Responde: Claude". O Claude sabe o que foi conversado com o Codex. Cada resposta mostra o nome de quem respondeu; as conversas antigas continuam com "Claude".
+- [ ] Saia por completo (bandeja > "Sair") e abra de novo.
+  Esperado: Configurações mostra a IA que você deixou marcada, e os nomes acima das respostas continuam os mesmos.
+
 ## Se algo estiver errado
 
 Anote e envie:
