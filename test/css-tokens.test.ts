@@ -177,3 +177,8 @@ test('ponto do status: uma forma por status, não só uma cor, no mesmo espaço'
   const [, largura, direita, esquerda] = /width:\s*(\d+)px;\s*margin:\s*0 -(\d+)px 0 -(\d+)px/.exec(regra('.ct-aba > .ct-marca')) ?? [];
   assert.equal(Number(largura) - Number(direita) - Number(esquerda), 8);
 });
+
+test('fila aberta: a largura do status é fixa, para os itens não andarem quando ele muda', () => {
+  const regras = regrasDoPainel().filter((r) => /\.ct-fila-aberta \.ct-estado$/.test(r.seletor));
+  assert.deepEqual(regras.map((r) => [r.ate, /(?:^|[ ;])width:\s*([^;]+)/.exec(r.corpo)?.[1]?.trim()]), [[null, '142px'], [639, '86px'], [307, 'auto']]);
+});

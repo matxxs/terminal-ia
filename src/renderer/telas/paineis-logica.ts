@@ -1,10 +1,10 @@
 // Lógica pura (sem DOM) dos painéis por CLI da tela de terminais: testada em test/paineis-logica.test.ts.
 import type { TerminalReg } from '../../main/db.ts';
 import { TIPOS_CLI, type EstadoTerminal, type TipoCli } from '../../shared/eventos.ts';
-import { ROTULO_CLI, nomeProprio, partesTitulo, tituloExibicao } from '../../shared/nome-terminal.ts';
+import { nomeProprio, partesTitulo, tituloExibicao } from '../../shared/nome-terminal.ts';
 import { TEXTO_SEM_ESTADO, textoDoEstado } from '../componentes/estado-texto.ts';
 import { textoTerminais } from '../componentes/lateral-estado.ts';
-import { proximoFoco } from './terminais-logica.ts';
+import { proximoFoco, textoPedindo } from './terminais-logica.ts';
 
 export interface TerminalNoPainel {
   id: string;
@@ -19,7 +19,6 @@ export interface TerminalNoPainel {
 
 export interface ModeloPainel {
   tipo: TipoCli;
-  rotulo: string;
   /** Na ordem de criação. */
   itens: TerminalNoPainel[];
   vista: TerminalNoPainel;
@@ -46,7 +45,7 @@ export function modeloPaineis(
     const vista = itens.find((i) => i.id === id) ?? itens.at(-1);
     if (!vista) return [];
     const pedindo = itens.filter((i) => i !== vista && i.estado === 'pergunta').length;
-    return [{ tipo, rotulo: ROTULO_CLI[tipo], itens, vista, pedindo }];
+    return [{ tipo, itens, vista, pedindo }];
   });
 }
 
@@ -58,7 +57,7 @@ export function chavePainel(projetoId: number, tipo: TipoCli): string {
 /** Nome acessível do título com 2 ou mais terminais: "Claude Code, 2 terminais, 1 precisa da sua resposta". */
 export function rotuloDoTitulo(rotulo: string, total: number, pedindo: number): string {
   const base = `${rotulo}, ${textoTerminais(total)}`;
-  return pedindo === 0 ? base : `${base}, ${pedindo} ${pedindo === 1 ? 'precisa' : 'precisam'} da sua resposta`;
+  return pedindo === 0 ? base : `${base}, ${textoPedindo(pedindo)}`;
 }
 
 /** "2 · revisor, Aguardando": nome acessível e dica do terminal na fila, onde o status é só um ponto. */

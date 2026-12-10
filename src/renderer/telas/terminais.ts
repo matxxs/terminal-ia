@@ -183,9 +183,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const atualizar = (): void => {
     const todos = [...terminais.values()];
     const total = todos.length;
+    const pedindo = todos.filter((t) => t.estado() === 'pergunta').length;
     const recolhidos = [...paineis.values()].filter((p) => p.recolhido()).length;
     contagem.textContent = carregado || total > 0
-      ? textoRodape({ total, emExecucao: contarEmExecucao(todos.map((t) => t.estado())), recolhidos })
+      ? textoRodape({ total, emExecucao: contarEmExecucao(todos.map((t) => t.estado())), pedindo, recolhidos })
       : 'Carregando terminais…';
     const semTerminais = carregado && total === 0;
     vazio.hidden = !semTerminais;

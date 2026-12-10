@@ -45,14 +45,21 @@ export function contarEmExecucao(estados: (EstadoTerminal | null)[]): number {
 }
 
 /**
- * Contagens da barra de status: terminais, quantos deles em execução e painéis recolhidos. O nome do projeto já
- * está no h1: aqui ocuparia o espaço da dica do F6.
+ * Contagens da barra de status: terminais, quantos deles precisam de resposta (se houver) e estão em execução, e
+ * painéis recolhidos. Quando falta espaço é o fim que ganha reticências. O nome do projeto já está no h1: aqui
+ * ocuparia o espaço da dica do F6.
  */
-export function textoRodape(c: { total: number; emExecucao: number; recolhidos: number }): string {
+export function textoRodape(c: { total: number; emExecucao: number; pedindo: number; recolhidos: number }): string {
   if (c.total === 0) return 'Nenhum terminal';
   const terminais = `${c.total} ${c.total === 1 ? 'terminal' : 'terminais'}`;
   const recolhidos = `${c.recolhidos} ${c.recolhidos === 1 ? 'painel recolhido' : 'painéis recolhidos'}`;
-  return `${terminais} · ${c.emExecucao} em execução · ${recolhidos}`;
+  const pedindo = c.pedindo > 0 ? ` · ${textoPedindo(c.pedindo)}` : '';
+  return `${terminais}${pedindo} · ${c.emExecucao} em execução · ${recolhidos}`;
+}
+
+/** "1 precisa da sua resposta", "2 precisam da sua resposta". */
+export function textoPedindo(n: number): string {
+  return `${n} ${n === 1 ? 'precisa' : 'precisam'} da sua resposta`;
 }
 
 /** Aviso falado (região polite) quando um terminal passa a pedir resposta ou não consegue iniciar. */
@@ -83,11 +90,11 @@ export function notaDoEstado(e: EstadoTerminal | null): string | null {
 }
 
 /** Dica do F6 na barra de status: o F6 é a única saída do xterm pelo teclado, nunca some. */
-export const DICA_F6_RODAPE = 'F6 sai do terminal para o próximo cartão ou Novo terminal';
+export const DICA_F6_RODAPE = 'F6 sai do terminal para o próximo painel ou Novo terminal';
 
 /** Frase oculta (aria-describedby) do xterm: como digitar e como sair; só leitura se o terminal não roda. */
 export function dicaDoTerminal(aceitaDigitacao: boolean): string {
-  const f6 = 'F6 sai do terminal para o cabeçalho do próximo cartão ou para Novo terminal, e Shift+F6 para o cabeçalho deste.';
+  const f6 = 'F6 sai do terminal para o cabeçalho do próximo painel ou para Novo terminal, e Shift+F6 para o cabeçalho deste.';
   return aceitaDigitacao
     ? `Digite direto no terminal. ${f6} Ctrl+Shift+C copia a seleção e Ctrl+Shift+V cola.`
     : `Terminal somente leitura: a digitação é ignorada. ${f6} Ctrl+Shift+C copia a seleção.`;

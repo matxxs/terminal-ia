@@ -243,12 +243,14 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ct-fila-antes::before { content: "‹" / ""; left: 0; background: linear-gradient(to right, var(--painel) 50%, transparent); }
 .ct-fila-depois::after { content: "›" / ""; right: 0; background: linear-gradient(to left, var(--painel) 50%, transparent); text-align: right; }
 .ct-aba > .ct-marca { width: 14px; margin: 0 -2px 0 -4px; line-height: 14px; } /* ocupa os mesmos 8px do ponto */
-/* O ponto do status à vista está no item dele. */
+/* O ponto do status à vista está no item dele. A largura é fixa, a do texto mais longo: se mudasse com o status,
+   os itens andariam debaixo do mouse. */
 .ct-fila-aberta .ct-estado > .ct-ponto { display: none; }
+.ct-fila-aberta .ct-estado { width: 142px; }
 /* Com a fila aberta em painel apertado, sobra mais espaço para os terminais: o status quebra em até duas linhas
    (31,2px) e os itens ficam mais juntos. */
 @container ct (max-width: 639px) {
-  .ct-fila-aberta .ct-estado { max-width: 86px; }
+  .ct-fila-aberta .ct-estado { width: 86px; }
   .ct-trilho { --aba-min: 60px; }
   .ct-aba { gap: 3px; padding-inline: 4px; }
 }
@@ -270,7 +272,8 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
   .ct-titulo { grid-area: 1 / 3; }
   .ct-fila { grid-area: 1 / 3; justify-self: start; max-width: 100%; }
   .ct-trilho { --aba-min: 60px; }
-  .ct-estado, .ct-fila-aberta .ct-estado { grid-area: 2 / 1 / auto / -1; justify-self: start; max-width: calc(100% - 4 * var(--alvo-min)); }
+  .ct-estado { grid-area: 2 / 1 / auto / -1; justify-self: start; max-width: calc(100% - 4 * var(--alvo-min)); }
+  .ct-fila-aberta .ct-estado { width: auto; }
   .ct-botoes { grid-area: 2 / 1 / auto / -1; justify-self: end; }
 }
 /* Na fila o ponto é o único sinal do status à vista: cada status tem uma forma, para não depender da cor. */

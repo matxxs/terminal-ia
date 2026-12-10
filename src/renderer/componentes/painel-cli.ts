@@ -92,6 +92,13 @@ export function montarPainel(tipo: TipoCli, ganchos: GanchosPainel): PainelCli {
   const marca = span('ct-marca', '!');
   btnTitulo.append(span('ct-cli-nome', rotulo), quantidade, marca, icone(ICONES.seta));
   btnTitulo.addEventListener('click', () => ganchos.aoPedirFila(!filaAberta));
+  // Esc fecha primeiro a fila, como dentro dela; com a fila fechada, segue para a tela (restaurar o maximizado).
+  btnTitulo.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !filaAberta) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ganchos.aoPedirFila(false);
+  });
   cli.append(cliTexto, btnTitulo);
 
   const info = document.createElement('div');
