@@ -8,31 +8,30 @@ identificação".
 
 ## O que o usuário vê
 
+Revisto em 2026-12-10, depois da primeira versão: o usuário achou "muito poluído" (caixinha com moldura, segunda linha com a
+RAM, ícone de alerta e linha "Computador" no menu) e escolheu a "opção 1": faixa com o número dentro, uma linha por pasta.
+
 ```
 PROJETOS (PASTAS)
-|▓▓▓▓▓▓|
-|▓ 62% | aurora-studio          4     cheia e vermelha: pesado
-|▓▓▓▓▓▓| RAM 3,4 GB
-
-|      |
-|  8%  | api-pedidos            1     quase vazia: leve
-|▁▁▁▁▁▁| RAM 620 MB
-
-|        site-novo              0     nada aberto: fica como hoje
------------------------------------
-Computador: CPU 71% · RAM 84%
+ ▐62%▌ aurora-studio        4     faixa cheia até 62%, vermelha
+ ▐ 8%▌ api-pedidos          1     quase vazia, cinza
+  🗀   site-novo            0     sem terminal vivo: ícone de pasta, como hoje
+ ▐37%▌ relatorios           2     amarela
 ```
 
-1. **Borda-medidor:** na linha de cada pasta com terminal vivo, a borda da esquerda vira um bloco estreito que enche de baixo
-   para cima conforme a CPU que os terminais dela usam, com o percentual no meio. Normal abaixo de 30%, atenção de 30% a 59%,
-   alto a partir de 60%. A altura e o número dizem o nível também sem a cor.
-2. **RAM embaixo do nome**, em MB ou GB, no formato do Brasil ("620 MB", "3,4 GB"). Atenção a partir de 25% da memória do
-   computador, alto a partir de 50%.
+1. **Faixa-medidor:** na linha de cada pasta com terminal vivo, uma faixa vertical fica no lugar do ícone da pasta, sem
+   moldura, com a altura da linha. A parte cheia sobe de baixo para cima conforme a CPU que os terminais da pasta usam, e o
+   percentual fica no meio da faixa. Cinza discreto abaixo de 30%, amarelo de 30% a 59%, vermelho a partir de 60%, em tons
+   suaves. A altura da parte cheia e o número dizem o nível também sem a cor.
+2. **Uma linha por pasta**, com a mesma altura de hoje: nada embaixo do nome, nenhum ícone de alerta.
 3. **Pasta sem terminal vivo:** a linha fica como hoje.
-4. **Linha "Computador"** no fim da lista de pastas: CPU e RAM do computador inteiro, para saber se o peso vem de outro programa.
-5. **Detalhe por terminal:** passar o mouse ou pôr o foco no medidor mostra cada terminal da pasta, por exemplo "Claude - Login:
-   48% · 2,1 GB". Leitor de tela ouve a pasta, a CPU com o nível e a RAM.
-6. **Menu recolhido:** o medidor com o percentual fica no lugar do ícone; a RAM aparece só no detalhe.
+4. **"Computador" na barra de baixo**, à direita: "Computador: CPU 71% · RAM 84%" (em janela estreita, "CPU 71% · RAM 84%"),
+   para saber se o peso vem de outro programa. A lista de CPU por IA do projeto aberto, que a barra mostra hoje, vira a dica
+   desse texto.
+5. **Detalhe por terminal:** passar o mouse ou pôr o foco na faixa mostra a RAM da pasta e cada terminal dela, por exemplo
+   "Claude - Login: 48% · 2,1 GB". RAM em MB ou GB no formato do Brasil ("620 MB", "3,4 GB"), com "alto" a partir de 50% da
+   memória do computador e "atenção" a partir de 25%, só no texto. Leitor de tela ouve a pasta, a CPU com o nível e a RAM.
+6. **Menu recolhido:** a faixa fica no lugar do ícone; se "100%" não couber, o "%" sai e o detalhe continua dizendo tudo.
 7. **Caixinha:** a de hoje, em Configurações, passa a se chamar "Mostrar consumo de CPU e RAM", com a descrição "Aparece na
    barra de baixo e em cada pasta do menu." Desligada, nada disso aparece e nada é medido.
 
@@ -45,17 +44,17 @@ Computador: CPU 71% · RAM 84%
   computador também sai dela ou de uma chamada barata do Windows.
 - **Números que não pulam:** o que aparece acompanha a média das últimas leituras, para dar para ler. O medidor anda suave e
   sem animação quando o Windows pede menos movimento.
-- **Coerência:** a soma das pastas bate com o que a barra de baixo mostra para a pasta aberta.
-- **Medição:** liga e desliga pelas regras de hoje (caixinha, janela visível, algum terminal vivo). Sem terminal vivo, a linha
-  "Computador" fica parada no último valor ou some; nunca mostra um número velho como se fosse novo.
-- **Lado a lado:** com dois projetos à vista, o menu mostra todos, e a barra de baixo segue a regra do lado em uso.
-- A linha do menu não muda de altura enquanto mede, só quando a pasta ganha ou perde terminal vivo. Nada redimensiona os
-  terminais.
+- **Coerência:** a faixa da pasta aberta bate com a soma da dica de CPU por IA da barra de baixo.
+- **Medição:** liga e desliga pelas regras de hoje (caixinha, janela visível, algum terminal vivo). Sem terminal vivo, o
+  "Computador" da barra de baixo fica parado no último valor ou some; nunca mostra um número velho como se fosse novo.
+- **Lado a lado:** com dois projetos à vista, o menu mostra todos, e a dica da barra de baixo segue a regra do lado em uso.
+- A linha do menu nunca muda de altura por causa do medidor. Nada redimensiona os terminais.
 
 ## Pronto quando
 
-1. Com terminais em duas pastas, uma ocupada e outra parada, dá para ver de relance qual pesa mais, em CPU e em RAM.
-2. Com a caixinha desligada, o menu é o de hoje.
+1. Com terminais em duas pastas, uma ocupada e outra parada, dá para ver de relance qual pesa mais em CPU, e a RAM de cada
+   uma aparece passando o mouse ou com o foco.
+2. Com a caixinha desligada, o menu e a barra de baixo são os de hoje.
 3. Valem as regras do app: cor por `var(--…)`, texto de 12px ou mais, alvos de 32px ou mais, foco visível, AA nos 12 temas
    (inclusive o número sobre a parte cheia e sobre a vazia), estado nunca só pela cor, `prefers-reduced-motion`, sem
    dependência nova.
