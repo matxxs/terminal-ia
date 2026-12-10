@@ -234,11 +234,20 @@ module.exports = {
       projetoPorTerminal: { t1: 1, t2: 1, t3: 2, t4: 3, t5: 4 }, computador: MEDIDA.computador };
     const conferir = async (j, quando) => {
       assert.deepEqual(await sobrepostos(j), [], quando);
+      // A dica do mouse: o nome inteiro só quando ele está cortado; com a faixa, o detalhe, que começa pelo nome.
+      const dicas = [];
+      for (let i = 1; i <= nomes.length; i++) {
+        await j.js(`document.querySelector('${LINHA(i)}').scrollIntoView({ block: 'nearest' })`);
+        await j.mouse(LINHA(i));
+        dicas.push(await j.js(`document.querySelector('${LINHA(i)}').title.split('\\n')[0]`));
+      }
+      await j.mouse('#principal');
       const l = await j.js(`[...document.querySelectorAll('.nav-projeto')].map((b) => { const n = b.querySelector('.nav-rotulo');
-        return [Math.round(b.getBoundingClientRect().height), n.scrollWidth > n.clientWidth + 0.5, getComputedStyle(n).textOverflow, b.title.split('\\n')[0]]; })`);
+        return [Math.round(b.getBoundingClientRect().height), n.scrollWidth > n.clientWidth, getComputedStyle(n).textOverflow, b.hasAttribute('data-consumo')]; })`);
       assert.deepEqual(l.map(([altura]) => altura), [40, 40, 40, 40, 40], `${quando}: uma linha, da altura de hoje`);
-      assert.deepEqual(l.map(([, , fim, dica]) => [fim, dica]), nomes.map((n) => ['ellipsis', n]), `${quando}: nome inteiro na dica`);
-      assert.ok(l[2][1], `${quando}: o nome de 44 letras não cabe e termina em "…"`);
+      assert.deepEqual(l.map(([, , fim]) => fim), nomes.map(() => 'ellipsis'), `${quando}: termina em "…"`);
+      assert.deepEqual(dicas, l.map(([, cortado, , faixa], i) => (cortado || faixa ? nomes[i] : '')), `${quando}: nome inteiro na dica só se cortado (ou no detalhe da faixa)`);
+      assert.deepEqual(l.map(([, cortado]) => cortado), [true, true, true, false, false], `${quando}: os nomes de 18 e de 44 letras não cabem`);
       const acessiveis = (await nomesAcessiveis(j)).map(([, n]) => n);
       for (const n of nomes) assert.ok(acessiveis.some((a) => a.startsWith(n)), `${quando}: ${n} no nome acessível`);
       return l;
@@ -247,6 +256,12 @@ module.exports = {
     let j = await abre(terminais, { projetos });
     await j.consumo(medida); await j.assentar();
     await conferir(j, 'desmarcada');
+    // Pelo teclado, a dica ao lado do menu também só aparece com o nome cortado.
+    await j.tecla('Shift');
+    await j.focar(LINHA(3));
+    assert.equal(await dicaDoMenu(j), nomes[2]);
+    await j.focar(LINHA(4));
+    assert.equal(await dicaDoMenu(j), null, 'o nome cabe: sem dica');
     j.fechar();
     j = await abre(terminais, { projetos, config: LIGADA });
     await j.consumo(medida); await j.assentar();
@@ -388,7 +403,8 @@ module.exports = {
     const detalhe = ['aurora-studio', 'CPU 62% (alto) · RAM 3,4 GB', 'Claude Code - Login: 48% · 2,1 GB', 'Codex: 10% · 922 MB', 'Terminal: 1% · 40 MB', 'Claude Code: 3% · 369 MB'].join('\n');
     await j.ate(`document.querySelector('${LINHA(1)}').title === ${JSON.stringify(detalhe)}`, 'detalhe com os nomes dos terminais');
     assert.equal(await j.dica(LINHA(4)), ['relatorios', 'CPU 37% (atenção) · RAM 8,3 GB (alto)', 'Codex: 31% · 6,2 GB', 'Terminal: 6% · 2,1 GB'].join('\n'));
-    assert.equal(await j.dica(LINHA(3)), 'site-novo', 'sem terminal vivo, só o nome');
+    await j.mouse(LINHA(3));
+    assert.equal(await j.dica(LINHA(3)), '', 'sem terminal vivo e com o nome inteiro à vista: sem dica');
     // Foco pelo teclado: a dica ao lado da barra traz o detalhe, e acompanha a medida nova.
     await j.tecla('Shift');
     await j.focar(LINHA(1));
