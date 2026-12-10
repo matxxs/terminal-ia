@@ -69,7 +69,7 @@ function paresDeColchetes(t: string): { pares: Map<number, number>; aberto: numb
 }
 
 /** Onde começa cada sequência de crases, por tamanho: achar a de fechar não percorre o texto de novo. */
-function buscaDeCrases(t: string): (tamanho: number, depois: number) => number {
+export function buscaDeCrases(t: string): (tamanho: number, depois: number) => number {
   const porTamanho = new Map<number, { em: number[]; i: number }>();
   for (const m of t.matchAll(/`+/g)) {
     const s = porTamanho.get(m[0].length);

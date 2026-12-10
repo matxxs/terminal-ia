@@ -1,7 +1,7 @@
 // Markdown das respostas do Chat, no subconjunto que elas usam (puro, sem DOM): lê o texto e devolve blocos; quem cria os
 // elementos é markdown-dom.ts. Nada daqui vira HTML. O texto pode ainda estar chegando (`aberto`): a marca pela metade no
 // fim espera, para nada piscar nem mudar de lugar.
-import { lerTrechos, planoDosTrechos, type Trecho } from './markdown-trechos.ts';
+import { buscaDeCrases, lerTrechos, planoDosTrechos, type Trecho } from './markdown-trechos.ts';
 
 export { enderecoSeguro, type Trecho } from './markdown-trechos.ts';
 
@@ -13,7 +13,7 @@ export type Bloco =
   | { tipo: 'codigo'; linguagem: string; texto: string; fechado: boolean }
   | { tipo: 'lista'; ordenada: boolean; inicio: number; itens: Bloco[][] }
   | { tipo: 'citacao'; blocos: Bloco[] }
-  /** Linha com menos células que o cabeçalho fica com menos; as que passam dele são descartadas. */
+  /** Linha com menos células que o cabeçalho fica com menos. */
   | { tipo: 'tabela'; colunas: Alinhamento[]; cabeca: Trecho[][]; linhas: Trecho[][][] }
   | { tipo: 'regra' };
 
@@ -73,20 +73,39 @@ const ehCitacao = (l: string): boolean => /^ {0,3}>/.test(l);
 /** Só barras, traços, dois-pontos e espaços, com uma barra: a linha que separa o cabeçalho da tabela, ou o começo dela. */
 const pareceSeparador = (l: string): boolean => l.includes('|') && /^[\s|:-]+$/.test(l);
 
-function celulas(l: string): string[] {
+/** `comCodigo`: a barra dentro de um código fechado não separa. */
+function celulas(l: string, comCodigo = false): string[] {
   let t = l.trim();
   if (t.startsWith('|')) t = t.slice(1);
+  const fecharCrases = comCodigo ? buscaDeCrases(t) : null;
   const r: string[] = [];
   let atual = '';
   let inicio = 0;
+  let codigoAte = 0;
   for (let i = 0; i < t.length; i++) {
     if (t[i] === '\\' && t[i + 1] === '|') { atual += t.slice(inicio, i) + '|'; i++; inicio = i + 1; }
+    else if (i < codigoAte) continue;
     else if (t[i] === '\\') i++;
+    else if (t[i] === '`' && fecharCrases) {
+      let depois = i;
+      while (t[depois] === '`') depois++;
+      const fecha = fecharCrases(depois - i, depois);
+      if (fecha >= 0) codigoAte = fecha + (depois - i);
+      i = depois - 1;
+    }
     else if (t[i] === '|') { r.push((atual + t.slice(inicio, i)).trim()); atual = ''; inicio = i + 1; }
   }
   const resto = (atual + t.slice(inicio)).trim();
   if (resto !== '' || r.length === 0) r.push(resto);
   return r;
+}
+
+/** Células a mais: as barras podem ser de um código. O que ainda sobrar fica na última, à vista. */
+function celulasDaLinha(l: string, colunas: number): string[] {
+  let cs = celulas(l);
+  if (cs.length > colunas) cs = celulas(l, true);
+  while (cs.length > colunas && cs.at(-1) === '') cs.pop();
+  return cs.length > colunas ? [...cs.slice(0, colunas - 1), cs.slice(colunas - 1).join(' | ')] : cs;
 }
 
 function colunasDe(cabeca: string, separador: string | undefined): Alinhamento[] | null {
@@ -174,7 +193,7 @@ function lerBlocos(todas: readonly string[], nivel: number, aberto: boolean, aoB
       for (i += 2; i < l.length && !vazia(l[i]!); i++) {
         if (comBarra ? !l[i]!.trimStart().startsWith('|') : comecaBloco(l, i)) break;
         if (incompleta && i === l.length - 1) { i++; break; } // a linha da tabela entra inteira, quando acabar
-        linhas.push(celulas(l[i]!).slice(0, colunas.length).map((c) => lerTrechos(c, false)));
+        linhas.push(celulasDaLinha(l[i]!, colunas.length).map((c) => lerTrechos(c, false)));
       }
       por(de, { tipo: 'tabela', colunas, cabeca: celulas(linha).map((c) => lerTrechos(c, false)), linhas });
       continue;

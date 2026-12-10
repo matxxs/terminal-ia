@@ -70,11 +70,30 @@ test('citação com blocos dentro', () => {
   assert.deepEqual(ler('> **a**\n> - b\ncontinua\n>\n> > c\n\nfora'), [{ cit: ['**a**', { ul: [['b⏎continua']] }, { cit: ['c'] }] }, 'fora']);
 });
 
-test('tabela: alinhamento, barra escapada, células a menos e a mais', () => {
-  assert.deepEqual(ler('Veja:\n| a | b |\n|:--|--:|\n| **1** | x \\| y |\n| só |\n| 1 | 2 | 3 |\ndepois'),
-    ['Veja:', { tab: [['a', 'b'], ['**1**', 'x | y'], ['só'], ['1', '2']], col: 'esquerda,direita' }, 'depois']);
+test('tabela: alinhamento, barra escapada e células a menos', () => {
+  assert.deepEqual(ler('Veja:\n| a | b |\n|:--|--:|\n| **1** | x \\| y |\n| só |\ndepois'),
+    ['Veja:', { tab: [['a', 'b'], ['**1**', 'x | y'], ['só']], col: 'esquerda,direita' }, 'depois']);
   assert.deepEqual(ler('a | b\n--- | :-:\n1 | 2'), [{ tab: [['a', 'b'], ['1', '2']], col: 'esquerda,centro' }]);
   assert.deepEqual(ler('| não é | tabela |\noutra linha'), ['| não é | tabela |⏎outra linha']);
+});
+
+test('tabela: a barra dentro de código não separa células, e o que sobra fica na última', () => {
+  const linha = (l: string): unknown => {
+    const [b] = analisar(`| Uso | O que faz |\n|---|---|\n${l}`, false);
+    assert.ok(b?.tipo === 'tabela');
+    return b.linhas[0]!.map(curto);
+  };
+  assert.deepEqual(linha('| `||` | OU lógico |'), ['`||`', 'OU lógico']);
+  assert.deepEqual(linha('| `||` ou `or` | vale `a | b` |'), ['`||` ou `or`', 'vale `a | b`']);
+  assert.deepEqual(linha('| ``a`|`b`` | duas crases |'), ['`a`|`b`', 'duas crases']);
+  assert.deepEqual(linha('| `x \\| y | z` | escapada e solta |'), ['`x | y | z`', 'escapada e solta']);
+  assert.deepEqual(linha('| \\` | crase escapada | ` |'), ['`', 'crase escapada | `'], 'crase escapada não abre código');
+  assert.deepEqual(linha('| `||` |'), ['`||`']);
+  assert.deepEqual(linha('| 1 | 2 | 3 | **4** |'), ['1', '2 | 3 | **4**']);
+  assert.deepEqual(linha('| `a|b` | 2 | 3 |'), ['`a|b`', '2 | 3']);
+  assert.deepEqual(linha('| `sem fim | 2 | 3 |'), ['`sem fim', '2 | 3']);
+  assert.deepEqual(linha('| 1 | 2 | | |'), ['1', '2'], 'célula vazia a mais não é conteúdo');
+  assert.deepEqual(linha('| `a | b` |'), ['`a', 'b`'], 'com o número certo de células, vale a regra do Markdown');
 });
 
 test('links: só http e https, com o destino à vista quando o texto não o mostra', () => {
@@ -168,7 +187,7 @@ function sorteio(semente: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const PECAS = ['texto ', 'a', '1', '1. ', '2) ', '- ', '* ', '*', '**', '_', '`', '```', '```js\n', '~~~\n', '\n', '\n', '\n\n', '  ', '    ', '> ', '#', '## ', '---', '|', ' | ', '| a | b |\n', '|---|---|\n',
+const PECAS = ['texto ', 'a', '1', '1. ', '2) ', '| `||` | x |\n', '| x | `a|b` | y |\n', '- ', '* ', '*', '**', '_', '`', '```', '```js\n', '~~~\n', '\n', '\n', '\n\n', '  ', '    ', '> ', '#', '## ', '---', '|', ' | ', '| a | b |\n', '|---|---|\n',
   '--- | ---\n', 'a | b\n', '+ ', '\t', '\r', '[', ']', '](', '(', ')', 'https://a.com/b', 'http', '\\', '!', '<', '>', '"', ' ', '\r\n', 'ção', '👩‍💻', ': '];
 
 test('ler aos pedaços dá o mesmo que ler tudo de uma vez, em cada passo, e o que ficou para trás nunca muda', () => {
@@ -196,8 +215,7 @@ test('o texto à vista nunca perde letras: tudo o que não é marca aparece no f
     const letras = (t: string): string => t.replace(/```js|https:\/\/a\.com\/b/g, '').replace(/[^\p{L}👩💻]/gu, '');
     const todas = textoPlano(analisar(doc, false));
     const blocoDeCodigo = /```js/.test(doc) || /```|~~~/.test(doc); // a linguagem não é texto
-    const tabela = /\|/.test(doc); // célula a mais é descartada
-    if (blocoDeCodigo || tabela) continue;
+    if (blocoDeCodigo) continue;
     assert.equal(letras(todas), letras(doc), JSON.stringify(doc));
   }
 });
@@ -210,7 +228,7 @@ test('texto hostil: tempo proporcional ao tamanho e profundidade limitada', () =
     'meio link com título': '[a](https://b.c "'.repeat(N / 8), 'parênteses no endereço': 'https://a.com/' + '('.repeat(N), 'fecha parênteses no endereço': 'https://a.com/' + ')'.repeat(N), 'muitos endereços': 'https://a.com/ '.repeat(N / 10), 'endereço na ponta de endereço': '<https://'.repeat(N / 8), 'endereço dentro de endereço': 'https://'.repeat(N / 8),
     crases: '`'.repeat(N), 'crases de tamanhos diferentes': Array.from({ length: Q }, (_v, i) => '`'.repeat(i + 1)).join(' '), 'crase solta': '`a '.repeat(N / 2), citações: '>'.repeat(N), 'citações em linhas': '> '.repeat(50).concat('a\n').repeat(N / 100),
     'listas na mesma linha': '- '.repeat(N / 2) + 'a', 'listas cada vez mais fundas': Array.from({ length: Q }, (_v, i) => ' '.repeat(i * 2) + '- a').join('\n'), 'muitos itens': '- a\n'.repeat(N / 4), 'linha única enorme': 'x'.repeat(N * 10), 'espaços enormes': '# ' + ' '.repeat(N) + 'x', 'espaços no meio': ('a' + ' '.repeat(50)).repeat(N / 50),
-    'linhas vazias': '- a' + '\n'.repeat(N) + '- b', barras: '\\'.repeat(N), 'tabela larga': '|a'.repeat(N / 20) + '|\n' + '|-'.repeat(N / 20) + '|\n' + '|\n'.repeat(N / 10), 'barras verticais': '|'.repeat(N) + '\n' + '|'.repeat(N), 'traços e espaços': '- '.repeat(N) + 'x', 'cercas': '```\n'.repeat(N / 4), 'números': '1'.repeat(N) + '. a', 'letras combinadas': 'a' + '\u0301'.repeat(N), 'invisíveis': '\u200b\u202e'.repeat(N / 2),
+    'linhas vazias': '- a' + '\n'.repeat(N) + '- b', barras: '\\'.repeat(N), 'tabela larga': '|a'.repeat(N / 20) + '|\n' + '|-'.repeat(N / 20) + '|\n' + '|\n'.repeat(N / 10), 'barras verticais': '|'.repeat(N) + '\n' + '|'.repeat(N), 'traços e espaços': '- '.repeat(N) + 'x', 'cercas': '```\n'.repeat(N / 4), 'crases e barras na tabela': '|a|b|\n|-|-|\n' + '|`a'.repeat(N / 4) + '\n' + '|`|`'.repeat(N / 4), 'números': '1'.repeat(N) + '. a', 'letras combinadas': 'a' + '\u0301'.repeat(N), 'invisíveis': '\u200b\u202e'.repeat(N / 2),
   });
   const oitavos = casosDe(12_500, 141);
   for (const [nome, t] of Object.entries(casosDe(100_000, 400))) {
