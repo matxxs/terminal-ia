@@ -25,3 +25,10 @@ export function decidirAbertura(r: Resp<Projeto | null>, recente: Projeto | null
   }
   return { acao: 'avisar', aviso: r.erro };
 }
+
+/** Abre outro projeto: antes, pergunta se a tela aberta tem algo não salvo. Sem a saída, nada muda. */
+export async function trocarProjeto(p: Projeto, podeSair: () => Promise<boolean>, trocar: (p: Projeto) => void): Promise<boolean> {
+  if (!(await podeSair())) return false;
+  trocar(p);
+  return true;
+}

@@ -22,3 +22,15 @@ export function criarGravacao<T>() {
     },
   };
 }
+
+/**
+ * Uma gravação por vez (clique duplo, Enter repetido, outro botão da mesma tela). Com uma em andamento, o pedido
+ * novo é ignorado e a promessa devolvida é a da que está rodando.
+ */
+export function umPorVez(): (fn: () => Promise<void>) => Promise<void> {
+  let atual: Promise<void> | null = null;
+  return (fn) => {
+    atual ??= fn().finally(() => { atual = null; });
+    return atual;
+  };
+}

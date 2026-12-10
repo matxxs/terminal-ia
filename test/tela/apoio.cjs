@@ -1,0 +1,121 @@
+// Abre a tela num Electron de verdade, com a window.api falsa: mouse e teclado entram pelo Chromium (sendInputEvent), e
+// cada teste tem a sua janela, que nunca aparece. Nunca mande teclas de copiar, recortar ou colar: a área de transferência é a do usuário.
+const { app, BrowserWindow } = require('electron');
+const assert = require('node:assert/strict');
+const { appendFileSync } = require('node:fs');
+const path = require('node:path');
+
+const PASTA = process.env.TELA_PASTA;
+app.setPath('userData', path.join(PASTA, 'dados'));
+app.setPath('sessionData', path.join(PASTA, 'dados'));
+app.commandLine.appendSwitch('force-device-scale-factor', '1');
+app.on('window-all-closed', () => {}); // entre um teste e outro não há janela
+
+const escrever = (texto) => appendFileSync(process.env.TELA_SAIDA, texto + '\n');
+const esperar = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
+const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
+const term = (n, tipo, { estado = 'ocioso', nome = null, projetoId = 1 } = {}) =>
+  ({ id: `t${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome, criadoEm: n, estado });
+const projeto = (id, nome) => ({ id, caminho: `C:\\projetos\\${nome}`, nome, ultimoUso: 1 });
+
+const aba = (id) => `#ct-${id}-aba`;
+const X = (id) => `${aba(id)} + .ab-x`;
+const MAIS = '[aria-label="Novo terminal"].btn-icone';
+const PROJETO = '.tt-projeto';
+
+async function abrir(terminais, {
+  projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], tema = 'grafite', demoras = {}, largura = 1280,
+  altura = 800,
+} = {}) {
+  const w = new BrowserWindow({
+    width: largura, height: altura, useContentSize: true, show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false,
+      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, tema, demoras }))],
+    },
+  });
+  const pagina = w.webContents;
+  // Sem isto, a espera pela página caída só acabaria no limite de tempo de rodar.mjs, sem dizer o motivo.
+  pagina.on('render-process-gone', (_e, d) => {
+    escrever(`A página caiu: ${d.reason} (código ${d.exitCode}).`);
+    app.exit(1);
+  });
+  const js = (codigo) => pagina.executeJavaScript(codigo);
+  const j = {
+    js, pagina, janela: w,
+    pedidos: () => js('window.falso.pedidos()'),
+    estado: (id, e) => js(`window.falso.estado('${id}', '${e}')`),
+    nome: (id, nome) => js(`window.falso.nome('${id}', ${JSON.stringify(nome)})`),
+    demorar: (qual, ms) => js(`window.falso.demorar('${qual}', ${ms})`),
+    /**
+     * Espera o fim das animações e do ajuste do xterm, antes de medir. Janela oculta só desenha quando pedem: sem isso o
+     * ResizeObserver não dispara.
+     */
+    async assentar() {
+      for (let i = 0; i < 3; i++) { await pagina.capturePage(); await esperar(80); }
+      await j.ate(`document.getAnimations().every((a) => a.playState !== 'running')`, 'fim das animações');
+    },
+    async ate(codigo, oQue) {
+      for (let i = 0; i < 100; i++) { if (await js(codigo)) return; await esperar(50); }
+      assert.fail(`não aconteceu em 5 s: ${oQue}`);
+    },
+    caixa: (seletor) => js(`(() => { const b = document.querySelector(${JSON.stringify(seletor)}).getBoundingClientRect();
+      return { x: b.left, y: b.top, largura: b.width, altura: b.height, direita: b.right, baixo: b.bottom }; })()`),
+    async meio(seletor) {
+      const b = await j.caixa(seletor);
+      return { x: Math.round(b.x + b.largura / 2), y: Math.round(b.y + b.altura / 2) };
+    },
+    async mouse(seletor) { pagina.sendInputEvent({ type: 'mouseMove', ...(await j.meio(seletor)) }); await esperar(60); },
+    apertar({ x, y }, clickCount = 1, button = 'left') {
+      pagina.sendInputEvent({ type: 'mouseMove', x, y });
+      for (const type of ['mouseDown', 'mouseUp']) pagina.sendInputEvent({ type, x, y, button, clickCount });
+    },
+    async clicar(seletor, button = 'left') { j.apertar(await j.meio(seletor), 1, button); await esperar(150); },
+    async cliqueDuplo(seletor) {
+      const p = await j.meio(seletor);
+      j.apertar(p, 1); await esperar(140); await j.assentar();
+      j.apertar(p, 2); await esperar(200);
+    },
+    descer(keyCode, modifiers = []) {
+      pagina.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+      const char = { Enter: '\r', Space: ' ' }[keyCode] ?? (keyCode.length === 1 ? keyCode : null);
+      if (char) pagina.sendInputEvent({ type: 'char', keyCode: char, modifiers });
+    },
+    async tecla(keyCode, modifiers = []) {
+      j.descer(keyCode, modifiers);
+      pagina.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+      await esperar(100);
+    },
+    /** Tecla segurada: a primeira vez e mais `repeticoes`, devagar para a tela responder no meio. */
+    async segurar(keyCode, repeticoes = 5) {
+      j.descer(keyCode);
+      for (let i = 0; i < repeticoes; i++) { await esperar(80); j.descer(keyCode, ['isAutoRepeat']); }
+      pagina.sendInputEvent({ type: 'keyUp', keyCode });
+      await esperar(100);
+    },
+    focar: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).focus()`),
+    /** Id do terminal com o corpo à vista. */
+    vista: () => js(`[...document.querySelectorAll('.ct-corpo')].filter((c) => getComputedStyle(c).visibility === 'visible').map((c) => c.id.slice(3, -6)).join()`),
+    /** Nome do que está com o foco, sem os desenhos (logo). */
+    foco: () => js(`(() => { const e = document.activeElement; if (e === document.body) return 'body';
+      return e.getAttribute('aria-label') ?? ([...e.children].filter((c) => c.ariaHidden !== 'true').map((c) => c.textContent).filter(Boolean).join(', ') || e.textContent.trim()); })()`),
+    abas: () => js(`[...document.querySelectorAll('.ab-aba')].map((a) => [...a.querySelectorAll('.ab-inicio, .ab-nome, .ab-numero')].map((s) => s.textContent).join(''))`),
+    rotulo: (id) => js(`document.querySelector('${aba(id)}').getAttribute('aria-label')`),
+    rodape: () => js(`[...document.querySelectorAll('.tt-rodape p:not([hidden])')].map((p) => p.textContent).join(' · ')`),
+    avisos: () => js(`[...document.querySelectorAll('.aviso')].map((a) => a.textContent)`),
+    modal: () => js(`document.getElementById('modal-fundo').hidden ? null : document.getElementById('modal-titulo').textContent`),
+    /** Opções do menu aberto; null se não há menu aberto. */
+    menu: () => js(`(() => { const m = document.querySelector('.menu:popover-open');
+      return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.textContent); })()`),
+    fechar: () => w.destroy(),
+  };
+  await w.loadFile(path.join(PASTA, 'renderer', 'index.html'));
+  const doPrimeiro = terminais.filter((t) => t.projetoId === projetos[0].id).length;
+  await j.ate(`document.querySelectorAll('.xterm-screen').length === ${doPrimeiro} && !document.querySelector('.tt-rodape').textContent.includes('Carregando')`, 'tela pronta');
+  await j.assentar();
+  pagina.focus();
+  return j;
+}
+
+module.exports = { abrir, aba, escrever, esperar, MAIS, projeto, PROJETO, term, X };

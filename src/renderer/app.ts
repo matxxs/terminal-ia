@@ -1,26 +1,26 @@
-import { TEMAS } from '../shared/temas.ts';
-import type { Tema } from '../shared/temas.ts';
 import { aplicarTema } from './tema.ts';
-import { irPara, aoMudarTela, type Tela } from './roteador.ts';
+import { irPara, aoMudarTela, podeSair, type Tela } from './roteador.ts';
 import { montarLateral } from './componentes/lateral.ts';
 import { CHAVE_LATERAL, lerRecolhida, salvarRecolhida } from './componentes/lateral-estado.ts';
 import { avisar } from './componentes/avisos.ts';
-import { decidirAbertura, mesclarProjeto } from './projetos-lista.ts';
+import { decidirAbertura, mesclarProjeto, trocarProjeto } from './projetos-lista.ts';
 import { nomeDaConfig } from '../shared/nome.ts';
 import type { Resp } from '../shared/api.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
-import { montarAparencia } from './telas/aparencia.ts';
-import { desserializarImportados, escolherTemaAtivo, serializarImportados } from './telas/aparencia-logica.ts';
+import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
+import { montarConfiguracoes } from './telas/configuracoes.ts';
+import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
 import { montarSemProjeto, montarTerminais } from './telas/terminais.ts';
 import type { Projeto } from '../main/db.ts';
 
 const TITULOS: Record<Tela, string> = {
   inicio: 'Início', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
   memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', uso: 'Uso e custos',
+  configuracoes: 'Configurações',
 };
 
 type Boas = Parameters<typeof montarBoasVindas>[2];
-interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void; aparencia: (raiz: HTMLElement) => void }
+interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void; aparencia: (raiz: HTMLElement) => () => void; configuracoes: (raiz: HTMLElement) => void }
 
 // Limpeza da tela atual (a de terminais solta xterm e assinaturas; os PTYs seguem vivos no main).
 let limparTela: (() => void) | null = null;
@@ -31,7 +31,8 @@ function desenharTela(tela: Tela, m: Montadores): void {
   limparTela = null;
   if (tela === 'inicio') { montarBoasVindas(principal, m.aoConcluir, m.boasVindas()); return; }
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
-  if (tela === 'aparencia') { m.aparencia(principal); return; }
+  if (tela === 'aparencia') { limparTela = m.aparencia(principal); return; }
+  if (tela === 'configuracoes') { m.configuracoes(principal); return; }
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
   principal.replaceChildren(h);
@@ -45,14 +46,9 @@ async function iniciar(): Promise<void> {
   // Primeiro a barra lateral: aplicada antes de qualquer outra espera, para não piscar expandida.
   let lateralRecolhida = lerRecolhida(await window.api.config.obter<unknown>(CHAVE_LATERAL, '0'));
   document.getElementById('app')?.classList.toggle('lateral-recolhida', lateralRecolhida);
-  const lidos = desserializarImportados(await window.api.config.obter<unknown>('temas.importados', []));
-  let importados: Tema[] = lidos.temas;
-  // Limpa do disco o que era inválido, para o aviso não repetir a cada abertura (falha na gravação é ignorada).
-  if (lidos.descartados > 0) { try { await window.api.config.salvar('temas.importados', serializarImportados(importados)); } catch { /* segue */ } }
-  const ativoSalvo = await window.api.config.obter<unknown>('tema', 'grafite');
-  const temaInicial = escolherTemaAtivo(ativoSalvo, [...TEMAS, ...importados]);
-  let temaAtivoId = temaInicial.id;
-  aplicarTema(temaInicial);
+  const lidos = await carregarTemas((k, padrao) => window.api.config.obter<unknown>(k, padrao), salvarConfig);
+  let temas = lidos.estado;
+  aplicarTema(temaAtivo(temas));
 
   let nome = nomeDaConfig(await window.api.config.obter<unknown>('usuario.nome', ''));
   let projetos: Projeto[] = await window.api.projetos.listar();
@@ -93,6 +89,8 @@ async function iniciar(): Promise<void> {
     avisar(aviso, 'erro');
   }
 
+  const trocar = (p: Projeto): void => { ativo = p.id; irPara('terminais'); };
+
   // Abrir pela barra lateral confere se a pasta ainda existe (o main atualiza o último uso).
   let abrindo = false;
   async function abrirDaLateral(id: number): Promise<void> {
@@ -109,8 +107,7 @@ async function iniciar(): Promise<void> {
       // Mesma posição na lateral (a lista não pula sob o mouse); a ordem nova vale na próxima abertura.
       projetos = projetos.map((x) => (x.id === d.projeto.id ? d.projeto : x));
       estado.projetos = projetos;
-      ativo = d.projeto.id;
-      irPara('terminais');
+      await trocarProjeto(d.projeto, podeSair, trocar);
     } finally { abrindo = false; }
   }
 
@@ -120,10 +117,9 @@ async function iniciar(): Promise<void> {
     if (!r.dados) return;
     projetos = mesclarProjeto(projetos, r.dados);
     estado.projetos = projetos;
-    ativo = r.dados.id;
     await recontar();
-    redesenhar();
-    irPara('terminais');
+    redesenhar(); // o projeto entra na lista mesmo que a pessoa escolha ficar na tela aberta
+    await trocarProjeto(r.dados, podeSair, trocar);
   }
 
   const contexto = (): Boas => ({
@@ -138,14 +134,10 @@ async function iniciar(): Promise<void> {
     },
     aoRemoverProjeto: removerRecente,
   });
-  const aparencia = (raiz: HTMLElement): void => {
-    montarAparencia(raiz, {
-      nomeSalvo: nome,
-      aoSalvarNome: (n) => { nome = n; redesenhar(); },
-      importados: () => importados,
-      temaAtivoId: () => temaAtivoId,
-      aoMudarTemas: (id, lista) => { temaAtivoId = id; importados = lista; },
-    });
+  const aparencia = (raiz: HTMLElement): (() => void) =>
+    montarAparencia(raiz, { nomeUsuario: () => nome, temas: () => temas, aoMudarTemas: (t) => { temas = t; } });
+  const configuracoes = (raiz: HTMLElement): void => {
+    montarConfiguracoes(raiz, { nomeSalvo: nome, aoSalvarNome: (n) => { nome = n; redesenhar(); } });
   };
   const terminais = (raiz: HTMLElement): (() => void) => {
     const projeto = projetos.find((p) => p.id === ativo);
@@ -159,7 +151,7 @@ async function iniciar(): Promise<void> {
       aoFecharProjeto: () => { ativo = null; irPara('inicio'); },
     });
   };
-  aoMudarTela((t) => desenharTela(t, { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, aparencia }));
+  aoMudarTela((t) => desenharTela(t, { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, aparencia, configuracoes }));
   if (lidos.descartados > 0) avisar(`${lidos.descartados} tema(s) importado(s) inválido(s) foram ignorados.`);
   irPara(nome === '' ? 'inicio' : 'terminais');
   // irPara move o foco para #principal; no primeiro uso, o campo de nome é o destino seguinte.

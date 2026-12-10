@@ -1,8 +1,8 @@
 // Nome do terminal: o rótulo da CLI e, se houver, o nome próprio (no Claude, o que ele dá à conversa; nas outras,
-// o que o usuário digitou). Usado no main (validação e títulos) e no renderer (painéis da tela de terminais, avisos).
+// o que o usuário digitou). Usado no main (validação e títulos) e no renderer (abas da tela de terminais, avisos).
 import type { TipoCli } from './eventos.ts';
 
-/** Nome de cada CLI em todo o app: painéis, seletor "Novo terminal", Início e avisos. */
+/** Nome de cada CLI em todo o app: abas, menu "Novo terminal", Início e avisos. */
 export const ROTULO_CLI: Record<TipoCli, string> = {
   claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal',
 };
@@ -70,8 +70,8 @@ export function nomeExibicao(t: ComNome): string {
   return nomeProprio(t) ?? ROTULO_CLI[t.tipo];
 }
 
-/** Entre a CLI ou o número e o nome próprio, em toda a tela. */
-export const SEPARADOR_NOME = ' - ';
+/** Entre a CLI e o nome próprio, em toda a tela. */
+const SEPARADOR_NOME = ' - ';
 
 /** Número do título gravado ("3 · Claude Code") e o nome próprio; sem número, o título inteiro é o nome. */
 export function partesTitulo(t: ComNome & { titulo: string }): { numero: string | null; nome: string | null } {
@@ -81,10 +81,23 @@ export function partesTitulo(t: ComNome & { titulo: string }): { numero: string 
 
 /**
  * Nome completo, dos rótulos dos botões, do leitor de tela, dos avisos e das perguntas: "Claude Code - Corrigir
- * login". `comNumero`: há mais de um terminal da mesma CLI, e o número diz qual é ("Claude Code #2 - Corrigir login").
+ * login". `comNumero`: outro terminal tem o mesmo nome, e o número diz qual é ("Claude Code #2").
  */
 export function tituloCompleto(t: ComNome & { titulo: string }, comNumero: boolean): string {
   const { numero, nome } = partesTitulo(t);
   const cli = comNumero && numero !== null ? `${ROTULO_CLI[t.tipo]} #${numero}` : ROTULO_CLI[t.tipo];
   return nome === null ? cli : cli + SEPARADOR_NOME + nome;
+}
+
+/** Texto da aba em três partes: faltando espaço, só o `nome` é cortado, com reticências. */
+export interface TextoAba { inicio: string; nome: string; numero: string }
+
+/** Mais curto que o nome completo, porque o logo já diz a CLI: "Claude - Corrigir login", "revisor de PR", "Codex #2". */
+export function textoDaAba(t: ComNome & { titulo: string }, comNumero: boolean): TextoAba {
+  const { numero, nome } = partesTitulo(t);
+  return {
+    inicio: nome !== null && t.tipo === 'claude' ? `Claude${SEPARADOR_NOME}` : '',
+    nome: nome ?? ROTULO_CLI[t.tipo],
+    numero: comNumero && numero !== null ? ` #${numero}` : '',
+  };
 }

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decidirAbertura, mesclarProjeto } from '../src/renderer/projetos-lista.ts';
+import { readFileSync } from 'node:fs';
+import { decidirAbertura, mesclarProjeto, trocarProjeto } from '../src/renderer/projetos-lista.ts';
 
 const p = (id: number, nome: string, ultimoUso = 0) => ({ id, caminho: 'C:/' + nome, nome, ultimoUso });
 
@@ -29,4 +30,20 @@ test('decidirAbertura: outros erros (ou pasta inexistente sem recente) só avisa
   // pasta solta que não existe: não há recente a remover
   assert.deepEqual(decidirAbertura({ ok: false, erro: 'A pasta escolhida não existe ou não é uma pasta.', codigo: 'inexistente' }, null),
     { acao: 'avisar', aviso: 'A pasta escolhida não existe ou não é uma pasta.' });
+});
+
+test('trocar de projeto pergunta antes; se a pessoa fica na tela, o projeto aberto não muda', async () => {
+  const passos: string[] = [];
+  const trocar = (x: { id: number }): void => { passos.push(`trocou ${x.id}`); };
+  assert.equal(await trocarProjeto(p(2, 'b'), async () => { passos.push('perguntou'); return false; }, trocar), false);
+  assert.deepEqual(passos, ['perguntou']);
+  assert.equal(await trocarProjeto(p(2, 'b'), async () => { passos.push('perguntou'); return true; }, trocar), true);
+  assert.deepEqual(passos, ['perguntou', 'perguntou', 'trocou 2']);
+});
+
+test('app.ts só muda o projeto aberto por trocarProjeto (fora a abertura pelo Início, que não tem o que perder)', () => {
+  const app = readFileSync(new URL('../src/renderer/app.ts', import.meta.url), 'utf8');
+  const trocas = [...app.matchAll(/^.*\bativo = (?!null|projetos\[0\]).*$/gm)].map((m) => m[0].trim());
+  assert.deepEqual(trocas, ['const trocar = (p: Projeto): void => { ativo = p.id; irPara(\'terminais\'); };', 'ativo = p.id;']);
+  assert.equal(app.match(/trocarProjeto\([^)]*podeSair, trocar\)/g)?.length, 2); // barra lateral e "Abrir pasta…"
 });
