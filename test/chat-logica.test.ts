@@ -5,6 +5,7 @@ import {
   seguirDepoisDeRolar, situacaoDoEnvio, textoDaAtividade, tituloDaPergunta, validarTitulo, type TeclaCampo,
 } from '../src/renderer/telas/chat-logica.ts';
 import { MAX_PERGUNTA, MAX_TITULO_CONVERSA } from '../src/shared/chat.ts';
+import { conferirTempo, cronometrar } from './apoio-tempo.ts';
 
 const em = (...d: [number, number, number, number?, number?]): number => new Date(d[0], d[1] - 1, d[2], d[3] ?? 12, d[4] ?? 0).getTime();
 const conversa = (id: string, atualizadaEm: number) => ({ id, atualizadaEm });
@@ -48,10 +49,7 @@ test('renomear: limpa o nome, recusa vazio e acima do limite', () => {
 test('pergunta: tira linhas vazias do começo e espaços do fim, mas mantém o recuo da primeira linha (código colado)', () => {
   assert.equal(prepararPergunta('\n \r\n    if (x) {\n    }\n\n  '), '    if (x) {\n    }');
   assert.equal(prepararPergunta(' \n\t '), '');
-  const inicio = performance.now();
-  prepararPergunta(' '.repeat(200_000) + 'x');
-  prepararPergunta('\n '.repeat(100_000) + 'x');
-  assert.ok(performance.now() - inicio < 200, 'tempo linear');
+  for (const vazio of [' ', '\n ']) conferirTempo(JSON.stringify(vazio), 100, (parte) => cronometrar(() => { prepararPergunta(vazio.repeat(200_000 / parte) + 'x'); }));
 });
 
 test('o que pode ser enviado: precisa de texto, até o limite, sem resposta em andamento e com o Claude no computador', () => {

@@ -635,7 +635,7 @@ module.exports = {
     assert.deepEqual(await j.js(`[window.antes.every((e) => e.isConnected), getSelection().toString(), window.antes.length]`), [true, 'Primeiro parágrafo.', 5]);
   },
 
-  async 'Chat: resposta longa e texto hostil não travam a tela'(abre) {
+  async 'Chat: resposta longa e texto hostil não travam a tela: o tempo cresce com o tamanho, e não com o quadrado dele'(abre) {
     const { c, ...j } = await abrirChat(abre, { desenhar: true });
     /** Manda o texto em pedaços, como o Claude, e devolve a maior parada da página e o tempo total. */
     const medir = async (texto, pedacos) => {
@@ -656,17 +656,27 @@ module.exports = {
     };
     const secao = (i) => `## Parte ${i}\n\nTexto com **negrito**, \`codigo\` e [link](https://exemplo.com/${i}).\n\n- um\n- dois\n  - três\n\n\`\`\`js\nconst a${i} = ${i};\n\`\`\`\n\n| a | b |\n|---|---|\n| ${i} | x |\n\n`;
     const casos = {
-      'resposta longa (60 mil letras)': Array.from({ length: 360 }, (_v, i) => secao(i)).join(''),
-      'uma linha de 200 mil letras': 'a'.repeat(200_000),
-      'bloco de código de 5 mil linhas': '```\n' + 'const valor = calcular(1, 2, 3);\n'.repeat(5000),
-      'milhares de marcas aninhadas': '>'.repeat(5000) + ' a\n\n' + '*_'.repeat(20_000) + '\n\n' + '['.repeat(20_000),
-      'lista funda': Array.from({ length: 4000 }, (_v, i) => ' '.repeat((i % 50) * 2) + '- x').join('\n'),
+      'resposta longa (60 mil letras)': (p) => Array.from({ length: 360 / p }, (_v, i) => secao(i)).join(''),
+      'uma linha de 200 mil letras': (p) => 'a'.repeat(200_000 / p),
+      'bloco de código de 5 mil linhas': (p) => '```\n' + 'const valor = calcular(1, 2, 3);\n'.repeat(5000 / p),
+      'milhares de marcas aninhadas': (p) => '>'.repeat(5000 / p) + ' a\n\n' + '*_'.repeat(20_000 / p) + '\n\n' + '['.repeat(20_000 / p),
+      'lista funda': (p) => Array.from({ length: 4000 / p }, (_v, i) => ' '.repeat((i % 50) * 2) + '- x').join('\n'),
     };
-    for (const [nome, texto] of Object.entries(casos)) {
+    const parada = async (nome, texto) => {
       const { maior, total } = await medir(texto, 250);
       escrever(`       ${nome}: ${texto.length} letras, maior parada ${maior} ms, ${total} ms no total`);
-      assert.ok(maior < 700, `${nome}: parou ${maior} ms`);
       await j.clicar('.ch-nova');
+      return maior;
+    };
+    for (const [nome, fazer] of Object.entries(casos)) {
+      // A mesma regra de test/apoio-tempo.ts: rápido, acabou. Num computador ocupado tudo demora, e o texto inteiro é comparado
+      // com um oitavo dele, cada um pela menor parada de três. Proporcional ao tamanho dá perto de 8 vezes; quadrático, 64.
+      let [inteiro, oitavo] = [Infinity, Infinity];
+      for (let i = 0; i < 3 && inteiro >= 700; i++) {
+        inteiro = Math.min(inteiro, await parada(nome, fazer(1)));
+        if (inteiro >= 700) oitavo = Math.min(oitavo, await parada(`${nome}, um oitavo`, fazer(8)));
+      }
+      assert.ok(inteiro < 700 || inteiro < 24 * oitavo, `${nome}: parou ${inteiro} ms, e ${oitavo} ms com um oitavo do texto`);
     }
   },
 

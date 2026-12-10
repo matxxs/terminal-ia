@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analisar, criarLeitor, enderecoSeguro, textoPlano, type Bloco, type Trecho } from '../src/renderer/componentes/markdown.ts';
+import { conferirTempo, cronometrar } from './apoio-tempo.ts';
 
 /** Forma curta, para comparar: **forte**, _ênfase_, `código`, [texto|endereço|destino à vista], ⏎. */
 const curto = (ts: Trecho[]): string => ts.map((t): string => {
@@ -201,22 +202,21 @@ test('o texto à vista nunca perde letras: tudo o que não é marca aparece no f
   }
 });
 
-test('texto hostil: tempo curto e profundidade limitada', () => {
-  const N = 100_000;
-  const casos: Record<string, string> = {
+test('texto hostil: tempo proporcional ao tamanho e profundidade limitada', () => {
+  /** `Q` cresce com a raiz de N, para os casos em que o tamanho do texto é o quadrado dela. */
+  const casosDe = (N: number, Q: number): Record<string, string> => ({
     asteriscos: '*'.repeat(N), 'abre ênfase': '*a '.repeat(N / 2), 'abre e fecha alternado': '*a **b '.repeat(N / 4) + 'b** a*'.repeat(N / 4), 'sublinhas': '_a_'.repeat(N / 2), 'a**b': 'a**b'.repeat(N / 4),
     colchetes: '['.repeat(N), 'fecha colchetes': ']'.repeat(N), 'colchetes aninhados': '['.repeat(N / 2) + ']'.repeat(N / 2), 'meio link': '[a]('.repeat(N / 4), 'meio link com endereço': '[a](https://b.c/'.repeat(N / 8),
     'meio link com título': '[a](https://b.c "'.repeat(N / 8), 'parênteses no endereço': 'https://a.com/' + '('.repeat(N), 'fecha parênteses no endereço': 'https://a.com/' + ')'.repeat(N), 'muitos endereços': 'https://a.com/ '.repeat(N / 10), 'endereço na ponta de endereço': '<https://'.repeat(N / 8), 'endereço dentro de endereço': 'https://'.repeat(N / 8),
-    crases: '`'.repeat(N), 'crases de tamanhos diferentes': Array.from({ length: 400 }, (_v, i) => '`'.repeat(i + 1)).join(' '), 'crase solta': '`a '.repeat(N / 2), citações: '>'.repeat(N), 'citações em linhas': '> '.repeat(50).concat('a\n').repeat(N / 100),
-    'listas na mesma linha': '- '.repeat(N / 2) + 'a', 'listas cada vez mais fundas': Array.from({ length: 400 }, (_v, i) => ' '.repeat(i * 2) + '- a').join('\n'), 'muitos itens': '- a\n'.repeat(N / 4), 'linha única enorme': 'x'.repeat(N * 10), 'espaços enormes': '# ' + ' '.repeat(N) + 'x', 'espaços no meio': ('a' + ' '.repeat(50)).repeat(N / 50),
-    'linhas vazias': '- a' + '\n'.repeat(N) + '- b', barras: '\\'.repeat(N), 'tabela larga': '|a'.repeat(5000) + '|\n' + '|-'.repeat(5000) + '|\n' + '|\n'.repeat(N / 10), 'barras verticais': '|'.repeat(N) + '\n' + '|'.repeat(N), 'traços e espaços': '- '.repeat(N) + 'x', 'cercas': '```\n'.repeat(N / 4), 'números': '1'.repeat(N) + '. a', 'letras combinadas': 'a' + '\u0301'.repeat(N), 'invisíveis': '\u200b\u202e'.repeat(N / 2),
-  };
-  for (const [nome, t] of Object.entries(casos)) {
+    crases: '`'.repeat(N), 'crases de tamanhos diferentes': Array.from({ length: Q }, (_v, i) => '`'.repeat(i + 1)).join(' '), 'crase solta': '`a '.repeat(N / 2), citações: '>'.repeat(N), 'citações em linhas': '> '.repeat(50).concat('a\n').repeat(N / 100),
+    'listas na mesma linha': '- '.repeat(N / 2) + 'a', 'listas cada vez mais fundas': Array.from({ length: Q }, (_v, i) => ' '.repeat(i * 2) + '- a').join('\n'), 'muitos itens': '- a\n'.repeat(N / 4), 'linha única enorme': 'x'.repeat(N * 10), 'espaços enormes': '# ' + ' '.repeat(N) + 'x', 'espaços no meio': ('a' + ' '.repeat(50)).repeat(N / 50),
+    'linhas vazias': '- a' + '\n'.repeat(N) + '- b', barras: '\\'.repeat(N), 'tabela larga': '|a'.repeat(N / 20) + '|\n' + '|-'.repeat(N / 20) + '|\n' + '|\n'.repeat(N / 10), 'barras verticais': '|'.repeat(N) + '\n' + '|'.repeat(N), 'traços e espaços': '- '.repeat(N) + 'x', 'cercas': '```\n'.repeat(N / 4), 'números': '1'.repeat(N) + '. a', 'letras combinadas': 'a' + '\u0301'.repeat(N), 'invisíveis': '\u200b\u202e'.repeat(N / 2),
+  });
+  const oitavos = casosDe(12_500, 141);
+  for (const [nome, t] of Object.entries(casosDe(100_000, 400))) {
     for (const aberto of [false, true]) {
-      const inicio = performance.now();
+      conferirTempo(nome, 400, (parte) => cronometrar(() => { analisar(parte === 1 ? t : oitavos[nome]!, aberto); }));
       const blocos = analisar(t, aberto);
-      const ms = performance.now() - inicio;
-      assert.ok(ms < 400, `${nome}: ${ms.toFixed(0)} ms`);
       let fundo = 0;
       const pilha: [unknown, number][] = [[blocos, 0]];
       while (pilha.length > 0) {
