@@ -1,4 +1,4 @@
-// npm run test:tela: a tela de terminais num Electron de verdade, com window.api falsa (sem PTY, banco nem área de
+// npm run test:tela: as telas num Electron de verdade, com window.api falsa (sem PTY, banco nem área de
 // transferência), janela oculta e tudo numa pasta temporária. Fica fora do `npm test` porque o binário do Electron
 // não está instalado em toda cópia de trabalho; TERMINAL_IA_ELECTRON aponta para outro.
 import { spawn } from 'node:child_process';
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { construirRenderer } from '../../scripts/build.mjs';
 
-const LIMITE_MS = 240_000;
+const LIMITE_MS = 480_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.

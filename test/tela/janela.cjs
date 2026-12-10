@@ -528,7 +528,7 @@ const testes = {
   },
 };
 
-Object.assign(testes, require('./temas.cjs'));
+Object.assign(testes, require('./temas.cjs'), require('./chat.cjs'));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);

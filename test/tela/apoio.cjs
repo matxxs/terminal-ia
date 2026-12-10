@@ -26,13 +26,14 @@ const PROJETO = '.tt-projeto';
 
 async function abrir(terminais, {
   projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], tema = 'grafite', demoras = {}, largura = 1280,
-  altura = 800,
+  altura = 800, chat = {}, desenhar = false,
 } = {}) {
+  // desenhar: todos os quadros, como numa janela à vista, para medir tempo. A oculta desenha um por segundo, e a página espera por ele.
   const w = new BrowserWindow({
     width: largura, height: altura, useContentSize: true, show: false,
     webPreferences: {
-      preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false,
-      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, tema, demoras }))],
+      preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, offscreen: desenhar,
+      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, tema, demoras, chat }))],
     },
   });
   const pagina = w.webContents;
@@ -54,7 +55,8 @@ async function abrir(terminais, {
      */
     async assentar() {
       for (let i = 0; i < 3; i++) { await pagina.capturePage(); await esperar(80); }
-      await j.ate(`document.getAnimations().every((a) => a.playState !== 'running')`, 'fim das animações');
+      // O ponto de "respondendo" pulsa sem fim: não é de se esperar.
+      await j.ate(`document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity)`, 'fim das animações');
     },
     async ate(codigo, oQue) {
       for (let i = 0; i < 100; i++) { if (await js(codigo)) return; await esperar(50); }
@@ -108,6 +110,8 @@ async function abrir(terminais, {
     /** Opções do menu aberto; null se não há menu aberto. */
     menu: () => js(`(() => { const m = document.querySelector('.menu:popover-open');
       return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.textContent); })()`),
+    /** O que teria ido para a área de transferência (ver preload-falso.cjs). */
+    copiados: () => js('window.copiados'),
     fechar: () => w.destroy(),
   };
   await w.loadFile(path.join(PASTA, 'renderer', 'index.html'));
