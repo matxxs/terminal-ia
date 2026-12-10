@@ -467,6 +467,24 @@ const cenarios = {
     assert.equal(await l.onde(), 'outro t2');
   },
 
+  async 'lado a lado: painel de subagente no lado escondido da janela estreita não fala; à vista, fala'(abre) {
+    const j = await abre([p1(1, 'claude'), p2(2, 'claude')], { projetos, config: ligada([1, 2]), largura: 884, altura: 561, xterms: 2 });
+    const l = ld(j);
+    await l.pronto(2);
+    const falas = () => j.js(`[...document.querySelectorAll('#avisos .so-leitor')].map((a) => a.textContent).filter((t) => t.includes('ubagente'))`);
+    assert.deepEqual(await l.lados(), ['exemplo em uso', 'outro escondido']);
+    await j.js(`window.falso.iniciarSub('t2', 'b')`);
+    await j.ate(`!!document.querySelector('[id="sub:t2:b"]')`, 'painel no lado escondido');
+    await esperar(400);
+    assert.deepEqual(await falas(), [], 'escondido');
+    await j.js(`window.falso.iniciarSub('t1', 'a')`);
+    await j.ate(`[...document.querySelectorAll('#avisos .so-leitor')].some((a) => a.textContent.includes('ubagente'))`, 'fala do lado à vista');
+    assert.equal((await falas()).length, 1);
+    j.janela.setContentSize(1280, 800); await j.assentar();
+    await j.js(`window.falso.iniciarSub('t2', 'c')`);
+    await j.ate(`[...document.querySelectorAll('#avisos .so-leitor')].filter((a) => a.textContent.includes('ubagente')).length === 2`, 'fala com os dois à vista');
+  },
+
   async 'lado a lado: editor de tema com mudanças pergunta antes de abrir um projeto; ficar não muda os lados'(abre) {
     const j = await abre(dois(), { projetos, config: ligada([1, 2]), xterms: 4 });
     const l = ld(j);
