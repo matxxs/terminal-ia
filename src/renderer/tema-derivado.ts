@@ -51,7 +51,9 @@ export function derivar(t: Tema): Record<TokenDerivado, string> {
     const c = misturar(lateral, t.texto, peso);
     return legivel(naBarra, c) ? c : t.principal;
   };
-  const [azul, magenta] = AZUL_MAGENTA[t.id] ?? [t.acentoTexto, misturar(t.vermelho, t.acentoTexto, 0.5)];
+  // hasOwn: o id vem do nome que a pessoa deu, e "constructor" existe em todo objeto.
+  const [azul, magenta] = (Object.hasOwn(AZUL_MAGENTA, t.id) ? AZUL_MAGENTA[t.id] : undefined)
+    ?? [t.acentoTexto, misturar(t.vermelho, t.acentoTexto, 0.5)];
   return {
     '--lateral': lateral,
     '--lateral-hover': item(0.073),

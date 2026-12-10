@@ -134,3 +134,8 @@ test('azul e magenta: os do desenho nos temas do app; nos outros, das cores do p
   const meu = { ...grafite, id: 'meu' };
   assert.deepEqual([derivar(meu)['--azul'], derivar(meu)['--magenta']], [grafite.acentoTexto, misturar(grafite.vermelho, grafite.acentoTexto, 0.5)]);
 });
+
+test('id com nome de propriedade do JavaScript ("Constructor" vira constructor) usa as cores do próprio tema', () => {
+  const esperado = derivar({ ...grafite, id: 'meu-tema' });
+  for (const id of ['constructor', 'toString', '__proto__']) assert.deepEqual(derivar({ ...grafite, id }), esperado, id);
+});
