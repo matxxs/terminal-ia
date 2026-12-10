@@ -26,9 +26,9 @@ const MEDINDO = 'medindo…';
 const INDISPONIVEL = 'CPU indisponível';
 const COMO_TENTAR = 'Para tentar de novo, desmarque e marque a opção em Configurações.';
 
-/** Guarda o lugar do segundo algarismo: de 8% para 12% nada anda no rodapé. */
+/** Guarda o lugar do segundo algarismo, depois do valor, que fica junto do nome: de 8% para 12% nada anda no rodapé. */
 export const LUGAR = '\u2007';
-const inteiro = (v: number): string => `${String(Math.round(v)).padStart(2, LUGAR)}%`;
+const inteiro = (v: number): string => `${Math.round(v)}%`.padEnd(3, LUGAR);
 const exato = (v: number): string => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 
 /** null: nada a mostrar (desligada, ou nenhum terminal rodando no projeto). */
