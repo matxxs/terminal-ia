@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { Banco } from '../src/main/db.ts';
 import { formatarLinhaTranscript } from '../src/main/subagentes/transcript.ts';
 import type { Api, MedidaCpu } from '../src/shared/api.ts';
@@ -29,25 +30,45 @@ async function ate(oQue: string, cond: () => boolean, contexto: () => string): P
   }
 }
 
+const pausas = monitorEventLoopDelay({ resolution: 20 });
+pausas.enable();
+
 /** Tudo o que a página recebe, na ordem. */
 function ouvir(api: Api) {
-  const p = { eventos: [] as Evento[], dados: [] as DadosSubagente[], ordem: [] as string[], saida: '', parar: () => {} };
+  const p = { eventos: [] as Evento[], dados: [] as DadosSubagente[], ordem: [] as string[], horas: [] as string[], saida: '', parar: () => {} };
+  const anotar = (oQue: string): void => { p.horas.push(`${Date.now()} ${oQue}`); };
+  const guardar = (oQue: string): void => { p.ordem.push(oQue); anotar(oQue); };
   const paradas = [
-    api.aoEvento((e) => { p.eventos.push(e); p.ordem.push(e.tipo === 'terminal.estado' ? `${e.tipo}:${e.estado}` : e.tipo); }),
-    api.aoDadosSubagente((d) => { p.dados.push(d); p.ordem.push('dados'); }),
-    api.aoDados((_id, texto) => { p.saida += texto; }),
+    api.aoEvento((e) => { p.eventos.push(e); guardar(e.tipo === 'terminal.estado' ? `${e.tipo}:${e.estado}` : e.tipo); }),
+    api.aoDadosSubagente((d) => { p.dados.push(d); guardar('dados'); }),
+    api.aoDados((_id, texto) => { p.saida += texto; anotar('saída'); }),
   ];
   p.parar = () => { for (const f of paradas) f(); };
   return p;
 }
 type Pagina = ReturnType<typeof ouvir>;
 
-async function abrirClaude(app: AppFalso, p: Pagina): Promise<{ terminalId: string; projetoId: number; contexto: () => string }> {
+/**
+ * Para a falha dizer quem parou, em ms desde a abertura do Claude: o que a página recebeu, os passos do Claude falso, o que
+ * os hooks gravaram na fila e a maior pausa deste processo, que também é o main do app.
+ */
+function cronologia(app: AppFalso, p: Pagina, desde: number): string {
+  const ler = (arquivo: string): string[] => { try { return readFileSync(arquivo, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
+  const relativas = (linhas: string[]): string => linhas.map((l) => l.replace(/^\d+/, (ts) => `+${Number(ts) - desde}`)).join(', ');
+  let filas: string[] = [];
+  try { filas = readdirSync(app.pastas.fila).flatMap((f) => ler(path.join(app.pastas.fila, f))); } catch { /* sem fila */ }
+  const gravados = filas.map((l) => { try { const o = JSON.parse(l) as { ts: number; evento: string }; return `${o.ts} ${o.evento}`; } catch { return 'linha incompleta'; } });
+  return `agora=+${Date.now() - desde} página=[${relativas(p.horas)}] Claude falso=[${relativas(ler(app.pastas.passos))}] fila=[${relativas(gravados)}] maior pausa=${Math.round(pausas.max / 1e6)} ms`;
+}
+
+async function abrirClaude(app: AppFalso, p: Pagina): Promise<{ terminalId: string; projetoId: number; contexto: (daPagina?: Pagina) => string }> {
   const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
   assert.ok(projeto.ok, JSON.stringify(projeto));
+  const desde = Date.now();
+  pausas.reset();
   const t = await app.api.terminais.criar(projeto.dados.id, 'claude');
   assert.ok(t.ok, JSON.stringify(t));
-  const contexto = (): string => `ordem=${p.ordem.join(' ')} saída=${JSON.stringify(p.saida)} log=${JSON.stringify(app.avisos)}`;
+  const contexto = (daPagina = p): string => `${cronologia(app, daPagina, desde)} saída=${JSON.stringify(daPagina.saida)} log=${JSON.stringify(app.avisos)}`;
   await ate('o subagente abrir', () => p.ordem.some((x) => x === 'subagente.iniciado' || /:(encerrado|indisponivel)$/.test(x)), contexto);
   assert.ok(p.ordem.includes('subagente.iniciado'), `o Claude terminou sem abrir o subagente (faltou --settings?). ${contexto()}`);
   return { terminalId: t.dados.id, projetoId: projeto.dados.id, contexto };
@@ -84,7 +105,7 @@ test('do Claude ao painel: o texto chega à página, sobrevive a recarregar sem 
   app.enviarAPagina('subagente:dados', { ...repetido, inicio: -1 }); // o preload não deixa passar
   assert.deepEqual(depois.dados.filter((d) => d.inicio <= 0), [repetido]);
   writeFileSync(app.pastas.painelAberto, ''); // o Claude falso termina o subagente
-  await ate('o fim do terminal', () => depois.ordem.includes('terminal.estado:encerrado'), contexto);
+  await ate('o fim do terminal', () => depois.ordem.includes('terminal.estado:encerrado'), () => contexto(depois));
 
   let [tela, jaTem] = [ativo.texto, ativo.entregues];
   for (const d of depois.dados) {

@@ -44,7 +44,7 @@ export interface OpcoesApp {
   /** Roda antes de o main carregar (ex.: deixar arquivos de uma execução anterior). */
   antes?: (pastas: Pastas) => void;
 }
-export interface Pastas { raiz: string; dados: string; fila: string; projeto: string; projetosClaude: string; painelAberto: string }
+export interface Pastas { raiz: string; dados: string; fila: string; projeto: string; projetosClaude: string; painelAberto: string; passos: string }
 
 export async function abrirApp(t: { after(f: () => void | Promise<void>): void }, construido: Construido, o: OpcoesApp = {}) {
   const raiz = mkdtempSync(path.join(TEMPORARIAS, 'ligacao app '));
@@ -55,6 +55,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
   const pastas: Pastas = {
     raiz, dados, fila: path.join(dados, 'hooks', 'fila'), projeto: criar('projeto demo'),
     projetosClaude: path.join(casa, '.claude', 'projects'), painelAberto: path.join(raiz, 'painel-aberto'),
+    passos: path.join(raiz, 'passos'),
   };
   const bin = criar('bin com espaco');
   writeFileSync(path.join(bin, 'claude.cmd'), `@echo off\r\nnode "${CLAUDE_FALSO}" %*\r\n`);
@@ -64,7 +65,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     // Termina em ';': o node-pty não procura na última pasta se não houver um depois dela.
     PATH: [bin, path.dirname(process.execPath), path.join(windows, 'System32'), path.join(windows, 'System32', 'WindowsPowerShell', 'v1.0'), ''].join(';'),
     USERPROFILE: casa, HOME: casa, APPDATA: appData, LOCALAPPDATA: criar('local'), TEMP: criar('temp'), TMP: criar('temp'),
-    FAKE_RAIZ_PROJETOS: pastas.projetosClaude, FAKE_PAINEL_ABERTO: pastas.painelAberto, ...o.env,
+    FAKE_RAIZ_PROJETOS: pastas.projetosClaude, FAKE_PAINEL_ABERTO: pastas.painelAberto, FAKE_PASSOS: pastas.passos, ...o.env,
   };
   const daPasta = (p: string): boolean => path.resolve(p).toLowerCase().startsWith(raiz.toLowerCase() + path.sep);
 

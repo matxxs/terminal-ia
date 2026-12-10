@@ -2,7 +2,8 @@
 // Simula o Claude Code para o teste ponta a ponta (Task 8): lê --settings, roda os hooks configurados como o
 // Claude faz (shell, JSON no stdin) e escreve um transcript de subagente aos poucos, com as linhas reais
 // anonimizadas. Pasta de projetos: FAKE_RAIZ_PROJETOS (nunca o ~/.claude real). O subagente só termina depois que
-// FAKE_PAINEL_ABERTO existe (o teste o cria ao receber "iniciado"), ou depois de 20 s.
+// FAKE_PAINEL_ABERTO existe (o teste o cria ao receber "iniciado"), ou depois de 20 s. Com FAKE_PASSOS, anota nesse arquivo
+// a hora de cada passo: num arquivo, e não na saída, para valer mesmo que a saída do terminal seja o que parou.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,11 +21,16 @@ const pastaSub = path.join(pastaProjeto, sid, 'subagents');
 const transcriptSub = path.join(pastaSub, `agent-${agente}.jsonl`);
 const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
+const passo = (nome, quando = Date.now()) => { if (process.env.FAKE_PASSOS) fs.appendFileSync(process.env.FAKE_PASSOS, `${Math.round(quando)} ${nome}\n`); };
+passo('processo criado', performance.timeOrigin);
+
 function hook(evento, fixture) {
   const payload = { ...fx(fixture), transcript_path: transcriptPai, cwd: process.cwd() };
   if (payload.agent_transcript_path) payload.agent_transcript_path = transcriptSub;
   const cmd = settings.hooks[evento][0].hooks[0].command;
+  passo(`hook ${evento} começa`);
   const r = spawnSync(cmd, { shell: true, input: JSON.stringify(payload), encoding: 'utf8' });
+  passo(`hook ${evento} voltou (${r.status})`);
   process.stdout.write(`hook ${evento}: ${r.status}\r\n`);
 }
 
@@ -40,10 +46,13 @@ for (let i = 2; i < linhas.length; i += 5) {
   dormir(150);
   fs.appendFileSync(transcriptSub, linhas.slice(i, i + 5).join('\n') + '\n');
 }
+passo('transcript escrito; espera o painel');
 const limite = Date.now() + 20000;
 while (!fs.existsSync(process.env.FAKE_PAINEL_ABERTO) && Date.now() < limite) dormir(20);
+passo('fim da espera pelo painel');
 process.stdout.write(`painel aberto antes do fim: ${fs.existsSync(process.env.FAKE_PAINEL_ABERTO) ? 'sim' : 'nao'}\r\n`);
 hook('SubagentStop', 'hook-subagent-stop.json');
 fs.writeFileSync(path.join(pastaSub, `agent-${agente}.meta.json`), JSON.stringify({ agentType: inicio.agent_type, finished: true }));
 hook('SessionEnd', 'hook-session-end.json');
 process.stdout.write('fim\r\n');
+passo('fim');
