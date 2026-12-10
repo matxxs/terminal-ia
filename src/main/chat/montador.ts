@@ -1,0 +1,198 @@
+// Monta uma resposta a partir dos itens do Claude: texto, atividade e como terminou.
+import type { AtividadeChat } from '../../shared/chat.ts';
+import { termoDaPesquisa } from './protocolo.ts';
+import type { ItemClaude } from './protocolo.ts';
+
+/** `inicio`: posição do pedaço em unidades UTF-16. Menor que o texto já enviado quando o Claude refez um trecho. */
+export type Mudanca = { tipo: 'texto'; inicio: number; texto: string } | { tipo: 'atividade'; atividade: AtividadeChat | null };
+
+export interface FimResposta {
+  ok: boolean;
+  interrompido: boolean;
+  categoria: string | null;
+  /** Aviso do próprio Claude Code (em inglês), quando houve. */
+  mensagem: string | null;
+  status: number | null;
+  /** Hora em que o limite do plano renova, em milissegundos. */
+  renovaEm: number | null;
+}
+
+interface Trecho {
+  resposta: string | null;
+  indice: number;
+  texto: string;
+  /** A mensagem completa já chegou. Sem isso, o trecho é de uma tentativa que o Claude pode abandonar. */
+  confirmado: boolean;
+  uuid: string | null;
+  /** Veio depois de uma pesquisa ou de outra resposta: parágrafo novo. */
+  separar: boolean;
+}
+
+const mesma = (a: AtividadeChat | null, b: AtividadeChat | null): boolean =>
+  a?.tipo === b?.tipo && (a?.tipo !== 'pesquisando' || b?.tipo !== 'pesquisando' || a.termo === b.termo);
+
+export class Montador {
+  texto = '';
+  atividade: AtividadeChat | null = { tipo: 'pensando' };
+  fim: FimResposta | null = null;
+  private trechos: Trecho[] = [];
+  private pesquisas = new Map<number, { json: string; termo: string | null }>();
+  private resposta: string | null = null;
+  private transmitidas = new Set<string>();
+  private vistas = new Set<string>();
+  private separar = false;
+  private aviso: { categoria: string | null; texto: string } | null = null;
+  private renovaEm: number | null = null;
+
+  receber(i: ItemClaude): Mudanca[] {
+    switch (i.tipo) {
+      case 'resposta':
+        this.resposta = i.id;
+        if (i.id !== null) this.transmitidas.add(i.id);
+        this.abandonar(i.id);
+        this.pesquisas.clear();
+        this.separar = true;
+        return this.refazerTexto();
+      case 'bloco':
+        if (i.bloco.tipo === 'texto') {
+          this.abrir(i.indice, i.bloco.texto);
+          return this.refazerTexto();
+        }
+        this.separar = true;
+        if (i.bloco.tipo !== 'pesquisa') return this.mudar({ tipo: 'pensando' });
+        this.pesquisas.set(i.indice, { json: '', termo: i.bloco.termo });
+        return this.mudar({ tipo: 'pesquisando', termo: null });
+      case 'texto': return this.acrescentar(i.indice, i.texto);
+      case 'entrada': {
+        const p = this.pesquisas.get(i.indice);
+        if (p) p.json += i.json;
+        return [];
+      }
+      case 'fim-bloco': return this.fecharPesquisa(i.indice);
+      case 'completa': return this.confirmar(i);
+      case 'aviso':
+        this.aviso = { categoria: i.categoria, texto: i.texto };
+        return [];
+      case 'resultado-pesquisa':
+        this.separar = true;
+        return this.mudar({ tipo: 'pensando' });
+      case 'limite':
+        this.renovaEm = i.renovaEm;
+        return [];
+      case 'fim': return this.terminar(i);
+    }
+  }
+
+  private mudar(a: AtividadeChat | null): Mudanca[] {
+    if (mesma(this.atividade, a)) return [];
+    this.atividade = a;
+    return [{ tipo: 'atividade', atividade: a }];
+  }
+
+  private abrir(indice: number, texto: string): Trecho {
+    const t: Trecho = { resposta: this.resposta, indice, texto, confirmado: false, uuid: null, separar: this.separar };
+    this.separar = false;
+    this.trechos.push(t);
+    return t;
+  }
+
+  /** Cada bloco completo é confirmado; o que ficou sem confirmação quando outra resposta começa foi abandonado pelo Claude. */
+  private abandonar(menos: string | null): void {
+    this.trechos = this.trechos.filter((t) => t.confirmado || (menos !== null && t.resposta === menos));
+  }
+
+  private acrescentar(indice: number, texto: string): Mudanca[] {
+    const ultimo = this.trechos.at(-1);
+    if (ultimo && !ultimo.confirmado && ultimo.indice === indice && ultimo.texto !== '') {
+      const inicio = this.texto.length;
+      ultimo.texto += texto;
+      this.texto += texto;
+      return [...this.mudar(null), { tipo: 'texto', inicio, texto }];
+    }
+    const t = this.trechos.find((x) => !x.confirmado && x.indice === indice) ?? this.abrir(indice, '');
+    t.texto += texto;
+    return this.refazerTexto();
+  }
+
+  private fecharPesquisa(indice: number): Mudanca[] {
+    const p = this.pesquisas.get(indice);
+    if (!p) return [];
+    this.pesquisas.delete(indice);
+    let termo = p.termo;
+    try {
+      termo = termoDaPesquisa(JSON.parse(p.json)) ?? termo;
+    } catch {
+      /* sem entrada aos pedaços, ou cortada: fica o termo que veio no começo do bloco */
+    }
+    return termo === null ? [] : this.mudar({ tipo: 'pesquisando', termo });
+  }
+
+  private confirmar(i: Extract<ItemClaude, { tipo: 'completa' }>): Mudanca[] {
+    if (i.uuid !== null) {
+      if (this.vistas.has(i.uuid)) return [];
+      this.vistas.add(i.uuid);
+    }
+    if (i.substitui.length > 0) this.trechos = this.trechos.filter((t) => t.uuid === null || !i.substitui.includes(t.uuid));
+    if (i.id !== null) this.abandonar(i.id);
+    const transmitida = i.id !== null && this.transmitidas.has(i.id);
+    const mudancas: Mudanca[] = [];
+    for (const b of i.blocos) {
+      if (b.tipo === 'texto') {
+        if (b.texto === '') continue;
+        const t = this.trechos.find((x) => !x.confirmado) ?? this.abrir(-1, '');
+        t.texto = b.texto;
+        t.confirmado = true;
+        t.uuid = i.uuid;
+        mudancas.push(...this.refazerTexto());
+        continue;
+      }
+      if (!transmitida) this.separar = true;
+      if (b.tipo === 'pesquisa') mudancas.push(...this.mudar({ tipo: 'pesquisando', termo: b.termo }));
+    }
+    return mudancas;
+  }
+
+  private juntar(): string {
+    let s = '';
+    let separar = false;
+    for (const t of this.trechos) {
+      separar ||= t.separar;
+      if (t.texto === '') continue;
+      if (separar && s !== '') s += s.endsWith('\n\n') ? '' : s.endsWith('\n') ? '\n' : '\n\n';
+      s += t.texto;
+      separar = false;
+    }
+    return s;
+  }
+
+  /** Só encurtar não gera pedaço: o próximo já vem com o `inicio` menor, e o estado final traz o texto inteiro. */
+  private refazerTexto(): Mudanca[] {
+    const antes = this.texto;
+    const depois = this.juntar();
+    if (antes === depois) return [];
+    this.texto = depois;
+    const menor = Math.min(antes.length, depois.length);
+    let inicio = 0;
+    while (inicio < menor && antes.charCodeAt(inicio) === depois.charCodeAt(inicio)) inicio++;
+    const meio = depois.charCodeAt(inicio - 1);
+    if (inicio > 0 && meio >= 0xd800 && meio <= 0xdbff) inicio--; // não parte um emoji
+    if (inicio === depois.length) return [];
+    return [...this.mudar(null), { tipo: 'texto', inicio, texto: depois.slice(inicio) }];
+  }
+
+  private terminar(i: Extract<ItemClaude, { tipo: 'fim' }>): Mudanca[] {
+    let mudancas: Mudanca[] = [];
+    if (i.ok && this.texto.trim() === '' && i.texto.trim() !== '') {
+      this.trechos = [];
+      this.abrir(-1, i.texto);
+      mudancas = this.refazerTexto();
+    }
+    const ok = i.ok && this.texto.trim() !== '';
+    const mensagem = ok ? null : (this.aviso?.texto || i.texto || null);
+    this.fim = {
+      ok, interrompido: i.interrompido, categoria: ok ? null : (this.aviso?.categoria ?? null), mensagem, status: i.status,
+      renovaEm: ok ? null : this.renovaEm,
+    };
+    return mudancas;
+  }
+}
