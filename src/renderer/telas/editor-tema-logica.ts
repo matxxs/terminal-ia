@@ -1,15 +1,17 @@
 // Lógica pura (sem DOM) do editor "Criar o meu": rascunho, o que falta para salvar e id do tema novo.
 import { CORES_TEMA, PARES_CONTRASTE, falhasContraste, razaoContraste, validarTema } from '../../shared/temas.ts';
 import type { CorTema, Tema } from '../../shared/temas.ts';
+import { temTextoVisivel } from '../../shared/nome.ts';
 import { formatarRazao, idLivre, normalizarBusca, type TemaPessoal } from './aparencia-logica.ts';
 
-export interface CampoCor { cor: CorTema; rotulo: string; ajuda: string }
+/** `ajudaClaro`: nos temas claros, quando a cor aparece em outro lugar do app. */
+export interface CampoCor { cor: CorTema; rotulo: string; ajuda: string; ajudaClaro?: string }
 
 export const GRUPOS_CORES: readonly { titulo: string; cores: readonly CampoCor[] }[] = [
   { titulo: 'Superfícies', cores: [
     { cor: 'principal', rotulo: 'Fundo da tela', ajuda: 'Atrás dos cartões' },
-    { cor: 'painel', rotulo: 'Cartões', ajuda: 'Também janelas e avisos' },
-    { cor: 'fundo', rotulo: 'Fundo do terminal', ajuda: 'Também menu lateral e campos' },
+    { cor: 'painel', rotulo: 'Cartões', ajuda: 'Também menu lateral e janelas', ajudaClaro: 'Também janelas e avisos' },
+    { cor: 'fundo', rotulo: 'Fundo do terminal', ajuda: 'Também campos', ajudaClaro: 'Também menu lateral e campos' },
     { cor: 'borda', rotulo: 'Bordas', ajuda: 'Cartões e divisórias' },
     { cor: 'bordaCampo', rotulo: 'Borda dos campos', ajuda: 'Campos e etiquetas' },
   ] },
@@ -77,7 +79,7 @@ export interface ItemFalha { cor: CorTema; rotulo: string; detalhe: string }
 export interface Avaliacao {
   /** Uma linha por cor que não chega ao contraste mínimo em alguma superfície. */
   falhas: ItemFalha[];
-  /** Menor razão de cada cor que tem mínimo. */
+  /** Menor razão de cada cor que tem mínimo. Pares com uma cor pela metade ficam de fora: o valor seria o da cor anterior. */
   razoes: Partial<Record<CorTema, number>>;
   /** O que falta para salvar; null quando pode. */
   motivo: string | null;
@@ -90,21 +92,51 @@ const contarCores = (n: number): string => `${n} ${n === 1 ? 'cor' : 'cores'}`;
 
 export function avaliar(r: Rascunho): Avaliacao {
   const razoes: Partial<Record<CorTema, number>> = {};
-  for (const { cor, sobre } of PARES_CONTRASTE) razoes[cor] = Math.min(razoes[cor] ?? Infinity, razaoContraste(r.cores[cor], r.cores[sobre]));
-  const brutas = falhasContraste(r.cores);
+  const inteiro = ({ cor, sobre }: { cor: CorTema; sobre: CorTema }): boolean => !r.invalidas.includes(cor) && !r.invalidas.includes(sobre);
+  for (const { cor, sobre } of PARES_CONTRASTE.filter(inteiro)) razoes[cor] = Math.min(razoes[cor] ?? Infinity, razaoContraste(r.cores[cor], r.cores[sobre]));
+  const brutas = falhasContraste(r.cores).filter(inteiro);
   const falhas = [...new Set(brutas.map((f) => f.cor))].map((cor) => {
     const desta = brutas.filter((f) => f.cor === cor);
     const onde = enumerar(desta.map((f) => `${formatarRazao(f.razao)} ${ONDE[f.sobre]}`));
     return { cor, rotulo: ROTULO[cor], detalhe: `${onde}; o mínimo é ${String(desta[0]!.minimo).replace('.', ',')}:1` };
   });
   const falta: string[] = [];
-  if (limparNome(r.nome) === '') falta.push('dar um nome ao tema');
+  if (!temTextoVisivel(r.nome)) falta.push('dar um nome ao tema');
   if (r.invalidas.length > 0) falta.push(`corrigir ${contarCores(r.invalidas.length)} fora do formato #rrggbb`);
   if (falhas.length > 0) {
     const quais = falhas.slice(0, 3).map((f) => f.rotulo).join(', ') + (falhas.length > 3 ? '…' : '');
     falta.push(`acertar o contraste de ${contarCores(falhas.length)} (${quais})`);
   }
   return { falhas, razoes, motivo: falta.length > 0 ? `Para salvar, falta ${enumerar(falta)}.` : null };
+}
+
+/** O tipo decide coisas como a cor do menu lateral: se não combina com o fundo, avisa (e deixa salvar). */
+export function avisoDoTipo(r: Rascunho): string | null {
+  const { principal } = r.cores;
+  const fundoEscuro = razaoContraste(principal, '#ffffff') > razaoContraste(principal, '#000000');
+  if (fundoEscuro === r.escuro || r.invalidas.includes('principal')) return null;
+  return `O fundo da tela é ${fundoEscuro ? 'escuro' : 'claro'}. Confira se o tipo é mesmo ${r.escuro ? 'Escuro' : 'Claro'}.`;
+}
+
+export interface Pergunta { titulo: string; texto: string; sim: string; nao: string }
+
+/** A pergunta antes de fechar o editor, ou null se não há nada a perder. */
+export function perguntaAoSair(r: Rascunho, base: Tema, nomeInicial: string): Pergunta | null {
+  if (!rascunhoMudou(r, base, nomeInicial)) return null;
+  const qual = r.nome.trim() ? `no tema "${r.nome.trim()}"` : 'no tema novo';
+  return {
+    titulo: 'Sair sem salvar?', texto: `As mudanças ${qual} ainda não foram salvas e serão perdidas.`,
+    sim: 'Sair sem salvar', nao: 'Continuar editando',
+  };
+}
+
+/** Espera a gravação em andamento e só então vê se há o que perguntar: um tema que acabou de ser salvo não pergunta. */
+export async function podeFechar(
+  gravando: Promise<void> | null, pergunta: () => Pergunta | null, confirmar: (p: Pergunta) => Promise<boolean>,
+): Promise<boolean> {
+  await gravando;
+  const p = pergunta();
+  return p === null || confirmar(p);
 }
 
 export function gerarId(nome: string, usados: ReadonlySet<string>): string {
@@ -114,7 +146,7 @@ export function gerarId(nome: string, usados: ReadonlySet<string>): string {
 
 /** Monta o tema e passa pela mesma validação de um arquivo importado. */
 export function temaDoRascunho(r: Rascunho, id: string, autor: string): { ok: true; tema: TemaPessoal } | { ok: false } {
-  if (r.invalidas.length > 0) return { ok: false };
+  if (r.invalidas.length > 0 || !temTextoVisivel(r.nome)) return { ok: false };
   const v = validarTema({ ...r.cores, id, nome: limparNome(r.nome), autor: autor.trim() || 'Você', escuro: r.escuro });
   return v.ok ? { ok: true, tema: { ...v.tema, proprio: true } } : { ok: false };
 }

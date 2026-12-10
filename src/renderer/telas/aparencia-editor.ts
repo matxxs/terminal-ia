@@ -1,5 +1,6 @@
 // Aba "Criar o meu": cria um tema a partir de outro ou edita um tema criado no app. Não troca o tema do app
 // enquanto edita; só grava o que passa na mesma validação de um arquivo importado.
+import { temTextoVisivel } from '../../shared/nome.ts';
 import type { CorTema, Tema } from '../../shared/temas.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
@@ -8,7 +9,8 @@ import type { ContextoTemas } from './aparencia-biblioteca.ts';
 import { AVISO_LIMITE, LIMITE_TEMAS_PESSOAIS, formatarRazao, type TemaPessoal } from './aparencia-logica.ts';
 import { legendaTema, pintarTema, previaGrande } from './aparencia-previa.ts';
 import {
-  GRUPOS_CORES, avaliar, coresMudaram, gerarId, mudarCor, rascunhoDe, rascunhoMudou, temaDoRascunho, trocarBase,
+  GRUPOS_CORES, avaliar, avisoDoTipo, coresMudaram, gerarId, mudarCor, perguntaAoSair, podeFechar, rascunhoDe, rascunhoMudou,
+  temaDoRascunho, trocarBase,
   type Avaliacao, type CampoCor, type Rascunho,
 } from './editor-tema-logica.ts';
 import { guardarPessoal, temaAtivo, todosOsTemas } from './temas-estado.ts';
@@ -75,6 +77,7 @@ export function montarEditor(raiz: HTMLElement, ctx: ContextoTemas, saida: Saida
   nome.autocomplete = 'off';
   nome.value = nomeInicial;
   nome.setAttribute('aria-required', 'true');
+  nome.setAttribute('aria-describedby', 'ed-motivo'); // a barra de Salvar diz que falta o nome
   nome.addEventListener('input', () => { rascunho = { ...rascunho, nome: nome.value }; atualizar(); });
   linhaBase.append(campo('Nome do tema', nome, 'ed-nome'));
 
@@ -102,11 +105,13 @@ export function montarEditor(raiz: HTMLElement, ctx: ContextoTemas, saida: Saida
   rotuloModo.setAttribute('aria-hidden', 'true'); // a legenda do grupo já diz
   campoModo.append(rotuloModo, modo.raiz);
   linhaBase.append(campoModo);
-  gBase.append(linhaBase);
+  const avisoTipo = el('p', 'ed-aviso');
+  avisoTipo.setAttribute('role', 'status');
+  gBase.append(linhaBase, avisoTipo);
 
   // As 13 cores
   const linhas = new Map<CorTema, LinhaCor>();
-  function linhaCor({ cor, rotulo, ajuda }: CampoCor): HTMLElement {
+  function linhaCor({ cor, rotulo, ajuda, ajudaClaro = ajuda }: CampoCor): HTMLElement {
     const id = `ed-cor-${cor}`;
     const li = el('div', 'ed-cor');
     const amostra = el('input', 'ed-amostra');
@@ -143,6 +148,7 @@ export function montarEditor(raiz: HTMLElement, ctx: ContextoTemas, saida: Saida
       campo: hex,
       preencher: () => { reclamar = false; hex.value = rascunho.cores[cor]; amostra.value = rascunho.cores[cor]; },
       atualizar: (a) => {
+        dica.textContent = rascunho.escuro ? ajuda : ajudaClaro;
         const invalida = rascunho.invalidas.includes(cor);
         if (!invalida) reclamar = false;
         const razao = a.razoes[cor];
@@ -234,9 +240,14 @@ export function montarEditor(raiz: HTMLElement, ctx: ContextoTemas, saida: Saida
     legenda.replaceChildren(...legendaTema(visto, { titulo: 'p' }));
     for (const l of linhas.values()) l.atualizar(a);
     const n = a.falhas.length;
-    const texto = n === 0 ? '✓ Todas as cores passam no mínimo (AA).' : `${n} ${n === 1 ? 'cor abaixo' : 'cores abaixo'} do mínimo. Escolha uma para corrigir:`;
+    const metade = rascunho.invalidas.length > 0;
+    const texto = n > 0 ? `${n} ${n === 1 ? 'cor abaixo' : 'cores abaixo'} do mínimo. Escolha uma para corrigir:`
+      : metade ? 'O resultado aparece quando todas as cores estiverem completas.' : '✓ Todas as cores passam no mínimo (AA).';
     if (resumo.textContent !== texto) resumo.textContent = texto;
-    resumo.classList.toggle('ed-resumo-ok', n === 0);
+    resumo.classList.toggle('ed-resumo-ok', n === 0 && !metade);
+    const tipo = avisoDoTipo(rascunho) ?? '';
+    if (avisoTipo.textContent !== tipo) avisoTipo.textContent = tipo;
+    if (temTextoVisivel(rascunho.nome)) nome.removeAttribute('aria-invalid');
     desenharFalhas(a.falhas);
     const i = impedimento(a);
     motivo.textContent = i ?? 'Pronto para salvar. O tema entra em Instalados.';
@@ -264,7 +275,7 @@ export function montarEditor(raiz: HTMLElement, ctx: ContextoTemas, saida: Saida
 
   /** Com algo faltando, o botão leva ao primeiro campo a resolver. */
   function irAoProblema(a: Avaliacao): void {
-    if (rascunho.nome.trim() === '') { nome.focus(); return; }
+    if (!temTextoVisivel(rascunho.nome)) { nome.setAttribute('aria-invalid', 'true'); nome.focus(); return; }
     const cor = GRUPOS_CORES.flatMap((g) => g.cores).map((c) => c.cor)
       .find((c) => rascunho.invalidas.includes(c)) ?? a.falhas[0]?.cor;
     if (cor) focarCor(cor);
@@ -293,15 +304,7 @@ export function montarEditor(raiz: HTMLElement, ctx: ContextoTemas, saida: Saida
 
   return {
     mudou,
-    podeFechar: async () => {
-      if (gravando) await gravando;
-      if (!mudou()) return true;
-      const qual = rascunho.nome.trim() ? `no tema "${rascunho.nome.trim()}"` : 'no tema novo';
-      return confirmar({
-        titulo: 'Sair sem salvar?', texto: `As mudanças ${qual} ainda não foram salvas e serão perdidas.`,
-        sim: 'Sair sem salvar', nao: 'Continuar editando',
-      });
-    },
+    podeFechar: () => podeFechar(gravando, () => perguntaAoSair(rascunho, base, nomeInicial), confirmar),
     atualizarBases: () => { if (!editado) preencherBases(); atualizar(); },
     focar: () => { nome.focus(); },
   };
