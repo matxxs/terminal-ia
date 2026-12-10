@@ -1,91 +1,63 @@
-// Cartão de um terminal: cabeçalho fino (logo, "#N · nome", status em texto, botões) e o xterm logo abaixo;
-// a digitação vai direto no xterm. O nome vem da CLI ou do usuário (botão Renomear ou clique duplo no título).
-// O xterm é carregado com import() dentro de montarCartao: este módulo continua carregável em Node.
+// Corpo de um terminal dentro do painel da CLI: o xterm, a nota de terminal parado, renomear e fechar. O
+// cabeçalho é do painel (painel-cli.ts). Fora da vista continua vivo: do mesmo tamanho, recebendo a saída.
+// O xterm é carregado com import() dentro de montarCorpo: este módulo continua carregável em Node.
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
 import type { Api } from '../../shared/api.ts';
 import type { EstadoTerminal } from '../../shared/eventos.ts';
 import type { TerminalReg } from '../../main/db.ts';
-import { partesTitulo, tituloExibicao } from '../../shared/nome-terminal.ts';
-import { TEXTO_SEM_ESTADO, textoDoEstado } from './estado-texto.ts';
+import { nomeAutomatico, tituloCompleto } from '../../shared/nome-terminal.ts';
 import { temaXterm } from './xterm-tema.ts';
-import { logoCli } from './logo-cli.ts';
 import { abrirModal } from './modal.ts';
 import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
+import { idDoCorpo } from './fila-terminais.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
   aceitaEntrada, aposReproducao, atalhoAreaTransferencia, deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica,
-  estadoAoMontar, notaDoEstado, precisaConfirmarFechar, rotuloRecolher, type Tamanho,
+  estadoAoMontar, notaDoEstado, precisaConfirmarFechar, type Tamanho,
 } from '../telas/terminais-logica.ts';
 
-export { textoDoEstado } from './estado-texto.ts';
-
-export interface GanchosCartao {
+export interface GanchosCorpo {
   estadoInicial?: EstadoTerminal | null;
   /** Criado agora: a reprodução é recente e as respostas automáticas do xterm seguem para o PTY. */
   novo?: boolean;
-  aoPedirRecolher?: (recolher: boolean) => void;
-  aoPedirMaximizar?: (maximizar: boolean) => void;
-  /** O estado lido junto com a reprodução (ao montar) mudou o estado do cartão. */
-  aoSincronizarEstado?: (anterior: EstadoTerminal | null, novo: EstadoTerminal) => void;
-  /** Nome trocado pelo usuário (já gravado e aplicado no cartão). */
-  aoRenomear?: (reg: TerminalReg) => void;
+  /** O estado lido junto com a reprodução (ao montar) mudou o estado do terminal. */
+  aoSincronizarEstado: (novo: EstadoTerminal) => void;
+  /** Nome trocado pelo usuário (já gravado); `focar`: ele não saiu da janela de renomear antes do fim. */
+  aoRenomear: (focar: boolean) => void;
+  /** Fechado no main: a tela tira o corpo do painel. */
+  aoFechar: () => void;
+  /** Leva o foco ao cabeçalho do painel, onde ele espera o xterm abrir. */
+  focarCabecalho: () => void;
 }
 
-export interface Cartao {
+export interface CorpoTerminal {
   el: HTMLElement;
-  atualizarEstado(e: EstadoTerminal): void;
-  ajustar(): void;
-  receberDados(dados: string): void;
+  reg(): TerminalReg;
   estado(): EstadoTerminal | null;
-  recolhido(): boolean;
-  definirRecolhido(v: boolean): void;
-  maximizado(): boolean;
-  definirMaximizado(v: boolean): void;
-  focarRecolher(): void;
-  /** Foco no xterm (se ainda carrega, assim que abrir); recolhido ou com falha, no botão Recolher. */
-  focarTerminal(): void;
+  atualizarEstado(e: EstadoTerminal): void;
+  /** Nome que o Claude deu à conversa; quem chama repinta o painel. */
+  definirNome(nome: string | null): void;
+  /** Nome completo, que depende de haver outros terminais da mesma CLI no painel. */
+  definirTitulo(titulo: string): void;
+  receberDados(dados: string): void;
+  /**
+   * Fora da vista: invisível e inerte (sem teclado, clique, Tab nem leitor de tela), com o mesmo tamanho.
+   * `aba`: item deste terminal na fila aberta, ou null; o nome do terminal está sempre no grupo do xterm.
+   */
+  definirAVista(v: boolean, aba: string | null): void;
+  /** O xterm abriu e pode receber o foco. */
+  pronto(): boolean;
+  /** Foco no xterm; se ainda carrega, assim que abrir; com falha, no cabeçalho do painel. */
+  focar(): void;
+  renomear(): Promise<void>;
+  pedirFechar(): Promise<void>;
   destruir(): void;
 }
 
-const NS = 'http://www.w3.org/2000/svg';
-const ICONES = {
-  renomear: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
-  recolher: 'M5 12h14',
-  expandir: 'M12 5v14M5 12h14',
-  maximizar: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
-  restaurar: 'M9 4v5H4M15 4v5h5M15 20v-5h5M9 20v-5H4',
-  fechar: 'M6 6l12 12M18 6L6 18',
-};
 const ATRASO_AJUSTE_MS = 100;
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
-
-function trocarIcone(b: HTMLButtonElement, d: string): void {
-  const s = document.createElementNS(NS, 'svg');
-  s.setAttribute('viewBox', '0 0 24 24');
-  s.setAttribute('aria-hidden', 'true');
-  s.setAttribute('class', 'icone');
-  const p = document.createElementNS(NS, 'path');
-  p.setAttribute('d', d);
-  s.append(p);
-  b.replaceChildren(s);
-}
-
-/** Só ícone à vista: o nome vai no aria-label e, igual, na dica do mouse (title). */
-function rotular(b: HTMLButtonElement, rotulo: string): void {
-  b.setAttribute('aria-label', rotulo);
-  b.title = rotulo;
-}
-
-function botaoIcone(rotulo: string, d: string): HTMLButtonElement {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'ct-btn';
-  rotular(b, rotulo);
-  trocarIcone(b, d);
-  return b;
-}
 
 /** Copia pelo evento copy (execCommand): funciona com as permissões web negadas, ao contrário de navigator.clipboard. */
 function copiarTexto(texto: string): void {
@@ -104,10 +76,8 @@ function temaAtual() {
   return temaXterm((token) => css.getPropertyValue(token), document.documentElement.style.colorScheme === 'light');
 }
 
-export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, ganchos: GanchosCartao = {}): Cartao {
+export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): CorpoTerminal {
   let estadoAtual: EstadoTerminal | null = ganchos.estadoInicial ?? null;
-  let recolhido = false;
-  let maximizado = false;
   let destruido = false;
   let fechando = false;
   let term: Terminal | null = null;
@@ -118,53 +88,16 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   let ultimoTamanho: Tamanho | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let ignorarRespostas = false;
-  let focarAoAbrir = false;
+  let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
   let renomeando = false;
-  // Registro atual (o nome muda ao renomear) e o texto dele nos rótulos: "3 · revisor".
-  let atual: TerminalReg = t;
-  let rotuloTerm = tituloExibicao(t);
+  let atual: TerminalReg = t; // o nome muda ao renomear e quando o Claude dá outro à conversa
+  let titulo = tituloCompleto(t, false);
   const base = `ct-${t.id}`;
 
   const el = document.createElement('div');
-  el.className = 'ct';
-  el.setAttribute('role', 'listitem');
-  el.dataset.terminal = t.id;
-
-  // Cabeçalho: logo, "#N · nome", status (ponto e texto) e os botões à direita. Uma linha quando cabe; em
-  // cartão estreito o nome encolhe com reticências e o status desce para a segunda linha (nunca cortado).
-  const cab = document.createElement('div');
-  cab.className = 'ct-cab';
-  const logo = logoCli(t.tipo, 'ct-logo');
-  const info = document.createElement('div');
-  info.className = 'ct-info';
-  const titulo = document.createElement('h2');
-  titulo.className = 'ct-titulo';
-  titulo.id = `${base}-titulo`;
-  const estadoEl = document.createElement('p');
-  const ponto = document.createElement('span');
-  ponto.className = 'ct-ponto';
-  ponto.setAttribute('aria-hidden', 'true');
-  const estadoTexto = document.createElement('span');
-  estadoTexto.className = 'ct-estado-texto';
-  estadoEl.append(ponto, estadoTexto);
-  info.append(titulo, estadoEl);
-
-  const botoes = document.createElement('div');
-  botoes.className = 'ct-botoes';
-  const btnRenomear = botaoIcone('', ICONES.renomear);
-  const btnRecolher = botaoIcone(rotuloRecolher(rotuloTerm, false), ICONES.recolher);
-  btnRecolher.setAttribute('aria-expanded', 'true');
-  btnRecolher.setAttribute('aria-controls', `${base}-corpo`);
-  const btnMax = botaoIcone(`Maximizar ${rotuloTerm}`, ICONES.maximizar);
-  btnMax.setAttribute('aria-pressed', 'false');
-  const btnFechar = botaoIcone(`Fechar ${rotuloTerm}`, ICONES.fechar);
-  botoes.append(btnRenomear, btnRecolher, btnMax, btnFechar);
-  cab.append(logo, info, botoes);
-
-  // Os botões do cabeçalho vêm antes do xterm na ordem do DOM: o xterm captura Tab.
-  const corpo = document.createElement('div');
-  corpo.className = 'ct-corpo';
-  corpo.id = `${base}-corpo`;
+  el.className = 'ct-corpo';
+  el.id = idDoCorpo(t.id);
+  el.inert = true; // até o painel dizer qual terminal está à vista
   const caixaXterm = document.createElement('div');
   caixaXterm.className = 'ct-xterm-caixa';
   const area = document.createElement('div');
@@ -180,37 +113,18 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   nota.className = 'ct-nota';
   nota.id = `${base}-nota`;
   nota.hidden = true;
-  corpo.append(nota, caixaXterm);
-  el.append(cab, corpo);
+  el.append(nota, caixaXterm);
 
-  // Título e todos os rótulos que levam o nome: ao montar e ao renomear.
-  const pintarNome = (): void => {
-    rotuloTerm = tituloExibicao(atual);
-    const { numero, nome } = partesTitulo(atual);
-    if (numero === null) {
-      titulo.textContent = nome;
-    } else {
-      // "#" só para os olhos: o leitor de tela lê o mesmo texto dos botões ("3 · revisor").
-      const cerquilha = document.createElement('span');
-      cerquilha.setAttribute('aria-hidden', 'true');
-      cerquilha.textContent = '#';
-      titulo.replaceChildren(cerquilha, document.createTextNode(`${numero} · ${nome}`));
-    }
-    titulo.title = rotuloTerm; // inteiro, quando o CSS corta com reticências
-    rotular(btnRenomear, `Renomear ${rotuloTerm}`);
-    rotular(btnRecolher, rotuloRecolher(rotuloTerm, recolhido));
-    rotular(btnMax, `Maximizar ${rotuloTerm}`);
-    rotular(btnFechar, `Fechar ${rotuloTerm}`);
-    area.setAttribute('aria-label', `Terminal ${rotuloTerm}`);
-    term?.textarea?.setAttribute('aria-label', `Entrada do terminal ${rotuloTerm}`);
+  const pintarTitulo = (): void => {
+    area.setAttribute('aria-label', `Terminal ${titulo}`);
+    // Com o foco nela, o leitor de tela falaria cada nome novo que o Claude dá: o rótulo espera o foco sair.
+    const entrada = term?.textarea;
+    if (!entrada || (nomeAutomatico(t.tipo) && entrada === document.activeElement)) return;
+    entrada.setAttribute('aria-label', `Entrada do terminal ${titulo}`);
   };
-  pintarNome();
+  pintarTitulo();
 
   const pintarEstado = (): void => {
-    const texto = estadoAtual ? textoDoEstado(estadoAtual) : TEXTO_SEM_ESTADO;
-    estadoTexto.textContent = texto;
-    estadoEl.title = texto; // inteiro, se o cabeçalho estreito cortar com reticências
-    estadoEl.className = `ct-estado ct-estado-${estadoAtual ?? 'nenhum'}`;
     const explicacao = notaDoEstado(estadoAtual);
     nota.textContent = explicacao ?? '';
     nota.hidden = explicacao === null;
@@ -226,8 +140,8 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   pintarEstado();
 
   const ajustar = (): void => {
-    if (!term || !fit || destruido || recolhido) return;
-    if (area.clientWidth === 0 || area.clientHeight === 0) return; // escondido: nunca manda tamanho 0
+    if (!term || !fit || destruido) return;
+    if (area.clientWidth === 0 || area.clientHeight === 0) return; // painel recolhido ou escondido: nunca manda tamanho 0
     try { fit.fit(); } catch { return; }
     const novo = { cols: term.cols, rows: term.rows };
     if (!deveRedimensionar(ultimoTamanho, novo)) return;
@@ -243,51 +157,14 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   const aoTema = (): void => { if (term) term.options.theme = temaAtual(); };
   document.addEventListener(EVENTO_TEMA, aoTema);
 
-  const definirRecolhido = (v: boolean): void => {
-    recolhido = v;
-    corpo.hidden = v;
-    el.classList.toggle('ct-recolhido', v);
-    btnRecolher.setAttribute('aria-expanded', String(!v));
-    rotular(btnRecolher, rotuloRecolher(rotuloTerm, v));
-    trocarIcone(btnRecolher, v ? ICONES.expandir : ICONES.recolher);
-    if (!v) agendarAjuste();
-  };
-  const definirMaximizado = (v: boolean): void => {
-    maximizado = v;
-    el.classList.toggle('ct-max', v);
-    btnMax.setAttribute('aria-pressed', String(v));
-    trocarIcone(btnMax, v ? ICONES.restaurar : ICONES.maximizar);
-    agendarAjuste();
-  };
-
-  btnRecolher.addEventListener('click', () => {
-    if (ganchos.aoPedirRecolher) ganchos.aoPedirRecolher(!recolhido); else definirRecolhido(!recolhido);
-  });
-  btnMax.addEventListener('click', () => {
-    if (ganchos.aoPedirMaximizar) ganchos.aoPedirMaximizar(!maximizado); else definirMaximizado(!maximizado);
-  });
-  btnFechar.addEventListener('click', () => { void pedirFechar(); });
-  btnRenomear.addEventListener('click', () => { void renomear(); });
-  titulo.addEventListener('dblclick', () => { void renomear(); });
-  // Clique no cabeçalho, na nota ou na margem do cartão também leva ao terminal (o clique no próprio
-  // xterm já foca; nos botões, cada um faz a sua ação).
-  el.addEventListener('mousedown', (e) => {
-    if (recolhido || !term || e.button !== 0) return;
-    if (e.target instanceof Element && e.target.closest('button, .xterm')) return;
-    e.preventDefault();
-    term.focus();
-  });
-
   async function renomear(): Promise<void> {
     if (renomeando || destruido) return;
     renomeando = true;
-    const r = await abrirRenomear(atual, api).finally(() => { renomeando = false; });
+    const r = await abrirRenomear(atual, titulo, api).finally(() => { renomeando = false; });
     if (!r) return; // desistiu ou falhou: o foco já voltou a quem abriu
     atual = r.valor;
-    if (!destruido) pintarNome();
-    ganchos.aoRenomear?.(r.valor);
     // Esc durante a gravação: o nome vale, mas o foco fica onde o usuário o deixou.
-    if (!destruido && !r.fechouAntes) focarTerminal();
+    ganchos.aoRenomear(!r.fechouAntes);
   }
 
   async function pedirFechar(): Promise<void> {
@@ -298,7 +175,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
       corpoModal.className = 'ct-confirmar';
       corpoModal.textContent = 'O processo deste terminal será encerrado e o que estiver rodando nele para. Para só tirar da frente, use Recolher.';
       await abrirModal({
-        titulo: `Fechar ${rotuloTerm}?`, corpo: corpoModal,
+        titulo: `Fechar ${titulo}?`, corpo: corpoModal,
         acoes: [
           { rotulo: 'Cancelar', aoClicar: () => {} },
           { rotulo: 'Fechar terminal', primaria: true, aoClicar: () => { confirmou = true; } },
@@ -311,7 +188,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     try { r = await api.terminais.fechar(t.id); } catch { r = { ok: false, erro: 'Não foi possível fechar o terminal.' }; }
     fechando = false;
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
-    aoFechar();
+    ganchos.aoFechar();
   }
 
   const falhar = (): void => {
@@ -348,7 +225,6 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
       const f = new addonFit.FitAddon();
       novoTerm.loadAddon(f);
       novoTerm.open(area);
-      novoTerm.textarea?.setAttribute('aria-label', `Entrada do terminal ${rotuloTerm}`);
       novoTerm.textarea?.setAttribute('aria-describedby', area.getAttribute('aria-describedby') ?? dica.id);
       // F6/Shift+F6 não vão para o PTY: a tela move o foco (ouvinte de teclado no documento).
       // Ctrl+Shift+C copia a seleção; Ctrl+Shift+V deixa o navegador colar (o evento paste do xterm
@@ -371,14 +247,16 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
       });
       term = novoTerm;
       fit = f;
+      pintarTitulo();
+      novoTerm.textarea?.addEventListener('blur', pintarTitulo);
     } catch {
       falhar();
       return;
     }
     ajustar();
-    // Pedido de foco feito enquanto carregava: só se o foco não saiu do cartão nesse meio-tempo.
-    if (focarAoAbrir && !recolhido && document.activeElement === btnRecolher) novoTerm.focus();
-    focarAoAbrir = false;
+    // Pedido de foco feito enquanto carregava: só se o foco ainda espera no mesmo lugar do cabeçalho.
+    if (esperaFoco && !el.inert && document.activeElement === esperaFoco) novoTerm.focus();
+    esperaFoco = null;
     let reproducao = '';
     let instantaneo: EstadoTerminal | null = null;
     try {
@@ -394,7 +272,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     if (sincronizado && sincronizado !== anterior) {
       estadoAtual = sincronizado;
       pintarEstado();
-      ganchos.aoSincronizarEstado?.(anterior, sincronizado);
+      ganchos.aoSincronizarEstado(sincronizado);
     }
     if (reproducao) {
       // Reprodução de um terminal antigo pode conter perguntas ao terminal (ex.: posição do cursor) já
@@ -407,29 +285,36 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     vivo = true;
   })();
 
-  const focarTerminal = (): void => {
-    if (recolhido || falhou) { btnRecolher.focus(); return; }
-    if (term) { term.focus(); return; }
-    // xterm ainda carregando: foca ao abrir; até lá o foco fica no cartão (botão Recolher).
-    focarAoAbrir = true;
-    btnRecolher.focus();
-  };
-
   return {
     el,
+    reg: () => atual,
+    estado: () => estadoAtual,
     atualizarEstado(e) { estadoAtual = e; pintarEstado(); },
-    ajustar,
+    definirNome(nome) { atual = { ...atual, nome }; },
+    definirTitulo(novo) {
+      if (novo === titulo) return;
+      titulo = novo;
+      pintarTitulo();
+    },
     receberDados(dados) {
       if (destruido || falhou) return;
       if (vivo && term) term.write(dados); else pendentes.push(dados);
     },
-    estado: () => estadoAtual,
-    recolhido: () => recolhido,
-    definirRecolhido,
-    maximizado: () => maximizado,
-    definirMaximizado,
-    focarRecolher: () => btnRecolher.focus(),
-    focarTerminal,
+    definirAVista(v, aba) {
+      el.inert = !v;
+      if (el.getAttribute('aria-labelledby') === aba) return;
+      if (aba === null) { el.removeAttribute('role'); el.removeAttribute('aria-labelledby'); return; }
+      el.setAttribute('role', 'tabpanel');
+      el.setAttribute('aria-labelledby', aba);
+    },
+    pronto: () => term !== null,
+    focar() {
+      if (term) { term.focus(); return; }
+      ganchos.focarCabecalho();
+      if (!falhou) esperaFoco = document.activeElement;
+    },
+    renomear,
+    pedirFechar,
     destruir() {
       if (destruido) return;
       destruido = true;

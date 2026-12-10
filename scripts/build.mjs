@@ -5,21 +5,28 @@ import { fileURLToPath } from 'node:url';
 const raiz = fileURLToPath(new URL('..', import.meta.url));
 const r = (p) => raiz + p;
 
+const comum = { bundle: true, sourcemap: true, logLevel: 'warning' };
+
 export async function construir() {
-  const comum = { bundle: true, sourcemap: true, logLevel: 'warning' };
   await build({ ...comum, entryPoints: [r('src/main/main.ts')], outfile: r('dist/main/main.cjs'),
     platform: 'node', format: 'cjs', external: ['electron', '@lydell/node-pty'] });
   await build({ ...comum, entryPoints: [r('src/preload/preload.ts')], outfile: r('dist/preload/preload.cjs'),
     platform: 'node', format: 'cjs', external: ['electron'] });
-  await build({ ...comum, entryPoints: [r('src/renderer/app.ts')], outfile: r('dist/renderer/app.js'),
+  await construirRenderer(r('dist/renderer'));
+}
+
+/** `destino`: pasta absoluta. O teste da tela (test/tela) usa uma temporária. */
+export async function construirRenderer(destino) {
+  const d = (p) => destino + '/' + p;
+  await build({ ...comum, entryPoints: [r('src/renderer/app.ts')], outfile: d('app.js'),
     platform: 'browser', format: 'esm' });
-  mkdirSync(r('dist/renderer/fontes'), { recursive: true });
-  for (const f of ['index.html', 'tokens.css', 'app.css']) cpSync(r('src/renderer/' + f), r('dist/renderer/' + f));
-  cpSync(r('assets'), r('dist/renderer/assets'), { recursive: true });
-  cpSync(r('node_modules/@xterm/xterm/css/xterm.css'), r('dist/renderer/xterm.css'));
+  mkdirSync(d('fontes'), { recursive: true });
+  for (const f of ['index.html', 'tokens.css', 'app.css']) cpSync(r('src/renderer/' + f), d(f));
+  cpSync(r('assets'), d('assets'), { recursive: true });
+  cpSync(r('node_modules/@xterm/xterm/css/xterm.css'), d('xterm.css'));
   for (const f of ['inter-latin-400-normal.woff2', 'inter-latin-600-normal.woff2'])
-    cpSync(r('node_modules/@fontsource/inter/files/' + f), r('dist/renderer/fontes/' + f));
-  cpSync(r('node_modules/@fontsource/inter/LICENSE'), r('dist/renderer/fontes/LICENSE-inter.txt'));
+    cpSync(r('node_modules/@fontsource/inter/files/' + f), d('fontes/' + f));
+  cpSync(r('node_modules/@fontsource/inter/LICENSE'), d('fontes/LICENSE-inter.txt'));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await construir();

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import type { IPty } from '@lydell/node-pty';
 import { GerenciadorPty, type ContextoLancamento, type ExtrasLancamento } from '../src/main/pty-manager.ts';
+import { NomesDoClaude } from '../src/main/nome-claude.ts';
 import type { TipoCli } from '../src/shared/eventos.ts';
 
 function ptyFalso() {
@@ -220,5 +221,44 @@ test('saída natural: a última saída, depois aoTerminalEncerrado, depois o est
     aoDados!('ultima');
     aoSair!();
     assert.deepEqual(ordem, ['saida:ultima', 'fim:n1', 'estado:encerrado']);
+  } finally { g.encerrarTodos(); }
+});
+
+test('extras, aviso de fim e nome da conversa juntos: ao sair sozinho, ao fechar e ao encerrar todos', () => {
+  const ordem: string[] = [];
+  const argumentos: unknown[] = [];
+  const ptys: { dados(d: string): void; sair(): void }[] = [];
+  const nomes = new NomesDoClaude({ gravar: (id, nome) => { ordem.push(`nome:${id}:${nome}`); }, avisar: () => {} });
+  const g = new GerenciadorPty(
+    (e) => { if (e.tipo === 'terminal.estado' && e.estado === 'encerrado') ordem.push(`estado:${e.terminalId}`); }, () => {},
+    {
+      nomes, resolverComando: () => 'claude.exe',
+      extrasClaude: (c) => ({ args: ['--settings', c.terminalId], env: {} }),
+      aoTerminalEncerrado: (id) => { ordem.push(`fim:${id}`); },
+      spawn: ((_arquivo: string, args: unknown) => {
+        argumentos.push(args);
+        let aoDados = (_d: string): void => {};
+        let aoSair = (): void => {};
+        ptys.push({ dados: (d) => aoDados(d), sair: () => aoSair() });
+        return {
+          onData(cb: typeof aoDados) { aoDados = cb; return { dispose() {} }; },
+          onExit(cb: typeof aoSair) { aoSair = cb; return { dispose() {} }; },
+          write() {}, resize() {}, kill() {},
+        } as unknown as IPty;
+      }) as never,
+    },
+  );
+  try {
+    for (const [i, id] of ['sai', 'fecha', 'fica'].entries()) {
+      criar(g, id, 'claude');
+      ptys[i]!.dados(`\x1b]0;✳ Conversa ${id}\x07`);
+    }
+    assert.deepEqual(argumentos, [['--settings', 'sai'], ['--settings', 'fecha'], ['--settings', 'fica']]);
+    ptys[0]!.sair();
+    assert.deepEqual(ordem.splice(0), ['fim:sai', 'nome:sai:Conversa sai', 'estado:sai']);
+    g.fechar('fecha'); // fechado pela pessoa: sai do banco, então o nome que esperava não é gravado
+    assert.deepEqual(ordem.splice(0), ['fim:fecha']);
+    g.encerrarTodos(); // saída do app: o terminal continua no banco, com o último nome
+    assert.deepEqual(ordem.splice(0), ['nome:fica:Conversa fica', 'fim:fica']);
   } finally { g.encerrarTodos(); }
 });

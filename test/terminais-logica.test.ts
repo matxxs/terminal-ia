@@ -4,7 +4,7 @@ import {
   aceitaEntrada, anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
   ehRespostaAutomatica, estadoAoMontar, layoutGrade, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao,
   precisaConfirmarFechar, proximoFoco, rotuloRecolher, textoRamo, textoRodape, atalhoAreaTransferencia, dicaDoTerminal,
-  DICA_F6_RODAPE, acoesParaFocar, assinaturaTerminais, atendeFocoPendente,
+  DICA_F6_RODAPE, avisoDeEncerrados,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -13,7 +13,7 @@ import type { Evento } from '../src/shared/eventos.ts';
 const estado = (terminalId: string, e: 'ocupado' | 'ocioso' | 'pergunta' | 'encerrado' | 'indisponivel'): Evento =>
   ({ tipo: 'terminal.estado', terminalId, estado: e, ts: 1 });
 
-test('registro guarda o estado de ids que ainda não têm cartão e devolve só transições', () => {
+test('registro guarda o estado de ids que a tela ainda não montou e devolve só transições', () => {
   const r = criarRegistroEstados();
   assert.equal(r.obter('a'), null);
   assert.deepEqual(r.aplicar(estado('a', 'indisponivel')), { id: 'a', anterior: null, novo: 'indisponivel' });
@@ -51,20 +51,33 @@ test('contarEmExecucao conta trabalhando e precisando de resposta', () => {
 });
 
 test('textoRodape com plural e singular, sem o nome do projeto (o h1 já mostra)', () => {
-  assert.equal(textoRodape({ total: 3, emExecucao: 2, recolhidos: 1 }), '3 terminais · 2 em execução · 1 recolhido');
-  assert.equal(textoRodape({ total: 1, emExecucao: 0, recolhidos: 0 }), '1 terminal · 0 em execução · 0 recolhidos');
-  assert.equal(textoRodape({ total: 4, emExecucao: 4, recolhidos: 2 }), '4 terminais · 4 em execução · 2 recolhidos');
-  assert.equal(textoRodape({ total: 0, emExecucao: 0, recolhidos: 0 }), 'Nenhum terminal');
+  assert.equal(textoRodape({ total: 3, emExecucao: 2, pedindo: 0, recolhidos: 1 }), '3 terminais · 2 em execução · 1 painel recolhido');
+  assert.equal(textoRodape({ total: 1, emExecucao: 0, pedindo: 0, recolhidos: 0 }), '1 terminal · 0 em execução · 0 painéis recolhidos');
+  assert.equal(textoRodape({ total: 4, emExecucao: 4, pedindo: 0, recolhidos: 2 }), '4 terminais · 4 em execução · 2 painéis recolhidos');
+  assert.equal(textoRodape({ total: 0, emExecucao: 0, pedindo: 0, recolhidos: 0 }), 'Nenhum terminal');
+});
+
+test('textoRodape diz quantos precisam de resposta logo depois do total (o fim é o que ganha reticências)', () => {
+  assert.equal(textoRodape({ total: 3, emExecucao: 2, pedindo: 1, recolhidos: 0 }), '3 terminais · 1 precisa da sua resposta · 2 em execução · 0 painéis recolhidos');
+  assert.equal(textoRodape({ total: 3, emExecucao: 2, pedindo: 2, recolhidos: 0 }), '3 terminais · 2 precisam da sua resposta · 2 em execução · 0 painéis recolhidos');
+});
+
+test('avisoDeEncerrados: um aviso só, com os nomes ou, se forem muitos, a quantidade', () => {
+  assert.equal(avisoDeEncerrados([]), null);
+  assert.equal(avisoDeEncerrados(['Claude Code - Corrigir login do app']), 'Claude Code - Corrigir login do app foi encerrado');
+  assert.equal(avisoDeEncerrados(['Claude Code #1', 'Codex - testes']), 'Claude Code #1 e Codex - testes foram encerrados');
+  assert.equal(avisoDeEncerrados(['Codex #1', 'Codex #2', 'Codex #3']), 'Codex #1, Codex #2 e Codex #3 foram encerrados');
+  assert.equal(avisoDeEncerrados(['Codex #1', 'Codex #2', 'Codex #3', 'Codex #4']), '4 terminais foram encerrados');
 });
 
 test('DICA_F6_RODAPE diz para onde o F6 leva', () => {
-  assert.equal(DICA_F6_RODAPE, 'F6 sai do terminal para o próximo cartão ou Novo terminal');
+  assert.equal(DICA_F6_RODAPE, 'F6 sai do terminal para o próximo painel ou Novo terminal');
 });
 
 test('dicaDoTerminal: vivo explica a digitação; encerrado ou indisponível avisa que é só leitura', () => {
   const vivo = dicaDoTerminal(true);
   assert.match(vivo, /^Digite direto no terminal\./);
-  assert.match(vivo, /F6 sai do terminal para o cabeçalho do próximo cartão ou para Novo terminal/);
+  assert.match(vivo, /F6 sai do terminal para o cabeçalho do próximo painel ou para Novo terminal/);
   assert.match(vivo, /Shift\+F6/);
   assert.match(vivo, /Ctrl\+Shift\+V cola/);
   const morto = dicaDoTerminal(false);
@@ -94,7 +107,7 @@ test('confirmar ao fechar só quando o terminal pode estar vivo', () => {
 });
 
 test('notaDoEstado explica só terminal encerrado ou indisponível', () => {
-  assert.match(notaDoEstado('indisponivel') ?? '', /CLI está instalada/);
+  assert.match(notaDoEstado('indisponivel') ?? '', /CLI está instalada.*feche este terminal e crie outro/);
   assert.match(notaDoEstado('encerrado') ?? '', /processo terminou ou o app foi fechado/);
   assert.match(notaDoEstado('encerrado') ?? '', /Abra um novo terminal/);
   for (const e of ['ocupado', 'ocioso', 'pergunta', null] as const) assert.equal(notaDoEstado(e), null);
@@ -122,11 +135,13 @@ test('deveRedimensionar nunca manda tamanho zero, inválido ou repetido', () => 
   assert.equal(deveRedimensionar(null, { cols: Number.NaN, rows: 24 }), false);
 });
 
-test('posicaoDeInsercao mantém a ordem de criação ao mover cartões', () => {
+test('posicaoDeInsercao mantém a ordem ao mover painéis entre a grade e a faixa', () => {
   assert.equal(posicaoDeInsercao([], 5), 0);
   assert.equal(posicaoDeInsercao([1, 3, 7], 0), 0);
   assert.equal(posicaoDeInsercao([1, 3, 7], 4), 2);
   assert.equal(posicaoDeInsercao([1, 3, 7], 9), 3);
+  // filho da grade que não é painel de CLI (-1) continua ao lado do painel de antes
+  assert.equal(posicaoDeInsercao([0, -1, 2], 1), 2);
 });
 
 test('proximoFoco após fechar: o seguinte, senão o anterior, senão nenhum', () => {
@@ -201,9 +216,9 @@ test('textoRamo: ramo lido, sem git e qualquer falha silenciosa como "sem git"',
   assert.equal(textoRamo(null), 'sem git');
 });
 
-test('rotuloRecolher acompanha o estado do cartão', () => {
-  assert.equal(rotuloRecolher('1 · Codex', false), 'Recolher 1 · Codex');
-  assert.equal(rotuloRecolher('1 · Codex', true), 'Expandir 1 · Codex');
+test('rotuloRecolher acompanha o estado do painel', () => {
+  assert.equal(rotuloRecolher('Codex', false), 'Recolher Codex');
+  assert.equal(rotuloRecolher('Codex', true), 'Expandir Codex');
 });
 
 test('ehRespostaAutomatica reconhece só respostas do terminal, não digitação', () => {
@@ -218,7 +233,7 @@ test('ehRespostaAutomatica reconhece só respostas do terminal, não digitação
 
 const abertos = (...ids: string[]) => ids.map((id) => ({ id, recolhido: false }));
 
-test('destinoF6 com 3 cartões: cabeçalho -> terminal -> cabeçalho do próximo, com volta ao cabeçalho da página', () => {
+test('destinoF6 com 3 painéis: cabeçalho -> terminal -> cabeçalho do próximo, com volta ao cabeçalho da página', () => {
   const c = abertos('a', 'b', 'c');
   assert.deepEqual(destinoF6(c, { tipo: 'pagina' }, false), { tipo: 'cab', id: 'a' });
   assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'a' }, false), { tipo: 'xterm', id: 'a' });
@@ -237,7 +252,7 @@ test('destinoF6 com Shift: caminho inverso, também circular', () => {
   assert.deepEqual(destinoF6(c, { tipo: 'pagina' }, true), { tipo: 'xterm', id: 'c' }); // volta ao último
 });
 
-test('destinoF6: cartão recolhido continua parada pelo cabeçalho, sem parada no terminal', () => {
+test('destinoF6: painel recolhido continua parada pelo cabeçalho, sem parada no terminal', () => {
   const c = [{ id: 'a', recolhido: false }, { id: 'b', recolhido: true }, { id: 'c', recolhido: false }];
   assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'a' }, false), { tipo: 'cab', id: 'b' });
   assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, false), { tipo: 'cab', id: 'c' });
@@ -248,11 +263,11 @@ test('destinoF6: cartão recolhido continua parada pelo cabeçalho, sem parada n
   assert.deepEqual(destinoF6(r, { tipo: 'cab', id: 'b' }, false), { tipo: 'pagina' });
 });
 
-test('destinoF6 com cartão maximizado (só ele visível) e com um cartão só', () => {
+test('destinoF6 com painel maximizado (só ele visível) e com um painel só', () => {
   const max = abertos('b');
   assert.deepEqual(destinoF6(max, { tipo: 'xterm', id: 'b' }, false), { tipo: 'pagina' });
   assert.deepEqual(destinoF6(max, { tipo: 'pagina' }, false), { tipo: 'cab', id: 'b' });
-  // foco num cartão escondido pela maximização conta como fora da lista
+  // foco num painel escondido pela maximização conta como fora da lista
   assert.deepEqual(destinoF6(max, { tipo: 'cab', id: 'a' }, false), { tipo: 'cab', id: 'b' });
   assert.deepEqual(destinoF6(max, { tipo: 'xterm', id: 'a' }, true), { tipo: 'xterm', id: 'b' });
   const um = abertos('a');
@@ -262,7 +277,7 @@ test('destinoF6 com cartão maximizado (só ele visível) e com um cartão só',
   assert.deepEqual(destinoF6(um, { tipo: 'pagina' }, true), { tipo: 'xterm', id: 'a' });
 });
 
-test('destinoF6 sem cartões e com foco fora das paradas', () => {
+test('destinoF6 sem painéis e com foco fora das paradas', () => {
   assert.deepEqual(destinoF6([], { tipo: 'pagina' }, false), { tipo: 'pagina' });
   assert.deepEqual(destinoF6([], { tipo: 'fora' }, true), { tipo: 'pagina' });
   assert.deepEqual(destinoF6(abertos('a', 'b'), { tipo: 'fora' }, false), { tipo: 'cab', id: 'a' });
@@ -303,10 +318,10 @@ test('layoutGrade: 5 ou mais em colunas automáticas de no mínimo 360px e linha
   }
 });
 
-test('layoutGrade: zero ou valor inválido cai no layout de um cartão; até 4 as linhas automáticas não criam sobra', () => {
+test('layoutGrade: zero ou valor inválido cai no layout de um painel; até 4 as linhas automáticas não criam sobra', () => {
   for (const n of [0, -1, Number.NaN, 1.5]) assert.deepEqual(layoutGrade(n), layoutGrade(1), String(n));
   for (const n of [1, 2, 3, 4]) assert.equal(layoutGrade(n).linhasAuto, 'minmax(0, 1fr)', String(n));
-  // toda área nomeada é usada exatamente por um cartão
+  // toda área nomeada é usada exatamente por um painel
   for (const n of [1, 2, 3, 4]) {
     const l = layoutGrade(n);
     const usadas = new Set(l.areas.replace(/"/g, '').split(/\s+/));
@@ -340,48 +355,4 @@ test('cores ANSI definidas pelo app têm contraste >= 4,5:1 sobre o fundo do ter
       assert.ok(r >= 4.5, `${t.id} ${k} ${tema[k]} ${r.toFixed(2)}`);
     }
   }
-});
-
-test('registro avisa o ouvinte só nas transições (a barra lateral troca o texto do status)', () => {
-  const vistas: string[] = [];
-  const r = criarRegistroEstados((t) => { vistas.push(`${t.id}:${t.anterior}>${t.novo}`); });
-  r.aplicar(estado('a', 'ocupado'));
-  r.aplicar(estado('a', 'ocupado'));
-  r.aplicar(estado('a', 'pergunta'));
-  r.aplicar(null as unknown as Evento);
-  assert.deepEqual(vistas, ['a:null>ocupado', 'a:ocupado>pergunta']);
-});
-
-test('acoesParaFocar: ir a um terminal expande o recolhido e sai do maximizado que o esconde', () => {
-  assert.deepEqual(acoesParaFocar('a', { recolhido: false, maximizado: null }), { expandir: false, restaurar: false });
-  assert.deepEqual(acoesParaFocar('a', { recolhido: true, maximizado: null }), { expandir: true, restaurar: false });
-  assert.deepEqual(acoesParaFocar('a', { recolhido: false, maximizado: 'b' }), { expandir: false, restaurar: true });
-  assert.deepEqual(acoesParaFocar('a', { recolhido: true, maximizado: 'b' }), { expandir: true, restaurar: true });
-  // o próprio terminal maximizado já está à vista: continua maximizado
-  assert.deepEqual(acoesParaFocar('a', { recolhido: false, maximizado: 'a' }), { expandir: false, restaurar: false });
-});
-
-test('atendeFocoPendente: só se o foco continua onde o clique na barra lateral o deixou', () => {
-  // navegou de outra tela: irPara deixou o foco no conteúdo principal
-  assert.equal(atendeFocoPendente('a', { local: 'principal' }), true);
-  // o item clicado foi redesenhado e o foco caiu no body: ninguém mexeu
-  assert.equal(atendeFocoPendente('a', { local: 'nenhum' }), true);
-  // a tela ainda carregava e o foco está no próprio item clicado
-  assert.equal(atendeFocoPendente('a', { local: 'elemento', foco: 'lt-term-a' }), true);
-  // foi para outro terminal da lista, outro botão, um campo ou o modal: não rouba o foco
-  assert.equal(atendeFocoPendente('a', { local: 'elemento', foco: 'lt-term-b' }), false);
-  assert.equal(atendeFocoPendente('a', { local: 'elemento', foco: 'tt-novo' }), false);
-  assert.equal(atendeFocoPendente('a', { local: 'elemento' }), false);
-  assert.equal(atendeFocoPendente(null, { local: 'principal' }), false);
-});
-
-test('assinaturaTerminais muda ao criar, fechar ou renomear; não muda com os mesmos dados', () => {
-  const t = (id: string, nome: string | null = null) => ({ id, nome });
-  const base = assinaturaTerminais([t('a'), t('b')]);
-  assert.equal(assinaturaTerminais([t('a'), t('b')]), base);
-  assert.notEqual(assinaturaTerminais([t('a')]), base);
-  assert.notEqual(assinaturaTerminais([t('a'), t('b'), t('c')]), base);
-  assert.notEqual(assinaturaTerminais([t('a'), t('b', 'revisor')]), base);
-  // nome vazio e sem nome são o mesmo; separadores no nome não confundem dois terminais com um
-  assert.notEqual(assinaturaTerminais([t('a', 'x')]), assinaturaTerminais([t('a'), t('x')]));
 });

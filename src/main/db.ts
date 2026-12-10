@@ -3,7 +3,7 @@ import type { Evento, TipoCli } from '../shared/eventos.ts';
 import { eventoValido } from '../shared/eventos.ts';
 
 export interface Projeto { id: number; caminho: string; nome: string; ultimoUso: number }
-/** `titulo` guarda o número ("3 · Claude Code"); `nome` é o nome dado pelo usuário (null: o da CLI). */
+/** `titulo` guarda o número ("3 · Claude Code"); `nome` é o da conversa do Claude ou o digitado (null: o da CLI). */
 export interface TerminalReg { id: string; projetoId: number; tipo: TipoCli; titulo: string; criadoEm: number; nome: string | null }
 
 export const VERSAO_SCHEMA = 2;
@@ -141,6 +141,10 @@ export class Banco {
   /** Nome do terminal (null volta ao nome da CLI); devolve o registro atualizado ou null se ele não existe. */
   renomearTerminal(id: string, nome: string | null): TerminalReg | null {
     this.db.prepare('UPDATE terminais SET nome = ? WHERE id = ?').run(nome, id);
+    return this.obterTerminal(id);
+  }
+
+  obterTerminal(id: string): TerminalReg | null {
     const r = this.db.prepare(`SELECT ${COLUNAS_TERMINAL} FROM terminais WHERE id = ?`).get(id) as unknown as TerminalReg | undefined;
     return r ? terminalDaLinha(r) : null;
   }

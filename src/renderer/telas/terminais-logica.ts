@@ -8,11 +8,10 @@ import { modeloClis } from './boas-vindas-modelo.ts';
 export interface Transicao { id: string; anterior: EstadoTerminal | null; novo: EstadoTerminal }
 
 /**
- * Último estado conhecido de cada terminal. Guarda também ids que ainda não têm cartão
+ * Último estado conhecido de cada terminal. Guarda também ids que a tela ainda não montou
  * (o evento pode chegar antes da resposta de terminal:criar ou antes de a tela montar).
- * `aoMudar` é chamado só nas transições.
  */
-export function criarRegistroEstados(aoMudar?: (t: Transicao) => void) {
+export function criarRegistroEstados() {
   const mapa = new Map<string, EstadoTerminal>();
   return {
     aplicar(e: Evento): Transicao | null {
@@ -20,9 +19,7 @@ export function criarRegistroEstados(aoMudar?: (t: Transicao) => void) {
       const anterior = mapa.get(e.terminalId) ?? null;
       if (anterior === e.estado) return null;
       mapa.set(e.terminalId, e.estado);
-      const t = { id: e.terminalId, anterior, novo: e.estado };
-      aoMudar?.(t);
-      return t;
+      return { id: e.terminalId, anterior, novo: e.estado };
     },
     obter(id: string): EstadoTerminal | null { return mapa.get(id) ?? null; },
     esquecer(id: string): void { mapa.delete(id); },
@@ -47,12 +44,22 @@ export function contarEmExecucao(estados: (EstadoTerminal | null)[]): number {
   return estados.filter((e) => e === 'ocupado' || e === 'pergunta').length;
 }
 
-/** Contagens da barra de status (o nome do projeto já está no h1: aqui ocuparia o espaço da dica do F6). */
-export function textoRodape(c: { total: number; emExecucao: number; recolhidos: number }): string {
+/**
+ * Contagens da barra de status: terminais, quantos deles precisam de resposta (se houver) e estão em execução, e
+ * painéis recolhidos. Quando falta espaço é o fim que ganha reticências. O nome do projeto já está no h1: aqui
+ * ocuparia o espaço da dica do F6.
+ */
+export function textoRodape(c: { total: number; emExecucao: number; pedindo: number; recolhidos: number }): string {
   if (c.total === 0) return 'Nenhum terminal';
   const terminais = `${c.total} ${c.total === 1 ? 'terminal' : 'terminais'}`;
-  const recolhidos = `${c.recolhidos} ${c.recolhidos === 1 ? 'recolhido' : 'recolhidos'}`;
-  return `${terminais} · ${c.emExecucao} em execução · ${recolhidos}`;
+  const recolhidos = `${c.recolhidos} ${c.recolhidos === 1 ? 'painel recolhido' : 'painéis recolhidos'}`;
+  const pedindo = c.pedindo > 0 ? ` · ${textoPedindo(c.pedindo)}` : '';
+  return `${terminais}${pedindo} · ${c.emExecucao} em execução · ${recolhidos}`;
+}
+
+/** "1 precisa da sua resposta", "2 precisam da sua resposta". */
+export function textoPedindo(n: number): string {
+  return `${n} ${n === 1 ? 'precisa' : 'precisam'} da sua resposta`;
 }
 
 /** Aviso falado (região polite) quando um terminal passa a pedir resposta ou não consegue iniciar. */
@@ -63,10 +70,18 @@ export function anuncioDeTransicao(titulo: string, anterior: EstadoTerminal | nu
   return null;
 }
 
-/** Explicação mostrada no cartão quando o terminal não roda mais (o xterm ficaria em branco ou parado). */
+/** Aviso dos terminais fora da vista que terminaram sozinhos quase juntos: um só, com os nomes se forem poucos. */
+export function avisoDeEncerrados(titulos: string[]): string | null {
+  if (titulos.length === 0) return null;
+  if (titulos.length === 1) return `${titulos[0]} foi encerrado`;
+  const quais = titulos.length <= 3 ? new Intl.ListFormat('pt-BR').format(titulos) : `${titulos.length} terminais`;
+  return `${quais} foram encerrados`;
+}
+
+/** Explicação mostrada acima do xterm quando o terminal não roda mais (ele ficaria em branco ou parado). */
 export function notaDoEstado(e: EstadoTerminal | null): string | null {
   if (e === 'indisponivel') {
-    return 'Não foi possível iniciar este terminal. Confira se a CLI está instalada e se a pasta do projeto existe; depois feche este cartão e crie outro.';
+    return 'Não foi possível iniciar este terminal. Confira se a CLI está instalada e se a pasta do projeto existe; depois feche este terminal e crie outro.';
   }
   if (e === 'encerrado') {
     return 'Este terminal foi encerrado: o processo terminou ou o app foi fechado. Abra um novo terminal para continuar.';
@@ -75,11 +90,11 @@ export function notaDoEstado(e: EstadoTerminal | null): string | null {
 }
 
 /** Dica do F6 na barra de status: o F6 é a única saída do xterm pelo teclado, nunca some. */
-export const DICA_F6_RODAPE = 'F6 sai do terminal para o próximo cartão ou Novo terminal';
+export const DICA_F6_RODAPE = 'F6 sai do terminal para o próximo painel ou Novo terminal';
 
 /** Frase oculta (aria-describedby) do xterm: como digitar e como sair; só leitura se o terminal não roda. */
 export function dicaDoTerminal(aceitaDigitacao: boolean): string {
-  const f6 = 'F6 sai do terminal para o cabeçalho do próximo cartão ou para Novo terminal, e Shift+F6 para o cabeçalho deste.';
+  const f6 = 'F6 sai do terminal para o cabeçalho do próximo painel ou para Novo terminal, e Shift+F6 para o cabeçalho deste.';
   return aceitaDigitacao
     ? `Digite direto no terminal. ${f6} Ctrl+Shift+C copia a seleção e Ctrl+Shift+V cola.`
     : `Terminal somente leitura: a digitação é ignorada. ${f6} Ctrl+Shift+C copia a seleção.`;
@@ -129,20 +144,20 @@ export function deveRedimensionar(anterior: Tamanho | null, novo: Tamanho): bool
   return !anterior || anterior.cols !== novo.cols || anterior.rows !== novo.rows;
 }
 
-/** Índice onde inserir um item de `ordem` numa lista já ordenada (mantém a ordem de criação). */
+/** Índice onde inserir um item de `ordem` numa lista já ordenada (a ordem das CLIs nos painéis). */
 export function posicaoDeInsercao(ordens: number[], ordem: number): number {
   const i = ordens.findIndex((o) => o > ordem);
   return i === -1 ? ordens.length : i;
 }
 
-/** Depois de fechar `removido`, o foco vai para o cartão seguinte, senão o anterior. */
+/** Depois de fechar `removido` (terminal do painel ou painel da tela): o seguinte, senão o anterior. */
 export function proximoFoco(ids: string[], removido: string): string | null {
   const i = ids.indexOf(removido);
   if (i === -1) return null;
   return ids[i + 1] ?? ids[i - 1] ?? null;
 }
 
-/** Estado ao montar o cartão: o instantâneo de `reproduzir` (lido no main junto com os dados) vence. */
+/** Estado ao montar o terminal: o instantâneo de `reproduzir` (lido no main junto com os dados) vence. */
 export function estadoAoMontar(atual: EstadoTerminal | null, instantaneo: EstadoTerminal | null): EstadoTerminal | null {
   return instantaneo ?? atual;
 }
@@ -150,36 +165,6 @@ export function estadoAoMontar(atual: EstadoTerminal | null, instantaneo: Estado
 /** Texto do ramo git no cabeçalho do projeto; qualquer falha (canal, leitura) vira "sem git", sem aviso. */
 export function textoRamo(r: Resp<string | null> | null): string {
   return r && r.ok && r.dados ? `ramo ${r.dados}` : 'sem git';
-}
-
-/**
- * Ir a um terminal (clique na barra lateral): expande o cartão recolhido e sai do modo maximizado quando
- * outro cartão maximizado o esconde; o próprio terminal maximizado continua assim.
- */
-export function acoesParaFocar(alvo: string, s: { recolhido: boolean; maximizado: string | null }): { expandir: boolean; restaurar: boolean } {
-  return { expandir: s.recolhido, restaurar: s.maximizado !== null && s.maximizado !== alvo };
-}
-
-/** Onde está o foco quando a lista termina de carregar (`foco`: o data-foco do elemento, se tiver). */
-export type FocoAtual = { local: 'principal' | 'nenhum' } | { local: 'elemento'; foco?: string };
-
-/**
- * Pedido de foco que esperou a tela carregar: só vale se ninguém mexeu no foco desde o clique na barra
- * lateral. Ele está no conteúdo principal (navegação), no item clicado ou em lugar nenhum (redesenho).
- */
-export function atendeFocoPendente(pendente: string | null, atual: FocoAtual): boolean {
-  if (pendente === null) return false;
-  return atual.local !== 'elemento' || atual.foco === focoDoTerminal(pendente);
-}
-
-/** data-foco do terminal na lista da barra lateral. */
-export function focoDoTerminal(id: string): string {
-  return `lt-term-${id}`;
-}
-
-/** Muda quando um terminal é criado, fechado ou renomeado (a barra lateral só redesenha nesses casos). */
-export function assinaturaTerminais(ts: { id: string; nome: string | null }[]): string {
-  return JSON.stringify(ts.map((t) => [t.id, t.nome ?? null]));
 }
 
 export function rotuloRecolher(titulo: string, recolhido: boolean): string {
@@ -205,24 +190,24 @@ export function ehRespostaAutomatica(d: string): boolean {
   return true;
 }
 
-// F6 / Shift+F6: saída do xterm (que fica com Tab) e caminho entre os cartões.
+// F6 / Shift+F6: saída do xterm (que fica com Tab) e caminho entre os painéis (`id`: chave do painel).
 export type LocalFoco = { tipo: 'pagina' } | { tipo: 'fora' } | { tipo: 'cab' | 'xterm'; id: string };
 export type AlvoF6 = { tipo: 'pagina' } | { tipo: 'cab' | 'xterm'; id: string };
 
 /**
- * Paradas em ordem: cabeçalho da página e, para cada cartão visível, o cabeçalho e (se aberto) o
- * terminal. Do terminal, F6 vai ao cabeçalho do próximo cartão (do último, ao cabeçalho da página) e
- * Shift+F6 ao cabeçalho do mesmo cartão. Circular nos dois sentidos.
+ * Paradas em ordem: cabeçalho da página e, para cada painel visível, o cabeçalho e (se aberto) o terminal
+ * à vista. Do terminal, F6 vai ao cabeçalho do próximo painel (do último, ao cabeçalho da página) e
+ * Shift+F6 ao cabeçalho do mesmo painel. Circular nos dois sentidos.
  */
-export function destinoF6(cartoes: { id: string; recolhido: boolean }[], atual: LocalFoco, voltando: boolean): AlvoF6 {
+export function destinoF6(paineis: { id: string; recolhido: boolean }[], atual: LocalFoco, voltando: boolean): AlvoF6 {
   const paradas: AlvoF6[] = [{ tipo: 'pagina' }];
-  for (const c of cartoes) {
-    paradas.push({ tipo: 'cab', id: c.id });
-    if (!c.recolhido) paradas.push({ tipo: 'xterm', id: c.id });
+  for (const p of paineis) {
+    paradas.push({ tipo: 'cab', id: p.id });
+    if (!p.recolhido) paradas.push({ tipo: 'xterm', id: p.id });
   }
   const chave = (p: LocalFoco): string => (p.tipo === 'pagina' || p.tipo === 'fora' ? p.tipo : `${p.tipo}:${p.id}`);
   let i = paradas.findIndex((p) => chave(p) === chave(atual));
-  // Terminal de um cartão recolhido (o foco ficou lá ao recolher): vale o cabeçalho dele.
+  // Terminal de um painel recolhido (o foco ficou lá ao recolher): vale o cabeçalho dele.
   if (i === -1 && atual.tipo === 'xterm') i = paradas.findIndex((p) => chave(p) === `cab:${atual.id}`);
   const n = paradas.length;
   if (i === -1) return paradas[voltando ? n - 1 : Math.min(1, n - 1)]!; // fora das paradas
@@ -236,7 +221,7 @@ export interface LayoutGrade {
   linhas: string;
   /** grid-template-areas ('none' quando a posição é automática) */
   areas: string;
-  /** Área de cada cartão aberto, na ordem do DOM (vazio: posição automática). */
+  /** Área de cada painel aberto, na ordem do DOM (vazio: posição automática). */
   nomes: string[];
   /** grid-auto-rows */
   linhasAuto: string;
@@ -246,7 +231,7 @@ const COLUNA = 'minmax(0, 1fr)';
 const DUAS = `repeat(2, ${COLUNA})`;
 
 /**
- * Grade dos cartões abertos, ocupando a área toda: 1 inteiro; 2 lado a lado; 3 com o primeiro alto à
+ * Grade dos painéis abertos, ocupando a área toda: 1 inteiro; 2 lado a lado; 3 com o primeiro alto à
  * esquerda e dois empilhados à direita; 4 em 2x2; 5 ou mais em colunas automáticas (mínimo 360px) e
  * linhas iguais (mínimo 160px; abaixo disso a lista rola).
  */

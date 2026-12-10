@@ -21,8 +21,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 
 - [ ] Aperte `Tab` repetidamente desde o início da página.
   Esperado: o primeiro foco é o link "pular" (skip link) para o conteúdo principal; ele aparece na tela. `Enter` nele leva o foco ao `<main>`.
-- [ ] Continue com `Tab` por toda a interface (lateral, cartões, botões).
-  Esperado: todo item interativo recebe foco, sempre com contorno visível, na ordem visual, sem armadilha (dentro do terminal, a saída é pelo `F6`, seção 6).
+- [ ] Continue com `Tab` por toda a interface (lateral, painéis, botões).
+  Esperado: todo item interativo recebe foco, sempre com contorno visível, na ordem visual, sem armadilha (dentro do terminal, a saída é pelo `F6`, seção 6; na fila de terminais de um painel, `Tab` para só num item e as setas andam entre eles, seção 5).
 
 ## 3. Abrir pasta (projeto) e recentes
 
@@ -42,38 +42,64 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Use "Novo terminal" e crie um Claude Code.
   Esperado: no seletor, CLI que não está instalada aparece marcada "não encontrada" e não pode ser escolhida; "Terminal" (o terminal comum) fica sempre disponível, por último. Os nomes são os mesmos em todo o app: "Claude Code", "Codex", "Gemini", "OpenCode" e "Terminal".
 - [ ] Crie também um terminal comum.
-  Esperado: os dois cartões aparecem lado a lado. Cada cartão tem só um cabeçalho fino (logo, título, status em texto e, à direita, renomear, recolher, maximizar e fechar) e o terminal logo abaixo, sem caixa de mensagem. Os títulos são numerados ("#1 · Claude Code", "#2 · Terminal"); fechando o 1 e criando outro, o novo recebe o número 3 (nunca repete um número em uso). Ao criar um terminal, o foco já vai para dentro dele: dá para digitar na hora.
-- [ ] Crie terminais até ter 1, 2, 3 e 4 abertos e observe a área a cada passo (janela em 1280x800).
-  Esperado: os terminais ocupam toda a altura entre o cabeçalho e a barra inferior, sem rolagem da página e sem margens em volta. 1 terminal: ocupa a área toda. 2: duas colunas lado a lado. 3: o primeiro alto à esquerda e os outros dois empilhados à direita. 4: grade 2x2. Com 5 ou mais: colunas automáticas (cada uma com pelo menos 360px) e linhas de mesma altura. Entre os cartões há só uma divisória fina de 2px, sem cantos arredondados nem sombra; o cartão com o foco dentro ganha o contorno na cor de destaque. O texto de cada terminal se reajusta ao novo tamanho.
-- [ ] Observe o texto de status em cada cartão.
+  Esperado: cada CLI tem o seu painel, e os dois aparecem lado a lado. Cada painel tem só um cabeçalho fino (logo, nome da CLI, status em texto e, à direita, recolher, maximizar e fechar; nas CLIs que não são o Claude, também renomear) e o terminal logo abaixo, sem caixa de mensagem. Com um terminal só, o painel não mostra número. Ao criar um terminal, o foco já vai para dentro dele: dá para digitar na hora.
+- [ ] Crie mais um Claude Code.
+  Esperado: nenhum painel novo. O do Claude passa a se chamar "Claude Code x2" e mostra o terminal novo ("#3"); o anterior continua rodando, fora da vista. Os terminais são numerados no projeto inteiro (aqui o terminal comum é o 2), e um número em uso nunca se repete. O painel do terminal comum fica como estava.
+- [ ] Crie terminais de CLIs diferentes até ter 1, 2, 3, 4 e 5 painéis e observe a área a cada passo (janela em 1280x800).
+  Esperado: os painéis ocupam toda a altura entre o cabeçalho e a barra inferior, sem rolagem da página e sem margens em volta, sempre na mesma ordem: Claude Code, Codex, Gemini, OpenCode, Terminal. 1 painel: ocupa a área toda. 2: duas colunas lado a lado. 3: o primeiro alto à esquerda e os outros dois empilhados à direita. 4: grade 2x2. 5: colunas automáticas (cada uma com pelo menos 360px) e linhas de mesma altura. Entre os painéis há só uma divisória fina de 2px, sem cantos arredondados nem sombra; o painel com o foco dentro ganha o contorno na cor de destaque. O texto de cada terminal se reajusta ao novo tamanho.
+- [ ] Observe o texto de status em cada painel (é o do terminal à vista).
   Esperado, conforme o que acontece: "Trabalhando" (saída ativa), "Aguardando" (ocioso), "Precisa da sua resposta" (CLI fez uma pergunta), "Encerrado" (processo terminou), "Indisponível" (o terminal não conseguiu iniciar, por exemplo pasta apagada ou CLI removida depois de aberta). O status muda sozinho.
 - [ ] Observe a barra inferior da tela.
-  Esperado: uma linha fina (até 28px) com as contagens ("2 terminais · 1 em execução · 0 recolhidos"), que acompanham os cartões, e as dicas ("F6 sai do terminal para o próximo cartão ou Novo terminal", "Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal", "Os terminais continuam rodando se você fechar o app"). A dica do F6 aparece sempre, mesmo na janela no tamanho mínimo com a barra lateral aberta (se faltar espaço, as contagens é que ganham reticências); as outras dicas que não couberem somem inteiras (nunca cortadas pela metade). O status de cada terminal fica no cartão.
+  Esperado: uma linha fina (até 28px) com as contagens ("3 terminais · 1 em execução · 0 painéis recolhidos"), que acompanham os painéis e, quando algum terminal pede, dizem também quantos precisam da sua resposta ("3 terminais · 1 precisa da sua resposta · …"), mesmo com um painel maximizado, e as dicas ("F6 sai do terminal para o próximo painel ou Novo terminal", "Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal", "Os terminais continuam rodando se você fechar o app"). A dica do F6 aparece sempre, mesmo na janela no tamanho mínimo com a barra lateral aberta (se faltar espaço, as contagens é que ganham reticências); as outras dicas que não couberem somem inteiras (nunca cortadas pela metade). O status de cada terminal fica no painel dele.
 
-## 5. Cartões
+## 5. Painéis
 
-- [ ] "Recolher" / "Expandir" em um cartão; "Recolher todos" / "Expandir todos".
-  Esperado: o rótulo do botão (falado pelo leitor de tela e mostrado na dica do mouse) acompanha o estado; o cartão recolhido sai da grade e vai para a faixa acima dela, só com o cabeçalho (32px), e a grade se reorganiza com os que ficaram. Com outro cartão maximizado, expandir um recolhido sai do modo maximizado, e o cartão expandido aparece com o foco no botão dele.
-- [ ] Maximizar um cartão e restaurar.
-  Esperado: o cartão ocupa a área. `Esc` sai do modo maximizado quando o foco está fora do terminal (ex.: nos botões do cabeçalho); com o foco dentro do terminal o `Esc` vai para a CLI e não restaura (use o botão de restaurar, ou `F6` e depois `Esc`).
-- [ ] "Fechar terminal" em um terminal vivo.
-  Esperado: pede confirmação; ao confirmar, o foco vai para o cartão seguinte, ou o anterior; fechando o último, o foco vai para o botão "Novo terminal". Terminal encerrado fecha sem confirmar.
+- [ ] Com dois Claude Code e um Codex, clique em "Claude Code x2".
+  Esperado: os terminais abrem para a direita, no mesmo cabeçalho, no lugar do número: "#1" e "#3", ou "#1 - Ajustar relatório" se a conversa já tem nome, cada um com o sinal do seu status, que muda de cor e de forma: triângulo (Trabalhando), círculo (Aguardando), "!" (Precisa da sua resposta), quadrado vazado (Encerrado) e X (Indisponível). O da vista tem uma barra embaixo, e o texto do status dele continua ao lado. O terminal não muda de tamanho nem de lugar. No Codex, com um terminal só, o nome é texto simples, sem "x1".
+- [ ] Clique em "#1" e depois em "#3".
+  Esperado: o painel mostra o terminal escolhido e o foco vai para dentro dele: dá para digitar na hora. A fila continua aberta. O texto do outro está todo lá quando você volta, inclusive o que chegou enquanto ele estava fora da vista, na mesma posição de rolagem. Trocar não faz a CLI se redesenhar nem muda o status.
+- [ ] Clique de novo em "Claude Code x2"; depois abra a fila, troque de tela ou de projeto e volte.
+  Esperado: o clique fecha a fila. Ao voltar, cada painel mostra o terminal que você tinha escolhido e a fila como você a deixou (até fechar o app; ao abrir o app, as filas começam fechadas).
+- [ ] Só com o teclado: com o foco em "Claude Code x2", `Enter`, `Tab`, setas para os lados, `Home` e `End`.
+  Esperado: `Enter` ou `Espaço` abre e fecha; `Tab` entra na fila pelo terminal à vista; setas, `Home` e `End` só andam; `Enter` ou `Espaço` escolhe. `Esc` na fila, ou no título com ela aberta, a fecha e deixa o foco em "Claude Code x2"; num painel maximizado, só o `Esc` seguinte o restaura.
+- [ ] Faça um Claude que está fora da vista pedir uma resposta (ex.: uma permissão).
+  Esperado: aparece o aviso "Claude Code #1 precisa da sua resposta" (com o nome da conversa, se já houver: "Claude Code #1 - Ajustar relatório precisa da sua resposta") e o título do painel ganha um "!" ("Claude Code x2 !"; na dica do mouse e no leitor de tela, "Claude Code, 2 terminais, 1 precisa da sua resposta"). Na fila aberta, o item dele também tem o "!". O terminal à vista não troca sozinho.
+- [ ] Faça um terminal terminar fora da vista: num terminal comum, digite `Start-Sleep 5; exit`, aperte `Enter` e mostre outro terminal do painel (ou recolha o painel) antes do fim.
+  Esperado: aparece o aviso "Terminal #2 foi encerrado" (sem o número se só há um; um aviso só, se vários terminarem juntos). Não há aviso para o terminal que está à vista nem para o que você fecha no X.
+- [ ] Crie Claudes até ter 8 ou mais, com conversas já nomeadas em alguns, e abra a fila.
+  Esperado: nomes compridos terminam em reticências (inteiros na dica do mouse) e não espremem os outros. O que não cabe rola de lado dentro do cabeçalho (roda do mouse ou setas do teclado), com "‹" e "›" nas pontas quando há mais. O cabeçalho não cresce e os botões da direita não saem do lugar.
+- [ ] "Recolher" / "Expandir" em um painel; "Recolher todos" / "Expandir todos".
+  Esperado: o rótulo do botão ("Recolher Claude Code", falado pelo leitor de tela e mostrado na dica do mouse) e a seta (para cima recolhe, para baixo expande) acompanham o estado; o painel recolhido sai da grade e vai para a faixa acima dela, só com o cabeçalho (32px), e a grade se reorganiza com os que ficaram. A altura da faixa não muda quando um status muda. Com outro painel maximizado, expandir um recolhido sai do modo maximizado, e o painel expandido aparece com o foco no botão dele.
+- [ ] Recolha o painel do Claude, clique em "Claude Code x2" e escolha um terminal; repita com o Codex maximizado.
+  Esperado: abrir a fila não expande o painel. Escolher expande, sai do maximizado que o esconderia e leva o foco para dentro do terminal escolhido.
+- [ ] Maximizar um painel e restaurar.
+  Esperado: o painel ocupa a área. `Esc` sai do modo maximizado quando o foco está fora do terminal (ex.: nos botões do cabeçalho); com o foco dentro do terminal o `Esc` vai para a CLI e não restaura (use o botão de restaurar, ou `F6` e depois `Esc`).
+- [ ] Feche um terminal vivo (dica "Fechar Claude Code #3": fecha o da vista), com outros no mesmo painel; depois feche até não sobrar nenhum.
+  Esperado: pede confirmação; ao confirmar, o painel mostra o terminal seguinte dele, ou o anterior, e o foco vai ao cabeçalho desse painel. Com um terminal só, o título volta a "Claude Code", ou "Claude Code - nome da conversa", sem número, e a pergunta é "Fechar Claude Code - nome da conversa?". Fechando o último do painel, ele some e o foco vai ao cabeçalho do painel vizinho; fechando o último do projeto, ao botão "Novo terminal". Terminal encerrado fecha sem confirmar.
 
-- [ ] Renomear: clique no lápis do cabeçalho de um cartão (dica "Renomear 1 · Claude Code"), digite "revisor de PR" e aperte `Enter`.
-  Esperado: abre a janela "Renomear 1 · Claude Code" com o campo "Nome do terminal" já preenchido e selecionado (até 40 caracteres). Ao salvar, o cabeçalho passa a "#1 · revisor de PR", as dicas dos botões e a barra lateral usam o nome novo na hora, e o foco vai para dentro do terminal.
-- [ ] Abra de novo com clique duplo no título e aperte `Esc`; depois abra, apague o texto e salve.
-  Esperado: `Esc` desiste sem mudar nada. Salvar vazio volta ao nome padrão da CLI ("#1 · Claude Code").
-- [ ] Dê um nome a um terminal, saia por completo (bandeja > "Sair") e abra de novo.
-  Esperado: o nome continua lá.
+- [ ] Nome do Claude: com um Claude Code só, peça algo a ele (ex.: "corrija o login do app") e espere a resposta.
+  Esperado: ao abrir, o painel mostra só "Claude Code". Quando o Claude dá um nome à conversa, o título passa sozinho a "Claude Code - Corrigir login do app" (o texto é o que o Claude escolher), sem o símbolo que gira enquanto ele trabalha e sem piscar. O cabeçalho não muda de altura, o terminal não se redesenha e o foco não sai do lugar. A dica do mouse mostra o nome inteiro; as dicas dos botões usam o nome novo.
+- [ ] Comece outra conversa no mesmo terminal (`/clear`); depois retome uma que já tenha nome (`/resume`).
+  Esperado: na conversa nova, o título volta a "Claude Code" até o Claude dar outro nome; na retomada, aparece o nome dela.
+- [ ] Com dois Claudes, faça o que está fora da vista receber um nome (peça algo a ele e troque para o outro, ou vá para outro projeto).
+  Esperado: com a fila fechada, o título é "Claude Code x2", a seta e "#2 - nome" do que está à vista. Com a fila aberta, cada item mostra o seu ("#1 - Ajustar relatório", "#2 - Corrigir login do app"); sem nome ainda, só o número. Se o nome mudar com o foco num item, o foco continua nele.
+- [ ] Procure como renomear um Claude: botões do cabeçalho e clique duplo no nome, no título e na fila.
+  Esperado: não há lápis, e o clique duplo não abre nada. Um nome digitado numa versão anterior continua aparecendo até o Claude dar o primeiro.
+- [ ] Renomear as outras CLIs: clique no lápis do painel do Codex (dica "Renomear Codex"), digite "revisor de PR" e aperte `Enter`.
+  Esperado: abre a janela "Renomear Codex" com o campo "Nome do terminal" já preenchido e selecionado (até 40 caracteres). Ao salvar, o título passa a "Codex - revisor de PR" (com dois ou mais, "#4 - revisor de PR"), as dicas dos botões e a fila usam o nome novo na hora, e o foco vai para dentro do terminal.
+- [ ] Abra de novo com clique duplo em "Codex - revisor de PR" (com dois ou mais, no "#4 - revisor de PR", no cabeçalho ou na fila) e aperte `Esc`; depois abra, apague o texto e salve.
+  Esperado: `Esc` desiste sem mudar nada. Salvar vazio volta a mostrar só "Codex" (ou só o número).
+- [ ] Com um Claude e um Codex com nome, saia por completo (bandeja > "Sair") e abra de novo.
+  Esperado: os dois nomes continuam lá.
 
 ## 6. Digitar no terminal, F6, copiar e colar
 
 - [ ] A digitação acontece direto no terminal: clique dentro dele (ou chegue lá pelo `F6`) e digite.
-  Esperado: não existe outra caixa de texto; o que você digita vai para o programa do terminal. Clicar no cabeçalho do cartão (fora dos botões), na faixa de aviso ou na margem também põe o foco no terminal daquele cartão; o `F6` seguinte continua a partir dele.
+  Esperado: não existe outra caixa de texto; o que você digita vai para o programa do terminal. Clicar no cabeçalho do painel (fora dos botões), na faixa de aviso ou na margem também põe o foco no terminal à vista naquele painel; o `F6` seguinte continua a partir dele.
 - [ ] Com o foco dentro do terminal (xterm), aperte `Tab`.
   Esperado: o `Tab` fica dentro do terminal (vai para o programa), não sai.
 - [ ] Aperte `F6` várias vezes, depois `Shift+F6`.
-  Esperado: do terminal, `F6` vai ao botão "Recolher" do cabeçalho do próximo cartão; outro `F6` entra no terminal desse cartão; depois do último cartão, `F6` volta aos botões do cabeçalho da página ("Novo terminal"). `Shift+F6` faz o caminho inverso (do terminal, vai ao cabeçalho do mesmo cartão). Cartão recolhido continua sendo uma parada pelo cabeçalho dele (o terminal dele é pulado); com um cartão maximizado, só ele (e os recolhidos) entram no caminho. A dica "F6 sai do terminal para o próximo cartão ou Novo terminal" aparece no rodapé, e o leitor de tela anuncia ao entrar no terminal como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
+  Esperado: do terminal, `F6` vai ao cabeçalho do próximo painel (ao título "Claude Code x2"; com um terminal só, ao botão "Recolher"); outro `F6` entra no terminal à vista desse painel; depois do último painel, `F6` volta aos botões do cabeçalho da página ("Novo terminal"). `Shift+F6` faz o caminho inverso (do terminal, vai ao cabeçalho do mesmo painel). Painel recolhido continua sendo uma parada pelo cabeçalho dele (o terminal dele é pulado); com um painel maximizado, só ele (e os recolhidos) entram no caminho. A dica "F6 sai do terminal para o próximo painel ou Novo terminal" aparece no rodapé, e o leitor de tela anuncia ao entrar no terminal como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
 - [ ] Selecione um texto no terminal com o mouse e aperte `Ctrl+Shift+C`; cole em outro programa (ex.: Bloco de Notas).
   Esperado: o texto selecionado foi copiado. Copie algo em outro programa e, com o foco no terminal, aperte `Ctrl+Shift+V`: o texto é colado no terminal. `Ctrl+C` sozinho continua interrompendo o programa do terminal. A dica "Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal" aparece no rodapé, e o leitor de tela a anuncia ao entrar no terminal.
 - [ ] No terminal comum, digite um comando (ex.: `dir`) e aperte `Enter`.
@@ -86,14 +112,14 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Com terminais vivos, feche a janela no X.
   Esperado: o app continua na bandeja (ícone ao lado do relógio, com a dica "Terminal IA v2"); os terminais seguem rodando; uma notificação "Terminal IA v2" avisa isso na primeira vez.
 - [ ] Clique no ícone da bandeja para reabrir (ou use "Abrir Terminal IA v2" no menu dele).
-  Esperado: os cartões mostram o texto recente de cada terminal (só neste caso, com o app ainda vivo na bandeja, o texto anterior continua visível).
+  Esperado: os painéis mostram o texto recente de cada terminal (só neste caso, com o app ainda vivo na bandeja, o texto anterior continua visível).
 - [ ] Saia por completo (menu da bandeja > "Sair") e abra de novo com `npm start`.
   Esperado: os terminais antigos aparecem como "Encerrado", com uma faixa compacta acima do terminal explicando como continuar e a área do terminal vazia (o texto anterior não é guardado entre execuções). Digitar dentro de um terminal encerrado não faz nada.
 
 ## 8. Temas
 
 - [ ] Em "Aparência e temas", aplique cada um dos 10 temas: Grafite, Claro, Dracula, Nord, Tokyo Night, Catppuccin Mocha, One Dark, Gruvbox Dark, Solarized Light, GitHub Light.
-  Esperado: tudo legível em todos (lateral, cartões, botões, avisos, a zona "Arraste uma pasta aqui"); nos temas claros (Claro, Solarized Light, GitHub Light) o texto do terminal também é legível (nada branco sobre claro).
+  Esperado: tudo legível em todos (lateral, painéis, botões, avisos, a zona "Arraste uma pasta aqui"); nos temas claros (Claro, Solarized Light, GitHub Light) o texto do terminal também é legível (nada branco sobre claro).
 - [ ] Use "Buscar tema" para filtrar a lista.
   Esperado: a contagem de temas se atualiza e é anunciada.
 - [ ] Importar tema válido: "Importar tema (JSON)" e escolha um arquivo `.json` com este conteúdo:
@@ -129,11 +155,11 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 9. Acessibilidade e janela
 
 - [ ] Windows: Configurações > Acessibilidade > Efeitos visuais > desligue "Efeitos de animação". Reabra o app.
-  Esperado: nada anima nem pisca (transições, indicadores de status, avisos).
+  Esperado: nada anima nem pisca (transições, fila de terminais, indicadores de status, avisos).
 - [ ] Ligue o Narrador (`Win+Ctrl+Enter`) e percorra a interface.
-  Esperado: dos status dos terminais, ele anuncia só "<terminal> precisa da sua resposta" e "Não foi possível iniciar <terminal>" (Indisponível); as outras mudanças (Trabalhando, Aguardando, Encerrado) ficam no texto do cartão, sem anúncio. Ele também anuncia as mensagens de erro (ex.: nome inválido, tema recusado, pasta removida dos recentes) e "Tema <nome> aplicado." ao trocar de tema; botões e campos têm nome falado.
-- [ ] Reduza a janela ao tamanho mínimo (arraste o canto até parar), com a barra lateral aberta e 1, 2, 3 e 4 terminais, um deles em "Precisa da sua resposta".
-  Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. O número e o nome ("#3 · Claude Code") ficam sempre à vista no cabeçalho; nome longo termina em reticências (inteiro na dica do mouse). O status aparece inteiro, nunca com reticências: em cartão estreito ele desce para a segunda linha do cabeçalho. Numa mesma largura de cartão, a altura do cabeçalho não muda quando o status muda, e um terminal parado não fica alternando entre "Trabalhando" e "Aguardando".
+  Esperado: dos status dos terminais, ele anuncia só "<terminal> precisa da sua resposta", "Não foi possível iniciar <terminal>" (Indisponível) e, para um terminal fora da vista, "<terminal> foi encerrado"; as outras mudanças (Trabalhando, Aguardando) e o nome novo de uma conversa do Claude ficam no texto do painel, sem anúncio. Ele também anuncia as mensagens de erro (ex.: nome inválido, tema recusado, pasta removida dos recentes) e "Tema <nome> aplicado." ao trocar de tema; botões e campos têm nome falado.
+- [ ] Reduza a janela ao tamanho mínimo (arraste o canto até parar), com a barra lateral aberta e 1, 2, 3 e 4 painéis, um deles com vários terminais e um terminal em "Precisa da sua resposta".
+  Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. O nome da CLI e, com dois ou mais terminais, a quantidade e o número ("Claude Code x2", "#3") ficam sempre à vista no cabeçalho; nome longo termina em reticências (inteiro na dica do mouse). O status aparece inteiro, nunca com reticências: em painel estreito o cabeçalho tem duas linhas. Numa mesma largura de painel, a altura do cabeçalho não muda quando o status ou o nome mudam nem ao abrir a fila (só ao passar de um para dois terminais), e um terminal parado não fica alternando entre "Trabalhando" e "Aguardando".
 
 ## 10. Barra lateral recolhível
 
@@ -148,18 +174,12 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Com a barra recolhida, abra Início e Aparência e temas.
   Esperado: as telas usam a largura extra normalmente; o item da tela atual continua destacado na barra.
 
-## 11. Terminais agrupados na barra lateral
+## 11. Terminais fora da barra lateral
 
-- [ ] Num projeto, crie dois Claude Code e um Codex e olhe a barra lateral, abaixo de "Terminais".
-  Esperado: uma linha por CLI, com logo, nome e quantidade ("Claude Code 2", "Codex 1"). Os grupos começam fechados.
-- [ ] Clique em "Claude Code".
-  Esperado: o grupo abre e lista "#1 · Claude Code" e "#3 · Claude Code", cada um com o status em texto logo abaixo, que muda sozinho. Outro clique fecha. O grupo continua como você deixou ao trocar de tela ou de projeto, até fechar o app.
-- [ ] Clique num terminal da lista: com ele recolhido, com outro cartão maximizado e a partir da tela "Aparência e temas".
-  Esperado: a tela de terminais abre (se não estava), o cartão expande, o maximizado que o escondia é restaurado e o foco vai para dentro daquele terminal: dá para digitar na hora.
-- [ ] Crie, feche e renomeie terminais com o foco dentro de um terminal.
-  Esperado: a quantidade e a lista acompanham na hora, e o foco não pula para a barra lateral.
-- [ ] Recolha a barra lateral.
-  Esperado: cada grupo vira o logo da CLI com a quantidade num selo (dica "Claude Code, 2 terminais"). Clicar nele expande a barra com o grupo já aberto e o foco no nome do grupo.
+- [ ] Num projeto, crie dois Claude Code e um Codex e olhe a barra lateral, aberta e recolhida.
+  Esperado: nenhum terminal aparece nela, só o item "Terminais", que abre a tela, e a quantidade ao lado do projeto ("3"). Os terminais são escolhidos no título de cada painel (seção 5).
+- [ ] Crie e feche terminais com o foco dentro de um terminal.
+  Esperado: a quantidade ao lado do projeto acompanha na hora, e o foco não pula para a barra lateral.
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 

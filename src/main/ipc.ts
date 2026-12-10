@@ -3,6 +3,7 @@ import type { BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
 import type { Banco, Projeto } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
+import type { NomesDoClaude } from './nome-claude.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
 import { TIPOS_CLI } from '../shared/eventos.ts';
 import type { Evento, TipoCli } from '../shared/eventos.ts';
@@ -17,7 +18,9 @@ import { tratarRenomear } from './renomear-terminal.ts';
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 
-export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: () => BrowserWindow | null): void {
+export function registrarIpc(
+  banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: () => BrowserWindow | null,
+): void {
   const proteger = <A extends unknown[], R>(msg: string, fn: (...a: A) => Resp<R>) => (...a: A): Resp<R> => {
     try {
       return fn(...a);
@@ -102,7 +105,7 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: 
     return ok(reg);
   }));
   ipcMain.handle('terminal:listar', lista((_e: unknown, projetoId: unknown) =>
-    typeof projetoId === 'number' ? banco.listarTerminais(projetoId) : []));
+    typeof projetoId === 'number' ? banco.listarTerminais(projetoId).map((t) => nomes.atualizado(t)) : []));
   ipcMain.handle('terminal:fechar', proteger('Não foi possível fechar o terminal.', (_e: unknown, id: unknown) => {
     if (typeof id !== 'string') return falha('Terminal inválido.');
     gerenciador.fechar(id);
@@ -139,7 +142,7 @@ export function criarCallbacks(banco: Banco, janela: () => BrowserWindow | null)
   return {
     aoEvento: (e: Evento) => {
       try {
-        banco.gravarEvento(e);
+        if (e.tipo !== 'terminal.nome') banco.gravarEvento(e); // o nome já fica no registro do terminal
       } catch {
         /* falha de gravação é ignorada */
       }

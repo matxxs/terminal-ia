@@ -256,6 +256,8 @@ test('renomearTerminal grava e limpa o nome; terminal inexistente devolve null',
   assert.equal(b.renomearTerminal('t1', null)?.nome, null);
   assert.equal(b.listarTerminais(p.id)[0]!.nome, null);
   assert.equal(b.renomearTerminal('nao-existe', 'x'), null);
+  assert.deepEqual(b.obterTerminal('t1'), t);
+  assert.equal(b.obterTerminal('nao-existe'), null);
 });
 
 test('eventos de subagente voltam do banco validados', () => {
