@@ -18,8 +18,10 @@ test('nomeDoTitulo: as sequências medidas no Claude Code 2.1.341', () => {
     [undefined, 'Corrigir login do app', 'Corrigir login do app']);
 });
 
-test('nomeDoTitulo: o símbolo de andamento do começo sai, só ele e só seguido de espaço', () => {
-  for (const s of ['✳', '✢', '✶', '✻', '✽', '·', '*', '★', '⠋', '⠐', '\u2800', '⣿', '✳\ufe0f']) {
+test('nomeDoTitulo: um símbolo do começo sai, qualquer que seja, só ele e só seguido de espaço', () => {
+  for (const s of [
+    '◐', '◓', '◑', '◒', '●', '○', '✳', '✢', '✶', '✻', '✽', '·', '•', '*', '∗', '★', '⠂', '⠋', '⠐', '\u2800', '⣿', '✳\ufe0f', '◐\ufe0e',
+  ]) {
     assert.equal(nomeDoTitulo(`${s} Corrigir login`), 'Corrigir login', s);
     assert.equal(nomeDoTitulo(`${s} Claude Code`), null, s);
     assert.equal(nomeDoTitulo(s), undefined, `${s} sozinho`);
@@ -27,7 +29,11 @@ test('nomeDoTitulo: o símbolo de andamento do começo sai, só ele e só seguid
   }
   assert.equal(nomeDoTitulo('*args no Python'), '*args no Python');
   assert.equal(nomeDoTitulo('Somar a * b'), 'Somar a * b');
-  for (const n of ['✨ Nova tela', '🚀 Publicar', '❌ Erro no build', '- item', '# título']) assert.equal(nomeDoTitulo(n), n);
+  for (const n of ['✨ Nova tela', '🚀 Deploy', '❌ Erro no build', '- item', '# título', '#1 bug', '1. passo']) assert.equal(nomeDoTitulo(n), n);
+  // só um: o emoji ou o símbolo que é do nome continua
+  assert.equal(nomeDoTitulo('✳ 🚀 Deploy'), '🚀 Deploy');
+  assert.equal(nomeDoTitulo('◐ ✓ Pronto'), '✓ Pronto');
+  assert.equal(nomeDoTitulo('◐◑ Corrigir login'), '◐◑ Corrigir login');
 });
 
 test('nomeDoTitulo: nome do programa, caminho de programa ou vazio não dizem nada', () => {
@@ -97,6 +103,21 @@ test('nome novo: uma gravação e um evento válido; o símbolo girando não rep
   assert.equal(avisos.length, 1);
   assert.ok(eventoValido(avisos[0]));
   assert.deepEqual({ ...avisos[0], ts: 0 }, { tipo: 'terminal.nome', terminalId: 'a', nome: 'Corrigir login', ts: 0 });
+});
+
+test('sequência medida no Claude 2.1.341, do nome à saída: um nome, uma gravação e um evento', (t) => {
+  const { nomes, gravados, nomesAvisados, passar } = montar(t);
+  const nome = 'Corrigir login do app';
+  nomes.abrir('a');
+  // abre com nome, recebe um pedido, /clear e /exit, que apaga o título
+  for (const x of ['claude', nome, `✳ ${nome}`, `◐ ${nome}`, `✳ ${nome}`, `◐ ${nome}`, `✳ ${nome}`, '']) {
+    nomes.receber('a', osc(x));
+    passar();
+  }
+  nomes.encerrar('a');
+  passar();
+  assert.deepEqual([gravados, nomesAvisados()], [[['a', nome]], [nome]]);
+  assert.equal(nomes.atualizado(reg('a')).nome, nome);
 });
 
 test('trocas muito seguidas viram uma gravação por intervalo, com a última; e não esperam o fim das trocas', (t) => {

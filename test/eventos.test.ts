@@ -13,6 +13,8 @@ test('terminal.nome: texto ou null (conversa sem nome); o resto é recusado', ()
   assert.ok(eventoValido({ ...e, nome: null }));
   for (const nome of [undefined, '', 5, {}, ['x']]) assert.equal(eventoValido({ ...e, nome }), false, JSON.stringify(nome));
   assert.equal(eventoValido({ ...e, terminalId: '', nome: 'x' }), false);
+  // até MAX_NOME_CONVERSA caracteres, contados como no corte (um emoji é um)
+  for (const c of ['x', '😀']) assert.deepEqual([80, 81].map((n) => eventoValido({ ...e, nome: c.repeat(n) })), [true, false], c);
 });
 test('rejeita formato errado', () => {
   assert.equal(eventoValido(null), false);

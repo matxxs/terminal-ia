@@ -5,8 +5,11 @@ import { ROTULO_CLI, cortarNome, limparNome } from '../shared/nome-terminal.ts';
 import type { TerminalReg } from './db.ts';
 import { LeitorTitulo } from './leitor-titulo.ts';
 
-/** O Claude gira um símbolo no começo do título enquanto trabalha: braile, asteriscos e estrelas. */
-const ANDAMENTO = /^[\u2800-\u28ff*·∗⋆★☆\u2722-\u2727\u2729-\u273d\u2743\u2747-\u274b][\ufe0e\ufe0f]?(?:\s+|$)/u;
+/**
+ * O Claude põe um símbolo antes do nome ("✳" parado, "◐" trabalhando) e o troca de uma versão para outra: sai
+ * qualquer um, só o primeiro. Emoji fica, porque é do nome ("🚀 Deploy").
+ */
+const ANDAMENTO = /^(?!\p{Emoji_Presentation})[\p{So}\p{Sm}*·•][\ufe0e\ufe0f]?(?: |$)/u;
 
 /** Título que o Windows ou o cmd põem antes de o Claude abrir: o nome ou o caminho do programa. */
 const PROGRAMA = [

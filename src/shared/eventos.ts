@@ -1,3 +1,5 @@
+import { MAX_NOME_CONVERSA } from './nome-terminal.ts';
+
 export type TipoCli = 'claude' | 'codex' | 'gemini' | 'opencode' | 'comum';
 export type EstadoTerminal = 'ocupado' | 'ocioso' | 'pergunta' | 'encerrado' | 'indisponivel';
 export type Evento =
@@ -21,7 +23,7 @@ export function eventoValido(x: unknown): x is Evento {
   if (!str(e.terminalId) || !num(e.ts)) return false;
   switch (e.tipo) {
     case 'terminal.estado': return typeof e.estado === 'string' && ESTADOS.includes(e.estado);
-    case 'terminal.nome': return e.nome === null || str(e.nome);
+    case 'terminal.nome': return e.nome === null || (str(e.nome) && Array.from(e.nome as string).length <= MAX_NOME_CONVERSA);
     case 'agente.iniciou': return str(e.agenteId) && typeof e.descricao === 'string';
     case 'agente.terminou': return str(e.agenteId);
     case 'agente.tokens': return num(e.entrada) && num(e.saida);
