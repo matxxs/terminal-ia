@@ -13,6 +13,7 @@ export type ResultadoFila =
 
 const MAX_LINHA = 64 * 1024;
 const MAX_POR_LEITURA = 1024 * 1024;
+const MAX_POR_VARREDURA = 8 * 1024 * 1024; // por fila; o resto fica para o próximo ciclo
 const MAX_CAMINHO = 4096;
 const invalido = (motivo: string): ResultadoFila => ({ tipo: 'invalido', motivo });
 
@@ -23,11 +24,11 @@ export function interpretarLinhaFila(linha: string, idArquivo: string): Resultad
   const r = o as Record<string, unknown>;
   if (typeof r.ts !== 'number' || !Number.isFinite(r.ts)) return invalido('ts');
   const ts = r.ts;
+  if (r.evento === 'SessionStart') return { tipo: 'ignorado' };
+  if (r.evento !== 'SessionEnd' && r.evento !== 'SubagentStart' && r.evento !== 'SubagentStop') return invalido('evento');
   if (typeof r.session_id !== 'string' || !ID_SESSAO.test(r.session_id)) return invalido('session_id');
   const sessionId = r.session_id;
   switch (r.evento) {
-    case 'SessionStart':
-      return { tipo: 'ignorado' };
     case 'SessionEnd':
       return { tipo: 'sinal', sinal: { tipo: 'sessao-fim', terminalId: idArquivo, sessionId, ts } };
     case 'SubagentStart': {
@@ -67,6 +68,8 @@ export class ObservadorFila {
   private observador: FSWatcher | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private contagemDescartes = 0;
+  private epoca = 0; // muda em parar(): interrompe uma varredura em andamento
+  private varrendo = false;
 
   constructor(o: OpcoesFila) { this.o = o; }
 
@@ -87,34 +90,61 @@ export class ObservadorFila {
 
   /** No início nenhum terminal está vivo: toda fila que sobrou é de uma execução anterior. */
   limparOrfaos(): void {
-    let nomes: string[] = [];
-    try { nomes = readdirSync(this.o.pasta); } catch { return; }
-    for (const n of nomes) if (n.endsWith('.jsonl')) rmSync(path.join(this.o.pasta, n), { force: true });
     this.arquivos.clear();
     this.vistos.clear();
-  }
-
-  varrerAgora(): void {
     let nomes: string[] = [];
     try { nomes = readdirSync(this.o.pasta); } catch { return; }
-    // Fila que sumiu: esquece o offset, para ler do começo se ela voltar.
-    for (const id of [...this.arquivos.keys()]) if (!nomes.includes(`${id}.jsonl`)) this.arquivos.delete(id);
     for (const n of nomes) {
       if (!n.endsWith('.jsonl')) continue;
       const id = n.slice(0, -'.jsonl'.length);
-      if (!ID_TERMINAL.test(id)) continue;
-      try { this.lerArquivo(id); } catch { /* fila ilegível: as outras seguem e a próxima varredura tenta de novo */ }
+      if (!this.apagarFila(id) && ID_TERMINAL.test(id)) this.pularConteudo(id);
     }
+  }
+
+  /** Apaga a fila; devolve false se não deu (pasta com esse nome, antivírus segurando o arquivo). */
+  private apagarFila(id: string): boolean {
+    try { rmSync(path.join(this.o.pasta, `${id}.jsonl`), { force: true }); } catch { return false; }
+    return true;
+  }
+
+  /** Fila que não pôde ser apagada: o que já está nela é velho e nunca vira sinal; vale só o que vier depois. */
+  private pularConteudo(id: string): void {
+    let fd: number;
+    try { fd = openSync(path.join(this.o.pasta, `${id}.jsonl`), 'r'); } catch { return; }
+    try {
+      const st = fstatSync(fd, { bigint: true });
+      this.arquivos.set(id, { offset: Number(st.size), resto: Buffer.alloc(0), pulando: false, ino: st.ino, criadoEm: Number(st.birthtimeMs) });
+    } catch { /* ilegível: nada a ler mesmo */ } finally { try { closeSync(fd); } catch { /* ignora */ } }
+  }
+
+  varrerAgora(): void {
+    if (this.varrendo) return; // chamada de dentro de aoSinal: a varredura em curso continua
+    this.varrendo = true;
+    const epoca = this.epoca;
+    try {
+      let nomes: string[] = [];
+      try { nomes = readdirSync(this.o.pasta); } catch { return; }
+      // Fila que sumiu: esquece o offset, para ler do começo se ela voltar.
+      for (const id of [...this.arquivos.keys()]) if (!nomes.includes(`${id}.jsonl`)) this.arquivos.delete(id);
+      for (const n of nomes) {
+        if (this.epoca !== epoca) return;
+        if (!n.endsWith('.jsonl')) continue;
+        const id = n.slice(0, -'.jsonl'.length);
+        if (!ID_TERMINAL.test(id)) continue;
+        try { this.lerArquivo(id, epoca); } catch { /* fila ilegível: as outras seguem e a próxima varredura tenta de novo */ }
+      }
+    } finally { this.varrendo = false; }
   }
 
   esquecerTerminal(id: string): void {
     if (!ID_TERMINAL.test(id)) return;
-    rmSync(path.join(this.o.pasta, `${id}.jsonl`), { force: true });
-    this.arquivos.delete(id);
+    this.arquivos.delete(id); // também interrompe a leitura em curso desta fila
     for (const k of [...this.vistos]) if (k.startsWith(`${id}|`)) this.vistos.delete(k);
+    if (!this.apagarFila(id)) this.pularConteudo(id);
   }
 
   parar(): void {
+    this.epoca++;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.observador?.close();
@@ -126,7 +156,7 @@ export class ObservadorFila {
     try { this.o.aoDescartar?.(motivo); } catch { /* o consumidor não pode parar a leitura */ }
   }
 
-  private lerArquivo(id: string): void {
+  private lerArquivo(id: string, epoca: number): void {
     const arquivo = path.join(this.o.pasta, `${id}.jsonl`);
     let fd: number;
     try { fd = openSync(arquivo, 'r'); } catch { return; } // sumiu ou está travado: a próxima varredura tenta de novo
@@ -140,17 +170,20 @@ export class ObservadorFila {
       const outro = est.ino !== st.ino || est.criadoEm !== criadoEm;
       if (outro || tamanho < est.offset) {
         est.ino = st.ino; est.criadoEm = criadoEm; est.offset = 0; est.resto = Buffer.alloc(0); est.pulando = false; }
-      while (est.offset < tamanho) {
+      let lidoNaVarredura = 0;
+      while (est.offset < tamanho && lidoNaVarredura < MAX_POR_VARREDURA) {
         const bloco = Buffer.alloc(Math.min(MAX_POR_LEITURA, tamanho - est.offset));
         const lidos = readSync(fd, bloco, 0, bloco.length, est.offset);
         if (lidos <= 0) break;
         est.offset += lidos;
-        this.processar(id, est, bloco.subarray(0, lidos));
+        lidoNaVarredura += lidos;
+        this.processar(id, est, bloco.subarray(0, lidos), () => this.epoca === epoca && this.arquivos.get(id) === est);
+        if (this.epoca !== epoca || this.arquivos.get(id) !== est) return;
       }
     } finally { closeSync(fd); }
   }
 
-  private processar(id: string, est: EstadoArquivo, bloco: Buffer): void {
+  private processar(id: string, est: EstadoArquivo, bloco: Buffer, viva: () => boolean): void {
     let dados = est.resto.length ? Buffer.concat([est.resto, bloco]) : bloco;
     let nl = dados.indexOf(0x0a);
     while (nl >= 0) {
@@ -160,7 +193,7 @@ export class ObservadorFila {
       else if (bruta.length > MAX_LINHA) this.descartar('linha-grande');
       else {
         const linha = bruta.toString('utf8').trim();
-        if (linha) this.tratarLinha(id, linha);
+        if (linha) { this.tratarLinha(id, linha); if (!viva()) return; }
       }
       nl = dados.indexOf(0x0a);
     }

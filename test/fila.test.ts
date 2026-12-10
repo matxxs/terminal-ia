@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, openSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { interpretarLinhaFila, ObservadorFila } from '../src/main/subagentes/fila.ts';
@@ -187,13 +187,12 @@ test('fila criada depois de iniciar é lida só pelo observador, sem varrerAgora
   } finally { m.limpar(); }
 });
 
-test('sem evento do watch, a varredura periódica ainda entrega (timer isolado)', async () => {
+test('a varredura periódica entrega várias linhas sem varrerAgora', async () => {
   const pasta = mkdtempSync(join(tmpdir(), 'fila-'));
   const sinais: SinalSubagente[] = [];
   const obs = new ObservadorFila({ pasta, aoSinal: (s) => sinais.push(s), intervaloMs: 15 });
   try {
     obs.iniciar();
-    // Simula o watch mudo: escreve em uma subpasta não observada pelo watch? Aqui basta confirmar o timer.
     for (let i = 0; i < 3; i++) appendFileSync(join(pasta, 't1.jsonl'), linhaDe('SubagentStop', 'hook-subagent-stop.json', { agent_id: `a${i}` }) + '\n');
     await esperar(() => sinais.length === 3);
     assert.deepEqual(sinais.map((s) => s.tipo === 'fim' && s.agentId), ['a0', 'a1', 'a2']);
@@ -294,4 +293,102 @@ test('esquecerTerminal permite que o mesmo terminal repita um sinal depois', () 
     assert.equal(m.sinais.length, 2);
     m.obs.esquecerTerminal('../x'); // id inválido não toca em nada
   } finally { m.limpar(); }
+});
+
+// ---- Rodada de correção 1: parar e esquecer de dentro do callback, sobra que não apaga ----
+
+const tresLinhas = () => linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n'
+  + linhaDe('SubagentStop', 'hook-subagent-stop.json') + '\n' + linhaDe('SessionEnd', 'hook-session-end.json') + '\n';
+
+test('parar() dentro de aoSinal: nada mais chega, nem do mesmo bloco nem de outras filas', () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'fila-'));
+  const tipos: string[] = [];
+  const obs: ObservadorFila = new ObservadorFila({ pasta, aoSinal: (s) => { tipos.push(`${s.terminalId}:${s.tipo}`); obs.parar(); }, intervaloMs: 20 });
+  try {
+    obs.iniciar();
+    writeFileSync(join(pasta, 'a1.jsonl'), tresLinhas());
+    writeFileSync(join(pasta, 'b1.jsonl'), tresLinhas());
+    obs.varrerAgora();
+    assert.equal(tipos.length, 1);
+    assert.equal(obs.ativo, false);
+  } finally { obs.parar(); rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test('esquecerTerminal() dentro de aoSinal: o resto do bloco é descartado, as outras filas seguem', () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'fila-'));
+  const tipos: string[] = [];
+  const obs: ObservadorFila = new ObservadorFila({ pasta, aoSinal: (s) => { tipos.push(`${s.terminalId}:${s.tipo}`); if (s.terminalId === 'a1') obs.esquecerTerminal('a1'); }, intervaloMs: 20 });
+  try {
+    obs.iniciar();
+    writeFileSync(join(pasta, 'a1.jsonl'), tresLinhas());
+    writeFileSync(join(pasta, 'b1.jsonl'), tresLinhas());
+    obs.varrerAgora();
+    assert.deepEqual(tipos, ['a1:inicio', 'b1:inicio', 'b1:fim', 'b1:sessao-fim']);
+    assert.equal(existsSync(join(pasta, 'a1.jsonl')), false);
+    obs.varrerAgora();
+    assert.equal(tipos.length, 4, 'sem estado órfão que reentregue');
+    // o mesmo id, criado de novo, começa limpo
+    writeFileSync(join(pasta, 'a1.jsonl'), tresLinhas());
+    obs.varrerAgora();
+    assert.equal(tipos.length, 5);
+    assert.equal(tipos[4], 'a1:inicio');
+  } finally { obs.parar(); rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test('sobra que não pode ser apagada: iniciar não lança, segue ativo e não reentrega o conteúdo velho', () => {
+  const m = montar();
+  try {
+    mkdirSync(join(m.pasta, 'pasta.jsonl')); // rmSync lança (diretório sem recursive)
+    writeFileSync(join(m.pasta, 'velho.jsonl'), linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    // Simula antivírus: o arquivo fica aberto para leitura; no Windows rmSync falha com EBUSY/EPERM.
+    const fd = openSync(join(m.pasta, 'velho.jsonl'), 'r');
+    try {
+      assert.doesNotThrow(() => m.obs.iniciar());
+      assert.equal(m.obs.ativo, true);
+      m.obs.varrerAgora();
+      assert.deepEqual(m.sinais, [], 'conteúdo velho não vira sinal');
+      if (existsSync(join(m.pasta, 'velho.jsonl'))) {
+        appendFileSync(join(m.pasta, 'velho.jsonl'), linhaDe('SubagentStop', 'hook-subagent-stop.json') + '\n');
+        m.obs.varrerAgora();
+        assert.deepEqual((m.sinais as SinalSubagente[]).map((s) => s.tipo), ['fim'], 'só o que veio depois vale');
+      }
+    } finally { closeSync(fd); }
+  } finally { m.limpar(); }
+});
+
+test('esquecerTerminal que não consegue apagar não lança e não reentrega o velho', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    writeFileSync(arq, linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.varrerAgora();
+    const fd = openSync(arq, 'r');
+    try {
+      assert.doesNotThrow(() => m.obs.esquecerTerminal('t1'));
+      m.obs.varrerAgora();
+      assert.equal(m.sinais.length, 1);
+    } finally { closeSync(fd); }
+  } finally { m.limpar(); }
+});
+
+test('uma fila com mais de 8 MB é lida em ciclos, sem perder nem repetir linhas', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const un = linhaDe('SubagentStop', 'hook-subagent-stop.json', { last_assistant_message: 'x'.repeat(2000) });
+    const linhas: string[] = [];
+    for (let i = 0; i < 5000; i++) linhas.push(un.replace(/"agent_id":"[^"]*"/, `"agent_id":"ag${i}"`));
+    writeFileSync(join(m.pasta, 't1.jsonl'), linhas.join('\n') + '\n'); // ~10 MB
+    m.obs.varrerAgora();
+    assert.ok(m.sinais.length > 0 && m.sinais.length < 5000, `primeira varredura parcial (${m.sinais.length})`);
+    m.obs.varrerAgora();
+    assert.equal(m.sinais.length, 5000);
+    assert.equal(new Set(m.sinais.map((s) => s.tipo === 'fim' && s.agentId)).size, 5000);
+  } finally { m.limpar(); }
+});
+
+test('evento desconhecido é classificado antes de exigir session_id', () => {
+  assert.deepEqual(interpretarLinhaFila(JSON.stringify({ evento: 'Outro', ts: 1 }), 't1'), { tipo: 'invalido', motivo: 'evento' });
+  assert.deepEqual(interpretarLinhaFila(JSON.stringify({ evento: 'SessionStart', ts: 1 }), 't1'), { tipo: 'ignorado' });
 });
