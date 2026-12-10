@@ -1,10 +1,11 @@
 // Abre o main e o preload do app, já construídos, dentro do teste, com um "electron" falso: sem janela nem Electron.
-// O resto é de verdade (banco, PTY, hooks). Enquanto o app está aberto, process.env só tem o que está em `ambiente`:
+// O resto é de verdade (banco, PTY, hooks, auxiliar da CPU). Enquanto o app está aberto, process.env só tem o que está em `ambiente`:
 // as pastas da pessoa apontam para uma temporária e o PATH só tem o Claude falso, o node e o Windows.
 //
 // Para cobrir um serviço novo: abra com abrirApp(), use app.api como a tela usaria, e confira depois de app.sair() o que
 // o passo dele no will-quit deveria ter feito.
 import assert from 'node:assert/strict';
+import childProcess, { type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -73,6 +74,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
   const pagina = new EventEmitter(); // ipcRenderer.on
   const avisos: string[] = [];
   const caixasDeErro: string[] = [];
+  const processos: ChildProcess[] = [];
   const caminhos: Record<string, string> = { appData };
   let janela: JanelaFalsa | null = null;
   let aberto = true;
@@ -130,6 +132,12 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     webUtils: { getPathForFile: () => '' },
   };
 
+  const abrirProcesso = ((...a: Parameters<typeof childProcess.spawn>) => {
+    const p = childProcess.spawn(...a);
+    processos.push(p);
+    return p;
+  }) as typeof childProcess.spawn;
+
   // ---- troca do ambiente e carga ----
   const envAntes = { ...process.env };
   const warnAntes = console.warn;
@@ -171,6 +179,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
   modulo._load = function (this: unknown, pedido, pai, ...resto) {
     if (pai?.filename?.startsWith(construido.pasta)) {
       if (pedido === 'electron') return electron;
+      if (pedido === 'node:child_process') return { ...childProcess, spawn: abrirProcesso };
       // Os pacotes externos ao bundle estão no repositório, e não ao lado da pasta temporária.
       if (pedido.startsWith('@')) return requireDoRepo(requireDoRepo.resolve(pedido));
     }
@@ -183,6 +192,8 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
 
   return {
     pastas, avisos, canais, recarregar,
+    /** O que o main abriu com spawn: só o auxiliar da CPU (os terminais abrem pelo node-pty). */
+    processos,
     get api(): Api { assert.ok(api, 'sem página'); return api; },
     /** O que o main mandaria à página, sem passar pelo main. */
     enviarAPagina: (canal: string, ...args: unknown[]): void => { pagina.emit(canal, {}, ...copiar(args)); },

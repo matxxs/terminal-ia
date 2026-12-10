@@ -2,15 +2,25 @@
 import {
   dadosSubagenteValidos, eventoValido, subagenteAtivoValido, type EstadoSubagentes, type SubagenteAtivo,
 } from '../../shared/eventos.ts';
+import type { MapaAtalhos } from '../../shared/atalhos.ts';
 import { limparNome } from '../../shared/nome-terminal.ts';
 import { parteNova } from '../../shared/texto-subagente.ts';
-import { atalhoAreaTransferencia, type TeclaInfo } from './terminais-logica.ts';
+import { fraseDaTecla, juntarFrases } from './terminais-logica.ts';
 
 /** Painéis à vista por terminal, ao lado ou embaixo dele; os demais ficam atrás do botão "+N subagentes". */
 export const MAX_SUBAGENTES_VISIVEIS = { aoLado: 3, embaixo: 2 } as const;
 export const AVISO_SUBAGENTES_INDISPONIVEIS = 'Painéis de subagente indisponíveis';
-export const DICA_SUBAGENTE =
-  'Somente leitura: mostra o que o subagente está fazendo e fecha sozinho quando ele termina. Tab ou F6 saem do painel. Shift+PageUp e Shift+PageDown rolam. Ctrl+Shift+C copia a seleção.';
+
+/** Frase oculta (aria-describedby) do texto do painel, com as teclas configuradas. */
+export function dicaDoSubagente(mapa: MapaAtalhos): string {
+  return juntarFrases([
+    'Somente leitura: mostra o que o subagente está fazendo e fecha sozinho quando ele termina',
+    ...fraseDaTecla(mapa, 'terminal.sairProximo', 'vai ao próximo painel ou, do último, à aba do Claude'),
+    ...fraseDaTecla(mapa, 'terminal.sairAnterior', 'vai ao painel anterior ou, do primeiro, ao terminal do Claude'),
+    'Shift mais Page Up e Shift mais Page Down rolam o texto',
+    ...fraseDaTecla(mapa, 'terminal.copiar', 'copia a seleção'),
+  ]);
+}
 
 const prefixoDoTerminal = (terminalId: string): string => `sub:${terminalId}:`;
 export const idDoPainel = (terminalId: string, agentId: string): string => prefixoDoTerminal(terminalId) + agentId;
@@ -74,9 +84,10 @@ export function destinoF6(paineis: string[], atual: string, voltando: boolean): 
   return volta.at((i + (voltando ? -1 : 1)) % volta.length)!;
 }
 
-/** Num painel não há o que digitar: o xterm só rola e copia. O resto (Tab, F6, atalhos do app) passa direto por ele. */
-export function teclaDoPainel(ev: TeclaInfo): 'copiar' | 'rolar' | null {
-  if (atalhoAreaTransferencia(ev) === 'copiar') return 'copiar';
+export interface TeclaInfo { key: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }
+
+/** Num painel não há o que digitar: o xterm dele só rola. Os atalhos do app não chegam aqui, e o resto (Tab) passa direto. */
+export function teclaDoPainel(ev: TeclaInfo): 'rolar' | null {
   const pagina = ev.key === 'PageUp' || ev.key === 'PageDown';
   return pagina && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey ? 'rolar' : null;
 }

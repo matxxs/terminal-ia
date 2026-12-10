@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mapaEfetivo } from '../src/shared/atalhos.ts';
 import type { EstadoSubagentes, SubagenteAtivo } from '../src/shared/eventos.ts';
 import {
   agruparPorTerminal, anuncioSubagentesIniciados, AVISO_SUBAGENTES_INDISPONIVEIS, criarReceptor, destinoF6, dividirSubagentes,
   focoAposFecharSubagente, idDoPainel, MAX_SUBAGENTES_VISIVEIS, rotuloFaixaSubagentes, textoFaixaSubagentes, textoIndisponivel,
-  teclaDoPainel, tituloSubagente,
+  dicaDoSubagente, teclaDoPainel, tituloSubagente,
 } from '../src/renderer/telas/subagentes-logica.ts';
 
 test('título do painel: à vista só o tipo; para o leitor de tela, com o nome inteiro do pai', () => {
@@ -74,12 +75,19 @@ test('F6 no botão "+N subagentes", que vem depois dos painéis, e num painel qu
   assert.equal(destinoF6(['sub:a'], 'sub:x', false), 'terminal');
 });
 
-test('teclas no painel: rolar e copiar; o resto (Tab, F6, atalhos do app) não fica com o xterm', () => {
+test('dica do painel: as teclas configuradas, para onde cada uma leva, e nada sobre a ação sem tecla', () => {
+  const inicio = 'Somente leitura: mostra o que o subagente está fazendo e fecha sozinho quando ele termina.';
+  const rolar = 'Shift mais Page Up e Shift mais Page Down rolam o texto.';
+  assert.equal(dicaDoSubagente(mapaEfetivo({})),
+    `${inicio} F6 vai ao próximo painel ou, do último, à aba do Claude. Shift mais F6 vai ao painel anterior ou, do primeiro, ao terminal do Claude. ${rolar} Control mais Shift mais C copia a seleção.`);
+  assert.equal(dicaDoSubagente(mapaEfetivo({ 'terminal.sairProximo': 'F8', 'terminal.sairAnterior': 'F9', 'terminal.copiar': null })), // as de sair nunca ficam sem tecla
+    `${inicio} F8 vai ao próximo painel ou, do último, à aba do Claude. F9 vai ao painel anterior ou, do primeiro, ao terminal do Claude. ${rolar}`);
+});
+
+test('teclas no painel: só rolar; o resto não fica com o xterm', () => {
   const tecla = (key: string, mod = '') => teclaDoPainel({
-    type: 'keydown', key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
-    ctrlKey: mod.includes('c'), shiftKey: mod.includes('s'), altKey: false, metaKey: false,
+    key, ctrlKey: mod.includes('c'), shiftKey: mod.includes('s'), altKey: false, metaKey: false,
   });
-  assert.equal(tecla('C', 'cs'), 'copiar');
   for (const k of ['PageUp', 'PageDown']) assert.equal(tecla(k, 's'), 'rolar', k);
   for (const [k, mod] of [['Tab', ''], ['Tab', 's'], ['Tab', 'c'], ['F6', ''], ['F6', 's'], ['a', ''], ['Enter', ''], ['V', 'cs'], ['c', 'c'], ['PageUp', 'c']] as const) {
     assert.equal(tecla(k, mod), null, `${mod} ${k}`);

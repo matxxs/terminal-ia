@@ -1,0 +1,67 @@
+// O que cada atalho faz, conforme a tela aberta, a aba à vista e o foco. Lógica pura: quem executa é o app.ts e a tela de
+// terminais.
+import { ACOES, type IdAcao } from '../shared/atalhos.ts';
+import type { TipoCli } from '../shared/eventos.ts';
+import { nomeAutomatico } from '../shared/nome-terminal.ts';
+import type { RegistroAtalhos } from './atalhos-registro.ts';
+import type { Tela } from './roteador.ts';
+
+export interface SituacaoTerminais {
+  /** CLI da aba à vista; null: não há abas. */
+  vista: TipoCli | null;
+  /** No xterm à vista, no texto de um painel de subagente, em outro lugar da tela, ou fora dela (barra lateral). */
+  foco: 'xterm' | 'painel' | 'tela' | 'fora';
+  /** O terminal à vista ainda recebe o que se digita. */
+  vivo: boolean;
+  /** No terminal à vista; com o foco num painel, nele. */
+  selecao: boolean;
+}
+
+export interface Situacao {
+  tela: Tela | null;
+  projeto: boolean;
+  /** A tela de terminais do projeto, quando é a que está aberta. */
+  terminais: SituacaoTerminais | null;
+}
+
+/** Feito pela tela de terminais. */
+export type EfeitoTerminais =
+  | 'abrirMenuNovo' | 'criarIgual' | 'fechar' | 'renomear' | 'avisarNomeAutomatico' | 'proximaAba' | 'abaAnterior'
+  | 'sairProximo' | 'sairAnterior' | 'copiar' | 'colar';
+/** Feito pelo app, em qualquer tela. 'nada': a tecla é do app, mas não há o que fazer. */
+export type EfeitoApp = 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'alternarLateral' | 'abrirConfiguracoes' | 'nada';
+export type Efeito = EfeitoTerminais | EfeitoApp;
+
+/** O que a tela de terminais aberta oferece aos atalhos. */
+export interface ControleTerminais { situacao(): SituacaoTerminais; fazer: Record<EfeitoTerminais, () => void> }
+
+/** null: o atalho não se aplica, e a tecla segue o caminho normal. */
+export function efeitoDoAtalho(id: IdAcao, s: Situacao): Efeito | null {
+  const t = s.terminais;
+  const comAba = (e: Efeito): Efeito | null => (t?.vista ? e : null);
+  const naTela = (e: Efeito): Efeito | null => (t && t.foco !== 'fora' ? e : null);
+  switch (id) {
+    case 'terminal.novo': return !s.projeto ? 'avisarSemProjeto' : t ? 'abrirMenuNovo' : 'irParaNovo';
+    case 'terminal.novoMesmaCli': return s.tela !== 'terminais' ? null : comAba('criarIgual') ?? efeitoDoAtalho('terminal.novo', s);
+    case 'terminal.fechar': return comAba('fechar');
+    case 'terminal.renomear': return comAba(t?.vista && nomeAutomatico(t.vista) ? 'avisarNomeAutomatico' : 'renomear');
+    case 'aba.proxima': return comAba('proximaAba');
+    case 'aba.anterior': return comAba('abaAnterior');
+    case 'terminal.sairProximo': return naTela('sairProximo');
+    case 'terminal.sairAnterior': return naTela('sairAnterior');
+    // Sem seleção, a tecla chega à CLI: quem escolhe Ctrl+C para copiar ainda consegue interromper.
+    case 'terminal.copiar': return (t?.foco === 'xterm' || t?.foco === 'painel') && t.selecao ? 'copiar' : null;
+    // No painel não há onde colar, e a tecla para nele: se o painel fechasse no meio do pedido, o texto iria para o Claude.
+    case 'terminal.colar': return t?.foco === 'painel' ? 'nada' : t?.foco === 'xterm' && t.vivo ? 'colar' : null;
+    case 'app.abrirPasta': return 'abrirPasta';
+    case 'app.lateral': return 'alternarLateral';
+    case 'app.configuracoes': return s.tela === 'configuracoes' ? 'nada' : 'abrirConfiguracoes';
+  }
+}
+
+export function ligarAcoes(registrar: RegistroAtalhos['registrar'], situacao: () => Situacao, fazer: (e: Efeito) => void): void {
+  for (const { id } of ACOES) {
+    const efeito = (): Efeito | null => efeitoDoAtalho(id, situacao());
+    registrar(id, () => { const e = efeito(); if (e) fazer(e); }, () => efeito() !== null);
+  }
+}

@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { Banco } from '../src/main/db.ts';
 import { formatarLinhaTranscript } from '../src/main/subagentes/transcript.ts';
-import type { Api } from '../src/shared/api.ts';
+import type { Api, MedidaCpu } from '../src/shared/api.ts';
 import type { DadosSubagente, Evento } from '../src/shared/eventos.ts';
 import { parteNova } from '../src/shared/texto-subagente.ts';
 import { abrirApp, construirApp, type AppFalso, type Construido, type Pastas } from './ligacao/app-falso.ts';
@@ -115,6 +115,26 @@ test('sair com um subagente em andamento: "encerrado" e o nome da conversa vão 
     assert.deepEqual(subs.map((e) => (e.tipo === 'subagente.encerrado' ? `${e.tipo}:${e.motivo}` : e.tipo)), ['subagente.iniciado', 'subagente.encerrado:terminal']);
     assert.deepEqual(banco.listarTerminais(projetoId).map((x) => x.nome), ['Conversa falsa']);
   } finally { banco.fechar(); }
+});
+
+test('CPU: mede o Claude que tem um subagente em andamento; ao sair, o auxiliar para antes de os terminais fecharem', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido);
+  const p = ouvir(app.api);
+  const { terminalId, contexto } = await abrirClaude(app, p);
+  assert.equal(app.processos.length, 0, 'desligada, não abre nada');
+  const medidas: MedidaCpu[] = [];
+  app.api.cpu.aoMedir((m) => { medidas.push(m); });
+  assert.deepEqual(await app.api.cpu.ligar(true), { ok: true, dados: null });
+  const doClaude = (): number | undefined => { const m = medidas.at(-1); return m?.disponivel ? m.porTerminal[terminalId] : undefined; };
+  await ate('a medida do Claude', () => doClaude() !== undefined, () => `${JSON.stringify(medidas)} ${contexto()}`);
+  assert.ok(doClaude()! >= 0 && doClaude()! <= 100, String(doClaude()));
+  const [auxiliar, ...outros] = app.processos;
+  assert.ok(auxiliar && outros.length === 0);
+  const paradoAoFechar: (boolean | undefined)[] = [];
+  app.api.aoEvento((e) => { if (e.tipo === 'subagente.encerrado') paradoAoFechar.push(auxiliar.stdin?.writableEnded); });
+  app.sair();
+  assert.deepEqual(paradoAoFechar, [true], 'CPU, terminais, subagentes e banco, nesta ordem');
+  await ate('o auxiliar terminar', () => auxiliar.exitCode !== null || auxiliar.signalCode !== null, contexto);
 });
 
 test('segunda instância: não apaga as filas da primeira, não abre o banco e não registra canais', NO_WINDOWS, async (t) => {

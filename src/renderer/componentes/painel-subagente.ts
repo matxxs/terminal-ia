@@ -4,8 +4,9 @@
 // O xterm é carregado com import(), na primeira vez que o painel aparece: este módulo continua carregável em Node.
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
+import { atalhos } from '../atalhos-registro.ts';
 import { EVENTO_TEMA } from '../tema.ts';
-import { DICA_SUBAGENTE, teclaDoPainel } from '../telas/subagentes-logica.ts';
+import { dicaDoSubagente, teclaDoPainel } from '../telas/subagentes-logica.ts';
 import { copiarTexto, temaAtual } from './corpo-terminal.ts';
 import { el } from './dom.ts';
 import { botao, ICONES, rotular } from './pecas.ts';
@@ -21,6 +22,11 @@ export interface PainelSubagente {
   definirAVista(v: boolean): void;
   /** Foco no texto; se o xterm ainda carrega, no X até ele abrir. */
   focar(): void;
+  focoNoTexto(): boolean;
+  /** Com algum texto, como no terminal. */
+  temSelecao(): boolean;
+  /** Copia a seleção, com cada parágrafo numa linha só, e a desfaz. */
+  copiar(): void;
   destruir(): void;
 }
 
@@ -53,11 +59,24 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
   x.addEventListener('click', (e) => { if (e.detail < 2) aoFechar(); });
   cabeca.append(titulo, estado, x);
   const caixa = el('div', 'ct-xterm-caixa');
-  const dica = el('span', 'so-leitor', DICA_SUBAGENTE);
+  const dica = el('span', 'so-leitor');
   dica.id = `${id}:dica`;
+  const pintarDica = (): void => { dica.textContent = dicaDoSubagente(atalhos.mapa()); };
+  pintarDica();
+  const pararDicas = atalhos.aoMudar(pintarDica);
   const area = el('div', 'ct-xterm');
   caixa.append(dica, area);
   raiz.append(cabeca, caixa);
+
+  const marcado = (): string => (term ? textoMarcado(term) : '');
+  // O copiar do navegador (Ctrl+Insert) não passa pelos atalhos, e o xterm copiaria as quebras da tela ou uma seleção em branco.
+  caixa.addEventListener('copy', (e) => {
+    e.stopPropagation();
+    const texto = marcado();
+    if (texto.trim() === '') return;
+    e.clipboardData?.setData('text/plain', texto);
+    e.preventDefault();
+  }, true);
 
   const encaixar = (): void => { try { fit?.fit(); } catch { /* ainda sem medida: o próximo ajuste resolve */ } };
   const ajustar = (): void => {
@@ -121,11 +140,7 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
       novo.unicode.register(LARGURAS);
       novo.unicode.activeVersion = LARGURAS.version;
       novo.open(area);
-      novo.attachCustomKeyEventHandler((ev) => {
-        const tecla = teclaDoPainel(ev);
-        if (tecla === 'copiar' && ev.type === 'keydown') { ev.preventDefault(); copiarTexto(textoMarcado(novo)); }
-        return tecla === 'rolar';
-      });
+      novo.attachCustomKeyEventHandler((ev) => atalhos.filtroXterm(ev) && teclaDoPainel(ev) === 'rolar');
       novo.textarea?.setAttribute('aria-describedby', dica.id);
       novo.textarea?.addEventListener('blur', pintarSaida);
       pintarSaida();
@@ -161,8 +176,12 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
       focarAoAbrir = true;
       x.focus();
     },
+    focoNoTexto: () => caixa.contains(document.activeElement),
+    temSelecao: () => marcado().trim() !== '',
+    copiar() { if (copiarTexto(marcado())) term?.clearSelection(); },
     destruir() {
       destruido = true;
+      pararDicas();
       clearTimeout(timer);
       observador.disconnect();
       document.removeEventListener(EVENTO_TEMA, aoTema);

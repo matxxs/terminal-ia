@@ -2,10 +2,14 @@
 // Os PTYs vivem no main: sair da tela só desmonta os xterm, nunca mata terminais.
 import type { Projeto, TerminalReg } from '../../main/db.ts';
 import type { CliInfo, Resp } from '../../shared/api.ts';
+import { comTecla, textoCombinacao } from '../../shared/atalhos.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
 import { eventoValido } from '../../shared/eventos.ts';
 import { nomeAutomatico } from '../../shared/nome-terminal.ts';
+import type { ControleTerminais, SituacaoTerminais } from '../atalhos-acoes.ts';
+import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
+import { montarCpuRodape } from '../componentes/cpu-rodape.ts';
 import { montarBarra } from '../componentes/barra-abas.ts';
 import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
 import { el } from '../componentes/dom.ts';
@@ -14,16 +18,18 @@ import { modalAberto } from '../componentes/modal.ts';
 import { montarOpcoes } from '../componentes/opcoes-terminal.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { irPara } from '../roteador.ts';
-import { contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
+import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
 import {
-  anuncioDeTransicao, avisoDeEncerrados, criarRegistroEstados, opcoesNovoTerminal, textoRamo, type RegistroEstados,
+  aceitaEntrada, anuncioDeTransicao, avisoDeEncerrados, criarRegistroEstados, opcoesNovoTerminal, textoRamo, type RegistroEstados,
 } from './terminais-logica.ts';
 
 export interface ContextoTerminais {
   /** Quantidade de terminais do projeto mudou (contador da barra lateral). */
   aoMudarQuantidade?: (n: number) => void;
   aoFecharProjeto?: () => void;
+  /** Chamado ao montar, com o que os atalhos podem fazer nesta tela. */
+  aoAbrir?: (c: ControleTerminais) => void;
 }
 
 // Último estado conhecido de cada terminal, durante toda a vida da janela: os eventos que chegam com a
@@ -82,7 +88,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   // Barra: as abas, o "+" logo depois da última e, na ponta direita, o "⋯" do projeto.
   const barra = montarBarra(titulo.id, {
     aoMostrar: mostrar,
-    aoFechar: (id) => { void terminais.get(id)?.pedirFechar().then(segurarFoco); },
+    aoFechar: fechar,
     aoRenomear: renomear,
   });
   const opcoesMenu = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
@@ -106,6 +112,16 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   });
   const faixa = el('div', 'tt-barra');
   faixa.append(barra.el, btnNovo, menuNovo, btnProjeto, menuProjeto);
+  // Dicas com as teclas configuradas.
+  const teclaRenomear = el('span', 'menu-tecla');
+  itemRenomear.append(teclaRenomear);
+  const pintarDicas = (): void => {
+    const { 'terminal.novo': novo, 'terminal.renomear': trocarNome } = atalhos.mapa();
+    btnNovo.title = comTecla('Novo terminal', novo);
+    teclaRenomear.textContent = trocarNome === null ? '' : textoCombinacao(trocarNome);
+  };
+  pintarDicas();
+  const pararDicas = atalhos.aoMudar(pintarDicas);
   // Um clique fora fecha o menu com o foco dentro dele: se onde se clicou não recebe o foco, ele se perderia.
   for (const m of [menuNovo, menuProjeto]) m.addEventListener('toggle', segurarFoco);
 
@@ -132,7 +148,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const trabalhando = el('p');
   const pedindo = el('p', 'tt-pedindo');
   trabalhando.hidden = pedindo.hidden = true; // até haver o que contar
-  rodape.append(nomeProjeto, ramo, total, trabalhando, pedindo, el('div', 'tt-rodape-direita')); // à direita, o lugar do uso de CPU
+  const cpuRodape = montarCpuRodape(modelo);
+  rodape.append(nomeProjeto, ramo, total, trabalhando, pedindo, cpuRodape.el);
 
   // Clicar onde não há nada (o vazio da barra, o rodapé) não tira o teclado do terminal.
   for (const parte of [faixa, rodape]) {
@@ -153,6 +170,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (podeRenomear(id)) void terminais.get(id)!.renomear().then(segurarFoco);
   }
 
+  function fechar(id: string): void {
+    void terminais.get(id)?.pedirFechar().then(segurarFoco);
+  }
+
   function atualizar(): void {
     const abas = modelo();
     const id = vista();
@@ -164,6 +185,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     }
     subagentes.definirTitulos(abas);
     barra.pintar(abas, id);
+    cpuRodape.pintar();
     vazio.hidden = !carregado || abas.length > 0;
     if (!carregado && abas.length === 0) return;
     const c = contagensDoRodape(abas);
@@ -195,7 +217,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const a = document.activeElement;
     return a === null || a === document.body || a === raiz || !a.checkVisibility({ visibilityProperty: true });
   };
-  /** Com o foco perdido, o que se digita some e o F6 não responde: ele vai para o terminal à vista. */
+  /** Com o foco perdido, o que se digita some: ele vai para o terminal à vista. */
   function segurarFoco(): void {
     if (!montada || modalAberto() || !focoPerdido()) return;
     const t = naVista();
@@ -283,19 +305,49 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     for (const o of [opcoesMenu, opcoesVazio]) o.pintar(opcoesNovoTerminal(detectadas));
   }
 
-  // F6 (no documento, só com o foco nesta tela): do terminal, que fica com o Tab, para os painéis de subagente dele e daí
-  // para a aba; de qualquer outro lugar da tela, para o terminal. Shift+F6 faz o caminho contrário.
-  const aoTeclarF6 = (e: KeyboardEvent): void => {
-    if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey) return;
+  // Atalhos de teclado: quando cada um vale está em atalhos-acoes.ts.
+  const foco = (): SituacaoTerminais['foco'] => {
     const ativo = document.activeElement;
-    if (!(ativo instanceof Element) || !(secao.contains(ativo) || ativo === raiz)) return;
-    e.preventDefault();
+    if (subagentes.painelComFoco()) return 'painel';
+    if (naVista()?.el.contains(ativo) && !ativo?.closest('.sa')) return 'xterm'; // a coluna dos painéis fica dentro do corpo
+    return ativo === raiz || secao.contains(ativo) ? 'tela' : 'fora';
+  };
+  /** De onde se copia: o painel com o foco ou, sem ele, o terminal à vista. */
+  const comTexto = (): Pick<CorpoTerminal, 'temSelecao' | 'copiar'> | undefined => subagentes.painelComFoco() ?? naVista();
+  // Em círculo: o terminal, que fica com o Tab, os painéis de subagente à vista e a aba (com o "+" e o "⋯", ao lado dela).
+  const sair = (passo: 1 | -1): void => {
     const t = naVista();
     if (!t) { focarSemTerminais(); return; }
-    const destino = subagentes.aoF6(t, e.shiftKey);
+    const destino = subagentes.aoF6(t, passo === -1);
     if (destino === 'terminal') t.focar(); else if (destino === 'aba') barra.focar();
   };
-  document.addEventListener('keydown', aoTeclarF6);
+  const andar = (passo: 1 | -1): void => { mostrar(abaVizinha(modelo().map((a) => a.id), vista()!, passo), true); };
+  ctx.aoAbrir?.({
+    situacao: () => {
+      const t = naVista();
+      return { vista: t?.reg().tipo ?? null, foco: foco(), vivo: t !== undefined && aceitaEntrada(t.estado()), selecao: comTexto()?.temSelecao() ?? false };
+    },
+    fazer: {
+      abrirMenuNovo: () => {
+        if (menuNovo.matches(':popover-open')) return;
+        if (focoPerdido()) btnNovo.focus(); // quando o menu fecha, o foco volta para onde estava
+        menuNovo.showPopover({ source: btnNovo });
+      },
+      criarIgual: () => { void criar(naVista()!.reg().tipo); },
+      fechar: () => { fechar(vista()!); },
+      renomear: () => { renomear(vista()); },
+      avisarNomeAutomatico: () => { avisar('O nome do terminal do Claude Code vem da própria conversa e não pode ser digitado.'); },
+      proximaAba: () => { andar(1); },
+      abaAnterior: () => { andar(-1); },
+      sairProximo: () => { sair(1); },
+      sairAnterior: () => { sair(-1); },
+      copiar: () => { comTexto()?.copiar(); },
+      colar: () => {
+        const falhou = (erro: string): void => { avisar(erro, 'erro'); };
+        api.terminais.colar().then((r) => { if (!r.ok) falhou(r.erro); }, () => { falhou('Não foi possível colar no terminal.'); });
+      },
+    },
+  });
 
   // Uma assinatura de saída para a tela inteira, roteada por id; e uma de eventos para status e nome.
   const pararDados = api.aoDados((idTerm, dados) => { terminais.get(idTerm)?.receberDados(dados); });
@@ -362,7 +414,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   return () => {
     if (!montada) return;
     montada = false;
-    document.removeEventListener('keydown', aoTeclarF6);
+    pararDicas();
+    cpuRodape.destruir();
     pararDados();
     pararEventos();
     clearTimeout(timerEncerrados); // o aviso é deste projeto: na tela de outro, confundiria

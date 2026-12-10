@@ -30,6 +30,16 @@ function sub(j) {
       const [linha, xterm, coluna] = await Promise.all(['.ct-linha', '.ct-xterm-caixa', '.sa'].map((c) => j.caixa(`#ct-${terminal}-corpo ${c}`)));
       return { linha, terminal: xterm, coluna };
     },
+    /** Marca com o mouse, a partir da linha `n` do painel: 2 cliques, a palavra; 3, o parágrafo. Leva o foco ao painel. */
+    marcar: async (agente, cliques, n = 0) => {
+      const { x, y, altura } = await j.caixa(`${P(agente)} .xterm-rows > div:nth-child(${n + 1})`);
+      for (let i = 1; i <= cliques; i++) j.apertar({ x: Math.round(x) + 12, y: Math.round(y + altura / 2) }, i);
+      await esperar(200);
+    },
+    /** O copiar do próprio navegador (Ctrl+Insert), com um evento criado na página: se a tela ficou com ele e o que copiaria. */
+    copiarDoNavegador: () => j.js(`(() => { const e = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(e); return [e.defaultPrevented, e.clipboardData.getData('text/plain')]; })()`),
+    dica: () => j.js(`document.getElementById(document.activeElement.getAttribute('aria-describedby')).textContent`),
     colunas: () => j.js(`document.querySelectorAll('.sa').length`),
   };
 }
@@ -349,6 +359,90 @@ module.exports = {
     while (!(await j.js('window.acabou'))) { await j.clicar('[data-foco="lateral-alternar"]'); await esperar(130); }
     await s.ateTexto('a', 'n299'); await j.assentar(); await j.assentar();
     assert.equal((await s.linhas('a')).join(' ').split(' ').filter(Boolean).join(' '), Array.from({ length: 300 }, (_, i) => `n${i}`).join(' '));
+  },
+
+  async 'copiar com o foco num painel: a seleção dele, com o parágrafo numa linha só; a do terminal, só com o foco no terminal'(abre) {
+    const j = await abre([term(1, 'claude')]);
+    const s = sub(j);
+    const paragrafo = 'O teste cobre o erro de senha e a função que abre a sessão em src/main/sessao.ts quando o usuário volta.';
+    await j.clicar(aba('t1')); await j.js(`window.falso.dados('t1', 'palavra')`);
+    await s.iniciar('a'); await j.assentar(); await s.escrever('a', `${paragrafo}\r\n\r\nfim`); await s.ateTexto('a', 'fim'); await j.assentar();
+    const noTerminal = async () => {
+      const { x, y } = await j.caixa('#ct-t1-corpo .ct-xterm-caixa .xterm-screen');
+      for (const n of [1, 2]) j.apertar({ x: Math.round(x) + 12, y: Math.round(y) + 8 }, n);
+      await esperar(200);
+    };
+    const copiar = () => j.sintetica('C', { shift: true });
+    await noTerminal(); // "palavra" fica marcada no terminal
+    await s.marcar('a', 1);
+    await copiar();
+    assert.deepEqual([await s.onde(), await j.copiados()], ['a', []], 'sem seleção no painel, a do terminal não vale');
+    await s.marcar('a', 3);
+    assert.deepEqual(await s.copiarDoNavegador(), [true, paragrafo]);
+    assert.equal(await copiar(), true);
+    assert.deepEqual([await j.copiados(), await s.onde()], [[['copy', paragrafo]], 'a']);
+    await copiar();
+    assert.equal((await j.copiados()).length, 1, 'copiar desfaz a seleção');
+    const linhas = (await s.linhas('a')).length;
+    await s.marcar('a', 2, linhas - 2); // no vazio: uma seleção em branco não troca o que o usuário tinha copiado
+    assert.deepEqual([await s.copiarDoNavegador(), await copiar(), (await j.copiados()).length], [[false, ''], false, 1]);
+    await s.marcar('a', 3); await j.focar(XP('a'));
+    await copiar();
+    assert.equal((await j.copiados()).length, 1, 'no X do painel não há o que copiar');
+    await noTerminal(); await copiar();
+    assert.deepEqual([(await j.copiados())[1], (await j.pedidos()).escrever], [['copy', 'palavra'], []]);
+  },
+
+  async 'colar com o foco num painel não faz nada, nem se ele fechar em seguida'(abre) {
+    const j = await abre([term(1, 'claude')]);
+    const s = sub(j);
+    await j.clicar(aba('t1')); await s.iniciar('a'); await j.assentar(); await s.marcar('a', 1);
+    assert.equal(await j.sintetica('V', { shift: true }), true, 'a tecla para no painel');
+    await j.js(`{ const d = new DataTransfer(); d.setData('text/plain', 'texto colado');
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); } 0`);
+    await s.encerrar('a'); await esperar(100);
+    assert.deepEqual([await s.onde(), (await j.pedidos()).colar, (await j.pedidos()).escrever], ['terminal t1', 0, []]);
+    await j.sintetica('V', { shift: true }); await esperar(50);
+    assert.equal((await j.pedidos()).colar, 1, 'no terminal, cola');
+  },
+
+  async 'com o foco num painel, os outros atalhos agem como no terminal; as dicas faladas dizem as teclas e aonde elas levam'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex')], { config: { atalhos: { 'terminal.sairProximo': 'F8' } } });
+    const s = sub(j);
+    const CS = ['control', 'shift'];
+    await j.clicar(aba('t1'));
+    const semPaineis = await s.dica();
+    await s.iniciar('a'); await j.assentar();
+    assert.equal(await s.dica(), semPaineis, 'com o foco no terminal, a dica não muda: seria lida por cima de quem digita');
+    await j.tecla('F8');
+    assert.equal(await s.onde(), 'a');
+    assert.match(await s.dica(), /F8 vai ao próximo painel ou, do último, à aba do Claude\. Shift mais F6 vai ao painel anterior/);
+    await j.tecla('F6', ['shift']);
+    assert.equal(await s.onde(), 'terminal t1');
+    assert.match(await s.dica(), /F8 vai aos painéis de subagente e, depois deles, à aba do terminal\./);
+    await j.tecla('F8');
+    await j.tecla('N', CS); assert.equal((await j.menu())?.length, 5);
+    await j.tecla('Escape'); assert.equal(await s.onde(), 'a', 'o foco volta ao painel');
+    await j.tecla('W', CS); assert.equal(await j.modal(), 'Fechar Claude Code?');
+    await j.tecla('Escape'); assert.equal(await s.onde(), 'a');
+    await j.tecla('F2'); assert.match((await j.avisos()).join(), /O nome do terminal do Claude Code vem da própria conversa/);
+    await j.tecla('Tab', ['control']);
+    assert.deepEqual([await j.vista(), await s.onde()], ['t2', 'terminal t2']);
+    await j.clicar(aba('t1')); await s.encerrar('a'); await j.assentar();
+    await j.tecla('F8'); await j.tecla('F8');
+    assert.deepEqual([await s.onde(), await s.dica()], ['terminal t1', semPaineis]);
+    assert.deepEqual((await j.pedidos()).escrever, []);
+  },
+
+  async 'CPU no rodapé: igual com e sem painéis; o subagente já conta no valor do Claude'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex')], { config: { 'cpu.mostrar': true } });
+    const s = sub(j);
+    await j.cpu({ t1: 8, t2: 4 }); await j.assentar();
+    const rodape = () => j.js(`[...document.querySelectorAll('.tt-rodape, .tt-rodape *')].map((e) => { const b = e.getBoundingClientRect(); return [e.className, e.textContent, b.x, b.y, b.width, b.height]; })`);
+    const antes = await rodape();
+    for (const a of ['a', 'b', 'c', 'd']) await s.iniciar(a);
+    await j.cpu({ t1: 8, t2: 4 }); await j.assentar();
+    assert.deepEqual([await s.paineis(), await rodape()], ['a,b,c', antes]);
   },
 
   async 'área estreita: os painéis vão para baixo do terminal, 2 à vista; quem decide é a área, não a janela'(abre) {

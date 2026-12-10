@@ -12,9 +12,10 @@ import { confirmar } from './confirmar.ts';
 import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
 import { idDaAba, idDoCorpo } from './barra-abas.ts';
+import { atalhos } from '../atalhos-registro.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
-  aceitaEntrada, aposReproducao, atalhoAreaTransferencia, deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica,
+  aceitaEntrada, aposReproducao, colaDoNavegador, deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica,
   estadoAoMontar, notaDoEstado, precisaConfirmarFechar, type Tamanho,
 } from '../telas/terminais-logica.ts';
 
@@ -48,6 +49,12 @@ export interface CorpoTerminal {
   definirAVista(v: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
   focar(): void;
+  /** Com painéis de subagente ao lado, "Sair do terminal" passa por eles antes da aba: muda a dica falada. */
+  definirPaineis(v: boolean): void;
+  /** Com algum texto: arrastar ou dar um clique duplo no vazio também marca, mas não há o que copiar. */
+  temSelecao(): boolean;
+  /** Copia a seleção e a desfaz: apertada de novo, a tecla já chega à CLI. */
+  copiar(): void;
   renomear(): Promise<void>;
   pedirFechar(): Promise<void>;
   destruir(): void;
@@ -58,14 +65,14 @@ const ATRASO_AJUSTE_MS = 180;
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
 /** Copia pelo evento copy (execCommand): funciona com as permissões web negadas, ao contrário de navigator.clipboard. */
-export function copiarTexto(texto: string): void {
-  if (!texto) return;
+export function copiarTexto(texto: string): boolean {
+  if (texto.trim() === '') return false; // trocaria por nada o que o usuário tinha copiado
   const aoCopiar = (e: ClipboardEvent): void => {
     e.clipboardData?.setData('text/plain', texto);
     e.preventDefault();
   };
   document.addEventListener('copy', aoCopiar, true);
-  try { document.execCommand('copy'); } catch { /* sem área de transferência: ignora */ }
+  try { return document.execCommand('copy'); } catch { return false; /* sem área de transferência */ }
   finally { document.removeEventListener('copy', aoCopiar, true); }
 }
 
@@ -88,6 +95,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
   let renomeando = false;
+  let comPaineis = false;
   let teclou = false; // alguma tecla foi apertada com o foco já aqui
   let atual: TerminalReg = t; // o nome muda ao renomear e quando o Claude dá outro à conversa
   let titulo = tituloCompleto(t, false);
@@ -103,7 +111,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   caixaXterm.className = 'ct-xterm-caixa';
   const area = document.createElement('div');
   area.className = 'ct-xterm';
-  // O xterm fica com Tab (as CLIs precisam dele); a saída por teclado é F6, anunciada ao entrar.
+  // O xterm fica com Tab (as CLIs precisam dele); a saída por teclado é o atalho "Sair do terminal", anunciado ao entrar.
   const dica = document.createElement('span');
   dica.className = 'so-leitor';
   dica.id = `${base}-dica`;
@@ -125,6 +133,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     entrada.setAttribute('aria-label', `Entrada do terminal ${titulo}`);
   };
 
+  const pintarDica = (): void => { dica.textContent = dicaDoTerminal(aceitaEntrada(estadoAtual), atalhos.mapa(), comPaineis); };
   const pintarEstado = (): void => {
     const explicacao = notaDoEstado(estadoAtual);
     nota.textContent = explicacao ?? '';
@@ -132,11 +141,16 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     // Encerrado ou indisponível: o xterm não manda digitação (o main já ignora id sem PTY), e quem entra
     // nele ouve a nota e que é só leitura.
     const vivo = aceitaEntrada(estadoAtual);
-    dica.textContent = dicaDoTerminal(vivo);
+    pintarDica();
     term?.textarea?.setAttribute('aria-describedby', explicacao === null ? dica.id : `${nota.id} ${dica.id}`);
     if (term) term.options.disableStdin = !vivo;
   };
   pintarEstado();
+  const pararDicas = atalhos.aoMudar(pintarEstado);
+
+  const temSelecao = (): boolean => (term?.getSelection().trim() ?? '') !== '';
+  // O copiar do navegador (Ctrl+Insert) não passa pelos atalhos, e o xterm copiaria uma seleção em branco.
+  caixaXterm.addEventListener('copy', (e) => { if (!temSelecao()) e.stopPropagation(); }, true);
 
   // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso; a coluna de subagentes, também).
   el.addEventListener('mousedown', (e) => {
@@ -225,22 +239,15 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       const f = new addonFit.FitAddon();
       novoTerm.loadAddon(f);
       novoTerm.open(area);
-      // F6/Shift+F6 não vão para o PTY: a tela move o foco (ouvinte de teclado no documento).
-      // Ctrl+Shift+C copia a seleção; Ctrl+Shift+V deixa o navegador colar (o evento paste do xterm
-      // faz o mesmo que term.paste). A API navigator.clipboard fica negada pelas permissões do main.
+      // A tecla de um atalho não vai para o PTY. Colar chega pelo evento paste, que o xterm trata.
       novoTerm.attachCustomKeyEventHandler((ev) => {
-        if (ev.key === 'F6') return false;
+        if (!atalhos.filtroXterm(ev)) return false;
         // Enter segurado numa aba, num menu ou em "Fechar terminal" traz o foco para cá e continua repetindo: responderia
         // à CLI sem querer. A repetição só vale para a tecla apertada aqui.
         if (ev.type === 'keydown' && !ev.repeat) teclou = true;
         if (ev.repeat && !teclou) { ev.preventDefault(); return false; }
-        const atalho = atalhoAreaTransferencia(ev);
-        if (!atalho) return true;
-        if (atalho === 'copiar' && ev.type === 'keydown') {
-          ev.preventDefault();
-          copiarTexto(novoTerm.getSelection());
-        }
-        return false;
+        if (colaDoNavegador(ev)) ev.preventDefault();
+        return true;
       });
       novoTerm.onData((d) => {
         if (!aceitaEntrada(estadoAtual)) return;
@@ -252,7 +259,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       fit = f;
       pintarTitulo();
       pintarEstado();
-      novoTerm.textarea?.addEventListener('blur', () => { teclou = false; pintarTitulo(); });
+      novoTerm.textarea?.addEventListener('blur', () => { teclou = false; pintarTitulo(); pintarDica(); });
     } catch {
       falhar();
       return;
@@ -306,11 +313,18 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (vivo && term) term.write(dados); else pendentes.push(dados);
     },
     definirAVista(v) { el.inert = !v; },
+    definirPaineis(v) {
+      comPaineis = v;
+      // Com o foco no terminal, o leitor de tela falaria a dica inteira por cima de quem digita: ela espera o foco sair.
+      if (!term || term.textarea !== document.activeElement) pintarDica();
+    },
     focar() {
       if (term) { term.focus(); return; }
       ganchos.focarAba();
       if (!falhou) esperaFoco = document.activeElement;
     },
+    temSelecao,
+    copiar() { if (term && copiarTexto(term.getSelection())) term.clearSelection(); },
     renomear,
     pedirFechar,
     destruir() {
@@ -321,6 +335,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (timer) clearTimeout(timer);
       timer = null;
       observador.disconnect();
+      pararDicas();
       document.removeEventListener(EVENTO_TEMA, aoTema);
       try { term?.dispose(); } catch { /* ignora */ }
       term = null;

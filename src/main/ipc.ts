@@ -1,5 +1,5 @@
 import { dialog, ipcMain } from 'electron';
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
 import type { Banco, Projeto } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
@@ -8,6 +8,7 @@ import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
 import { dadosSubagenteValidos, TIPOS_CLI } from '../shared/eventos.ts';
 import type { DadosSubagente, Evento, TipoCli } from '../shared/eventos.ts';
 import { detectarClis } from './clis.ts';
+import { tratarColar } from './colar.ts';
 import { lerRamoGit } from './git.ts';
 import { verificarPastaProjeto } from './pasta-projeto.ts';
 import { tituloNovoTerminal } from './titulo-terminal.ts';
@@ -116,6 +117,8 @@ export function registrarIpc(
   }));
   ipcMain.handle('terminal:renomear', proteger('Não foi possível renomear o terminal.',
     (_e: unknown, id: unknown, nome: unknown) => tratarRenomear(banco, id, nome)));
+  ipcMain.handle('terminal:colar', proteger('Não foi possível colar no terminal.',
+    (e: IpcMainInvokeEvent, ...argumentos: unknown[]) => tratarColar(janela(), e.sender, argumentos)));
   ipcMain.handle('terminal:reproduzir', (_e, id: unknown): Reproducao => {
     try {
       return typeof id === 'string' ? gerenciador.reproduzir(id) : { dados: '', estado: 'encerrado' };

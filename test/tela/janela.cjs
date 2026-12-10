@@ -390,7 +390,7 @@ const testes = {
     assert.equal(await j.js(`document.querySelector('.tt')`), null);
   },
 
-  async 'renomear com clique duplo ou F2 na aba; no Claude nenhum dos dois faz nada'(abre) {
+  async 'renomear com clique duplo ou F2; no Claude, o clique duplo não faz nada, e F2 explica por quê'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'gemini')]);
     await j.cliqueDuplo(aba('t2'));
     assert.equal(await j.modal(), 'Renomear Codex');
@@ -402,8 +402,9 @@ const testes = {
     assert.equal(await j.foco(), 'Codex, Aguardando');
     await j.cliqueDuplo(aba('t1'));
     assert.deepEqual([await j.modal(), await j.vista(), await j.foco()], [null, 't1', 'Entrada do terminal Claude Code']);
-    await j.tecla('F6'); await j.tecla('F2');
-    assert.equal(await j.modal(), null);
+    await j.tecla('F2');
+    assert.deepEqual([await j.modal(), await j.foco(), await j.avisos(), (await j.pedidos()).escrever],
+      [null, 'Entrada do terminal Claude Code', ['O nome do terminal do Claude Code vem da própria conversa e não pode ser digitado.'], []]);
   },
 
   async 'nome novo do Claude chega à aba e não muda o rótulo do terminal em que se digita'(abre) {
@@ -528,7 +529,7 @@ const testes = {
   },
 };
 
-Object.assign(testes, require('./temas.cjs'), require('./subagentes.cjs'));
+Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);

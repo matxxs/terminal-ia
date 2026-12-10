@@ -31,7 +31,10 @@ h2 { font-size: var(--fs-base); }
 .lateral-alternar:hover:not(:disabled) { background: var(--lateral-hover); }
 
 /* A barra de rolagem fica na folga à direita dos itens: com ou sem ela, eles têm a mesma largura. A folga de 2px é do anel de foco. */
-nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--borda-campo) transparent; padding: 4px 2px 4px 4px; margin: -4px -12px -4px -4px; }
+nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 4px 2px 4px 4px; margin: -4px -12px -4px -4px; }
+/* Discreta: 4px à vista no meio da folga de 10px, sem setas (scrollbar-width e scrollbar-color, aqui, as trariam de volta). */
+nav::-webkit-scrollbar { width: 10px; }
+nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--borda-campo); background-clip: padding-box; }
 .marca, .rodape-lateral { flex: none; }
 .nav-secao { margin: 18px 10px 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .06em; color: var(--suave); }
 .nav-secao:first-of-type { margin-top: 16px; }
@@ -191,7 +194,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ab-x { position: absolute; top: 4px; right: 2px; display: grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); cursor: pointer; visibility: hidden; }
 .ab-x .icone { width: 20px; height: 20px; padding: 3px; border-radius: 4px; }
 .ab-x:hover { color: var(--texto); }
-.ab-x:hover .icone { background: var(--btn-hover); }
+.ab-x:hover .icone { background: var(--borda); }
 .ab-item:is(:hover, :focus-within) > .ab-x, .ab-aba[aria-selected="true"] + .ab-x { visibility: visible; }
 .ab-item:is(:hover, :focus-within) > .ab-aba, .ab-aba[aria-selected="true"] { padding-right: 28px; }
 .ab-antes::before, .ab-depois::after { position: absolute; z-index: 1; top: 0; bottom: 1px; width: 20px; font-size: var(--fs-base); line-height: 37px; color: var(--texto); pointer-events: none; }
@@ -213,6 +216,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .menu-nota { margin: 0 0 4px; padding: 2px 11px 8px; border-bottom: 1px solid var(--borda); font-size: var(--fs-xs); color: var(--texto); overflow-wrap: anywhere; }
 .menu-nota:empty { display: none; }
 .menu-item, .op { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
+.menu-tecla { margin-left: auto; padding-left: 16px; color: var(--suave); font-size: var(--fs-xs); }
 .menu-item:hover, .op:hover:not([aria-disabled="true"]) { background: var(--principal); }
 .menu :focus-visible { outline-offset: -2px; }
 /* Opção de terminal novo: no menu "+" e na tela sem terminais. */
@@ -235,7 +239,15 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt-rodape > p + p::before { content: "·" / ""; margin: 0 8px; color: var(--suave); font-weight: 400; }
 .tt-rodape > .tt-encolhe { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: normal; }
 .tt-rodape > .tt-pedindo { color: var(--amarelo); font-weight: 600; }
-.tt-rodape-direita { flex: none; margin-left: auto; }
+/*
+ * CPU: usa o que sobra à direita. O texto inteiro fica por cima da soma; se não cabe na linha, o flex o leva para a segunda,
+ * que o rodapé não mostra, e a soma aparece. O ::before faz a primeira linha existir sem ele.
+ */
+.tt-cpu { position: relative; flex: 1 1 0; display: flex; flex-wrap: wrap; justify-content: flex-end; min-width: 112px; height: 27px; overflow: hidden; }
+.tt-cpu::before { content: ""; width: 12px; height: 27px; }
+.tt-cpu-soma { position: absolute; top: 0; right: 0; }
+.tt-cpu-completa { position: relative; background: var(--fundo); }
+.tt-cpu-lugar { visibility: hidden; }
 
 /* Terminais empilhados na mesma área. Fora da vista: inerte e invisível, nunca display: none, para cada PTY já ter o
    tamanho certo e a troca não redimensionar nada. */
@@ -350,7 +362,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ap-contraste { display: inline-block; } /* se não couber ao lado do autor, desce inteiro */
 .ap-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .ap-cartao .btn { min-height: 36px; font-size: var(--fs-sm); }
-.ap-cartao .btn[aria-disabled="true"] { border-color: color-mix(in srgb, var(--btn-borda) 55%, transparent); background: var(--principal); color: var(--tenue); font-weight: 500; cursor: default; }
+:is(.ap-cartao .btn, .at-todos)[aria-disabled="true"] { border-color: color-mix(in srgb, var(--btn-borda) 55%, transparent); background: var(--principal); color: var(--tenue); font-weight: 500; cursor: default; }
 .ap-acao { flex: 1 1 96px; }
 .ap-acao-extra { flex: none; }
 
@@ -487,6 +499,53 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 .cf-bloco { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
 .cf-bloco-t { font-size: var(--fs-nome); }
 .cf-bloco .tela-sub { margin: -8px 0 0; font-size: var(--fs-sm); }
+.cf-bloco + .cf-bloco { margin-top: 16px; }
+.cf-opcao { display: flex; align-items: center; gap: 10px; width: fit-content; min-height: var(--alvo-min); font-weight: 500; cursor: pointer; }
+.cf-opcao input { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; border-radius: 4px; cursor: pointer; }
+.cf-opcao input:checked { border-color: var(--acento); background: var(--acento); }
+.cf-opcao input:checked::before { content: ""; width: 12px; height: 12px; background: var(--sobre-acento); clip-path: polygon(14% 47%, 0 61%, 38% 96%, 100% 25%, 86% 11%, 38% 68%); }
+.cf-opcao-d { margin: 0 0 0 28px; color: var(--suave); font-size: var(--fs-sm); }
+
+/* Tela Atalhos: um cartão por grupo, uma linha por ação. relative: os textos .so-leitor (absolute) rolam com a tela. */
+.at { position: relative; max-width: 1240px; margin: 0 auto; padding-bottom: 8px; container: at / inline-size; }
+.at [hidden] { display: none; }
+.at-todos { min-height: 36px; font-size: var(--fs-sm); }
+.at-todos .icone { width: 16px; height: 16px; }
+.at-filtro { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 18px; }
+.at-contagem { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+.at-grupo { margin-bottom: 16px; padding: 0; }
+.at-grupo-t { padding: 14px 14px 10px; font-size: var(--fs-nome); }
+.at-lista { list-style: none; margin: 0; padding: 0; }
+.at-linha { display: grid; grid-template-columns: minmax(0, 1fr) 260px 284px; grid-template-areas: "nome teclas acoes" "detalhe detalhe detalhe"; align-items: center; column-gap: 16px; padding: 8px 14px; border-top: 1px solid var(--borda); }
+.at-linha:last-child { border-radius: 0 0 13px 13px; }
+.at-nome { grid-area: nome; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.at-nota { flex: 1 1 100%; color: var(--suave); font-size: var(--fs-xs); }
+.at-teclas { grid-area: teclas; min-width: 0; }
+.at-combinacao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.at-tecla { display: inline-grid; place-items: center; min-width: 28px; min-height: 26px; padding: 0 8px; border: 1px solid var(--borda-campo); border-bottom-width: 2px; border-radius: 6px; background: var(--fundo); color: var(--texto); font-family: var(--fonte-ui); font-size: var(--fs-sm); font-weight: 600; }
+.at-mais, .at-sem { color: var(--suave); font-size: var(--fs-sm); }
+.at-campo { width: 100%; min-height: 36px; border-color: var(--acento-texto); font-weight: 600; }
+.at-campo::placeholder { color: var(--suave); opacity: 1; font-weight: 400; }
+/* Um lugar fixo para cada botão: os que não aparecem deixam o espaço, e as colunas ficam alinhadas entre as linhas. */
+.at-acoes { grid-area: acoes; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.at-acoes > :nth-child(2) { grid-column: 2; }
+.at-acoes > :is(:nth-child(3), :only-child) { grid-column: 3; }
+.at-acoes .btn { padding-inline: 10px; }
+/* Linha aberta: escutando a nova combinação ou perguntando. A barra à esquerda e o texto marcam, não só a cor. */
+.at-aberta { background: var(--acento-suave); box-shadow: inset 3px 0 0 var(--acento-texto); }
+.at-aberta :is(.ap-selo, .at-nota, .at-mais, .at-sem) { color: var(--texto); } /* --suave sobre a mancha de acento fica abaixo de 4,5:1 (Gruvbox) */
+.at-detalhe { grid-area: detalhe; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 0 4px; }
+.at-msg { flex: 1 1 320px; margin: 0; color: var(--texto); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.at-msg-erro { padding-left: 10px; border-left: 3px solid var(--vermelho); }
+.at-opcoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+/* Sem largura para três colunas: as teclas descem para baixo do nome. */
+@container at (max-width: 799px) {
+  .at-linha { grid-template-columns: minmax(0, 1fr) 284px; grid-template-areas: "nome acoes" "teclas acoes" "detalhe detalhe"; row-gap: 6px; }
+}
+@container at (max-width: 479px) {
+  .at-linha { grid-template-columns: minmax(0, 1fr); grid-template-areas: "nome" "teclas" "acoes" "detalhe"; }
+  .at-acoes { display: flex; flex-wrap: wrap; }
+}
 
 /* Valores de reserva; o JS sobrescreve cada --t-* com as cores do tema do cartão. */
 .ap-tema {

@@ -21,7 +21,9 @@ export interface SubagentesDaTela {
   aposCriar(terminalId: string): void;
   /** Por que este Claude não tem painéis; '' se tem, ou se não é um Claude aberto sem eles. */
   aviso(terminalId: string | null): string;
-  /** F6 com esse terminal à vista. Se o destino é um painel, leva o foco a ele. */
+  /** O painel com o foco no texto; o X dele e o "+N subagentes" não contam. */
+  painelComFoco(): PainelSubagente | undefined;
+  /** "Sair do terminal" (F6) com esse terminal à vista. Se o destino é um painel, leva o foco a ele. */
   aoF6(corpo: CorpoTerminal, voltando: boolean): 'terminal' | 'aba' | 'painel';
   /** A aba vai fechar: os painéis dela também. */
   fecharTerminal(terminalId: string): void;
@@ -52,10 +54,14 @@ export function montarSubagentes(api: Api, corpo: (terminalId: string) => CorpoT
     if (!grupo) {
       coluna?.destruir();
       colunas.delete(terminalId);
+      corpo(terminalId)?.definirPaineis(false);
       return;
     }
-    const linha = corpo(terminalId)?.linha;
-    if (!coluna && linha) colunas.set(terminalId, coluna = montarColuna(linha, () => { focarTerminal(terminalId); }));
+    const t = corpo(terminalId);
+    if (!coluna && t) {
+      colunas.set(terminalId, coluna = montarColuna(t.linha, () => { focarTerminal(terminalId); }));
+      t.definirPaineis(true);
+    }
     coluna?.pintar(grupo.map((s) => s.painel));
   };
 
@@ -119,6 +125,7 @@ export function montarSubagentes(api: Api, corpo: (terminalId: string) => CorpoT
       });
     },
     aviso: (id) => (id !== null && semPaineis.has(id) ? textoIndisponivel(semPaineis.get(id)!) : ''),
+    painelComFoco: () => [...subs.values()].find((s) => s.painel.focoNoTexto())?.painel,
     aoF6(t, voltando) {
       const coluna = colunas.get(t.reg().id);
       const paineis = coluna?.aVista() ?? [];

@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { LUGAR, textoCpu, type EstadoCpu } from '../src/renderer/telas/cpu-logica.ts';
+import type { EstadoTerminal, TipoCli } from '../src/shared/eventos.ts';
+
+const t = (id: string, tipo: TipoCli, titulo: string, estado: EstadoTerminal | null = 'ocioso') => ({ id, tipo, titulo, estado });
+const CLAUDE = t('a', 'claude', 'Claude Code - Corrigir login');
+const CODEX = t('b', 'codex', 'Codex');
+const COMUM = t('c', 'comum', 'Terminal');
+const ligada = (porTerminal: Record<string, number> = {}, indisponivel = false): EstadoCpu => ({ ligada: true, indisponivel, porTerminal });
+/** Sem o que guarda, no começo, o lugar dos algarismos que faltam. */
+const visto = (terminais: Parameters<typeof textoCpu>[0], e: EstadoCpu) => {
+  const r = textoCpu(terminais, e);
+  return r && [r.completa, r.soma].map((s) => s.slice(s.lastIndexOf('CPU')));
+};
+
+test('desligada, ou sem nenhum terminal rodando no projeto: nada no rodapé', () => {
+  assert.equal(textoCpu([CLAUDE], { ligada: false, indisponivel: true, porTerminal: { a: 8 } }), null);
+  assert.equal(textoCpu([], ligada({ a: 8 })), null);
+  assert.equal(textoCpu([{ ...CLAUDE, estado: 'encerrado' }, { ...CODEX, estado: 'indisponivel' }], ligada({ a: 8, b: 4 })), null);
+});
+
+test('por CLI, a soma dos terminais do projeto, na mesma ordem sempre, com o terminal comum; estreito, a soma de tudo', () => {
+  const outro = t('d', 'claude', 'Claude Code #2');
+  assert.deepEqual(visto([COMUM, CODEX, CLAUDE, outro], ligada({ a: 5.2, b: 4, c: 2.4, d: 3, deOutroProjeto: 50 })),
+    ['CPU: Claude Code 8% · Codex 4% · Terminal 2%', 'CPU 15%']);
+});
+
+test('dica e leitor de tela: o valor de cada terminal, pelo nome', () => {
+  const r = textoCpu([CLAUDE, CODEX], ligada({ a: 7.9, b: 4 }))!;
+  assert.equal(r.dica, 'Claude Code - Corrigir login: 7,9%\nCodex: 4%');
+  assert.equal(r.leitor, 'CPU: Claude Code - Corrigir login: 7,9%; Codex: 4%');
+});
+
+test('até o primeiro valor: medindo, nunca 0%', () => {
+  const r = textoCpu([CLAUDE, CODEX], ligada())!;
+  assert.deepEqual([r.completa, r.soma], ['CPU: medindo…', 'CPU: medindo…']);
+  assert.equal(r.dica, 'Claude Code - Corrigir login: medindo…\nCodex: medindo…');
+});
+
+test('terminal que ainda não veio na medida: fica fora da soma; se a CLI não tem nenhum valor, medindo', () => {
+  const novo = t('d', 'claude', 'Claude Code #2');
+  assert.deepEqual(visto([CLAUDE, novo, CODEX], ligada({ a: 8 })), ['CPU: Claude Code 8% · Codex medindo…', 'CPU 8%']);
+  assert.match(textoCpu([CLAUDE, novo], ligada({ a: 8 }))!.dica, /Claude Code #2: medindo…$/);
+  assert.deepEqual(visto([CLAUDE], ligada({ a: 0 })), ['CPU: Claude Code 0%', 'CPU 0%']); // medido e parado é 0
+});
+
+test('terminal que terminou sai da conta, mesmo com um valor antigo', () => {
+  assert.deepEqual(visto([CLAUDE, { ...CODEX, estado: 'encerrado' }], ligada({ a: 8, b: 4 })), ['CPU: Claude Code 8%', 'CPU 8%']);
+});
+
+test('nenhuma soma passa de 100%', () => {
+  const outro = t('d', 'claude', 'Claude Code #2');
+  assert.deepEqual(visto([CLAUDE, outro, CODEX], ligada({ a: 70, d: 60, b: 30 })), ['CPU: Claude Code 100% · Codex 30%', 'CPU 100%']);
+});
+
+test('indisponível: diz isso, e a dica explica como tentar de novo', () => {
+  for (const terminais of [[CLAUDE], []]) {
+    const r = textoCpu(terminais, ligada({}, true))!;
+    assert.deepEqual([r.completa, r.soma], ['CPU indisponível', 'CPU indisponível']);
+    assert.match(r.dica, /Configurações/);
+    assert.equal(r.leitor, `CPU indisponível. ${r.dica}`);
+  }
+});
+
+test('de 0% a 99% o texto ocupa o mesmo espaço; o dos algarismos que faltam fica antes de "CPU", sem abrir buracos', () => {
+  const r = textoCpu([CLAUDE, CODEX, COMUM], ligada({ a: 11, b: 4, c: 2 }))!;
+  assert.deepEqual([r.completa, r.soma], [`${LUGAR}${LUGAR}CPU: Claude Code 11% · Codex 4% · Terminal 2%`, 'CPU 17%']);
+  assert.equal(textoCpu([CLAUDE], ligada({ a: 4 }))!.soma, `${LUGAR}CPU 4%`);
+  const tamanho = (v: number): number[] => { const r = textoCpu([CLAUDE, CODEX], ligada({ a: v, b: v / 2 }))!; return [r.completa.length, r.soma.length]; };
+  assert.deepEqual(tamanho(3), tamanho(20));
+  assert.ok(!textoCpu([CLAUDE], ligada({ a: 3 }))!.leitor.includes(LUGAR));
+});
