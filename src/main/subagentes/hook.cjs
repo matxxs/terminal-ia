@@ -14,6 +14,7 @@ const CAMPOS = [
   'session_id', 'transcript_path', 'cwd', 'hook_event_name', 'agent_id', 'agent_type',
   'agent_transcript_path', 'last_assistant_message', 'stop_hook_active', 'source', 'reason',
 ];
+const CAMPOS_BOOLEANOS = ['stop_hook_active'];
 const MAX_ENTRADA = 16 * 1024 * 1024;
 const MAX_MENSAGEM = 4096;
 const ESPERA_MS = 3000;
@@ -32,8 +33,9 @@ function gravar() {
     const linha = { evento, ts: Date.now() };
     for (const campo of CAMPOS) {
       const valor = dados[campo];
-      if (valor === undefined) continue;
-      if (campo === 'last_assistant_message' && (typeof valor !== 'string' || Buffer.byteLength(valor) > MAX_MENSAGEM)) continue;
+      if (CAMPOS_BOOLEANOS.includes(campo)) { if (typeof valor === 'boolean') linha[campo] = valor; continue; }
+      if (typeof valor !== 'string' || valor.length > MAX_MENSAGEM) continue;
+      if (campo === 'last_assistant_message' && Buffer.byteLength(valor) > MAX_MENSAGEM) continue;
       linha[campo] = valor;
     }
     const pasta = path.join(__dirname, 'fila');

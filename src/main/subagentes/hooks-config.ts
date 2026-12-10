@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 // Gera <userData>/hooks/: hook.cjs (cópia de dist/main/hook.cjs) e claude-settings.json, que o app passa ao
@@ -6,7 +6,7 @@ import path from 'node:path';
 export const EVENTOS_HOOK = ['SessionStart', 'SubagentStart', 'SubagentStop', 'SessionEnd'] as const;
 export const VAR_TERMINAL = 'TERMINAL_IA_TERMINAL_ID';
 // O comando do hook passa pelo shell (cmd no Windows) e o caminho do settings pode passar por um shim .cmd.
-const PROIBIDOS = /["%^&|<>\u0000-\u001f\u007f]/;
+const PROIBIDOS = /["%^&|<>$`\u0000-\u001f\u007f]/;
 
 export function caminhoSeguroParaComando(p: string): string | null {
   if (!p || PROIBIDOS.test(p)) return null;
@@ -27,8 +27,20 @@ export type ResultadoHooks =
   | { ok: false; motivo: string };
 
 function gravarSeMudou(arquivo: string, conteudo: string): void {
-  if (existsSync(arquivo) && readFileSync(arquivo, 'utf8') === conteudo) return;
-  writeFileSync(arquivo, conteudo);
+  const atual = (): string | null => { try { return readFileSync(arquivo, 'utf8'); } catch { return null; } };
+  if (atual() === conteudo) return;
+  // Grava num nome temporário na mesma pasta e renomeia por cima: o hook nunca lê meio arquivo.
+  const temporario = `${arquivo}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temporario, conteudo);
+    try {
+      renameSync(temporario, arquivo);
+    } catch (e) {
+      if (atual() !== conteudo) throw e;
+    }
+  } finally {
+    rmSync(temporario, { force: true });
+  }
 }
 
 export function prepararHooks(o: OpcoesHooks): ResultadoHooks {
