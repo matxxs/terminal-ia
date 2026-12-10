@@ -4,9 +4,10 @@ import { botaoCopiar } from '../componentes/copiar.ts';
 import { el, icone } from '../componentes/dom.ts';
 import { criarTextoFormatado } from '../componentes/markdown-dom.ts';
 import { botao } from '../componentes/pecas.ts';
+import { NOME_IA, PROGRAMA_IA } from '../../shared/chat.ts';
 import type { ConversaTela, EstadoChat, MensagemTela } from './chat-estado.ts';
 import {
-  ERRO_PADRAO, acaoDaTecla, acentoDepoisDaTecla, avisoDoEnvio, estaNoFim, seguirDepoisDeRolar, textoDaAtividade, type MedidaRolagem,
+  ERRO_PADRAO, acaoDaTecla, acentoDepoisDaTecla, avisoDoEnvio, estaNoFim, seguirDepoisDeRolar, textoDaAtividade, textoDaParada, type MedidaRolagem,
 } from './chat-logica.ts';
 
 export interface PainelConversa {
@@ -55,6 +56,27 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     verificar.push(b);
     return b;
   }
+  // A IA escolhida sumiu e a outra está pronta: troca sem passar por Configurações.
+  const trocar: HTMLButtonElement[] = [];
+  let trocando = false;
+  function criarTrocar(): HTMLButtonElement {
+    const b = botao('btn ch-trocar', '');
+    b.addEventListener('click', async () => {
+      const outra = estado.alternativa();
+      if (trocando || outra === null) return;
+      trocando = true;
+      const erro = await estado.escolher(outra);
+      trocando = false;
+      if (erro !== null) avisar(erro, 'erro');
+      else { falar(`Agora responde: ${NOME_IA[outra]}.`); focarCampo(); }
+    });
+    trocar.push(b);
+    return b;
+  }
+  /** Depois de trocar (a tela já foi repintada), a pergunta vai para a outra IA. */
+  function focarCampo(): void {
+    if (!campo.disabled && campo.isConnected) campo.focus();
+  }
 
   // ---- Mensagens ----
   function itemDaPessoa(m: MensagemTela): Item {
@@ -79,16 +101,24 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     atividade.append(el('span', 'ch-ponto'), atividadeTexto);
     const interrompida = el('p', 'ch-interrompida');
     interrompida.append(icone(ICONE_PARAR), 'Resposta interrompida');
+    // O Codex não entrega pedaços: parar perde a resposta, e isso fica dito.
+    const perdida = el('p', 'ch-perdida');
     const copiar = botaoCopiar('resposta', () => atual, ganchosTexto.aoCopiar);
     const refazer = botao('copiar ch-refazer', 'Tentar de novo', ICONE_REFAZER);
     refazer.addEventListener('click', () => { campo.focus(); voltarAoFim(); estado.tentarDeNovo(); });
     const pe = el('div', 'ch-pe');
     pe.append(atividade, interrompida, copiar, refazer);
-    li.append(el('h2', 'ch-autor', 'Claude'), texto.el, erro, naoSalva, pe);
+    const autor = el('h2', 'ch-autor', NOME_IA.claude);
+    li.append(autor, texto.el, erro, naoSalva, perdida, pe);
     return {
       el: li,
       pintar(m, ultima) {
         const escrevendo = m.estado === 'escrevendo';
+        if (autor.textContent !== NOME_IA[m.ia]) autor.textContent = NOME_IA[m.ia];
+        li.dataset.ia = m.ia;
+        const parada = m.estado === 'parada' ? textoDaParada(m.ia) : null;
+        perdida.hidden = parada === null;
+        perdida.textContent = parada ?? '';
         atual = m.texto;
         texto.atualizar(m.texto, escrevendo);
         li.classList.toggle('ch-ultima', ultima);
@@ -98,7 +128,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
         naoSalva.hidden = m.salva;
         const fazendo = !escrevendo ? null : m.atividade ?? (m.texto === '' ? { tipo: 'pensando' as const } : null);
         atividade.hidden = fazendo === null;
-        if (fazendo) atividadeTexto.textContent = textoDaAtividade(fazendo);
+        if (fazendo) atividadeTexto.textContent = textoDaAtividade(fazendo, m.ia);
         interrompida.hidden = m.estado !== 'parada';
         copiar.hidden = escrevendo || m.texto.trim() === '';
         refazer.hidden = !ultima || (m.estado !== 'erro' && m.estado !== 'parada') || estado.indisponivel() !== null;
@@ -109,7 +139,9 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
   const convite = el('div', 'ch-convite');
   const conviteTitulo = el('h2');
   const conviteTexto = el('p');
-  convite.append(conviteTitulo, conviteTexto, criarVerificar());
+  const conviteAcoes = el('div', 'ch-convite-acoes');
+  conviteAcoes.append(criarVerificar(), criarTrocar());
+  convite.append(conviteTitulo, conviteTexto, conviteAcoes);
   const mensagens = el('ol', 'ch-mensagens');
   const falha = el('div', 'ch-falha');
   const falhaTexto = el('p');
@@ -125,7 +157,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
   rolagem.append(coluna);
 
   // ---- Campo ----
-  const rotulo = el('label', 'so-leitor', 'Pergunta para o Claude');
+  const rotulo = el('label', 'so-leitor', `Pergunta para o ${NOME_IA.claude}`);
   rotulo.htmlFor = 'ch-campo';
   const campo = el('textarea', 'ch-campo');
   campo.id = 'ch-campo';
@@ -136,16 +168,20 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
   aviso.id = 'ch-aviso';
   aviso.setAttribute('role', 'status');
   const verificarNoRodape = criarVerificar();
+  const trocarNoRodape = criarTrocar();
   const linhaDoAviso = el('div', 'ch-linha-aviso');
-  linhaDoAviso.append(aviso, verificarNoRodape);
-  campo.setAttribute('aria-describedby', `${aviso.id} ${dica.id}`);
+  linhaDoAviso.append(aviso, verificarNoRodape, trocarNoRodape);
+  // Quem vai responder, ao lado do campo: a escolha de Configurações vale para a próxima pergunta.
+  const responde = el('span', 'ch-responde');
+  responde.id = 'ch-responde';
+  campo.setAttribute('aria-describedby', `${aviso.id} ${responde.id} ${dica.id}`);
   const btnEnviar = botao('btn btn-primario ch-enviar', 'Enviar');
   const btnParar = botao('btn ch-parar', '', ICONE_PARAR);
   const pararTexto = el('span', undefined, 'Parar');
   btnParar.append(pararTexto);
   btnParar.hidden = true;
   const caixa = el('div', 'ch-caixa');
-  caixa.append(rotulo, campo, btnEnviar, btnParar);
+  caixa.append(rotulo, campo, responde, btnEnviar, btnParar);
   const btnFim = botao('btn ch-fim', 'Ir para o fim', ICONE_DESCER);
   btnFim.hidden = true;
   const colunaCampo = el('div', 'ch-coluna');
@@ -246,9 +282,14 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     if (campo.value !== c.rascunho) campo.value = c.rascunho;
     campo.disabled = motivo !== null;
     campo.placeholder = motivo === null ? 'Escreva sua pergunta…' : '';
+    const nome = NOME_IA[estado.responde()];
+    if (responde.textContent !== `Responde: ${nome}`) { responde.textContent = `Responde: ${nome}`; rotulo.textContent = `Pergunta para o ${nome}`; }
     for (const b of verificar) b.hidden = motivo === null;
+    const outra = estado.alternativa();
+    for (const b of trocar) { b.hidden = outra === null; b.textContent = outra === null ? '' : `Usar o ${PROGRAMA_IA[outra]}`; }
     const vazia = c.mensagens?.length === 0;
-    if (vazia) verificarNoRodape.hidden = true;
+    if (vazia) { verificarNoRodape.hidden = true; trocarNoRodape.hidden = true; }
+    conviteAcoes.hidden = motivo === null;
     campo.toggleAttribute('data-foco-inicial', motivo === null);
     for (const b of verificar) b.toggleAttribute('data-foco-inicial', motivo !== null && (b === verificarNoRodape) !== vazia);
     if (!ocupada) tentou = false;
@@ -287,7 +328,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     convite.hidden = c.mensagens === null || lista.length > 0;
     const motivo = estado.indisponivel();
     conviteTitulo.textContent = motivo === null ? 'O que você quer saber?' : 'O Chat não pode ser usado agora';
-    conviteTexto.textContent = motivo ?? 'O Claude responde e pesquisa na internet, mas não vê os seus arquivos.';
+    conviteTexto.textContent = motivo ?? `O ${NOME_IA[estado.responde()]} responde e pesquisa na internet, mas não vê os seus arquivos.`;
     falha.hidden = c.erroAoAbrir === null;
     falhaTexto.textContent = c.erroAoAbrir ?? '';
     if (posicionar && c.mensagens !== null) {

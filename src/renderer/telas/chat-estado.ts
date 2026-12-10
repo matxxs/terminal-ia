@@ -9,7 +9,8 @@
 // saber qual: cada pedaço corta no seu `inicio` e continua dali, e os eventos, que vêm todos e em ordem, refazem o mesmo
 // texto que o main tem. Do que veio da chamada só se usa o que está antes do menor `inicio`, que nenhum deles mudou.
 import type { Resp } from '../../shared/api.ts';
-import type { ApiChat, AtividadeChat, ConversaChat, EnvioChat, EventoChat, MensagemChat } from '../../shared/chat.ts';
+import { iaDaMensagem } from '../../shared/chat.ts';
+import type { ApiChat, ApiIasChat, AtividadeChat, ConversaChat, EnvioChat, EventoChat, IaChat, IasChat, MensagemChat } from '../../shared/chat.ts';
 import { TITULO_VAZIO, juntarRascunho, prepararPergunta, situacaoDoEnvio, tituloDaPergunta, type SituacaoEnvio } from './chat-logica.ts';
 
 export interface MensagemTela extends Pick<MensagemChat, 'papel' | 'texto' | 'estado' | 'erro'> {
@@ -19,6 +20,15 @@ export interface MensagemTela extends Pick<MensagemChat, 'papel' | 'texto' | 'es
   atividade: AtividadeChat | null;
   /** false: a resposta terminou, mas o banco não a gravou. */
   salva: boolean;
+  /** Quem respondeu (ou vai responder). Nas perguntas não quer dizer nada. */
+  ia: IaChat;
+}
+
+/** A resposta de uma IA que não é o Claude leva o nome dela; a do Claude, nada (como no banco). */
+function comIa(m: MensagemChat, ia: IaChat): MensagemChat {
+  const { ia: antes, ...resto } = m;
+  void antes;
+  return ia === 'claude' ? resto : { ...resto, ia };
 }
 
 export interface ConversaTela {
@@ -65,25 +75,31 @@ interface Vivo { conversaId: string; trecho: { inicio: number; texto: string } |
 
 const ESPERA_BUSCA_MS = 300;
 
-function combinar(base: MensagemChat, vivo: Vivo | undefined): Pick<MensagemTela, 'texto' | 'estado' | 'erro' | 'atividade' | 'salva'> {
+function combinar(base: MensagemChat, vivo: Vivo | undefined): Pick<MensagemTela, 'texto' | 'estado' | 'erro' | 'atividade' | 'salva' | 'ia'> {
   if (vivo?.final) {
     const { texto, estado, erro } = vivo.final.mensagem;
-    return { texto, estado, erro, atividade: null, salva: vivo.final.salva };
+    return { texto, estado, erro, atividade: null, salva: vivo.final.salva, ia: iaDaMensagem(vivo.final.mensagem) };
   }
   const { texto, estado, erro } = base;
+  const ia = iaDaMensagem(base);
   // Já terminou no banco: os pedaços que ainda chegam são de antes.
-  if (!vivo || estado !== 'escrevendo') return { texto, estado, erro, atividade: null, salva: true };
+  if (!vivo || estado !== 'escrevendo') return { texto, estado, erro, atividade: null, salva: true, ia };
   const t = vivo.trecho;
   const emenda = t !== null && t.inicio <= texto.length;
-  return { texto: emenda ? texto.slice(0, t.inicio) + t.texto : texto, estado, erro, atividade: vivo.atividade, salva: true };
+  return { texto: emenda ? texto.slice(0, t.inicio) + t.texto : texto, estado, erro, atividade: vivo.atividade, salva: true, ia };
 }
 
 async function pedir<T>(fn: () => Promise<Resp<T>>, falha: string): Promise<Resp<T>> {
   try { return await fn(); } catch { return { ok: false, erro: falha }; }
 }
 
-/** `aoFalhar`: um pedido foi recusado e a pessoa não está vendo a conversa dele. */
-export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void) {
+const FALHA_ESCOLHA = 'Não foi possível trocar a IA do Chat.';
+
+/**
+ * `aoFalhar`: um pedido foi recusado e a pessoa não está vendo a conversa dele. `apiIas`: quem responde (sem ela, o Claude);
+ * a escolha é feita em Configurações, ou aqui, quando a escolhida sumiu e a outra está pronta.
+ */
+export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void, apiIas?: ApiIasChat) {
   const ouvintes = new Set<OuvinteChat>();
   const porId = new Map<string, Conversa>();
   const internas = new Map<string, { m: Interna; c: Conversa }>();
@@ -102,6 +118,8 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
   let buscaFalhou = false;
   let timerBusca: ReturnType<typeof setTimeout> | undefined;
   let motivo: string | null = null;
+  let ias: IasChat | null = null;
+  const escolhida = (): IaChat => ias?.escolhida ?? 'claude';
 
   const criarConversa = (id: string | null): Conversa =>
     ({ id, mensagens: id === null ? [] : null, rascunho: '', erro: null, erroAoAbrir: null, parando: false, rolagem: null, pedido: null, lendo: false, aguardando: [] });
@@ -113,8 +131,8 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
 
   const criarInterna = (base: MensagemChat, id: string | null): Interna =>
     ({ chave: `m${++chaves}`, id, papel: base.papel, base, ...combinar(base, id === null ? undefined : vivos.get(id)) });
-  const local = (papel: MensagemChat['papel'], texto: string, estado: MensagemChat['estado']): Interna =>
-    criarInterna({ id: '', conversaId: '', papel, texto, estado, erro: null, criadaEm: Date.now() }, null);
+  const local = (papel: MensagemChat['papel'], texto: string, estado: MensagemChat['estado'], ia: IaChat = 'claude'): Interna =>
+    criarInterna(comIa({ id: '', conversaId: '', papel, texto, estado, erro: null, criadaEm: Date.now() }, ia), null);
   const recalcular = (m: Interna): void => { Object.assign(m, combinar(m.base, m.id === null ? undefined : vivos.get(m.id))); };
 
   const ocupada = (c: Conversa): boolean => c.pedido !== null || c.mensagens?.at(-1)?.estado === 'escrevendo';
@@ -156,7 +174,7 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
     if (situacao(c) !== 'pode' || c.mensagens === null) return;
     const texto = prepararPergunta(c.rascunho);
     const pergunta = local('pessoa', texto, 'completa');
-    const resposta = local('claude', '', 'escrevendo');
+    const resposta = local('claude', '', 'escrevendo', escolhida());
     c.mensagens.push(pergunta, resposta);
     Object.assign(c, { rascunho: '', erro: null, rolagem: null, pedido: 'enviar' });
     if (c === vazia) vazia = criarConversa(null);
@@ -209,7 +227,7 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
     const antes = { base: ultima.base, vivo: ultima.id === null ? undefined : vivos.get(ultima.id) };
     const id = c.id;
     if (ultima.id !== null) vivos.delete(ultima.id); // a resposta nova pode ter o mesmo id
-    ultima.base = { ...ultima.base, texto: '', estado: 'escrevendo', erro: null };
+    ultima.base = comIa({ ...ultima.base, texto: '', estado: 'escrevendo', erro: null }, escolhida());
     recalcular(ultima);
     Object.assign(c, { erro: null, rolagem: null, pedido: 'refazer' });
     const desde = relogio;
@@ -444,15 +462,38 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
       esquecer(id);
       return null;
     },
-    /** O Claude está neste computador? Se não der para saber, fica o que se sabia: o envio dirá. */
-    async conferir(): Promise<void> {
-      const r = await pedir(() => api.disponivel(), '');
-      if (!r.ok) return;
-      const novo = r.dados.disponivel ? null : r.dados.motivo ?? 'O Chat usa o Claude Code, que não foi encontrado neste computador.';
-      if (novo === motivo) return;
-      motivo = novo;
+    conferir,
+    /** Quem responde a próxima pergunta. */
+    responde: escolhida,
+    /** A outra IA, pronta, quando a escolhida não pode ser usada; null: nada a oferecer. */
+    alternativa(): IaChat | null {
+      if (motivo === null || ias === null) return null;
+      return ias.opcoes.find((o) => o.ia !== ias!.escolhida && o.situacao === 'pronta')?.ia ?? null;
+    },
+    /** Devolve o motivo se não deu certo. */
+    async escolher(ia: IaChat): Promise<string | null> {
+      if (!apiIas) return FALHA_ESCOLHA;
+      const r = await pedir(() => apiIas.escolher(ia), FALHA_ESCOLHA);
+      if (!r.ok) return r.erro;
+      ias = r.dados;
       mudou();
+      await conferir();
+      return null;
     },
   };
+
+  /** A IA escolhida está neste computador? Se não der para saber, fica o que se sabia: o envio dirá. */
+  async function conferir(): Promise<void> {
+    const leitura = apiIas ? pedir(() => apiIas.ler(), '') : null;
+    const r = await pedir(() => api.disponivel(), '');
+    const i = leitura && await leitura;
+    let mudouAlgo = false;
+    if (i?.ok && JSON.stringify(i.dados) !== JSON.stringify(ias)) { ias = i.dados; mudouAlgo = true; }
+    if (r.ok) {
+      const novo = r.dados.disponivel ? null : r.dados.motivo ?? 'O Chat usa o Claude Code, que não foi encontrado neste computador.';
+      if (novo !== motivo) { motivo = novo; mudouAlgo = true; }
+    }
+    if (mudouAlgo) mudou();
+  }
 }
 export type EstadoChat = ReturnType<typeof criarEstadoChat>;

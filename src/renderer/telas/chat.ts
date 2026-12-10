@@ -15,9 +15,10 @@ import { montarConversa } from './chat-conversa.ts';
 import { criarEstadoChat, type EstadoChat } from './chat-estado.ts';
 import { montarHistorico } from './chat-historico.ts';
 import { anuncioDoFim, validarTitulo } from './chat-logica.ts';
+import { NOME_IA, iaDaMensagem } from '../../shared/chat.ts';
 
 let estadoDaJanela: EstadoChat | null = null;
-const estadoGlobal = (): EstadoChat => (estadoDaJanela ??= criarEstadoChat(window.api.chat, (t) => avisar(t, 'erro')));
+const estadoGlobal = (): EstadoChat => (estadoDaJanela ??= criarEstadoChat(window.api.chat, (t) => avisar(t, 'erro'), window.api.chatIa));
 
 let comecarNaTela: (() => void) | null = null; // só com a tela aberta
 /** Conversa nova com o cursor no campo, de qualquer tela. A anterior fica como estava, com o rascunho. */
@@ -174,7 +175,7 @@ export function montarChat(raiz: HTMLElement): () => void {
     const titulo = estado.titulo();
     if (nome.textContent !== titulo) { nome.textContent = titulo; h1.textContent = `Chat: ${titulo}`; }
     const ocupada = estado.ocupada();
-    if (ocupada && respondia !== aberta) falar('Claude está respondendo.');
+    if (ocupada && respondia !== aberta) falar(`${NOME_IA[aberta.mensagens?.at(-1)?.ia ?? estado.responde()]} está respondendo.`);
     respondia = ocupada ? aberta : null;
     // O que tinha o foco saiu da tela (Parar, um link da resposta refeita): ele volta para o campo.
     const agora = document.activeElement;
@@ -189,10 +190,10 @@ export function montarChat(raiz: HTMLElement): () => void {
     aoTerminar(m, naTela) {
       if (naTela) { falar(anuncioDoFim(m, textoPlano(analisar(m.texto, false)))); return; }
       const titulo = estado.historico().conversas.find((c) => c.id === m.conversaId)?.titulo;
-      if (titulo !== undefined && m.estado !== 'parada') falar(m.estado === 'erro' ? `Não foi possível responder em “${titulo}”.` : `Claude respondeu em “${titulo}”.`);
+      if (titulo !== undefined && m.estado !== 'parada') falar(m.estado === 'erro' ? `Não foi possível responder em “${titulo}”.` : `${NOME_IA[iaDaMensagem(m)]} respondeu em “${titulo}”.`);
     },
   });
-  // De volta ao app: o Claude pode ter sido instalado, e "Hoje" pode ter virado "Ontem".
+  // De volta ao app: a IA do Chat pode ter sido instalada, e "Hoje" pode ter virado "Ontem".
   const aoVoltar = (): void => { if (estado.indisponivel() !== null) void estado.conferir(); pintar(); };
   window.addEventListener('focus', aoVoltar);
 
