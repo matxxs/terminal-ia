@@ -43,7 +43,9 @@ test('trocar de projeto pergunta antes; se a pessoa fica na tela, o projeto aber
 
 test('app.ts só muda o projeto aberto por trocarProjeto (fora a abertura pelo Início, que não tem o que perder)', () => {
   const app = readFileSync(new URL('../src/renderer/app.ts', import.meta.url), 'utf8');
-  const trocas = [...app.matchAll(/^.*\bativo = (?!null|projetos\[0\]).*$/gm)].map((m) => m[0].trim());
-  assert.deepEqual(trocas, ['const trocar = (p: Projeto): void => { ativo = p.id; irPara(\'terminais\'); };', 'ativo = p.id;']);
+  // O projeto aberto é o do lado em uso (lados-logica.ts). Trocar de lado não passa por aqui: é dentro da tela de terminais,
+  // que não tem o que perder.
+  const trocas = [...app.matchAll(/^.*(?:\bativo = (?!null|projetos\[0\]|\(\))|[^.]\bescolher\().*$/gm)].map((m) => m[0].trim());
+  assert.deepEqual(trocas, ['const nova = escolher(lados.vista(), p.id);', 'lados.mudar(escolher(lados.vista(), p.id));']);
   assert.equal(app.match(/trocarProjeto\([^)]*podeSair, trocar\)/g)?.length, 2); // barra lateral e "Abrir pasta…"
 });

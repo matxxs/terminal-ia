@@ -201,7 +201,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 12. Atalhos
 
 - [ ] Abra "Atalhos", em "MINHA CONTA".
-  Esperado: 14 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
+  Esperado: 15 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
 - [ ] De dentro de um terminal e, depois, de outra tela (ex.: "Configurações"), aperte `Ctrl+Shift+N`.
   Esperado: aparece a tela de terminais do projeto com o "+" aberto e o foco na primeira opção; `Esc` fecha. Sem projeto aberto, um aviso pede para abrir uma pasta ou escolher um projeto.
 - [ ] Com um Codex à vista, aperte `Ctrl+Shift+T` e depois `Ctrl+Shift+W`, segurando a tecla nos dois.
@@ -261,9 +261,26 @@ Precisa do Claude Code instalado e com a sua conta. Cada pergunta usa um pouco d
 - [ ] Apague essa conversa e busque a mesma palavra.
   Esperado: o app pergunta antes de apagar. Depois, a busca não acha mais nada dela.
 
-Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
+## 15. Dois projetos lado a lado
 
-## 15. Chat com o Codex
+- [ ] Com dois projetos que tenham terminais, marque em "Configurações" a opção "Mostrar dois projetos lado a lado" e volte aos terminais.
+  Esperado: a opção vem desmarcada. Marcada, o projeto aberto fica à esquerda e outro à direita, cada um com o nome, um X, as abas, o "+" e o "⋯". Nenhum terminal novo é criado.
+- [ ] Clique num lado, depois no outro, e digite em cada um.
+  Esperado: o lado em que você clicou tem uma linha colorida em cima e o nome em negrito; no menu, ele tem a marca forte e o outro, uma barra fina. O rodapé e a CPU são do lado em uso. O que você digita vai sempre para o terminal em que clicou.
+- [ ] Clique no menu num projeto que já está à vista; depois num que não está.
+  Esperado: o primeiro só passa a ser o lado em uso. O segundo entra no lugar do lado em uso; o outro lado continua como estava, sem piscar nem perder a rolagem.
+- [ ] Use `Ctrl+Tab`, `Ctrl+Shift+T`, `F6`, copiar e colar em cada lado, e `Ctrl+Shift+P`.
+  Esperado: tudo vale para o lado em uso. `Ctrl+Shift+P` leva o teclado para o terminal do outro lado.
+- [ ] Arraste a divisória entre os lados; com o foco nela (`Tab`), use as setas, `Home`, `End` e `Enter`; dê um clique duplo nela.
+  Esperado: cada lado fica com pelo menos 400px; `Enter` e o clique duplo voltam ao meio. Os terminais se ajustam quando você solta, sem embaralhar o texto.
+- [ ] Clique no X de um lado.
+  Esperado: o projeto sai da vista e o outro ocupa a largura toda, sem o nome e o X em cima. Os terminais dele continuam rodando: clicando no projeto no menu, ele volta ao lado com os mesmos terminais.
+- [ ] Estreite a janela até não caberem os dois lados e alargue de novo.
+  Esperado: estreita, aparece só o lado em uso, como se estivesse sozinho; larga, os dois voltam.
+- [ ] Saia do app e abra de novo; depois desmarque a opção.
+  Esperado: os mesmos dois projetos, a mesma largura e o mesmo lado em uso. Desmarcada, fica só o projeto do lado em uso, como antes.
+
+## 16. Chat com o Codex
 
 Precisa do Codex 0.175.0 ou mais novo, já entrado na sua conta (`codex login`). Cada pergunta usa o seu plano do Codex. Comece pelo primeiro item: se ele falhar, pare e avise.
 
@@ -281,6 +298,8 @@ Precisa do Codex 0.175.0 ou mais novo, já entrado na sua conta (`codex login`).
   Esperado: Configurações mostra a IA que você deixou marcada, e os nomes acima das respostas continuam os mesmos.
 
 Sabido: se você voltar para uma versão anterior do app e usar "Tentar de novo" numa resposta do Codex, a resposta refeita (pelo Claude) continua com "Codex" em cima quando você voltar para esta versão.
+
+Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## Se algo estiver errado
 

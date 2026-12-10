@@ -21,7 +21,7 @@ export type Combinacao = string;
 
 export type IdAcao =
   | 'terminal.novo' | 'terminal.novoMesmaCli' | 'terminal.fechar' | 'terminal.renomear'
-  | 'aba.proxima' | 'aba.anterior'
+  | 'aba.proxima' | 'aba.anterior' | 'projeto.outro'
   | 'terminal.sairProximo' | 'terminal.sairAnterior' | 'terminal.copiar' | 'terminal.colar'
   | 'app.abrirPasta' | 'app.novaConversa' | 'app.lateral' | 'app.configuracoes';
 
@@ -45,6 +45,7 @@ export const ACOES: readonly Acao[] = [
   { id: 'terminal.renomear', grupo: 'Terminais', rotulo: 'Renomear o terminal à vista', padrao: 'F2' },
   { id: 'aba.proxima', grupo: 'Abas', rotulo: 'Próxima aba', padrao: 'Ctrl+Tab', repete: true },
   { id: 'aba.anterior', grupo: 'Abas', rotulo: 'Aba anterior', padrao: 'Ctrl+Shift+Tab', repete: true },
+  { id: 'projeto.outro', grupo: 'Abas', rotulo: 'Ir para o outro projeto à vista', padrao: 'Ctrl+Shift+P' },
   { id: 'terminal.sairProximo', grupo: 'Dentro do terminal', rotulo: 'Sair do terminal para o próximo', padrao: 'F6', obrigatoria: true },
   { id: 'terminal.sairAnterior', grupo: 'Dentro do terminal', rotulo: 'Sair do terminal para o anterior', padrao: 'Shift+F6', obrigatoria: true },
   { id: 'terminal.copiar', grupo: 'Dentro do terminal', rotulo: 'Copiar no terminal', padrao: 'Ctrl+Shift+C', soNoTerminal: true },

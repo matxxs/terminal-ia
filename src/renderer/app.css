@@ -45,6 +45,9 @@ nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px
 .nav-item[aria-current="page"] .icone { color: var(--acento-texto); }
 .nav-item[aria-current="true"] { padding-left: 7px; border-left: 3px solid var(--acento-texto); } /* projeto aberto */
 .nav-projeto .nav-mono { font-weight: 400; }
+/* Dois projetos lado a lado: o do lado em uso tem a marca de sempre e o nome em negrito; o outro, só uma barra mais fina. */
+.nav-na-tela:not([aria-current]) { padding-left: 8px; border-left: 2px solid var(--acento-texto); }
+.nav-na-tela[aria-current="true"] .nav-mono { font-weight: 600; }
 .nav-item[aria-disabled="true"] { cursor: default; }
 .nav-item[aria-disabled="true"]:hover { background: transparent; color: var(--suave); }
 .nav-rotulo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -157,6 +160,30 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 #principal:has(> .tt) { padding: 0; overflow: hidden; }
 .tt { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .tt [hidden] { display: none; }
+/* Dois projetos lado a lado: uma tela de terminais inteira em cada lado, a divisória entre elas e, embaixo, na largura toda, só o
+   rodapé do lado em uso. Trocar o lado em uso não muda o tamanho de nada. As medidas são as de telas/lados-logica.ts. */
+#principal.ld { --ld-esquerda: 1fr; --ld-direita: 1fr; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(400px, var(--ld-esquerda)) 4px minmax(400px, var(--ld-direita)); padding: 0 0 28px; overflow: hidden; }
+#principal.ld > .tt { min-width: 0; }
+#principal.ld > .tt > .tt-rodape { position: absolute; right: 0; bottom: 0; left: 0; }
+#principal.ld > .tt:not(.ld-em-uso) > .tt-rodape { display: none; }
+/* Sem largura para os dois: ficam na mesma área, e só o lado em uso aparece, como se estivesse sozinho. */
+#principal.ld-pilha { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+#principal.ld-pilha > .tt { grid-area: 1 / 1; }
+#principal.ld-pilha > .tt[inert] { visibility: hidden; }
+/* O nome e o X de cada lado. A linha de cima de cor marca o lado em uso, junto com o nome em negrito. */
+.ld-cab { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 2px 0 12px; border-top: 2px solid transparent; background: var(--fundo); }
+.ld-em-uso > .ld-cab { border-top-color: var(--acento-texto); }
+.ld-nome { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--suave); font-family: var(--fonte-mono); font-size: var(--fs-sm); }
+.ld-em-uso .ld-nome { color: var(--texto); font-weight: 600; }
+.ld-cab > .btn-icone { margin-left: auto; }
+.ld-cab > .btn-icone:focus-visible { outline-offset: -2px; }
+/* A divisória. Para pegá-la com o mouse, ela avança sobre a folga à esquerda do terminal da direita e, na linha dos nomes (onde
+   só há o nome, que não se clica), tem 32px. */
+.ld-divisoria { position: relative; z-index: 1; border-inline: 1px solid var(--borda); background: var(--fundo); cursor: col-resize; touch-action: none; }
+.ld-divisoria::before { content: ""; position: absolute; inset: 0 -8px 0 0; }
+.ld-divisoria::after { content: ""; position: absolute; top: 0; left: -1px; width: var(--alvo-min); height: 36px; }
+.ld-divisoria:hover { border-color: var(--acento-texto); }
+.ld-divisoria:focus-visible { outline-offset: 0; }
 .btn-icone { flex: none; display: inline-grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); cursor: pointer; }
 .btn-icone:hover { background: var(--painel); color: var(--texto); }
 .btn-icone .icone { width: 16px; height: 16px; }

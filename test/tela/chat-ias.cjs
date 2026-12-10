@@ -198,6 +198,31 @@ const testes = {
     assert.equal(await c.responde(), 'Responde: Codex');
   },
 
+  async 'IA do Chat com dois projetos lado a lado: o Chat abre pelo menu e o Codex responde; voltar aos terminais traz os dois lados como estavam'(abre) {
+    const dois = [projeto(1, 'exemplo'), projeto(2, 'outro')];
+    const config = { 'projetos.ladoALado': true, 'projetos.lados': { ids: [1, 2], proporcao: 0.6, emUso: 1 } };
+    const j = await abre([term(1, 'claude'), term(2, 'codex', { projetoId: 2 })], { projetos: dois, config, xterms: 2, chat: { conversas: [], ia: 'codex' } });
+    const lados = () => j.js(`[...document.querySelectorAll('#principal > section.tt')].map((s) => s.querySelector('h1').textContent + (s.classList.contains('ld-em-uso') ? ' em uso' : ''))`);
+    const larguras = () => j.js(`[...document.querySelectorAll('#principal > section.tt, .ld-divisoria')].map((e) => Math.round(e.getBoundingClientRect().width))`);
+    const antes = [await lados(), await larguras()];
+    assert.deepEqual(antes[0], ['Terminais de exemplo', 'Terminais de outro em uso']);
+    await j.clicar(CHAT);
+    await j.ate(`document.querySelector('.ch-responde')?.textContent === 'Responde: Codex'`, 'Chat aberto');
+    assert.deepEqual([await j.js(`document.querySelectorAll('#principal > section.tt').length`), await j.js(`document.activeElement.id`)], [0, 'ch-campo']);
+    await j.pagina.insertText('oi'); await esperar(40); await j.tecla('Enter');
+    const id = await j.js(`document.querySelector('.ch-abrir[aria-current]')?.closest('.ch-item').dataset.id ?? null`);
+    await j.js(`falso.chat.fim(${JSON.stringify(id)}, { texto: 'Olá.' })`);
+    const mensagens = () => j.js(`[...document.querySelectorAll('.ch-msg')].map((m) => m.querySelector('.ch-autor').textContent + ': ' + m.querySelector('.ch-balao, .md').textContent)`);
+    assert.deepEqual(await mensagens(), ['Você: oi', 'Codex: Olá.']);
+    await ir(j, 'terminais');
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 2`, 'os dois lados de volta');
+    await j.assentar();
+    assert.deepEqual([await lados(), await larguras()], antes);
+    await j.clicar(CHAT);
+    await j.ate(`document.querySelectorAll('.ch-msg').length === 2`, 'a conversa continua lá');
+    assert.deepEqual(await mensagens(), ['Você: oi', 'Codex: Olá.']);
+  },
+
   async 'IA do Chat: textos de 12px ou mais e contraste AA nos 12 temas, no Chat e em Configurações'(abre) {
     const { c, ...j } = await abrirChat(abre, { ia: 'codex' });
     await c.abrir('a');

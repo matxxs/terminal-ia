@@ -6,7 +6,11 @@ import { opcaoPaineis } from '../opcao-paineis.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
 import { blocoIaDoChat } from './ia-do-chat.ts';
 
-export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'>;
+export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'> & {
+  ladoALado: boolean;
+  /** Muda na hora; se não gravar, quem chama avisa, e vale até fechar o app. */
+  aoMudarLadoALado: (ligada: boolean) => void;
+};
 
 export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoes): void {
   const secao = el('section', 'cf');
@@ -17,7 +21,7 @@ export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoe
   textos.append(h1, el('p', 'tela-sub', 'Ajuste o app do seu jeito. Tudo fica guardado neste computador.'));
   const cabeca = el('header', 'tela-cabeca');
   cabeca.append(textos);
-  secao.append(cabeca, blocoNome(ctx), blocoTerminais(), blocoIaDoChat());
+  secao.append(cabeca, blocoNome(ctx), blocoTerminais(ctx), blocoIaDoChat());
   raiz.replaceChildren(secao);
 }
 
@@ -37,7 +41,7 @@ function opcao(id: string, rotulo: string, descricao: string, ligada: boolean, a
   return grupo;
 }
 
-function blocoTerminais(): HTMLElement {
+function blocoTerminais(ctx: ContextoConfiguracoes): HTMLElement {
   const bloco = el('section', 'ap-cartao cf-bloco');
   bloco.setAttribute('aria-labelledby', 'cf-terminais-t');
   const h2 = el('h2', 'cf-bloco-t', 'Terminais');
@@ -52,6 +56,9 @@ function blocoTerminais(): HTMLElement {
         caixa.checked = opcaoPaineis.ligada(); // sem gravar, o próximo Claude abriria como antes
         if (erro) avisar(erro, 'erro');
       });
+    }),
+    opcao('cf-lados', 'Mostrar dois projetos lado a lado', 'Na tela de terminais, clique em outro projeto no menu para abrir ao lado.', ctx.ladoALado, (caixa) => {
+      ctx.aoMudarLadoALado(caixa.checked);
     }),
   );
   return bloco;

@@ -24,7 +24,20 @@ import {
   aceitaEntrada, anuncioDeTransicao, avisoDeEncerrados, criarRegistroEstados, opcoesNovoTerminal, textoRamo, type RegistroEstados,
 } from './terminais-logica.ts';
 
+/** O lugar de uma tela que divide a área com a de outro projeto (telas/lados.ts). */
+export interface LugarDaTela {
+  /** Começo dos ids dos elementos, que não podem se repetir na página. */
+  prefixo: string;
+  colocar(secao: HTMLElement): void;
+  /** É o último lado em que a pessoa clicou ou pôs o foco: o outro nunca pega o teclado sozinho. */
+  emUso(): boolean;
+  /** false: escondida, numa janela em que só cabe um lado. */
+  naTela(): boolean;
+}
+
 export interface ContextoTerminais {
+  /** Sem ele, a tela está sozinha. */
+  lugar?: LugarDaTela;
   /** Quantidade de terminais do projeto mudou (contador da barra lateral). */
   aoMudarQuantidade?: (n: number) => void;
   aoFecharProjeto?: () => void;
@@ -68,10 +81,12 @@ export function montarSemProjeto(raiz: HTMLElement, aoAbrirPasta: () => void): (
 export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: ContextoTerminais = {}): () => void {
   const api = window.api;
   const estados = registroGlobal();
+  const lugar: LugarDaTela = ctx.lugar ?? { prefixo: 'tt', colocar: (s) => { raiz.replaceChildren(s); }, emUso: () => true, naTela: () => true };
   const terminais = new Map<string, CorpoTerminal>();
   const subagentes = montarSubagentes(api, (id) => terminais.get(id));
   let montada = true;
   let carregado = false;
+  let focarAoCarregar = false;
   let criando = false;
   let quantidadeAvisada = -1;
 
@@ -81,9 +96,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const naVista = (): CorpoTerminal | undefined => terminais.get(vista() ?? '');
 
   const secao = el('section', 'tt');
-  secao.setAttribute('aria-labelledby', 'tt-titulo');
+  secao.setAttribute('aria-labelledby', `${lugar.prefixo}-titulo`);
   const titulo = el('h1', 'so-leitor', `Terminais de ${projeto.nome}`); // à vista, o nome do projeto fica no rodapé
-  titulo.id = 'tt-titulo';
+  titulo.id = `${lugar.prefixo}-titulo`;
 
   // Barra: as abas, o "+" logo depois da última e, na ponta direita, o "⋯" do projeto.
   const barra = montarBarra(titulo.id, {
@@ -94,7 +109,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const opcoesMenu = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
   const btnNovo = botao('btn-icone', '', ICONES.mais);
   rotular(btnNovo, 'Novo terminal');
-  const menuNovo = montarMenu(btnNovo, opcoesMenu.botoes, { id: 'tt-menu-novo', aoAbrir: () => { void detectar(); } });
+  const menuNovo = montarMenu(btnNovo, opcoesMenu.botoes, { id: `${lugar.prefixo}-menu-novo`, aoAbrir: () => { void detectar(); } });
 
   const itemRenomear = botao('menu-item', 'Renomear terminal');
   itemRenomear.addEventListener('click', () => { renomear(vista()); });
@@ -104,7 +119,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   rotular(btnProjeto, 'Opções do projeto');
   const semPaineis = el('p', 'menu-nota'); // aqui, e não na área do terminal, o aviso não muda o tamanho de nenhum PTY
   const menuProjeto = montarMenu(btnProjeto, [itemRenomear, itemFechar], {
-    id: 'tt-menu-projeto', texto: projeto.caminho, nota: semPaineis,
+    id: `${lugar.prefixo}-menu-projeto`, texto: projeto.caminho, nota: semPaineis,
     aoAbrir: () => {
       itemRenomear.hidden = !podeRenomear(vista());
       semPaineis.textContent = subagentes.aviso(vista());
@@ -130,9 +145,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const vazio = el('div', 'tt-vazio-area');
   vazio.hidden = true;
   const cartao = el('section', 'tt-vazio');
-  cartao.setAttribute('aria-labelledby', 'tt-vazio-titulo');
+  cartao.setAttribute('aria-labelledby', `${lugar.prefixo}-vazio-titulo`);
   const h2 = el('h2', '', 'Nenhum terminal neste projeto');
-  h2.id = 'tt-vazio-titulo';
+  h2.id = `${lugar.prefixo}-vazio-titulo`;
   const opcoesVazio = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
   cartao.append(h2, el('p', 'tt-vazio-texto', 'Escolha o que abrir na pasta do projeto.'), ...opcoesVazio.botoes);
   vazio.append(cartao);
@@ -160,7 +175,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   }
 
   secao.append(titulo, faixa, area, rodape);
-  raiz.replaceChildren(secao);
+  lugar.colocar(secao);
 
   function podeRenomear(id: string | null): id is string {
     const t = id === null ? undefined : terminais.get(id);
@@ -212,8 +227,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     (vazio.hidden ? btnNovo : primeira ?? btnNovo).focus();
   };
 
-  /** O foco está em nada, na tela inteira ou em algo que sumiu (o item de um menu que fechou). */
+  /** O foco está em nada, na tela inteira ou em algo que sumiu (o item de um menu que fechou), e é desta tela recuperá-lo. */
   const focoPerdido = (): boolean => {
+    if (!lugar.emUso()) return false;
     const a = document.activeElement;
     return a === null || a === document.body || a === raiz || !a.checkVisibility({ visibilityProperty: true });
   };
@@ -289,7 +305,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     }
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
     adicionar(r.dados, true);
-    if (!modalAberto() && (document.activeElement === ondePediu || focoPerdido())) {
+    if (!modalAberto() && lugar.emUso() && (document.activeElement === ondePediu || focoPerdido())) {
       mostrar(r.dados.id, true); // digita-se direto no terminal novo
       return;
     }
@@ -310,7 +326,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const ativo = document.activeElement;
     if (subagentes.painelComFoco()) return 'painel';
     if (naVista()?.el.contains(ativo) && !ativo?.closest('.sa')) return 'xterm'; // a coluna dos painéis fica dentro do corpo
-    return ativo === raiz || secao.contains(ativo) ? 'tela' : 'fora';
+    return raiz.contains(ativo) ? 'tela' : 'fora'; // com dois lados, a raiz tem também a divisória
   };
   type ComTexto = Pick<CorpoTerminal, 'temSelecao' | 'copiar' | 'limparSelecao'>;
   /** De onde se copia: primeiro onde está o foco (um painel ou o terminal), depois o resto que está à vista. */
@@ -327,6 +343,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   };
   const andar = (passo: 1 | -1): void => { mostrar(abaVizinha(modelo().map((a) => a.id), vista()!, passo), true); };
   ctx.aoAbrir?.({
+    focar: () => {
+      const t = naVista();
+      if (t) t.focar(); else if (carregado) focarSemTerminais(); else { focarAoCarregar = true; raiz.focus(); }
+    },
     situacao: () => {
       const t = naVista();
       const [comFoco, ...aoLado] = comTexto();
@@ -390,7 +410,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const aba = abaDe(e.terminalId);
     const fala = anuncioDeTransicao(aba, anterior, e.estado);
     if (fala) avisar(fala);
-    if (e.estado === 'encerrado' && temStatus(aba.tipo) && aba.id !== vista()) {
+    if (e.estado === 'encerrado' && temStatus(aba.tipo) && (aba.id !== vista() || !lugar.naTela())) {
       if (encerrados.size === 0) timerEncerrados = setTimeout(avisarEncerrados, ESPERA_ENCERRADOS_MS);
       encerrados.add(aba.id);
     }
@@ -418,6 +438,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     carregado = true;
     atualizar();
     subagentes.repor(estadoSubagentes);
+    if (focarAoCarregar) segurarFoco(); // a pessoa pode ter ido para outro lugar enquanto carregava
   })();
 
   void detectar();

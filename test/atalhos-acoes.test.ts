@@ -88,6 +88,17 @@ test('foco na barra lateral: sair do terminal não se aplica; as ações da aba 
   for (const id of ['terminal.fechar', 'terminal.renomear', 'aba.proxima', 'terminal.novoMesmaCli'] as const) assert.notEqual(efeitoDoAtalho(id, s), null, id);
 });
 
+test('ir para o outro projeto: só com dois à vista na tela de terminais, de qualquer foco; sem eles, a tecla segue o caminho normal', () => {
+  for (const foco of ['xterm', 'painel', 'tela', 'fora'] as const) {
+    assert.equal(efeitoDoAtalho('projeto.outro', { ...naTela({ foco }), doisLados: true }), 'irAoOutroLado', foco);
+    assert.equal(efeitoDoAtalho('projeto.outro', naTela({ foco })), null, foco);
+  }
+  assert.equal(efeitoDoAtalho('projeto.outro', { ...naTela({ vista: null, vivo: false }), doisLados: true }), 'irAoOutroLado', 'lado sem terminais');
+  for (const tela of ['inicio', 'configuracoes', 'aparencia'] satisfies Tela[]) {
+    assert.equal(efeitoDoAtalho('projeto.outro', { tela, projeto: true, copiaComCtrlC: false, terminais: null, doisLados: true }), null, tela);
+  }
+});
+
 test('ligarAcoes: toda ação é registrada, a condição segue a situação da hora, e só o efeito dela roda', () => {
   let s: Situacao = naTela();
   const registradas = new Map<IdAcao, { agir: () => void; quando: () => boolean }>();

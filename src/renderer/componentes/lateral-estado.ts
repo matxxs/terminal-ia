@@ -21,9 +21,16 @@ export function textoTerminais(n: number): string {
   return `${n} ${n === 1 ? 'terminal' : 'terminais'}`;
 }
 
+/** Com dois projetos lado a lado, onde está este e se é o do lado em uso; '' sozinho ou fora da vista. */
+export function textoDoLado(naTela: readonly number[], id: number, emUso: number | null): string {
+  const i = naTela.indexOf(id);
+  if (naTela.length < 2 || i < 0) return '';
+  return `à vista à ${i === 0 ? 'esquerda' : 'direita'}${id === emUso ? ', em uso' : ''}`;
+}
+
 /** Nome do projeto na barra recolhida (só o ícone e o número ficam à vista). */
-export function rotuloProjetoLateral(nome: string, n: number): string {
-  return `${nome}, ${textoTerminais(n)}`;
+export function rotuloProjetoLateral(nome: string, n: number, lado = ''): string {
+  return [nome, textoTerminais(n), ...(lado ? [lado] : [])].join(', ');
 }
 
 /** 1 a 2 letras no lugar do ícone de pasta (barra recolhida): primeira e última palavra do nome. */
