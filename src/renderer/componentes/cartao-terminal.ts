@@ -12,8 +12,8 @@ import { abrirModal } from './modal.ts';
 import { avisar } from './avisos.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
-  aposReproducao, deveRedimensionar, ehRespostaAutomatica, estadoAoMontar, notaDoEstado, precisaConfirmarFechar,
-  rotuloMensagem, rotuloRecolher, type Tamanho,
+  aposReproducao, criarEnvioMensagem, deveRedimensionar, ehRespostaAutomatica, estadoAoMontar, notaDoEstado,
+  precisaConfirmarFechar, rotuloMensagem, rotuloRecolher, type Tamanho,
 } from '../telas/terminais-logica.ts';
 
 export { textoDoEstado } from './estado-texto.ts';
@@ -226,12 +226,13 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     if (ganchos.aoPedirMaximizar) ganchos.aoPedirMaximizar(!maximizado); else definirMaximizado(!maximizado);
   });
   btnFechar.addEventListener('click', () => { void pedirFechar(); });
+  // Texto e Enter em escritas separadas (senão a CLI trata como colagem e não envia).
+  const envio = criarEnvioMensagem((d) => api.terminais.escrever(t.id, d));
   entrada.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
-    if (morto() || entrada.value.trim() === '') return;
-    api.terminais.escrever(t.id, entrada.value + '\r');
-    entrada.value = '';
+    if (morto()) return;
+    if (envio.enviar(entrada.value)) entrada.value = '';
   });
 
   async function pedirFechar(): Promise<void> {

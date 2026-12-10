@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
   ehRespostaAutomatica, estadoAoMontar, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao, precisaConfirmarFechar,
-  proximoFoco, rotuloMensagem, rotuloRecolher, textoRamo, textoRodape,
+  proximoFoco, rotuloMensagem, rotuloRecolher, textoRamo, textoRodape, ATRASO_ENTER_MS, criarEnvioMensagem,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -165,6 +165,38 @@ test('terminal sem PTY (encerrado) fecha sem confirmar e explica como continuar'
   const e = estadoAoMontar(null, 'encerrado');
   assert.equal(precisaConfirmarFechar(e), false);
   assert.match(notaDoEstado(e) ?? '', /novo terminal/);
+});
+
+test('mensagem: texto numa escrita e o Enter em outra depois do intervalo; vazio não envia; Enter duplo é ignorado', () => {
+  const escritas: string[] = [];
+  const agendados: { fn: () => void; ms: number }[] = [];
+  const envio = criarEnvioMensagem((d) => escritas.push(d), (fn, ms) => { agendados.push({ fn, ms }); });
+  assert.equal(ATRASO_ENTER_MS, 40);
+  assert.equal(envio.enviar(''), false);
+  assert.equal(envio.enviar('   '), false);
+  assert.deepEqual(escritas, []);
+  assert.equal(envio.enviar('explique o projeto'), true);
+  assert.deepEqual(escritas, ['explique o projeto']); // sem '\r' junto: não vira colagem
+  assert.deepEqual(agendados.map((a) => a.ms), [ATRASO_ENTER_MS]);
+  assert.equal(envio.ocupado(), true);
+  assert.equal(envio.enviar('outra'), false); // Enter de novo durante o intervalo
+  assert.deepEqual(escritas, ['explique o projeto']);
+  agendados[0]!.fn();
+  assert.deepEqual(escritas, ['explique o projeto', '\r']);
+  assert.equal(envio.ocupado(), false);
+  assert.equal(envio.enviar('segunda'), true);
+  assert.deepEqual(escritas, ['explique o projeto', '\r', 'segunda']);
+});
+
+test('mensagem com o relógio padrão: o Enter sai só depois de ~40 ms', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const escritas: string[] = [];
+  const envio = criarEnvioMensagem((d) => escritas.push(d));
+  envio.enviar('ls');
+  t.mock.timers.tick(ATRASO_ENTER_MS - 1);
+  assert.deepEqual(escritas, ['ls']);
+  t.mock.timers.tick(1);
+  assert.deepEqual(escritas, ['ls', '\r']);
 });
 
 test('textoRamo: ramo lido, sem git e qualquer falha silenciosa como "sem git"', () => {

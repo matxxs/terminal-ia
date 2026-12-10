@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { TEMAS, razaoContraste, validarTema, achados } from '../src/shared/temas.ts';
 
 test('razaoContraste conhecida', () => {
@@ -25,6 +26,34 @@ test('validarTema aceita um tema completo e rejeita hex inválido ou campo ausen
 test('validarTema reprova tema importado com contraste ruim', () => {
   const r = validarTema({ ...TEMAS[0]!, id: 'ruim', texto: '#3a3b40' });
   assert.equal(r.ok, false);
+});
+
+test('achados confere texto, suave, acentoTexto e as cores de status também sobre o fundo', () => {
+  // Fundo claro o bastante para o texto claro falhar nele, mas painel e principal continuam escuros.
+  const t = { ...TEMAS[0]!, fundo: '#b0b3ba' };
+  const a = achados(t);
+  for (const k of ['texto', 'suave', 'acentoTexto', 'verde', 'amarelo', 'vermelho']) {
+    assert.ok(a.some((x) => x.startsWith(`${k} sobre fundo:`)), `${k}: ${a.join('; ')}`);
+  }
+  assert.equal(a.some((x) => / sobre (painel|principal):/.test(x)), false);
+});
+
+test('Claro: amarelo ajustado passa sobre fundo, painel e principal', () => {
+  const claro = TEMAS.find((x) => x.id === 'claro')!;
+  for (const k of ['fundo', 'painel', 'principal'] as const) {
+    assert.ok(razaoContraste(claro.amarelo, claro[k]) >= 4.5, `${k} ${razaoContraste(claro.amarelo, claro[k]).toFixed(2)}`);
+  }
+});
+
+test('JSON de exemplo do checklist: o válido passa na regra de contraste, o inválido não', () => {
+  const md = readFileSync(new URL('../docs/superpowers/etapa-a-checklist.md', import.meta.url), 'utf8');
+  const bloco = /```json\s*([\s\S]*?)```/.exec(md);
+  assert.ok(bloco, 'bloco json no checklist');
+  const valido = JSON.parse(bloco[1]!) as Record<string, unknown>;
+  const r = validarTema(valido);
+  assert.equal(r.ok, true, r.ok ? '' : r.erro);
+  const invalido = validarTema({ ...valido, id: 'baixo-contraste', texto: '#33343a', suave: '#34353b' });
+  assert.equal(invalido.ok, false);
 });
 
 test('validarTema rejeita nome só com espaços', async () => {

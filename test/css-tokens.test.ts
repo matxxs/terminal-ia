@@ -35,7 +35,7 @@ test('tokens.css define as 13 cores de tema', () => {
   }
 });
 
-import { TEMAS } from '../src/shared/temas.ts';
+import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
 
 test('escala --fs-* em px, todas >= 12px, --fs-xs = 12px', () => {
   const t = ler('tokens.css');
@@ -58,6 +58,30 @@ test('cores de tokens.css iguais ao tema grafite', () => {
     const m = new RegExp(`--${kebab(k)}:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(t);
     assert.ok(m, k);
     assert.equal(m[1]!.toLowerCase(), (TEMAS[0] as unknown as Record<string, string>)[k], k);
+  }
+});
+
+// --acento-suave = color-mix(in srgb, acento P%, transparent) pintado sobre o painel do cartão.
+function misturar(a: string, b: string, p: number): string {
+  return '#' + [1, 3, 5].map((i) => {
+    const v = parseInt(a.slice(i, i + 2), 16) * p + parseInt(b.slice(i, i + 2), 16) * (1 - p);
+    return Math.round(v).toString(16).padStart(2, '0');
+  }).join('');
+}
+
+test('texto da zona de soltar (.bv-zona p) tem contraste >= 4,5 sobre a mancha de acento em todos os temas', () => {
+  const pct = /--acento-suave:\s*color-mix\(in srgb, var\(--acento\) (\d+)%, transparent\)/.exec(ler('tokens.css'));
+  assert.ok(pct, '--acento-suave');
+  const regra = /\.bv-zona p\s*\{([^}]*)\}/.exec(ler('app.css'));
+  assert.ok(regra, '.bv-zona p');
+  const token = /(?:^|;)\s*color:\s*var\(--([a-z-]+)\)/.exec(regra[1]!);
+  assert.ok(token, 'cor da .bv-zona p');
+  const chave = token[1]!.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase());
+  for (const t of TEMAS) {
+    const v = t as unknown as Record<string, string>;
+    const fundoZona = misturar(t.acento, t.painel, Number(pct[1]) / 100);
+    const r = razaoContraste(v[chave]!, fundoZona);
+    assert.ok(r >= 4.5, `${t.id}: ${chave} sobre a zona ${r.toFixed(2)}`);
   }
 });
 

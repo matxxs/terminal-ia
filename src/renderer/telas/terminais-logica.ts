@@ -77,6 +77,33 @@ export function precisaConfirmarFechar(e: EstadoTerminal | null): boolean {
   return e !== 'encerrado' && e !== 'indisponivel';
 }
 
+export const ATRASO_ENTER_MS = 40;
+
+/**
+ * Caixa "Enviar mensagem": o texto vai numa escrita e o Enter ('\r') em outra, ATRASO_ENTER_MS depois.
+ * Texto e '\r' na mesma escrita chegam à CLI como um bloco só, que TUIs (Claude Code, Codex) tratam como
+ * colagem: o texto aparece mas não é enviado. Vazio não envia; Enter durante o intervalo é ignorado.
+ */
+export function criarEnvioMensagem(
+  escrever: (dados: string) => void,
+  agendar: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms),
+) {
+  let pendente = false;
+  return {
+    enviar(texto: string): boolean {
+      if (pendente || texto.trim() === '') return false;
+      pendente = true;
+      escrever(texto);
+      agendar(() => {
+        pendente = false;
+        escrever('\r');
+      }, ATRASO_ENTER_MS);
+      return true;
+    },
+    ocupado: (): boolean => pendente,
+  };
+}
+
 export function rotuloMensagem(tipo: TipoCli): string {
   return tipo === 'comum' ? 'Enviar comando para o terminal' : `Enviar mensagem para ${NOME_CLI[tipo]}`;
 }

@@ -30,7 +30,9 @@ export function achados(t: Tema): string[] {
     const v = razaoContraste(t[nome] as string, t[contra] as string);
     if (v < minimo) r.push(`${nome} sobre ${contra}: ${v.toFixed(2)} (mínimo ${minimo})`);
   };
+  // As três superfícies recebem texto: fundo (barra lateral, campos, terminal), painel (cartões) e principal.
   for (const n of ['texto', 'suave', 'acentoTexto', 'verde', 'amarelo', 'vermelho'] as const) {
+    checar(n, 'fundo', 4.5);
     checar(n, 'painel', 4.5);
     checar(n, 'principal', 4.5);
   }
@@ -64,7 +66,7 @@ type Linha = [string, string, boolean, string, ...string[]];
 
 const LINHAS: Linha[] = [
   ['grafite', 'Grafite', true, 'Padrão do app', '#1e1f23', '#2c2d31', '#323338', '#4a4c53', '#7d818c', '#f2f3f5', '#c4c7ce', '#5865f2', '#a5adff', '#ffffff', '#4ade80', '#fbbf24', '#f87171'],
-  ['claro', 'Claro', false, 'Padrão do app', '#f2f3f5', '#ffffff', '#f7f8fa', '#c9ccd3', '#8a8f98', '#1c1d21', '#4a4d55', '#4752c4', '#3a45b8', '#ffffff', '#15803d', '#a16207', '#b91c1c'],
+  ['claro', 'Claro', false, 'Padrão do app', '#f2f3f5', '#ffffff', '#f7f8fa', '#c9ccd3', '#8a8f98', '#1c1d21', '#4a4d55', '#4752c4', '#3a45b8', '#ffffff', '#15803d', '#9a5d06', '#b91c1c'],
   ['dracula', 'Dracula', true, 'Zeno Rocha', '#21222c', '#282a36', '#2f3141', '#44475a', '#7b88b8', '#f8f8f2', '#c9cce0', '#bd93f9', '#d6bcff', '#1b1330', '#4ade80', '#fbbf24', '#f87171'],
   ['nord', 'Nord', true, 'Arctic Ice Studio', '#2b303b', '#2e3440', '#3b4252', '#4c566a', '#8794b0', '#eceff4', '#c8d0de', '#88c0d0', '#8fbcbb', '#10202a', '#4ade80', '#fbbf24', '#fca5a5'],
   ['tokyo-night', 'Tokyo Night', true, 'enkia', '#16161e', '#1a1b26', '#24283b', '#3b4261', '#6f79a8', '#c0caf5', '#a9b1d6', '#7aa2f7', '#9bb8ff', '#0d1330', '#4ade80', '#fbbf24', '#f87171'],
