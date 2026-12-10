@@ -77,12 +77,21 @@ async function abrir(terminais, {
       j.apertar(p, 1); await esperar(140); await j.assentar();
       j.apertar(p, 2); await esperar(200);
     },
-    async tecla(keyCode, modifiers = []) {
+    descer(keyCode, modifiers = []) {
       pagina.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
-      if (keyCode === 'Enter') pagina.sendInputEvent({ type: 'char', keyCode: '\r', modifiers });
-      if (keyCode === 'Space') pagina.sendInputEvent({ type: 'char', keyCode: ' ', modifiers });
-      if (keyCode.length === 1) pagina.sendInputEvent({ type: 'char', keyCode, modifiers });
+      const char = { Enter: '\r', Space: ' ' }[keyCode] ?? (keyCode.length === 1 ? keyCode : null);
+      if (char) pagina.sendInputEvent({ type: 'char', keyCode: char, modifiers });
+    },
+    async tecla(keyCode, modifiers = []) {
+      j.descer(keyCode, modifiers);
       pagina.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+      await esperar(100);
+    },
+    /** Tecla segurada: a primeira vez e mais `repeticoes`, devagar para a tela responder no meio. */
+    async segurar(keyCode, repeticoes = 5) {
+      j.descer(keyCode);
+      for (let i = 0; i < repeticoes; i++) { await esperar(80); j.descer(keyCode, ['isAutoRepeat']); }
+      pagina.sendInputEvent({ type: 'keyUp', keyCode });
       await esperar(100);
     },
     focar: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).focus()`),

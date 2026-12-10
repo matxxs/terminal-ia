@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { construirRenderer } from '../../scripts/build.mjs';
 
-const LIMITE_MS = 120_000;
+const LIMITE_MS = 240_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.

@@ -5,7 +5,7 @@ const { contextBridge } = require('electron');
 const { projetos, terminais, instaladas, tema, demoras } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
 const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [] };
-const esperas = { detectar: 0, criar: 0, fechar: 0, ...demoras };
+const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set() };
 const ouvir = (conjunto) => (cb) => { conjunto.add(cb); return () => { conjunto.delete(cb); }; };
@@ -35,7 +35,10 @@ contextBridge.exposeInMainWorld('api', {
       terminais.push(t);
       return ok(registro(t));
     },
-    listar: async (projetoId) => terminais.filter((t) => t.projetoId === projetoId).map(registro),
+    listar: async (projetoId) => {
+      await demora('listar');
+      return terminais.filter((t) => t.projetoId === projetoId).map(registro);
+    },
     escrever: (id, dados) => { pedidos.escrever.push([id, dados]); },
     redimensionar: (id, cols, rows) => { pedidos.redimensionar.push([id, cols, rows]); },
     renomear: async (id, nome) => {

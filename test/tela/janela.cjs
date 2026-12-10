@@ -47,7 +47,7 @@ const testes = {
       if (terminais.length < 12) { j.fechar(); continue; }
       const visivel = async (id) => {
         const [a, t] = [await j.caixa(aba(id)), await j.caixa('.ab-trilho')];
-        assert.ok(a.x >= t.x - 0.5 && a.direita <= t.direita + 0.5 && a.largura >= 120 && a.largura <= 240, `${id} ${JSON.stringify([a, t])}`);
+        assert.ok(a.x >= t.x - 0.5 && a.direita <= t.direita + 0.5 && a.largura >= 120 && a.largura <= 360, `${id} ${JSON.stringify([a, t])}`);
       };
       await visivel('t12');
       await j.focar(aba('t12'));
@@ -160,7 +160,7 @@ const testes = {
   },
 
   async 'clique duplo no X fecha um terminal só; cliques separados fecham cada um o seu'(abre) {
-    const j = await abre(encerrados(1, 2, 3, 4, 5, 6).concat(term(7, 'codex', { estado: 'encerrado' })));
+    const j = await abre([1, 2, 3, 4, 5, 6, 7].map((n) => term(n, 'codex', { estado: 'encerrado' }))); // Codex: um engano abriria "Renomear"
     const fechados = async () => (await j.pedidos()).fechar.join();
     await j.clicar(aba('t1'));
     await j.cliqueDuplo(X('t1')); // as abas alargam: o segundo clique cai na aba vizinha
@@ -169,15 +169,15 @@ const testes = {
     assert.deepEqual([await fechados(), await j.vista(), await j.modal()], ['t1,t2', 't3', null]);
     for (const id of ['t3', 't4']) await j.clicar(X(id));
     assert.equal(await fechados(), 't1,t2,t3,t4');
-    // três abas de 240px: não alargam mais, e o X da vizinha fica debaixo do mouse
-    const x = await j.meio(X('t5'));
-    j.apertar(x, 1); await esperar(140); await j.assentar();
-    assert.equal(await j.js(`document.elementFromPoint(${x.x}, ${x.y}).closest('button').getAttribute('aria-label')`), 'Fechar Claude Code');
-    j.apertar(x, 2); await esperar(200);
-    assert.equal(await fechados(), 't1,t2,t3,t4,t5');
-    const meio = await j.meio(aba('t6')); // botão do meio: a mesma regra
+    const meio = await j.meio(aba('t5')); // botão do meio: a mesma regra
     j.apertar(meio, 1, 'middle'); await esperar(140); await j.assentar(); j.apertar(meio, 2, 'middle'); await esperar(200);
-    assert.deepEqual([await fechados(), await j.abas()], ['t1,t2,t3,t4,t5,t6', ['Codex']]);
+    assert.equal(await fechados(), 't1,t2,t3,t4,t5');
+    // duas abas na largura máxima: não alargam mais, e o X da vizinha fica debaixo do mouse
+    const x = await j.meio(X('t6'));
+    j.apertar(x, 1); await esperar(140); await j.assentar();
+    assert.equal(await j.js(`document.elementFromPoint(${x.x}, ${x.y}).closest('button').getAttribute('aria-label')`), 'Fechar Codex');
+    j.apertar(x, 2); await esperar(200);
+    assert.deepEqual([await fechados(), await j.abas(), await j.modal()], ['t1,t2,t3,t4,t5,t6', ['Codex'], null]);
   },
 
   async 'fechar um terminal vivo pergunta por ele; se demora, não tira a vista nem o foco de onde o usuário foi'(abre) {
@@ -200,6 +200,125 @@ const testes = {
     await j.clicar(MAIS); // fechou o que estava à vista, com o menu já aberto: o menu continua
     await j.ate(`document.querySelectorAll('.ab-aba').length === 1`, 'fechou');
     assert.deepEqual([await j.vista(), (await j.menu())?.length, await j.foco()], ['t2', 5, 'Claude Code']);
+  },
+
+  async 'o foco nunca se perde: fechar ou desistir com um menu aberto, ou depois que sumiu o terminal que o tinha'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'gemini')]);
+    const entrada = 'Entrada do terminal Gemini';
+    const desistir = { Esc: () => j.tecla('Escape'), Cancelar: () => j.clicar('#modal-acoes .btn') };
+    for (const b of [MAIS, PROJETO]) {
+      for (const [como, sair] of Object.entries(desistir)) {
+        for (const botao of ['left', 'middle']) {
+          await j.clicar(b);
+          await j.mouse(aba('t2'));
+          await j.clicar(botao === 'left' ? X('t2') : aba('t2'), botao);
+          assert.equal(await j.modal(), 'Fechar Codex?');
+          await sair();
+          assert.deepEqual([await j.modal(), await j.foco()], [null, entrada], `${b} ${como} ${botao}`);
+        }
+      }
+      await j.clicar(b); await j.clicar('.tt-rodape'); // clique fora, onde nada recebe o foco
+      assert.deepEqual([await j.menu(), await j.foco()], [null, entrada], b);
+    }
+    await j.demorar('fechar', 900);
+    await j.clicar(X('t3')); await j.clicar('#modal-acoes .btn-primario');
+    assert.equal(await j.foco(), entrada);
+    await j.mouse(aba('t2')); await j.clicar(X('t2'));
+    await j.ate(`document.querySelectorAll('.ab-aba').length === 2`, 'fechou o que tinha o foco');
+    assert.deepEqual([await j.modal(), await j.foco()], ['Fechar Codex?', 'Cancelar']);
+    await j.tecla('Escape');
+    assert.equal(await j.foco(), 'Entrada do terminal Codex');
+    await j.clicar(PROJETO); await j.tecla('Enter'); // "Renomear terminal"
+    await j.tecla('Escape');
+    assert.equal(await j.foco(), 'Opções do projeto');
+    await j.tecla('F6'); await j.tecla('a');
+    assert.deepEqual((await j.pedidos()).escrever, [['t2', 'a']]);
+  },
+
+  async 'clicar no vazio da barra, no rodapé, num aviso ou fora da janela de confirmação não tira o teclado de onde está'(abre) {
+    const j = await abre([term(1, 'codex'), term(2, 'codex')]);
+    const entrada = 'Entrada do terminal Codex #2';
+    await j.clicar(aba('t2'));
+    const [mais, projetoB] = [await j.caixa(MAIS), await j.caixa(PROJETO)];
+    j.apertar({ x: Math.round((mais.direita + projetoB.x) / 2), y: 20 }); await esperar(100);
+    assert.equal(await j.foco(), entrada, 'barra');
+    await j.clicar('.tt-rodape');
+    assert.equal(await j.foco(), entrada, 'rodapé');
+    await j.estado('t1', 'pergunta');
+    await j.clicar('.aviso');
+    assert.equal(await j.foco(), entrada, 'aviso');
+    await j.cliqueDuplo(X('t2')); // o segundo clique cai no fundo da janela que o primeiro abriu
+    assert.deepEqual([await j.modal(), await j.foco()], ['Fechar Codex #2?', 'Cancelar']);
+    await j.tecla('Escape');
+    assert.equal(await j.foco(), entrada);
+  },
+
+  async 'tecla segurada: Enter não passa ao terminal que recebe o foco, Delete fecha um só, e a repetição normal continua'(abre) {
+    const j = await abre([...encerrados(1, 2, 3), term(4, 'codex'), term(5, 'gemini')]);
+    const escrito = async () => (await j.pedidos()).escrever;
+    await j.focar(aba('t5'));
+    await j.segurar('Enter');
+    assert.deepEqual([await j.foco(), await escrito()], ['Entrada do terminal Gemini', []], 'na aba');
+    await j.segurar('a', 3);
+    assert.deepEqual(await escrito(), Array(4).fill(['t5', 'a']), 'segurada dentro do terminal, repete');
+    await j.mouse(aba('t4')); await j.clicar(X('t4')); await j.focar('#modal-acoes .btn-primario');
+    await j.segurar('Enter');
+    assert.deepEqual([(await j.pedidos()).fechar, await j.foco(), (await escrito()).length], [['t4'], 'Entrada do terminal Gemini', 4], 'em "Fechar terminal"');
+    await j.focar(MAIS); await j.tecla('Down');
+    await j.segurar('Enter');
+    assert.deepEqual([(await j.pedidos()).criar.length, await j.foco(), (await escrito()).length], [1, 'Entrada do terminal Claude Code #6', 4], 'numa opção do "+"');
+    await j.tecla('Enter');
+    assert.deepEqual((await escrito()).slice(4), [['p1n6', '\r']], 'apertada de novo, vale');
+    await j.clicar(aba('t1')); await j.tecla('F6');
+    await j.segurar('Delete');
+    assert.deepEqual((await j.pedidos()).fechar, ['t4', 't1']);
+  },
+
+  async 'criação que demora: não tira a vista, o teclado nem a janela aberta de quem já foi para outro lugar'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex')]);
+    const criar = async (opcao) => { await j.clicar(MAIS); await j.clicar(`#tt-menu-novo .op:nth-child(${opcao})`); };
+    const abas = (n) => j.ate(`document.querySelectorAll('.ab-aba').length === ${n}`, `${n} abas`);
+    await j.demorar('criar', 900);
+    await criar(3);
+    await j.clicar(aba('t1'));
+    await abas(3); await esperar(200);
+    assert.deepEqual([await j.abas(), await j.vista(), await j.foco()], [['Claude Code', 'Codex', 'Gemini'], 't1', 'Entrada do terminal Claude Code']);
+    await criar(4);
+    await j.clicar(X('t1'));
+    await abas(4); await esperar(200);
+    assert.deepEqual([await j.modal(), await j.foco(), await j.vista()], ['Fechar Claude Code?', 'Cancelar', 't1']);
+    await j.tecla('Escape');
+    await criar(5); await criar(5); // a segunda, com a primeira em andamento: avisa e não cria
+    assert.deepEqual(await j.avisos(), ['Aguarde: o terminal anterior ainda está sendo criado.']);
+    await abas(5); await esperar(200);
+    assert.deepEqual([(await j.pedidos()).criar.length, await j.vista(), await j.foco()], [3, 'p1n5', 'Entrada do terminal Terminal']);
+  },
+
+  async 'criação que termina depois de sair da tela: a outra tela não muda, e a quantidade na lateral fica certa'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'codex', { projetoId: 2 })], { projetos: [projeto(1, 'exemplo'), projeto(2, 'outro')] });
+    const quantidade = (id) => j.js(`document.querySelector('[data-foco="projeto-${id}"] .contador .so-leitor').textContent`);
+    await j.demorar('criar', 900);
+    await j.clicar(MAIS); await j.clicar('#tt-menu-novo .op:nth-child(3)');
+    await j.clicar('[data-foco="projeto-2"]');
+    assert.equal(await quantidade(1), '2 terminais');
+    await esperar(1200);
+    assert.deepEqual([await quantidade(1), await quantidade(2), await j.abas(), await j.vista(), await j.avisos()], ['3 terminais', '1 terminal', ['Codex'], 't3', []]);
+    await j.clicar('[data-foco="projeto-1"]');
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 3`, 'de volta');
+    assert.deepEqual([await j.abas(), await j.vista()], [['Claude Code', 'Codex', 'Gemini'], 't2']);
+  },
+
+  async 'criar antes de a lista carregar: as abas e as setas ficam na ordem de criação; carregando, o rodapé não tem contagens'(abre) {
+    const j = await abre([term(1, 'claude', { projetoId: 2 }), term(2, 'codex', { projetoId: 2 })], { projetos: [projeto(1, 'exemplo'), projeto(2, 'outro')] });
+    await j.demorar('listar', 1500);
+    await j.clicar('[data-foco="projeto-2"]');
+    assert.equal(await j.rodape(), 'outro · ramo main · Carregando terminais…');
+    await j.clicar(MAIS); await j.clicar('#tt-menu-novo .op:nth-child(3)');
+    assert.deepEqual(await j.abas(), ['Gemini']);
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 3`, 'lista');
+    assert.deepEqual([await j.abas(), await j.vista()], [['Claude Code', 'Codex', 'Gemini'], 'p2n3']);
+    await j.tecla('F6');
+    for (const [tecla, id] of [['Home', 't1'], ['Right', 't2'], ['Right', 'p2n3'], ['Left', 't2'], ['End', 'p2n3']]) { await j.tecla(tecla); assert.equal(await j.vista(), id, tecla); }
   },
 
   async '"+" com o mouse: abre abaixo dele, cria com um clique no fim da barra, já à vista e com o foco'(abre) {
@@ -329,13 +448,19 @@ const testes = {
     assert.deepEqual(await j.avisos(), [`Claude Code - ${nome} precisa da sua resposta`]);
     assert.equal(await j.js(`document.querySelector('${aba('t1')} .ab-status').dataset.estado`), 'pergunta');
     assert.equal(await j.rodape(), 'exemplo · ramo main · 4 terminais · 1 precisa da sua resposta');
-    const [p, r] = [await j.caixa('.tt-pedindo'), await j.caixa('.tt-rodape')];
-    assert.ok(p.direita <= r.direita && p.largura > 100, 'a contagem cabe na janela mínima');
+    assert.ok((await j.caixa('#avisos')).baixo <= (await j.caixa('.tt-rodape')).y, 'o aviso não cobre o rodapé');
     await j.js(`for (const id of ['t1', 't2', 't3']) window.falso.estado(id, 'encerrado')`);
     await j.ate(`document.querySelectorAll('.aviso').length > 1`, 'segundo aviso');
     await esperar(1300);
     assert.deepEqual((await j.avisos()).slice(1), [`Claude Code - ${nome}, Claude Code e Codex #3 foram encerrados`]);
     assert.equal(await j.vista(), 't4');
+  },
+
+  async 'rodapé na janela mínima, com o nome do projeto comprido: as contagens ficam inteiras'(abre) {
+    const terminais = Array.from({ length: 12 }, (_v, i) => term(i + 1, 'claude', { estado: i % 2 ? 'pergunta' : 'ocupado' }));
+    const j = await abre(terminais, { projetos: [projeto(1, 'um-nome-de-projeto-bem-comprido-'.repeat(4))], largura: 884, altura: 561 });
+    const partes = await j.js(`[...document.querySelectorAll('.tt-rodape p:not(.tt-encolhe)')].map((p) => [p.textContent, p.scrollWidth <= p.clientWidth && p.getBoundingClientRect().right <= innerWidth])`);
+    assert.deepEqual(partes, [['12 terminais', true], ['6 trabalhando', true], ['6 precisam da sua resposta', true]]);
   },
 
   async 'ir a outro projeto e voltar: a aba à vista é mantida, e o aviso de encerrado não aparece no outro'(abre) {
