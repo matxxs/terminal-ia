@@ -32,13 +32,13 @@ function usaTransferencia(keyCode, modifiers) {
 
 async function abrir(terminais, {
   projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], tema = 'grafite', demoras = {}, largura = 1280,
-  altura = 800, config = {},
+  altura = 800, config = {}, xterms = null, lembrar = false,
 } = {}) {
   const w = new BrowserWindow({
     width: largura, height: altura, useContentSize: true, show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false,
-      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
+      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, lembrar, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
     },
   });
   const pagina = w.webContents;
@@ -151,7 +151,8 @@ async function abrir(terminais, {
     }; 0`);
   });
   await w.loadFile(path.join(PASTA, 'renderer', 'index.html'));
-  const doPrimeiro = terminais.filter((t) => t.projetoId === projetos[0].id).length;
+  // Com dois projetos lado a lado, quem chama diz quantos xterms a tela abre.
+  const doPrimeiro = xterms ?? terminais.filter((t) => t.projetoId === projetos[0].id).length;
   await j.ate(`document.querySelectorAll('.xterm-screen').length === ${doPrimeiro} && !document.querySelector('.tt-rodape').textContent.includes('Carregando')`, 'tela pronta');
   await j.assentar();
   pagina.focus();

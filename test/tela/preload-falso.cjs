@@ -2,7 +2,7 @@
 // tela pediu.
 const { contextBridge } = require('electron');
 
-const { projetos, terminais, instaladas, demoras, config } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
+const { projetos, terminais, instaladas, demoras, config, lembrar } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
 const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [] };
 const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
@@ -15,6 +15,9 @@ const registro = ({ estado, ...r }) => r;
 const demora = (qual) => new Promise((r) => { setTimeout(r, esperas[qual]); });
 const falhas = new Set(); // o que responde com erro
 const erro = { ok: false, erro: 'Falhou.' };
+const sumidos = new Set(); // pastas que deixaram de existir
+// lembrar: o que a página grava sobrevive a recarregar a página (e só a ela: cada janela de teste tem a sua sessionStorage).
+if (lembrar) Object.assign(config, JSON.parse(sessionStorage.getItem('falso.config') ?? '{}'));
 
 contextBridge.exposeInMainWorld('api', {
   config: {
@@ -24,12 +27,15 @@ contextBridge.exposeInMainWorld('api', {
       await demora('salvar');
       if (falhas.has('salvar')) return erro;
       config[chave] = valor;
+      if (lembrar) sessionStorage.setItem('falso.config', JSON.stringify(config));
       return ok(null);
     },
   },
   projetos: {
-    escolher: async () => { pedidos.escolher++; return ok(null); }, adicionar: async (caminho) => ok(projetos.find((p) => p.caminho === caminho)), listar: async () => projetos,
-    remover: async () => ok(null), ramo: async () => ok('main'),
+    escolher: async () => { pedidos.escolher++; return ok(null); }, listar: async () => projetos,
+    adicionar: async (caminho) => (sumidos.has(caminho) ? { ok: false, erro: 'A pasta não existe.', codigo: 'inexistente' } : ok(projetos.find((p) => p.caminho === caminho))),
+    remover: async (id) => { if (sumidos.size > 0) projetos.splice(projetos.findIndex((p) => p.id === id), 1); return ok(null); },
+    ramo: async () => ok('main'),
   },
   clis: {
     detectar: async () => {
@@ -123,4 +129,6 @@ contextBridge.exposeInMainWorld('falso', {
   encerrarSub: (terminalId, agentId) => { encerrarSub(terminalId, agentId); },
   /** Por que os próximos Claudes abrem sem painéis; null: abrem com eles. */
   semPaineis: (motivo) => { motivoSemPaineis = motivo; },
+  /** A pasta do projeto deixou de existir: abrir pela barra lateral falha, e ele sai dos recentes. */
+  sumir: (caminho) => { sumidos.add(caminho); },
 });
