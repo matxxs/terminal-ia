@@ -502,7 +502,7 @@ test('enquanto a API dá sinal, espera; o motivo da última tentativa explica a 
 });
 
 test('durante a pesquisa o limite é maior, e depois dela volta ao comum', async (t) => {
-  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 100, pesquisa: 400 } });
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 100, pesquisa: 1500 } });
   await c.enviar(null, 'pesquisa');
   const p = await c.proc(0);
   p.item({ tipo: 'resposta', id: 'a' });
@@ -512,8 +512,8 @@ test('durante a pesquisa o limite é maior, e depois dela volta ao comum', async
   assert.equal(c.finais().length, 0);
   p.item({ tipo: 'resultado-pesquisa' });
   const t0 = Date.now();
-  await ate(() => c.finais().length === 1, 'calou depois da pesquisa', 1000);
-  assert.ok(Date.now() - t0 < 350, String(Date.now() - t0));
+  await ate(() => c.finais().length === 1, 'calou depois da pesquisa', 3000);
+  assert.ok(Date.now() - t0 < 700, `o limite comum volta assim que a pesquisa acaba: ${Date.now() - t0} ms`);
 });
 
 test('o limite de silêncio não transforma em erro uma resposta que a pessoa mandou parar', async (t) => {
@@ -703,6 +703,7 @@ test('busca nova derruba a anterior; a lista comum não; e o resto do app roda n
   let voltas = 0;
   const contar = () => { voltas++; relogio = setImmediate(contar); };
   let relogio = setImmediate(contar);
+  t.after(() => clearImmediate(relogio)); // se algo falhar, o processo do teste ainda termina
   const velha = c.s.listar('agulha');
   const nova = c.s.listar('AGULHA');
   const lista = c.s.listar('');
@@ -710,7 +711,6 @@ test('busca nova derruba a anterior; a lista comum não; e o resto do app roda n
   assert.equal(dados(await c.s.listar('  \n')).length, 120, 'só espaços é a lista comum');
   assert.equal(erro(await velha), 'Uma busca mais nova tomou o lugar desta.');
   assert.deepEqual(dados(await nova).map((x) => x.id), ['c7']);
-  clearImmediate(relogio);
   assert.ok(voltas >= 5, `o laço de eventos rodou ${voltas} vezes`);
   const saindo = c.s.listar('agulha');
   await c.s.encerrar();

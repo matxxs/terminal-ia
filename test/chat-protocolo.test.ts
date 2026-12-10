@@ -223,9 +223,17 @@ test('mensagem recomeçada com o mesmo id: o que não foi confirmado sai', () =>
   assert.deepEqual([r.m.texto, r.tela], ['Segunda', 'Segunda']);
 });
 
+test('duas pesquisas juntas: com uma ainda aberta, continua "pesquisando"', () => {
+  const pede = (id: string, query: string) => assistente('m1', [{ type: 'tool_use', id, name: 'WebSearch', input: { query } }]);
+  const resultado = (id: string) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'x' }] }, parent_tool_use_id: null });
+  const uma = rodar(inicio('m1'), pede('a', 'um'), pede('b', 'dois'), resultado('a'));
+  assert.deepEqual(uma.m.atividade, { tipo: 'pesquisando', termo: 'dois' });
+  assert.deepEqual(rodar(inicio('m1'), pede('a', 'um'), pede('b', 'dois'), resultado('a'), resultado('b')).m.atividade, { tipo: 'pensando' });
+});
+
 test('aviso de erro que chega só no resultado, mesmo marcado como sucesso, não vira resposta', () => {
-  const aviso = assistente('x', texto('API Error: 400 {"type":"error"}'), { error: 'unknown' });
-  for (const linhas of [[fim({ result: 'API Error: 400 {"type":"error"}' })], [aviso, fim({ result: 'API Error: 400 {"type":"error"}' })]]) {
+  const aviso = assistente('x', texto('Please run /login'), { error: 'authentication_failed' });
+  for (const linhas of [[fim({ result: 'API Error: 400 {"type":"error"}' })], [aviso, fim({ result: 'Please run /login' })]]) {
     const r = rodar(...linhas);
     assert.deepEqual([r.m.texto, r.m.fim!.ok], ['', false]);
   }
