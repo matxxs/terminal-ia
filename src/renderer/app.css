@@ -118,7 +118,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt-nome { font-family: var(--fonte-mono); font-size: var(--fs-lg); overflow-wrap: anywhere; }
 .tt-meta { display: flex; align-items: baseline; gap: 4px 16px; min-width: 0; }
 .tt-caminho { margin: 0; min-width: 0; font-family: var(--fonte-mono); font-size: var(--fs-sm); color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tt-ramo { flex: none; margin: 0; font-family: var(--fonte-mono); font-size: var(--fs-sm); color: var(--suave); white-space: nowrap; }
+.tt-ramo { flex: 0 1 auto; min-width: 0; max-width: min(40ch, 100%); margin: 0; font-family: var(--fonte-mono); font-size: var(--fs-sm); color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tt-ramo:empty { display: none; }
 .tt-espaco { flex: 1; }
 .tt-cabeca .btn:disabled { color: var(--suave); cursor: default; }

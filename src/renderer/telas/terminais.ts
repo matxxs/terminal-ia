@@ -320,7 +320,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   void (async () => {
     let r: Resp<string | null> | null = null;
     try { r = await api.projetos.ramo(projeto.id); } catch { r = null; }
-    if (montada) ramo.textContent = textoRamo(r);
+    if (!montada) return;
+    ramo.textContent = textoRamo(r);
+    ramo.title = ramo.textContent; // nome inteiro (até 80 caracteres) quando o CSS corta com reticências
   })();
 
   void (async () => {

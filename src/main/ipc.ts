@@ -73,13 +73,17 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: 
     banco.removerProjeto(id);
     return ok(null);
   }));
-  // O caminho vem do banco (nunca do renderer); leitura direta do .git, sem executar git.
-  ipcMain.handle('projeto:ramo', proteger('Não foi possível ler o ramo git.', (_e: unknown, id: unknown) => {
-    if (typeof id !== 'number' || !Number.isInteger(id)) return falha('Projeto inválido.');
-    const projeto = banco.listarProjetos().find((p) => p.id === id);
-    if (!projeto) return falha('Projeto não encontrado.');
-    return ok(lerRamoGit(projeto.caminho));
-  }));
+  // O caminho vem do banco (nunca do renderer); leitura assíncrona do .git, sem executar git.
+  ipcMain.handle('projeto:ramo', async (_e, id: unknown): Promise<Resp<string | null>> => {
+    try {
+      if (typeof id !== 'number' || !Number.isInteger(id)) return falha('Projeto inválido.');
+      const projeto = banco.listarProjetos().find((p) => p.id === id);
+      if (!projeto) return falha('Projeto não encontrado.');
+      return ok(await lerRamoGit(projeto.caminho));
+    } catch {
+      return falha('Não foi possível ler o ramo git.');
+    }
+  });
   ipcMain.handle('cli:detectar', (): CliInfo[] => {
     try {
       return detectarClis();
