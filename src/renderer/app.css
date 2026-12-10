@@ -210,6 +210,8 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* Menus "+" e "⋯": presos abaixo do botão; sem espaço à direita, abrem para a esquerda. */
 .menu { position-area: bottom span-right; position-try-fallbacks: flip-inline; inset: auto; margin: 4px 0; min-width: 240px; max-width: 360px; max-height: calc(100vh - 56px); overflow: auto; padding: 4px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
 .menu-texto { margin: 0 0 4px; padding: 6px 11px 8px; border-bottom: 1px solid var(--borda); font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); overflow-wrap: anywhere; }
+.menu-nota { margin: 0 0 4px; padding: 2px 11px 8px; border-bottom: 1px solid var(--borda); font-size: var(--fs-xs); color: var(--texto); overflow-wrap: anywhere; }
+.menu-nota:empty { display: none; }
 .menu-item, .op { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
 .menu-item:hover, .op:hover:not([aria-disabled="true"]) { background: var(--principal); }
 .menu :focus-visible { outline-offset: -2px; }
@@ -220,7 +222,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .op-nome { flex: 1; }
 .op-situacao { font-size: var(--fs-xs); color: var(--amarelo); }
 
-/* Área dos terminais em linha: a pilha ocupa tudo; um painel ao lado dela divide a largura. */
+/* Área dos terminais: a pilha ocupa tudo. */
 .tt-area { flex: 1; min-height: 0; display: flex; }
 .tt-vazio-area { flex: 1; min-width: 0; overflow: auto; display: grid; place-items: center; padding: 20px; }
 .tt-vazio { width: min(360px, 100%); display: flex; flex-direction: column; gap: 8px; }
@@ -239,14 +241,45 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
    tamanho certo e a troca não redimensionar nada. */
 .tt-pilha { flex: 1; min-width: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .tt-pilha:empty { display: none; }
-.ct-corpo { grid-area: 1 / 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ct-corpo { grid-area: 1 / 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: ct-corpo / inline-size; }
 .ct-corpo[inert] { visibility: hidden; }
-.ct-xterm-caixa { flex: 1; min-height: 0; padding: 4px 2px 2px 8px; background: var(--fundo); contain: size; } /* o xterm nunca empurra a área: só ocupa o espaço que sobra */
+.ct-linha { flex: 1; min-height: 0; display: flex; }
+/* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
+.ct-xterm-caixa { flex: 1; min-width: 0; min-height: 0; padding: 4px 2px 2px 8px; overflow: hidden; background: var(--fundo); contain: size; }
 .ct-xterm-caixa:focus-within { outline: var(--foco-anel); outline-offset: -2px; }
 .ct-xterm { width: 100%; height: 100%; }
 .ct-falha { margin: 0; color: var(--vermelho); }
 .ct-nota { flex: none; margin: 0; padding: 4px 10px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); line-height: 1.35; }
 .ct-nota[hidden] { display: none; }
+/* Subagentes do Claude: uma coluna à direita do terminal dele, na mesma aba. O tamanho dela só depende da área, nunca do que
+   há dentro: o PTY muda de tamanho quando ela abre e quando fecha, e mais nada. */
+.sa { flex: none; display: flex; flex-direction: column; width: max(40%, 320px); border-left: 1px solid var(--borda); background: var(--painel); contain: size; }
+.sa-lista { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
+.sa-painel { flex: 1 0 120px; min-width: 0; display: flex; flex-direction: column; container: sa-painel / inline-size; }
+.sa-painel:not(:nth-child(1 of :not([hidden]))) { border-top: 1px solid var(--borda); }
+.sa-cab { flex: none; display: flex; align-items: center; gap: 8px; height: 33px; padding-left: 10px; border-bottom: 1px solid var(--borda); }
+.sa-titulo { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.sa-estado { flex: none; margin: 0 0 0 auto; font-size: var(--fs-xs); white-space: nowrap; color: var(--suave); }
+.sa-cab > .btn-icone:hover { background: var(--principal); }
+.sa-cab > .btn-icone:focus-visible, .sa-mais:focus-visible { outline-offset: -2px; }
+.sa-mais { flex: none; height: 33px; padding: 0 12px; border: 0; border-top: 1px solid var(--borda); background: transparent; color: var(--texto); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.sa-mais:hover { background: var(--principal); }
+/* Com a coluna ao lado, sobrariam menos de 400px para o terminal: ela vai para baixo dele, com os painéis lado a lado. */
+@container ct-corpo (width < 720px) {
+  .ct-linha { flex-direction: column; }
+  .sa { width: auto; height: 40%; border-left: 0; border-top: 1px solid var(--borda); }
+  .sa-lista { flex-direction: row; overflow: hidden; }
+  .sa-painel { flex: 1 1 0; }
+  .sa-painel:not(:nth-child(1 of :not([hidden]))) { border-top: 0; border-left: 1px solid var(--borda); }
+}
+/* Painel estreito: o título vale mais. Ele só existe enquanto o subagente trabalha, e a dica falada diz que é só leitura. */
+@container sa-painel (width < 400px) {
+  .sa-trabalhando { display: none; }
+}
+@container sa-painel (width < 340px) {
+  .sa-estado { display: none; }
+  .sa-cab > .btn-icone { margin-left: auto; }
+}
 /* Modal "Renomear" */
 .rn { display: flex; flex-direction: column; gap: 6px; }
 .rn label { font-size: var(--fs-sm); font-weight: 600; }

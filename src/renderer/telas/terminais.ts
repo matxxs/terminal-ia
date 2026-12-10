@@ -15,6 +15,7 @@ import { montarOpcoes } from '../componentes/opcoes-terminal.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { irPara } from '../roteador.ts';
 import { contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
+import { montarSubagentes } from './subagentes.ts';
 import {
   anuncioDeTransicao, avisoDeEncerrados, criarRegistroEstados, opcoesNovoTerminal, textoRamo, type RegistroEstados,
 } from './terminais-logica.ts';
@@ -62,6 +63,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const api = window.api;
   const estados = registroGlobal();
   const terminais = new Map<string, CorpoTerminal>();
+  const subagentes = montarSubagentes(api, (id) => terminais.get(id));
   let montada = true;
   let carregado = false;
   let criando = false;
@@ -94,15 +96,19 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   itemFechar.addEventListener('click', () => { if (ctx.aoFecharProjeto) ctx.aoFecharProjeto(); else irPara('inicio'); });
   const btnProjeto = botao('btn-icone tt-projeto', '', ICONES.opcoes);
   rotular(btnProjeto, 'Opções do projeto');
+  const semPaineis = el('p', 'menu-nota'); // aqui, e não na área do terminal, o aviso não muda o tamanho de nenhum PTY
   const menuProjeto = montarMenu(btnProjeto, [itemRenomear, itemFechar], {
-    id: 'tt-menu-projeto', texto: projeto.caminho, aoAbrir: () => { itemRenomear.hidden = !podeRenomear(vista()); },
+    id: 'tt-menu-projeto', texto: projeto.caminho, nota: semPaineis,
+    aoAbrir: () => {
+      itemRenomear.hidden = !podeRenomear(vista());
+      semPaineis.textContent = subagentes.aviso(vista());
+    },
   });
   const faixa = el('div', 'tt-barra');
   faixa.append(barra.el, btnNovo, menuNovo, btnProjeto, menuProjeto);
   // Um clique fora fecha o menu com o foco dentro dele: se onde se clicou não recebe o foco, ele se perderia.
   for (const m of [menuNovo, menuProjeto]) m.addEventListener('toggle', segurarFoco);
 
-  // Área em linha: hoje só a pilha de terminais; um painel ao lado dela divide a largura.
   const area = el('div', 'tt-area');
   const pilha = el('div', 'tt-pilha');
   const vazio = el('div', 'tt-vazio-area');
@@ -156,6 +162,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       t.definirAVista(a.id === id);
       t.definirTitulo(a.titulo);
     }
+    subagentes.definirTitulos(abas);
     barra.pintar(abas, id);
     vazio.hidden = !carregado || abas.length > 0;
     if (!carregado && abas.length === 0) return;
@@ -203,6 +210,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const naAba = barra.contem(id, ativo);
     const perdido = naAba || fechado.el.contains(ativo) || focoPerdido();
     const seguinte = vistaAposFechar(modelo().map((a) => a.id), vista()!, id);
+    subagentes.fecharTerminal(id);
     terminais.delete(id);
     estados.esquecer(id);
     fechado.destruir();
@@ -252,6 +260,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     let r: Awaited<ReturnType<typeof api.terminais.criar>>;
     try { r = await api.terminais.criar(projeto.id, tipo); } catch { r = { ok: false, erro: 'Não foi possível criar o terminal.' }; }
     criando = false;
+    if (r.ok && tipo === 'claude') subagentes.aposCriar(r.dados.id);
     if (!montada) {
       if (r.ok) avisarQuantidade();
       return;
@@ -274,15 +283,17 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     for (const o of [opcoesMenu, opcoesVazio]) o.pintar(opcoesNovoTerminal(detectadas));
   }
 
-  // F6 (no documento, só com o foco nesta tela): do terminal, que fica com o Tab, para a aba dele; de qualquer outro
-  // lugar da tela, para o terminal.
+  // F6 (no documento, só com o foco nesta tela): do terminal, que fica com o Tab, para os painéis de subagente dele e daí
+  // para a aba; de qualquer outro lugar da tela, para o terminal. Shift+F6 faz o caminho contrário.
   const aoTeclarF6 = (e: KeyboardEvent): void => {
     if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey) return;
     const ativo = document.activeElement;
     if (!(ativo instanceof Element) || !(secao.contains(ativo) || ativo === raiz)) return;
     e.preventDefault();
     const t = naVista();
-    if (!t) focarSemTerminais(); else if (t.el.contains(ativo)) barra.focar(); else t.focar();
+    if (!t) { focarSemTerminais(); return; }
+    const destino = subagentes.aoF6(t, e.shiftKey);
+    if (destino === 'terminal') t.focar(); else if (destino === 'aba') barra.focar();
   };
   document.addEventListener('keydown', aoTeclarF6);
 
@@ -332,13 +343,17 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   })();
 
   void (async () => {
+    // Junto com a lista: as colunas já estão na tela quando cada xterm mede o seu primeiro tamanho.
+    const emAndamento = subagentes.lerEstado();
     let regs: TerminalReg[] = [];
     try { regs = await api.terminais.listar(projeto.id); }
     catch { avisar('Não foi possível listar os terminais deste projeto.', 'erro'); }
+    const estadoSubagentes = await emAndamento;
     if (!montada) return;
     for (const reg of regs) adicionar(reg, false);
     carregado = true;
     atualizar();
+    subagentes.repor(estadoSubagentes);
   })();
 
   void detectar();
@@ -352,6 +367,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     pararEventos();
     clearTimeout(timerEncerrados); // o aviso é deste projeto: na tela de outro, confundiria
     barra.destruir();
+    subagentes.destruir();
     for (const t of terminais.values()) t.destruir();
     terminais.clear();
   };
