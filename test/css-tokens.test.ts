@@ -35,7 +35,8 @@ test('tokens.css define as 13 cores de tema', () => {
   }
 });
 
-import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
+import { TEMAS } from '../src/shared/temas.ts';
+import type { Tema } from '../src/shared/temas.ts';
 
 test('escala --fs-* em px, todas >= 12px, --fs-xs = 12px', () => {
   const t = ler('tokens.css');
@@ -61,41 +62,45 @@ test('cores de tokens.css iguais ao tema grafite', () => {
   }
 });
 
-// --acento-suave = color-mix(in srgb, acento P%, transparent) pintado sobre o painel do cartão.
-function misturar(a: string, b: string, p: number): string {
-  return '#' + [1, 3, 5].map((i) => {
-    const v = parseInt(a.slice(i, i + 2), 16) * p + parseInt(b.slice(i, i + 2), 16) * (1 - p);
-    return Math.round(v).toString(16).padStart(2, '0');
-  }).join('');
+/** Cor do texto de uma regra, como chave de Tema. */
+function corDoTexto(seletor: string): keyof Tema {
+  const corpo = new RegExp(`\\n${seletor.replace(/[.():[\]]/g, '\\$&')} \\{([^}]*)\\}`).exec(ler('app.css'))?.[1] ?? '';
+  const token = /(?:^|[; ])color:\s*var\(--([a-z-]+)\)/.exec(corpo)?.[1];
+  assert.ok(token, `cor de ${seletor}`);
+  return token.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase()) as keyof Tema;
 }
 
-test('texto da zona de soltar (.bv-zona p) tem contraste >= 4,5 sobre a mancha de acento em todos os temas', () => {
-  const pct = /--acento-suave:\s*color-mix\(in srgb, var\(--acento\) (\d+)%, transparent\)/.exec(ler('tokens.css'));
-  assert.ok(pct, '--acento-suave');
-  const regra = /\.bv-zona p\s*\{([^}]*)\}/.exec(ler('app.css'));
-  assert.ok(regra, '.bv-zona p');
-  const token = /(?:^|;)\s*color:\s*var\(--([a-z-]+)\)/.exec(regra[1]!);
-  assert.ok(token, 'cor da .bv-zona p');
-  const chave = token[1]!.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase());
-  for (const t of TEMAS) {
-    const v = t as unknown as Record<string, string>;
-    const fundoZona = misturar(t.acento, t.painel, Number(pct[1]) / 100);
-    const r = razaoContraste(v[chave]!, fundoZona);
-    assert.ok(r >= 4.5, `${t.id}: ${chave} sobre a zona ${r.toFixed(2)}`);
-  }
+// tema-derivado.test.ts prova que --texto é legível sobre a mancha de acento em qualquer tema aceito.
+test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso", botão ligado do painel, tipo de terminal) só vai --texto', () => {
+  for (const s of ['.bv-zona p', '.pilula:has(:checked)', '.ap-selo-uso', '.ct-btn[aria-pressed="true"]', '.tt-tipo']) assert.equal(corDoTexto(s), 'texto', s);
+  const manchas = [...ler('app.css').matchAll(/([^{}\n]+) \{[^}]*background: var\(--acento-(?:suave|forte)\)/g)].map((m) => m[1]!.trim());
+  assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.bv-zona', '.bv-zona-sobre', '.ct-btn[aria-pressed="true"]', '.pilula:has(:checked)', '.tt-tipo:hover:not([aria-disabled="true"])']);
 });
 
-test('filtro marcado e selo "Em uso": texto com contraste >= 4,5 sobre a mancha de acento em todos os temas', () => {
-  const pct = Number(/--acento-suave:\s*color-mix\(in srgb, var\(--acento\) (\d+)%/.exec(ler('tokens.css'))?.[1]) / 100;
+test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre a cor de borda (que não tem mínimo)', () => {
   const css = ler('app.css');
-  assert.match(/\.pilula:has\(:checked\) \{([^}]*)\}/.exec(css)?.[1] ?? '', /background: var\(--acento-suave\); color: var\(--texto\)/);
-  assert.doesNotMatch(/\.ap-selo-uso \{([^}]*)\}/.exec(css)?.[1] ?? 'color:', /(?:^|[; ])color:/); // herda --texto
-  for (const t of TEMAS) {
-    for (const atras of [t.principal, t.painel]) { // filtros na tela e no editor; selo no cartão
-      const r = razaoContraste(t.texto, misturar(t.acento, atras, pct));
-      assert.ok(r >= 4.5, `${t.id}: ${r.toFixed(2)}`);
-    }
+  for (const s of ['.avatar', '.bv-bloqueado .bv-selo']) {
+    const corpo = new RegExp(`\\n${s.replace(/\./g, '\\.')} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+    assert.match(corpo, /background: var\(--principal\)/, s);
+    assert.equal(corDoTexto(s), 'texto', s);
   }
+  assert.doesNotMatch(css, /background(?:-color)?: var\(--borda(?:-campo)?\)/);
+});
+
+test('avisos no canto não bloqueiam o clique no que está atrás', () => {
+  const css = ler('app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(/#avisos \{([^}]*)\}/.exec(css)?.[1] ?? '', /pointer-events: none/);
+  const regras = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /#avisos|\.aviso\b/.test(m[1]!));
+  assert.ok(regras.length >= 3);
+  for (const m of regras) assert.doesNotMatch(m[2]!, /pointer-events:(?! none)/, m[1]);
+});
+
+test('Inter nos pesos que o app usa: cada um tem a fonte em tokens.css e o arquivo copiado na montagem', () => {
+  const usados = new Set([...ler('app.css').matchAll(/font-weight: (\d+)/g)].map((m) => Number(m[1])).concat(400));
+  const montagem = readFileSync(new URL('../scripts/build.mjs', import.meta.url), 'utf8');
+  const copiados = /for \(const peso of \[([\d, ]+)\]\)/.exec(montagem)?.[1]?.split(', ').map(Number);
+  assert.deepEqual([...usados].sort(), copiados);
+  for (const p of usados) assert.ok(ler('tokens.css').includes(`font-weight: ${p}; font-style: normal; font-display: swap; src: url('fontes/inter-latin-${p}-normal.woff2')`), String(p));
 });
 
 test('tema.ts cobre toda chave de cor de Tema', () => {

@@ -7,6 +7,7 @@ import {
   DICA_F6_RODAPE,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
+import { lerTokenDe } from '../src/renderer/tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
 import type { Evento } from '../src/shared/eventos.ts';
 
@@ -141,7 +142,7 @@ test('proximoFoco após fechar: o seguinte, senão o anterior, senão nenhum', (
 test('temaXterm usa os tokens do tema e corrige branco/preto em tema claro', () => {
   const tokens: Record<string, string> = {
     '--fundo': '#111111', '--texto': '#eeeeee', '--suave': '#aaaaaa', '--acento': '#5865f2', '--acento-texto': '#a5adff',
-    '--verde': '#00ff00', '--amarelo': '#ffff00', '--vermelho': '#ff0000', '--borda': '#444444',
+    '--verde': '#00ff00', '--amarelo': '#ffff00', '--vermelho': '#ff0000', '--borda': '#444444', '--azul': '#5eb7f3', '--magenta': '#e39bdd',
   };
   const ler = (t: string): string => tokens[t] ?? '';
   const escuro = temaXterm(ler, false);
@@ -151,7 +152,8 @@ test('temaXterm usa os tokens do tema e corrige branco/preto em tema claro', () 
   assert.equal(escuro.red, '#ff0000');
   assert.equal(escuro.green, '#00ff00');
   assert.equal(escuro.yellow, '#ffff00');
-  assert.equal(escuro.blue, '#a5adff');
+  assert.equal(escuro.blue, '#5eb7f3');
+  assert.equal(escuro.magenta, '#e39bdd');
   assert.equal(escuro.selectionBackground, '#5865f266');
   assert.equal(escuro.white, undefined); // escuro: mantém o branco padrão do xterm
   const claro = temaXterm(ler, true);
@@ -322,16 +324,9 @@ test('aceitaEntrada: terminal encerrado ou indisponível não recebe digitação
   assert.equal(aceitaEntrada('indisponivel'), false);
 });
 
-const kebab = (s: string): string => s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
-
 test('cores ANSI definidas pelo app têm contraste >= 4,5:1 sobre o fundo do terminal nos 12 temas', () => {
   for (const t of TEMAS) {
-    const valores = t as unknown as Record<string, string>;
-    const ler = (token: string): string => {
-      const chave = Object.keys(valores).find((k) => '--' + kebab(k) === token);
-      return chave ? valores[chave]! : '';
-    };
-    const tema = temaXterm(ler, !t.escuro) as Record<string, string | undefined>;
+    const tema = temaXterm(lerTokenDe(t), !t.escuro) as Record<string, string | undefined>;
     assert.equal(tema.background, t.fundo, t.id);
     assert.ok(razaoContraste(tema.foreground!, t.fundo) >= 4.5, `${t.id} foreground`);
     const definidas = CORES_ANSI.filter((k) => tema[k] !== undefined);

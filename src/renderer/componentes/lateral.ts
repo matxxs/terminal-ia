@@ -2,7 +2,7 @@ import type { Projeto } from '../../main/db.ts';
 import { iniciais } from '../../shared/nome.ts';
 import { irPara, aoMudarTela, type Tela } from '../roteador.ts';
 import {
-  iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloProjetoLateral, textoTerminais,
+  corDoProjeto, iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral, textoTerminais,
 } from './lateral-estado.ts';
 
 export interface EstadoLateral {
@@ -31,16 +31,18 @@ function icone(d: string): SVGElement {
   return s;
 }
 const ICONES = {
+  marca: 'M5 6.3l6 5.6-6 5.6M12.2 17.4h6.2',
   inicio: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
-  pasta: 'M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z',
+  pasta: 'M3 5.5h5.6l2.2 2H21v11.3H3z',
   mais: 'M12 5v14M5 12h14',
-  terminais: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
-  orquestrar: 'M12 4v6M12 10l-6 6M12 10l6 6M5 16a2 2 0 104 0 2 2 0 10-4 0M15 16a2 2 0 104 0 2 2 0 10-4 0',
-  memoria: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4',
-  permissoes: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  terminais: 'M3 5h18v14H3zM7 9.5l2.8 2.5L7 14.5M11.5 15h4',
+  orquestrar: 'M10 3h4v4h-4zM4 16.5h4v4H4zM16 16.5h4v4h-4zM12 7v3.5M6 16l6-5.5 6 5.5',
+  memoria: 'M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM9 9h6M9 13h4',
+  permissoes: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.6 12l2.4 2.4 4.4-4.6',
   clis: 'M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
-  uso: 'M4 20h16M7 20v-7M12 20V6M17 20v-10',
-  aparencia: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2s0-2 1.5-2h2a3 3 0 003-3c0-6-4-11-8-11z',
+  uso: 'M3.5 20h17M6.5 20v-8.5M12 20V5.5M17.5 20v-7',
+  aparencia: 'M12 3a9 9 0 100 18c1.6 0 2.3-1 2-2.3-.5-1.9.4-3.2 2.3-3.2H18a3 3 0 003-3C21 7 17 3 12 3zM7.8 13h.01M9.9 8.4h.01M14.4 8.4h.01',
+  breve: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 7.8v4.6l3 1.8',
   configuracoes: 'M12 9a3 3 0 100 6 3 3 0 000-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.9 2.9l-.1-.1a1.7 1.7 0 00-2.8 1.2V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-2.9-1.2l-.1.1a2 2 0 11-2.8-2.9l.1-.1A1.7 1.7 0 003 14H3a2 2 0 110-4h.1a1.7 1.7 0 001.2-2.9l-.1-.1a2 2 0 112.9-2.8l.1.1a1.7 1.7 0 002.8-1.2V3a2 2 0 114 0v.1a1.7 1.7 0 002.8 1.2l.1-.1a2 2 0 112.9 2.8l-.1.1a1.7 1.7 0 001.2 2.9h.1a2 2 0 110 4H21a1.7 1.7 0 00-1.6 1z',
   recolherLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M16 10l-2 2 2 2',
   expandirLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M13 10l2 2-2 2',
@@ -66,8 +68,11 @@ function criarItem(i: Item, atual: Tela | null, recolhida: boolean): HTMLElement
     b.setAttribute('aria-disabled', 'true');
     const e = document.createElement('span');
     e.className = 'nav-breve';
-    e.textContent = 'em breve';
+    e.append(icone(ICONES.breve));
     b.append(e);
+    // O relógio diz "Em breve" na dica (do mouse e do foco) e no nome acessível.
+    b.title = 'Em breve';
+    b.setAttribute('aria-label', rotuloItemLateral(i.rotulo, true));
   } else {
     b.addEventListener('click', () => irPara(i.tela));
     if (atual === i.tela) b.setAttribute('aria-current', 'page');
@@ -106,8 +111,8 @@ export function montarLateral(estado: EstadoLateral): () => void {
   const raiz = document.getElementById('lateral')!;
   let atual: Tela | null = null;
 
-  // Barra recolhida: a dica (o mesmo texto do title) também aparece com o foco do teclado, ao lado do
-  // ícone. É só visual (aria-hidden): o nome acessível já está no aria-label do item.
+  // Itens com dica (todos, na barra recolhida; na aberta, os "em breve", o perfil e o botão de recolher): o texto do
+  // title também aparece com o foco do teclado, ao lado da barra. É só visual (aria-hidden): o nome acessível já está no aria-label do item.
   const dica = document.createElement('div');
   dica.className = 'lateral-dica';
   dica.setAttribute('aria-hidden', 'true');
@@ -116,7 +121,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
   const esconderDica = (): void => { dica.hidden = true; };
   raiz.addEventListener('focusin', (e) => {
     const alvo = e.target;
-    if (!estado.recolhida || !(alvo instanceof HTMLElement) || !alvo.title || !alvo.matches(':focus-visible')) {
+    if (!(alvo instanceof HTMLElement) || !alvo.title || !alvo.matches(':focus-visible')) {
       esconderDica();
       return;
     }
@@ -144,7 +149,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
     marca.className = 'marca';
     const logo = document.createElement('span');
     logo.className = 'marca-logo';
-    logo.append(icone(ICONES.terminais));
+    logo.append(icone(ICONES.marca));
     const nome = document.createElement('span');
     nome.className = 'marca-nome';
     nome.textContent = 'Terminal IA';
@@ -174,6 +179,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
       b.type = 'button';
       b.className = 'nav-item nav-projeto';
       b.dataset.foco = `projeto-${p.id}`;
+      b.dataset.cor = corDoProjeto(p.id);
       if (recolhida) {
         // Recolhida: as iniciais do projeto distinguem um projeto do outro (todos teriam a mesma pasta).
         const ini = document.createElement('span');
@@ -230,8 +236,11 @@ export function montarLateral(estado: EstadoLateral): () => void {
     nav.append(criarItem({ tela: 'configuracoes', rotulo: 'Configurações' }, atual, recolhida));
     filhos.push(nav);
 
-    const rodape = document.createElement('div');
+    const rodape = document.createElement('button');
+    rodape.type = 'button';
     rodape.className = 'rodape-lateral';
+    rodape.dataset.foco = 'perfil';
+    rodape.addEventListener('click', () => irPara('configuracoes'));
     const av = document.createElement('span');
     av.className = 'avatar';
     av.setAttribute('aria-hidden', 'true');
@@ -246,7 +255,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
     s.textContent = 'Perfil local';
     dados.append(n, s);
     rodape.append(av, dados);
-    if (recolhida) rodape.title = estado.nome || 'Seu nome'; // à vista só as iniciais
+    rotularSoIcone(rodape, rotuloPerfil(estado.nome));
     filhos.push(rodape);
 
     raiz.replaceChildren(...filhos);
@@ -254,7 +263,12 @@ export function montarLateral(estado: EstadoLateral): () => void {
     if (focoAntes) raiz.querySelector<HTMLElement>(`[data-foco="${CSS.escape(focoAntes)}"]`)?.focus();
   };
 
-  aoMudarTela((t) => { atual = t; desenhar(); });
+  aoMudarTela((t) => {
+    atual = t;
+    desenhar();
+    // Aberta por outro caminho (o perfil, por exemplo), a tela pode ter o item fora da parte visível da lista.
+    raiz.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+  });
   desenhar();
   return desenhar;
 }

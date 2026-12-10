@@ -1,22 +1,15 @@
 // Miniaturas do app com as cores de um tema qualquer (não o aplicado) e a legenda do tema. Só desenho.
-import { CORES_TEMA } from '../../shared/temas.ts';
 import type { Tema } from '../../shared/temas.ts';
 import { el, icone } from '../componentes/dom.ts';
-import { coresPrevia, textoContraste } from './aparencia-logica.ts';
+import { PONTOS, origemEAutor, textoContraste, variaveisDaPrevia } from './aparencia-logica.ts';
 
 const LINHAS: readonly [string, string][] = [
   ['comando', '› npm run dev'], ['saida', 'compilando…'], ['ok', '✓ pronto em 1,2s'], ['erro', '✗ 1 teste falhou'],
 ];
-const PONTOS = ['acento', 'verde', 'vermelho', 'amarelo', 'azul', 'magenta'] as const;
 
 /** Define em `alvo` as variáveis --t-* que as miniaturas e os pontos de cor usam. */
 export function pintarTema(alvo: HTMLElement, t: Tema): void {
-  for (const c of CORES_TEMA) alvo.style.setProperty(`--t-${c}`, t[c]);
-  const p = coresPrevia(t);
-  alvo.style.setProperty('--t-previa-lateral', p.lateral);
-  alvo.style.setProperty('--t-previa-corpo', p.corpo);
-  alvo.style.setProperty('--t-previa-terminal', p.terminal);
-  for (const c of PONTOS) alvo.style.setProperty(`--t-ponto-${c}`, p[c]);
+  for (const [k, v] of Object.entries(variaveisDaPrevia(t))) alvo.style.setProperty(k, v);
 }
 
 function terminal(): HTMLElement {
@@ -40,15 +33,15 @@ export function previaCartao(): HTMLElement {
 }
 
 const ICONES = {
-  marca: 'M7 9l3 3-3 3M12 15h5',
+  marca: 'M5 6.3l6 5.6-6 5.6M12.2 17.4h6.2',
   inicio: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
-  pasta: 'M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z',
-  terminais: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',
+  pasta: 'M3 5.5h5.6l2.2 2H21v11.3H3z',
+  terminais: 'M3 5h18v14H3zM7 9.5l2.8 2.5L7 14.5M11.5 15h4',
 };
 
 /**
  * A miniatura grande do editor. Cada cor aparece onde o app a usa, para quem edita ver o que cada campo muda:
- * barra lateral, campo e terminal no fundo do terminal; tela; cartão; e os textos e bordas de cada um.
+ * barra lateral, campo, terminal, tela e cartão, e os textos e bordas de cada um.
  */
 export function previaGrande(): HTMLElement {
   const p = el('div', 'pg');
@@ -97,8 +90,7 @@ export function legendaTema(t: Tema, opcoes: { emUso?: boolean; origem?: string;
   pontos.setAttribute('aria-hidden', 'true');
   for (const c of PONTOS) pontos.append(el('span', `ap-ponto ap-ponto-${c}`));
   topo.append(pontos);
-  const origem = opcoes.origem ? `${opcoes.origem} · ` : '';
-  const meta = el('p', 'ap-meta', `${origem}por ${t.autor} · `);
+  const meta = el('p', 'ap-meta', origemEAutor(t.autor, opcoes.origem));
   meta.append(el('span', 'ap-contraste', textoContraste(t)));
   return [topo, meta];
 }

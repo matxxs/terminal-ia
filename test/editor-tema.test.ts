@@ -4,7 +4,7 @@ import {
   GRUPOS_CORES, avaliar, gerarId, mudarCor, normalizarHex, rascunhoDe, rascunhoMudou, temaDoRascunho, trocarBase,
 } from '../src/renderer/telas/editor-tema-logica.ts';
 import { interpretarImportacao } from '../src/renderer/telas/aparencia-logica.ts';
-import { CORES_TEMA, TEMAS, falhasContraste } from '../src/shared/temas.ts';
+import { CORES_TEMA, TEMAS, falhasContraste, razaoContraste } from '../src/shared/temas.ts';
 
 const grafite = TEMAS[0]!;
 const nord = TEMAS.find((t) => t.id === 'nord')!;
@@ -98,7 +98,7 @@ test('avaliar: uma linha por cor com contraste baixo, em português, com a razã
 test('menor razão de cada cor de texto, para mostrar ao lado do campo', () => {
   const { razoes } = avaliar(rascunhoDe(grafite));
   assert.deepEqual(Object.keys(razoes).sort(), ['acentoTexto', 'amarelo', 'bordaCampo', 'sobreAcento', 'suave', 'texto', 'verde', 'vermelho']);
-  assert.ok(Math.abs(razoes.texto! - 11.35) < 0.01);
+  assert.ok(Math.abs(razoes.texto! - Math.min(...[grafite.fundo, grafite.painel, grafite.principal].map((x) => razaoContraste(grafite.texto, x)))) < 1e-9);
 });
 
 test('id gerado do nome: minúsculas, sem acento, de 2 a 32 caracteres e nunca repetido', () => {

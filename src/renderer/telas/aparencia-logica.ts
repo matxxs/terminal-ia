@@ -1,7 +1,9 @@
 // Lógica pura (sem DOM) da biblioteca de temas: busca, filtros, contraste, importação e leitura dos guardados.
-import { CORES_TEMA, TEMAS, achados, razaoContraste, validarTema } from '../../shared/temas.ts';
+import { CORES_TEMA, TEMAS, achados, misturar, razaoContraste, validarTema } from '../../shared/temas.ts';
 import type { Tema } from '../../shared/temas.ts';
-import { coresDoTema, type CoresDoTema } from '../componentes/xterm-tema.ts';
+import { temTextoVisivel } from '../../shared/nome.ts';
+import { coresDoTema } from '../componentes/xterm-tema.ts';
+import { derivar } from '../tema-derivado.ts';
 
 /** Tema importado de um arquivo ou, com `proprio`, criado no editor do app. Ficam na mesma lista guardada. */
 export type TemaPessoal = Tema & { proprio?: true };
@@ -50,16 +52,28 @@ export function textoContraste(t: Tema): string {
   return `Contraste do texto ${formatarRazao(razao)} · ${nivelContraste(razao)}`;
 }
 
-export interface CoresPrevia extends CoresDoTema { lateral: string; corpo: string; terminal: string }
+/** O começo da linha do autor: origem (só dos pessoais) e autor, quando há um nome para mostrar. */
+export function origemEAutor(autor: string, origem?: string): string {
+  return `${origem ? `${origem} · ` : ''}${temTextoVisivel(autor) ? `por ${autor} · ` : ''}`;
+}
+
+/** Os 6 pontos de cor de um tema, na ordem em que aparecem. */
+export const PONTOS = ['acento', 'verde', 'vermelho', 'amarelo', 'azul', 'magenta'] as const;
 
 /**
- * Cores da miniatura do app. Como no desenho, o corpo fica um degrau à frente da barra lateral e o terminal é
- * a superfície mais funda: nos temas escuros isso é painel, principal e fundo; nos claros, fundo, painel e fundo.
+ * Variáveis das miniaturas e dos pontos de cor: as 13 cores do tema, as que o app calcula e as 6 dos pontos, que são
+ * as do terminal. Na miniatura do cartão, como no desenho, o corpo fica um degrau à frente da barra lateral: nos
+ * escuros, corpo e terminal são principal e fundo; nos claros, painel e principal.
  */
-export function coresPrevia(t: Tema): CoresPrevia {
+export function variaveisDaPrevia(t: Tema): Record<`--t-${string}`, string> {
+  const d = derivar(t);
+  const pontos = coresDoTema(t);
   return {
-    ...coresDoTema(t),
-    lateral: t.escuro ? t.painel : t.fundo, corpo: t.escuro ? t.principal : t.painel, terminal: t.fundo,
+    ...Object.fromEntries(CORES_TEMA.map((c) => [`--t-${c}`, t[c]])),
+    ...Object.fromEntries(PONTOS.map((c) => [`--t-ponto-${c}`, pontos[c]])),
+    '--t-lateral': d['--lateral'], '--t-lateral-ativo': d['--lateral-ativo'], '--t-tenue': d['--tenue'],
+    '--t-barra': misturar(d['--lateral'], t.bordaCampo, 0.6), // itens da barra lateral na miniatura, medidos no desenho
+    '--t-previa-corpo': t.escuro ? t.principal : t.painel, '--t-previa-terminal': t.escuro ? t.fundo : t.principal,
   };
 }
 
@@ -89,7 +103,7 @@ export function interpretarImportacao(texto: string, existentes: readonly Tema[]
   if (typeof o.id !== 'string' || !/^[a-z0-9-]{2,32}$/.test(o.id)) {
     erros.push('Campo "id" inválido: use de 2 a 32 caracteres entre letras minúsculas, números e hífen.');
   }
-  if (typeof o.nome !== 'string' || o.nome.trim().length < 1 || o.nome.length > 40) {
+  if (typeof o.nome !== 'string' || !temTextoVisivel(o.nome) || o.nome.length > 40) {
     erros.push('Campo "nome" inválido: use de 1 a 40 caracteres.');
   }
   if (typeof o.autor !== 'string') erros.push('Campo "autor" ausente ou inválido: deve ser um texto.');

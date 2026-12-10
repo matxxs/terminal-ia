@@ -17,8 +17,10 @@ export async function construir() {
   for (const f of ['index.html', 'tokens.css', 'app.css']) cpSync(r('src/renderer/' + f), r('dist/renderer/' + f));
   cpSync(r('assets'), r('dist/renderer/assets'), { recursive: true });
   cpSync(r('node_modules/@xterm/xterm/css/xterm.css'), r('dist/renderer/xterm.css'));
-  for (const f of ['inter-latin-400-normal.woff2', 'inter-latin-600-normal.woff2'])
+  for (const peso of [400, 500, 600, 700]) {
+    const f = `inter-latin-${peso}-normal.woff2`;
     cpSync(r('node_modules/@fontsource/inter/files/' + f), r('dist/renderer/fontes/' + f));
+  }
   cpSync(r('node_modules/@fontsource/inter/LICENSE'), r('dist/renderer/fontes/LICENSE-inter.txt'));
 }
 

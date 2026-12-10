@@ -1,10 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LIMITE_AUTOR, LIMITE_IMPORTACAO, LIMITE_TEMAS_PESSOAIS, coresPrevia, desserializarPessoais, escolherTemaAtivo,
-  filtrarTemas, formatarRazao, interpretarImportacao, nivelContraste, normalizarBusca, razaoDoTexto, textoContraste,
+  LIMITE_AUTOR, LIMITE_IMPORTACAO, LIMITE_TEMAS_PESSOAIS, PONTOS, desserializarPessoais, escolherTemaAtivo,
+  filtrarTemas, formatarRazao, interpretarImportacao, nivelContraste, normalizarBusca, origemEAutor, razaoDoTexto, textoContraste,
+  variaveisDaPrevia,
 } from '../src/renderer/telas/aparencia-logica.ts';
-import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
+import { readFileSync } from 'node:fs';
+import { temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
+import { derivar } from '../src/renderer/tema-derivado.ts';
+import { lerTokenDe } from '../src/renderer/tema.ts';
+import { TEMAS, achados, razaoContraste } from '../src/shared/temas.ts';
 import type { Tema } from '../src/shared/temas.ts';
 
 const grafite = TEMAS.find((t) => t.id === 'grafite')!;
@@ -61,12 +66,52 @@ test('contraste do cartão: a menor razão do texto nas três superfícies, a me
   assert.equal(textoContraste(novo({ texto: '#000000' })), 'Contraste do texto 1,2:1 · baixo');
 });
 
-test('prévia do cartão: superfícies e as cores do terminal do próprio tema', () => {
-  const p = coresPrevia(grafite);
-  assert.deepEqual([p.lateral, p.corpo, p.terminal], [grafite.painel, grafite.principal, grafite.fundo]);
+test('prévia do cartão: superfícies na ordem do desenho', () => {
+  const v = variaveisDaPrevia(grafite);
+  assert.deepEqual([v['--t-lateral'], v['--t-previa-corpo'], v['--t-previa-terminal']], [grafite.painel, grafite.principal, grafite.fundo]);
   const claro = TEMAS.find((t) => t.id === 'claro')!;
-  const c = coresPrevia(claro);
-  assert.deepEqual([c.lateral, c.corpo, c.terminal], [claro.fundo, claro.painel, claro.fundo]);
+  const c = variaveisDaPrevia(claro);
+  assert.deepEqual([c['--t-lateral'], c['--t-previa-corpo'], c['--t-previa-terminal']], [claro.fundo, claro.painel, claro.principal]);
+});
+
+// No terminal deste tema, o magenta calculado não teria contraste e é clareado: o cartão tem de mostrar o clareado.
+const limite = novo({ vermelho: '#e05c5c', acentoTexto: '#3c96ff', fundo: '#1e1f23', painel: '#1e1f23', principal: '#1e1f23' });
+
+test('os 6 pontos: o acento e as cores que o terminal usa de fato, cada uma no seu lugar', () => {
+  assert.deepEqual(PONTOS, ['acento', 'verde', 'vermelho', 'amarelo', 'azul', 'magenta']); // ordem do desenho
+  assert.deepEqual(achados(limite), []);
+  for (const t of [...TEMAS, limite]) {
+    const v = variaveisDaPrevia(t);
+    const x = temaXterm(lerTokenDe(t), !t.escuro);
+    assert.deepEqual(PONTOS.map((c) => v[`--t-ponto-${c}`]), [t.acento, x.green, x.red, x.yellow, x.blue, x.magenta], t.id);
+    assert.deepEqual([x.green, x.red, x.yellow], [t.verde, t.vermelho, t.amarelo], t.id);
+  }
+  assert.notEqual(variaveisDaPrevia(limite)['--t-ponto-magenta'], derivar(limite)['--magenta']); // clareado
+  const css = readFileSync(new URL('../src/renderer/app.css', import.meta.url), 'utf8');
+  for (const c of PONTOS) assert.ok(css.includes(`.ap-ponto-${c} { background: var(--t-ponto-${c}); }`), c);
+  assert.deepEqual(['ok', 'erro'].map((l) => new RegExp(`\\n\\.pv-linha-${l} \\{ color: var\\((--[\\w-]+)\\)`).exec(css)?.[1]), ['--t-ponto-verde', '--t-ponto-vermelho']);
+});
+
+test('a prévia só define variáveis --t-*: pintar um cartão nunca muda o app', () => {
+  for (const k of Object.keys(variaveisDaPrevia(grafite))) assert.match(k, /^--t-[a-zA-Z-]+$/);
+  const css = readFileSync(new URL('../src/renderer/app.css', import.meta.url), 'utf8');
+  const usadas = new Set([...css.matchAll(/var\((--t-[\w-]+)/g)].map((m) => m[1]!));
+  assert.deepEqual([...usadas].filter((k) => !(k in variaveisDaPrevia(grafite))), []); // e define todas as que o CSS usa
+});
+
+test('linha do autor: origem e autor; sem autor, nada de "por" solto', () => {
+  assert.equal(origemEAutor('Ana'), 'por Ana · ');
+  assert.equal(origemEAutor('Ana', 'Importado'), 'Importado · por Ana · ');
+  for (const vazio of ['', '   ', '\u200b']) {
+    assert.equal(origemEAutor(vazio), '');
+    assert.equal(origemEAutor(vazio, 'Importado'), 'Importado · ');
+  }
+});
+
+test('importar: nome só com caracteres invisíveis é recusado; o que já estava salvo continua', () => {
+  const r = interpretarImportacao(JSON.stringify(novo({ nome: '\u200b\u3164' })), TEMAS);
+  assert.ok(!r.ok && /"nome"/.test(r.erros[0]!));
+  assert.equal(desserializarPessoais([novo({ nome: '\u200b' })]).temas.length, 1); // abrir o app não apaga tema de ninguém
 });
 
 test('interpretarImportacao aceita tema válido', () => {

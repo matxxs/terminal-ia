@@ -25,12 +25,21 @@ export function razaoContraste(a: string, b: string): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
+/** `a` com `peso` (0 a 1) de `b` por cima. */
+export function misturar(a: string, b: string, peso: number): string {
+  return '#' + [1, 3, 5].map((i) => {
+    const v = parseInt(a.slice(i, i + 2), 16) * (1 - peso) + parseInt(b.slice(i, i + 2), 16) * peso;
+    return Math.round(v).toString(16).padStart(2, '0');
+  }).join('');
+}
+
 /** `cor` sobre a superfície `sobre` fica abaixo do mínimo da WCAG AA. */
 export interface FalhaContraste { cor: CorTema; sobre: CorTema; razao: number; minimo: number }
 
 /** Pares que precisam de contraste, com o mínimo de cada um. */
 export const PARES_CONTRASTE: readonly { cor: CorTema; sobre: CorTema; minimo: number }[] = [
-  // As três superfícies recebem texto: fundo (barra lateral, campos, terminal), painel (cartões) e principal.
+  // As três superfícies recebem texto: fundo (terminal e campos), painel (cartões) e principal; a barra lateral usa o
+  // painel nos escuros e o fundo nos claros. As cores calculadas a partir destas estão em renderer/tema-derivado.ts.
   ...(['texto', 'suave', 'acentoTexto', 'verde', 'amarelo', 'vermelho'] as const).flatMap((cor) =>
     (['fundo', 'painel', 'principal'] as const).map((sobre) => ({ cor, sobre, minimo: 4.5 }))),
   { cor: 'sobreAcento', sobre: 'acento', minimo: 4.5 },
@@ -70,20 +79,31 @@ export function validarTema(json: unknown): { ok: true; tema: Tema } | { ok: fal
 
 type Linha = [string, string, boolean, string, ...string[]];
 
+// Cores medidas no desenho (Terminal IA, página 9): terminal, barra lateral e corpo de cada prévia são fundo, painel e
+// principal nos escuros. No Solarized Dark e no Catppuccin Latte o desenho pinta verde, amarelo e vermelho com a cor
+// do texto (ou quase); aqui eles têm a cor original do tema, ajustada só o necessário para 4,5:1.
 const LINHAS: Linha[] = [
-  ['grafite', 'Grafite', true, 'Padrão do app', '#1e1f23', '#2c2d31', '#323338', '#4a4c53', '#7d818c', '#f2f3f5', '#c4c7ce', '#5865f2', '#a5adff', '#ffffff', '#4ade80', '#fbbf24', '#f87171'],
-  ['claro', 'Claro', false, 'Padrão do app', '#f2f3f5', '#ffffff', '#f7f8fa', '#c9ccd3', '#8a8f98', '#1c1d21', '#4a4d55', '#4752c4', '#3a45b8', '#ffffff', '#15803d', '#9a5d06', '#b91c1c'],
-  ['dracula', 'Dracula', true, 'Zeno Rocha', '#21222c', '#282a36', '#2f3141', '#44475a', '#7b88b8', '#f8f8f2', '#c9cce0', '#bd93f9', '#d6bcff', '#1b1330', '#4ade80', '#fbbf24', '#f87171'],
-  ['nord', 'Nord', true, 'Arctic Ice Studio', '#2b303b', '#2e3440', '#3b4252', '#4c566a', '#8794b0', '#eceff4', '#c8d0de', '#88c0d0', '#8fbcbb', '#10202a', '#4ade80', '#fbbf24', '#fca5a5'],
-  ['tokyo-night', 'Tokyo Night', true, 'enkia', '#16161e', '#1a1b26', '#24283b', '#3b4261', '#6f79a8', '#c0caf5', '#a9b1d6', '#7aa2f7', '#9bb8ff', '#0d1330', '#4ade80', '#fbbf24', '#f87171'],
-  ['catppuccin-mocha', 'Catppuccin Mocha', true, 'Catppuccin', '#181825', '#1e1e2e', '#313244', '#45475a', '#8088a8', '#cdd6f4', '#bac2de', '#cba6f7', '#d9bfff', '#1a1030', '#4ade80', '#fbbf24', '#f87171'],
-  ['one-dark', 'One Dark', true, 'Atom', '#21252b', '#282c34', '#2c313a', '#3e4451', '#7a8294', '#e6e9ef', '#b6bdca', '#61afef', '#8cc4f5', '#0a1a2a', '#4ade80', '#fbbf24', '#f87171'],
-  ['gruvbox-dark', 'Gruvbox Dark', true, 'Pavel Pertsev', '#1d2021', '#282828', '#32302f', '#504945', '#9a8c7e', '#ebdbb2', '#bdae93', '#fabd2f', '#fabd2f', '#1d1500', '#4ade80', '#fbbf24', '#f87171'],
-  ['solarized-dark', 'Solarized Dark', true, 'Ethan Schoonover', '#00212b', '#002b36', '#073642', '#1f4e5a', '#6c8a91', '#a9b6b6', '#97a6a6', '#268bd2', '#5aa9e3', '#00141b', '#a3b52b', '#d2a022', '#f58d85'],
-  ['solarized-light', 'Solarized Light', false, 'Ethan Schoonover', '#eee8d5', '#fdf6e3', '#f5efdc', '#d3cbb0', '#7a8a8d', '#073642', '#4a5f66', '#1f6fa8', '#17608f', '#ffffff', '#166534', '#854d0e', '#b91c1c'],
-  ['github-light', 'GitHub Light', false, 'GitHub Primer', '#f6f8fa', '#ffffff', '#f6f8fa', '#d0d7de', '#6e7781', '#1f2328', '#4a525b', '#0969da', '#0550ae', '#ffffff', '#15803d', '#a16207', '#b91c1c'],
-  ['catppuccin-latte', 'Catppuccin Latte', false, 'Catppuccin', '#dce0e8', '#eff1f5', '#e6e9ef', '#bcc0cc', '#7c7f93', '#4c4f69', '#5c5f77', '#8839ef', '#7a2be2', '#ffffff', '#2d6f1e', '#85520a', '#be0f36'],
+  ['grafite', 'Grafite', true, 'Padrão do app', '#1e1f23', '#2c2d31', '#323338', '#414247', '#7d818c', '#e4e5ea', '#c6c7cc', '#5865f2', '#a5adff', '#ffffff', '#4ed08a', '#efb233', '#f39397'],
+  ['claro', 'Claro', false, 'Padrão do app', '#f2f3f5', '#ffffff', '#f7f8fa', '#d5d8dc', '#8a8f98', '#1f2328', '#3f4348', '#4752c4', '#4752c4', '#ffffff', '#1b7035', '#825909', '#be222d'],
+  ['dracula', 'Dracula', true, 'Zeno Rocha', '#191a21', '#21222c', '#282a36', '#3c3f4e', '#7b88b8', '#f8f8f2', '#d7d7d3', '#bd93f9', '#c6a5fb', '#1b1330', '#50fa7b', '#ffb86c', '#fc9e9c'],
+  ['nord', 'Nord', true, 'Arctic Ice Studio', '#252933', '#2a2e39', '#2e3440', '#434c5e', '#8794b0', '#d8dee9', '#bdc3ce', '#88c0d0', '#88c0d0', '#10202a', '#aac39b', '#ebcb8b', '#d0b9c3'],
+  ['tokyo-night', 'Tokyo Night', true, 'enkia', '#12121a', '#16161e', '#1a1b26', '#2f334d', '#6f79a8', '#c0caf5', '#a6aed4', '#7aa2f7', '#7aa2f7', '#0d1330', '#9ece6a', '#e0af68', '#ef839d'],
+  ['catppuccin-mocha', 'Catppuccin Mocha', true, 'Catppuccin', '#11111b', '#181825', '#1e1e2e', '#3a3b4f', '#8088a8', '#cdd6f4', '#b1b8d3', '#cba6f7', '#cba6f7', '#1a1030', '#a6e3a1', '#f9e2af', '#e6a5c3'],
+  ['one-dark', 'One Dark', true, 'Atom', '#1b1e23', '#21252b', '#282c34', '#3e4451', '#7a8294', '#abb2bf', '#959ca8', '#61afef', '#61afef', '#0a1a2a', '#98c379', '#e5c07b', '#b4a8b4'],
+  ['gruvbox-dark', 'Gruvbox Dark', true, 'Pavel Pertsev', '#171918', '#1d2021', '#282828', '#45403c', '#9a8c7e', '#ebdbb2', '#cbbe9b', '#fabd2f', '#fabd2f', '#1d1500', '#c0c03a', '#f5a95e', '#efaf8c'],
+  ['solarized-dark', 'Solarized Dark', true, 'Ethan Schoonover', '#001f27', '#00252e', '#002b36', '#11444f', '#6c8a91', '#93a1a1', '#839496', '#268bd2', '#3c97d7', '#00141b', '#859900', '#b58900', '#e56462'],
+  ['solarized-light', 'Solarized Light', false, 'Ethan Schoonover', '#eee8d5', '#fdf6e3', '#f5efdc', '#dad3bf', '#7a8a8d', '#073642', '#2b5259', '#268bd2', '#17608f', '#00141b', '#476821', '#5e6021', '#a73334'],
+  ['github-light', 'GitHub Light', false, 'GitHub Primer', '#f6f8fa', '#ffffff', '#f6f8fa', '#d1d7dd', '#6e7781', '#1f2328', '#3f4348', '#0969da', '#0860ca', '#ffffff', '#1b7035', '#895d06', '#be222d'],
+  ['catppuccin-latte', 'Catppuccin Latte', false, 'Catppuccin', '#e6e9ef', '#eff1f5', '#dce0e8', '#ccd0da', '#797c90', '#4c4f69', '#5f6278', '#8839ef', '#7a2be2', '#ffffff', '#2d711e', '#8a5812', '#c50e36'],
 ];
+
+/** Azul e magenta do terminal nos temas do app (um arquivo de tema tem só as 13 cores). */
+export const AZUL_MAGENTA: Readonly<Record<string, readonly [azul: string, magenta: string]>> = {
+  grafite: ['#5eb7f3', '#e39bdd'], claro: ['#0c5fbf', '#a8367b'], dracula: ['#8be9fd', '#fc99d0'], nord: ['#aec0d6', '#c5b6cb'],
+  'tokyo-night': ['#7dcfff', '#bb9af7'], 'catppuccin-mocha': ['#93b9f8', '#f5c2e7'], 'one-dark': ['#6bb5c0', '#b2a4c7'],
+  'gruvbox-dark': ['#b7c0a5', '#e0b1a7'], 'solarized-dark': ['#3694d5', '#dd639e'], 'solarized-light': ['#17666a', '#a03772'],
+  'github-light': ['#0550ae', '#a8367b'], 'catppuccin-latte': ['#1b5ad9', '#924a7f'],
+};
 
 export const TEMAS: Tema[] = LINHAS.map(
   ([id, nome, escuro, autor, ...cores]) =>
