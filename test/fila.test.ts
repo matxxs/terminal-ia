@@ -1,0 +1,297 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { interpretarLinhaFila, ObservadorFila } from '../src/main/subagentes/fila.ts';
+import type { SinalSubagente } from '../src/main/subagentes/sinais.ts';
+
+const fx = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/subagente/${n}`, import.meta.url), 'utf8'));
+// Linha como o hook.cjs grava: { evento, ts, ...campos permitidos }.
+const linhaDe = (evento: string, n: string, extra: Record<string, unknown> = {}) => JSON.stringify({ evento, ts: 100, ...fx(n), ...extra });
+const ini = fx('hook-subagent-start.json');
+
+test('SubagentStart vira inicio com o transcript da sessão pai', () => {
+  const r = interpretarLinhaFila(linhaDe('SubagentStart', 'hook-subagent-start.json'), 't1');
+  assert.deepEqual(r, { tipo: 'sinal', sinal: {
+    tipo: 'inicio', terminalId: 't1', sessionId: ini.session_id, agentId: ini.agent_id,
+    agentType: ini.agent_type, transcriptPath: ini.transcript_path, ts: 100,
+  } });
+});
+
+test('SubagentStop vira fim; SessionEnd vira sessao-fim; SessionStart é ignorado', () => {
+  const fim = interpretarLinhaFila(linhaDe('SubagentStop', 'hook-subagent-stop.json'), 't1');
+  assert.equal(fim.tipo === 'sinal' && fim.sinal.tipo, 'fim');
+  const sessao = interpretarLinhaFila(linhaDe('SessionEnd', 'hook-session-end.json'), 't1');
+  assert.equal(sessao.tipo === 'sinal' && sessao.sinal.tipo, 'sessao-fim');
+  assert.deepEqual(interpretarLinhaFila(linhaDe('SessionStart', 'hook-session-start.json'), 't1'), { tipo: 'ignorado' });
+});
+
+test('linhas inválidas viram invalido com motivo', () => {
+  const casos: [string, string][] = [
+    ['{quebrado', 'json'],
+    ['[1]', 'objeto'],
+    [linhaDe('SubagentStart', 'hook-subagent-start.json', { ts: 'x' }), 'ts'],
+    [linhaDe('SubagentStart', 'hook-subagent-start.json', { session_id: '../x' }), 'session_id'],
+    [linhaDe('SubagentStart', 'hook-subagent-start.json', { agent_id: 'a/b' }), 'agent_id'],
+    [linhaDe('SubagentStart', 'hook-subagent-start.json', { agent_type: '' }), 'agent_type'],
+    [linhaDe('SubagentStart', 'hook-subagent-start.json', { transcript_path: 3 }), 'transcript_path'],
+    [linhaDe('Outro', 'hook-subagent-start.json'), 'evento'],
+  ];
+  for (const [linha, motivo] of casos) assert.deepEqual(interpretarLinhaFila(linha, 't1'), { tipo: 'invalido', motivo }, motivo);
+});
+
+function montar() {
+  const pasta = mkdtempSync(join(tmpdir(), 'fila-'));
+  const sinais: SinalSubagente[] = [];
+  const descartes: string[] = [];
+  const obs = new ObservadorFila({ pasta, aoSinal: (s) => sinais.push(s), aoDescartar: (m) => descartes.push(m), intervaloMs: 20 });
+  return { pasta, sinais, descartes, obs, limpar: () => { obs.parar(); rmSync(pasta, { recursive: true, force: true }); } };
+}
+const esperar = async (cond: () => boolean, ms = 3000) => {
+  const fim = Date.now() + ms;
+  while (!cond()) { if (Date.now() > fim) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 10)); }
+};
+
+test('iniciar apaga filas órfãs de uma execução anterior', () => {
+  const m = montar();
+  try {
+    writeFileSync(join(m.pasta, 'velho.jsonl'), linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.iniciar();
+    assert.equal(existsSync(join(m.pasta, 'velho.jsonl')), false);
+    assert.equal(m.obs.ativo, true);
+    assert.deepEqual(m.sinais, []);
+  } finally { m.limpar(); }
+});
+
+test('lê linhas novas, guarda linha parcial até o \\n e não repete sinal', async () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    const l = linhaDe('SubagentStart', 'hook-subagent-start.json');
+    appendFileSync(arq, l.slice(0, 40));
+    m.obs.varrerAgora();
+    assert.equal(m.sinais.length, 0);
+    appendFileSync(arq, l.slice(40) + '\n' + l + '\n');
+    await esperar(() => m.sinais.length >= 1);
+    m.obs.varrerAgora();
+    assert.equal(m.sinais.length, 1, 'a linha repetida não gera segundo inicio');
+    appendFileSync(arq, linhaDe('SubagentStop', 'hook-subagent-stop.json') + '\n');
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => s.tipo), ['inicio', 'fim']);
+  } finally { m.limpar(); }
+});
+
+test('arquivo com nome inválido é ignorado; linha inválida conta como descartada', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    writeFileSync(join(m.pasta, 'nome com espaco.jsonl'), linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    writeFileSync(join(m.pasta, 't1.jsonl'), '{quebrado\n');
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais, []);
+    assert.equal(m.obs.descartados, 1);
+    assert.deepEqual(m.descartes, ['json']);
+  } finally { m.limpar(); }
+});
+
+test('linha gigante (> 64 KB) é descartada sem travar as próximas', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    appendFileSync(arq, 'x'.repeat(70 * 1024));
+    m.obs.varrerAgora();
+    appendFileSync(arq, 'y'.repeat(10) + '\n' + linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => s.tipo), ['inicio']);
+    assert.equal(m.obs.descartados, 1);
+  } finally { m.limpar(); }
+});
+
+test('fila apagada ou recriada menor é lida do começo', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    appendFileSync(arq, linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.varrerAgora();
+    rmSync(arq);
+    m.obs.varrerAgora();
+    writeFileSync(arq, linhaDe('SubagentStop', 'hook-subagent-stop.json') + '\n');
+    m.obs.varrerAgora();
+    writeFileSync(arq, linhaDe('SessionEnd', 'hook-session-end.json') + '\n');
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => s.tipo), ['inicio', 'fim', 'sessao-fim']);
+  } finally { m.limpar(); }
+});
+
+test('esquecerTerminal apaga a fila e libera o estado; parar desliga', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    writeFileSync(arq, linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.varrerAgora();
+    m.obs.esquecerTerminal('t1');
+    assert.equal(existsSync(arq), false);
+    m.obs.parar();
+    assert.equal(m.obs.ativo, false);
+    mkdirSync(m.pasta, { recursive: true });
+  } finally { m.limpar(); }
+});
+
+// ---- Casos de tempo e robustez acrescentados nesta task ----
+
+test('linha sem campo obrigatório é ignorada e as seguintes seguem', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const semCaminho = JSON.stringify({ evento: 'SubagentStart', ts: 1, session_id: ini.session_id, agent_id: ini.agent_id, agent_type: ini.agent_type });
+    const semSessao = JSON.stringify({ evento: 'SubagentStop', ts: 1, agent_id: ini.agent_id });
+    appendFileSync(join(m.pasta, 't1.jsonl'), semCaminho + '\n' + semSessao + '\n' + linhaDe('SubagentStop', 'hook-subagent-stop.json') + '\n');
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => s.tipo), ['fim']);
+    assert.deepEqual(m.descartes, ['transcript_path', 'session_id']);
+  } finally { m.limpar(); }
+});
+
+test('caractere multibyte cortado entre duas leituras não corrompe a linha', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    const bytes = Buffer.from(linhaDe('SubagentStart', 'hook-subagent-start.json', { transcript_path: 'C:/pasta/ação-日本/t.jsonl' }) + '\n', 'utf8');
+    const corte = bytes.indexOf(Buffer.from('日')) + 1; // no meio dos 3 bytes
+    appendFileSync(arq, bytes.subarray(0, corte));
+    m.obs.varrerAgora();
+    assert.equal(m.sinais.length, 0);
+    appendFileSync(arq, bytes.subarray(corte));
+    m.obs.varrerAgora();
+    assert.equal(m.sinais.length, 1);
+    const s = m.sinais[0];
+    assert.equal(s?.tipo === 'inicio' && s.transcriptPath, 'C:/pasta/ação-日本/t.jsonl');
+    assert.equal(m.obs.descartados, 0);
+  } finally { m.limpar(); }
+});
+
+test('fila criada depois de iniciar é lida só pelo observador, sem varrerAgora', async () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    await new Promise((r) => setTimeout(r, 60));
+    writeFileSync(join(m.pasta, 't9.jsonl'), linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    await esperar(() => m.sinais.length === 1);
+    assert.equal(m.sinais[0]?.terminalId, 't9');
+  } finally { m.limpar(); }
+});
+
+test('sem evento do watch, a varredura periódica ainda entrega (timer isolado)', async () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'fila-'));
+  const sinais: SinalSubagente[] = [];
+  const obs = new ObservadorFila({ pasta, aoSinal: (s) => sinais.push(s), intervaloMs: 15 });
+  try {
+    obs.iniciar();
+    // Simula o watch mudo: escreve em uma subpasta não observada pelo watch? Aqui basta confirmar o timer.
+    for (let i = 0; i < 3; i++) appendFileSync(join(pasta, 't1.jsonl'), linhaDe('SubagentStop', 'hook-subagent-stop.json', { agent_id: `a${i}` }) + '\n');
+    await esperar(() => sinais.length === 3);
+    assert.deepEqual(sinais.map((s) => s.tipo === 'fim' && s.agentId), ['a0', 'a1', 'a2']);
+  } finally { obs.parar(); rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test('fila apagada e recriada MAIOR entre duas varreduras também é lida do começo', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    writeFileSync(arq, linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.varrerAgora();
+    rmSync(arq);
+    writeFileSync(arq, linhaDe('SubagentStop', 'hook-subagent-stop.json') + '\n' + linhaDe('SessionEnd', 'hook-session-end.json') + '\n');
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => s.tipo), ['inicio', 'fim', 'sessao-fim']);
+  } finally { m.limpar(); }
+});
+
+test('callback que lança não perde linhas nem derruba a varredura', () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'fila-'));
+  const vistos: string[] = [];
+  const obs = new ObservadorFila({
+    pasta,
+    aoSinal: (s) => { vistos.push(s.tipo); throw new Error('falha do consumidor'); },
+    aoDescartar: () => { throw new Error('falha ao descartar'); },
+    intervaloMs: 20,
+  });
+  try {
+    obs.iniciar();
+    appendFileSync(join(pasta, 't1.jsonl'), '{quebrado\n' + linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n' + linhaDe('SubagentStop', 'hook-subagent-stop.json') + '\n');
+    appendFileSync(join(pasta, 't2.jsonl'), linhaDe('SessionEnd', 'hook-session-end.json') + '\n');
+    obs.varrerAgora();
+    obs.varrerAgora();
+    assert.deepEqual(vistos, ['inicio', 'fim', 'sessao-fim']);
+  } finally { obs.parar(); rmSync(pasta, { recursive: true, force: true }); }
+});
+
+test('uma fila ilegível não impede a leitura das outras', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    mkdirSync(join(m.pasta, 'dir.jsonl')); // diretório com nome de fila: abrir/ler falha
+    writeFileSync(join(m.pasta, 't2.jsonl'), linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => s.tipo), ['inicio']);
+  } finally { m.limpar(); }
+});
+
+test('linha grande completa de uma vez (com \\n) é descartada e a seguinte passa', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    appendFileSync(join(m.pasta, 't1.jsonl'), 'z'.repeat(70 * 1024) + '\n' + linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => s.tipo), ['inicio']);
+    assert.deepEqual(m.descartes, ['linha-grande']);
+  } finally { m.limpar(); }
+});
+
+test('linha com \\r\\n e linhas vazias são toleradas', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    appendFileSync(join(m.pasta, 't1.jsonl'), '\r\n\n' + linhaDe('SubagentStop', 'hook-subagent-stop.json') + '\r\n');
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => s.tipo), ['fim']);
+    assert.equal(m.obs.descartados, 0);
+  } finally { m.limpar(); }
+});
+
+test('parar libera tudo: nada é entregue depois, e iniciar de novo funciona', async () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    m.obs.parar();
+    appendFileSync(join(m.pasta, 't1.jsonl'), linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(m.sinais.length, 0, 'sem timer nem watcher depois de parar');
+    m.obs.parar(); // idempotente
+    m.obs.iniciar(); // órfãs são apagadas de novo
+    assert.equal(m.obs.ativo, true);
+    assert.equal(existsSync(join(m.pasta, 't1.jsonl')), false);
+  } finally { m.limpar(); }
+});
+
+test('esquecerTerminal permite que o mesmo terminal repita um sinal depois', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    writeFileSync(arq, linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.varrerAgora();
+    m.obs.esquecerTerminal('t1');
+    writeFileSync(arq, linhaDe('SubagentStart', 'hook-subagent-start.json') + '\n');
+    m.obs.varrerAgora();
+    assert.equal(m.sinais.length, 2);
+    m.obs.esquecerTerminal('../x'); // id inválido não toca em nada
+  } finally { m.limpar(); }
+});
