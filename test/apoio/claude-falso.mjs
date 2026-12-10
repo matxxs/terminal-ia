@@ -74,11 +74,19 @@ function conversar() {
     switch (modo) {
       case 'LENTO': await escrever(t, Array.from({ length: 200 }, (_, i) => `p${i} `), 25); break;
       case 'SURDO': surdo = true; await escrever(t, Array.from({ length: 2000 }, (_, i) => `s${i} `), 25); break;
-      case 'MUDO': // o servidor se cala no meio; o Claude Code inventa pings enquanto insiste
+      case 'MUDO': // o servidor se cala no meio: o de verdade não imprime nada nos primeiros 30 s
         await ev({ type: 'message_start', message: { id: 'mudo', role: 'assistant', content: [] } });
         await ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'até aqui' } });
+        while (!t.parada) await espera(50);
+        break;
+      case 'SOBRECARGA': // interrompida; a resposta inteira vem depois, de um pedido sem stream, com pings inventados no meio
+        await ev({ type: 'message_start', message: { id: 's1', role: 'assistant', content: [] } });
+        await ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+        await ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Antes da sobre' } });
+        await ev({ type: 'content_block_stop', index: 0 });
         await ev({ type: 'message_stop' });
-        while (!t.parada) { await espera(100); await ev({ type: 'ping' }); }
+        for (let i = 0; i < 5; i++) { await espera(400); await ev({ type: 'ping' }); }
+        await completa('s2', [{ type: 'text', text: 'Resposta inteira.' }]);
         break;
       case 'QUEDA':
         await ev({ type: 'message_start', message: { id: 'q1', role: 'assistant', content: [] } });
@@ -90,6 +98,14 @@ function conversar() {
         await escrever(t, ['Versão ', 'nova.']);
         break;
       case 'CALADO': surdo = true; await new Promise(() => {}); break;
+      case 'HERDEIRO': { // sai e deixa um filho com a mesma saída, que ainda escreve meio segundo depois (detached: senão o Windows o encerra junto)
+        await escrever(t, ['antes de sair']);
+        const resto = JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' e depois' } }, parent_tool_use_id: null });
+        const neto = spawn(process.execPath, ['-e', `(${prender})(require('net').connect).then(() => { process.send('pronto'); setTimeout(() => console.log(process.argv[1]), 500); })`, resto], { stdio: ['ignore', 'inherit', 'ignore', 'ipc'], windowsHide: true, detached: true });
+        await new Promise((r) => neto.once('message', r));
+        process.exit(0);
+        break;
+      }
       case 'NETO': { // um filho que também ignora tudo: só morre junto com a árvore
         surdo = true;
         spawn(process.execPath, ['-e', `(${prender})(require('net').connect)`], { stdio: 'ignore', windowsHide: true });

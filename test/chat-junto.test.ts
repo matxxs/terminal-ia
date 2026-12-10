@@ -25,7 +25,7 @@ function montar(t: TestContext, demoras: Demoras, { tempos = {}, env = {} } = {}
     const ouvintes = new Set<(e: EventoChat) => void>();
     const s = new ServicoChat({
       historico: banco.chat, pasta: c.pasta, env: c.env, acharClaude: () => c.caminho, comando: c.comando,
-      tempos: { ocioso: 60_000, parar: 400, gravar: 50, fechar: 400, silencio: 10_000, pesquisa: 10_000, saida: 10_000, ...tempos },
+      tempos: { ocioso: 60_000, parar: 400, gravar: 50, fechar: 400, silencio: 10_000, pesquisa: 10_000, semStream: 10_000, saida: 10_000, ...tempos },
       emitir: (e) => { const copia = structuredClone(e); setTimeout(() => { for (const o of ouvintes) o(copia); }, demoras.evento); },
     });
     c.aoLimpar.unshift(() => s.encerrar());

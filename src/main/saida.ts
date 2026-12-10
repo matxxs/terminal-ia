@@ -20,6 +20,7 @@ export interface Saida {
 
 export function criarSaida(o: PartesDaSaida): Saida {
   let fase: 'aberto' | 'esperando' | 'pronto' | 'encerrado' = 'aberto';
+  /** A pessoa quer o app aberto de novo. */
   let pedido = false;
 
   const esperar = async (chat: { encerrar(): Promise<void> }): Promise<void> => {
@@ -38,6 +39,7 @@ export function criarSaida(o: PartesDaSaida): Saida {
         void esperar(chat);
       }
       if (fase === 'esperando') {
+        pedido = false; // vale o último pedido da pessoa. O will-quit do nosso sair() vem em 'pronto' e não passa aqui
         ev.preventDefault();
         return;
       }

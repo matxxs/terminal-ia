@@ -15,7 +15,7 @@ function dados<T>(r: Resp<T>): T { assert.ok(r.ok, r.ok ? '' : r.erro); return r
 
 function montar(t: TestContext, jeito: Jeito, extra = {}) {
   const c = montarCena(t, jeito);
-  const tempos = { ocioso: 60_000, parar: 400, gravar: 50, fechar: 400, silencio: 10_000, pesquisa: 10_000, saida: 10_000, ...extra };
+  const tempos = { ocioso: 60_000, parar: 400, gravar: 50, fechar: 400, silencio: 10_000, pesquisa: 10_000, semStream: 10_000, saida: 10_000, ...extra };
   const banco = new Banco(path.join(c.base, 'teste.db'));
   const eventos: EventoChat[] = [];
   const abrir = () => new ServicoChat({ historico: banco.chat, pasta: c.pasta, emitir: (e) => { eventos.push(e); }, env: c.env, acharClaude: () => c.caminho, comando: c.comando, tempos });
@@ -127,12 +127,15 @@ for (const jeito of JEITOS) {
     }
   });
 
-  test(`${jeito}: servidor que se cala vira explicação, e a conexão que cai é refeita`, async (t) => {
+  test(`${jeito}: servidor que se cala vira explicação; sobrecarga e queda são refeitas`, async (t) => {
     const c = montar(t, jeito, { silencio: 900 });
     const e = await c.enviar(null, 'MUDO');
     const m = await c.final(e);
     assert.deepEqual([m.texto, m.estado, m.erro], ['até aqui', 'erro', ERRO_DEMORA]);
     await ate(() => c.vivos() === 0, 'processo encerrado', 3000);
+    const s = await c.final(await c.enviar(e.conversa.id, 'SOBRECARGA'));
+    assert.deepEqual([s.texto, s.estado], ['Resposta inteira.', 'completa'], 'levou mais que o dobro do limite comum');
+    assert.equal(c.pedacos(s.id), s.texto);
     const q = await c.final(await c.enviar(e.conversa.id, 'QUEDA'));
     assert.deepEqual([q.texto, q.estado], ['Versão nova.', 'completa']);
     assert.equal(c.pedacos(q.id), q.texto, 'cortando em `inicio`, a tela não mistura as duas tentativas');

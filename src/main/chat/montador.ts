@@ -31,6 +31,9 @@ interface Trecho {
   separar: boolean;
 }
 
+/** A API fala a cada poucos segundos. O Claude Code só desiste de uma conexão calada depois de 10 s ou mais. */
+const SINAL_RECENTE = 9_000;
+
 const mesma = (a: AtividadeChat | null, b: AtividadeChat | null): boolean =>
   a?.tipo === b?.tipo && (a?.tipo !== 'pesquisando' || b?.tipo !== 'pesquisando' || a.termo === b.termo);
 
@@ -40,6 +43,8 @@ export class Montador {
   fim: FimResposta | null = null;
   /** Quando a API deu o último sinal de vida (no começo, quando a pergunta foi feita). */
   ultimoSinal = Date.now();
+  /** O Claude Code espera a resposta inteira num pedido sem stream, que não dá sinal de vida: veja `sinal` em receber(). */
+  semStream = false;
   private trechos: Trecho[] = [];
   private pesquisas = new Map<number, { json: string; termo: string | null }>();
   private resposta: string | null = null;
@@ -49,6 +54,8 @@ export class Montador {
   /** Uma resposta da API está chegando. */
   private aberta = false;
   private cortada = false;
+  /** A API ainda falava quando a última tentativa acabou: foi sobrecarga ou queda, e não servidor mudo. */
+  private falava = false;
   /** Pesquisas pedidas e ainda sem resultado. */
   private buscas = 0;
   private falha: { categoria: string | null; status: number | null } | null = null;
@@ -56,7 +63,10 @@ export class Montador {
   private renovaEm: number | null = null;
 
   receber(i: ItemClaude): Mudanca[] {
-    if (this.ehSinal(i)) this.ultimoSinal = Date.now();
+    if (this.ehSinal(i)) {
+      this.ultimoSinal = Date.now();
+      this.semStream = false;
+    }
     switch (i.tipo) {
       case 'resposta':
         this.aberta = true;
@@ -88,9 +98,18 @@ export class Montador {
       case 'fim-resposta':
         this.aberta = false;
         this.cortada ||= i.cortada;
-        return [];
-      case 'sinal': return [];
+        this.falava = Date.now() - this.ultimoSinal < SINAL_RECENTE;
+        // Texto que a mensagem completa não confirmou: a resposta foi interrompida, e o Claude Code vai refazer.
+        return this.trechos.some((t) => !t.confirmado && t.texto !== '') ? this.mudar({ tipo: 'pensando' }) : [];
+      case 'sinal':
+        // Fora de uma resposta, o ping é do próprio Claude Code, a cada 30 s de um pedido sem stream. Depois de uma sobrecarga, a
+        // resposta inteira pode levar minutos. Se o servidor já estava mudo, não há por que esperar mais.
+        if (this.aberta || !this.falava || this.buscas > 0) return [];
+        this.semStream = true;
+        return this.mudar({ tipo: 'pensando' });
       case 'tentativa':
+        this.falava = i.status !== null || Date.now() - this.ultimoSinal < SINAL_RECENTE;
+        this.semStream = false;
         this.falha = { categoria: i.categoria, status: i.status };
         return this.mudar({ tipo: 'pensando' });
       case 'completa': return this.confirmar(i);

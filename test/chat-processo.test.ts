@@ -51,7 +51,8 @@ test('montarComando: .exe direto; .cmd pelo cmd.exe do Windows, com o caminho fo
   assert.equal(cmd.arquivo, 'C:\\Windows\\System32\\cmd.exe');
   assert.equal(cmd.literal, true);
   assert.ok(!cmd.args.join(' ').includes('a & b'));
-  assert.equal(cmd.args.at(-1), '""%TERMINAL_IA_CLAUDE%" -p "com espaço""');
+  // /d: sem os comandos de AutoRun que a pessoa ou outro programa pôs no registro; /v:off: "!" é só texto.
+  assert.deepEqual(cmd.args, ['/d', '/v:off', '/s', '/c', '""%TERMINAL_IA_CLAUDE%" -p "com espaço""']);
   assert.equal(cmd.env.TERMINAL_IA_CLAUDE, 'C:\\a & b\\%PATH%\\claude.cmd');
   for (const ruim of ['a"b', 'a%b', 'a&b', 'a\nb', '', 'a|b', 'a^b', 'a!b', 'a>b']) assert.throws(() => montarComando('C:\\x\\claude.cmd', [ruim], {}), /cmd\.exe/, JSON.stringify(ruim));
 });
@@ -66,7 +67,7 @@ test('ambiente: mantém o login da pessoa, tira a sessão do Claude que abriu o 
   assert.equal(e.ENABLE_CLAUDEAI_MCP_SERVERS, 'false');
   assert.equal(e.NoDefaultCurrentDirectoryInExePath, '1');
   // Prazos da conexão: os do Chat, se a pessoa não definiu os dela.
-  assert.deepEqual([e.API_TIMEOUT_MS, e.CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS, e.CLAUDE_CODE_MAX_RETRIES], ['30000', '30000', '3']);
+  assert.deepEqual([e.API_TIMEOUT_MS, e.CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS, e.CLAUDE_CODE_MAX_RETRIES], ['300000', '30000', '3']);
   assert.equal(ambienteDoChat({ API_TIMEOUT_MS: '900000' }).API_TIMEOUT_MS, '900000');
 });
 
@@ -150,6 +151,15 @@ for (const jeito of JEITOS) {
     await ate(() => c.vivos() === 0, 'encerrado', 1000);
     assert.equal(await lerVersao(c.comando(c.caminho, ['--version'], c.env), c.pasta, 30_000, d.signal), null);
     assert.equal(c.abertos(), 1, 'quem já desistiu não abre outro');
+  });
+
+  teste('saiu e deixou um neto com a saída aberta: lê o que ainda vem por 1 s e termina', async (_t, cena) => {
+    const c = cena();
+    const l = ligar(c);
+    l.p.perguntar('HERDEIRO', null);
+    await ate(() => l.fins.length > 0, 'fim do processo', 8000);
+    assert.equal(l.m.texto, 'antes de sair e depois', 'o que chegou depois da saída conta');
+    assert.equal(c.vivos(), 1, 'o neto continua, e não prende o app');
   });
 
   teste('processo que ignora tudo é morto com os filhos, dentro do prazo', async (_t, cena) => {

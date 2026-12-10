@@ -63,9 +63,13 @@ histórico desses chats iniciados".
   abrir o app, resposta que ficou "escrevendo" vira "parada".
 - **Parar:** pede a interrupção pelo protocolo; se não vier em 3 s, encerra o processo.
 - **Servidor que se cala:** 60 s sem sinal de vida da API (90 s durante uma pesquisa) encerram a resposta com explicação. Raciocínio
-  longo não conta como silêncio. Os padrões do Claude Code deixariam a pessoa mais de 5 minutos em "Pensando…".
+  longo não conta como silêncio. Os padrões do Claude Code deixariam a pessoa mais de 5 minutos em "Pensando…". Se o computador
+  dormiu, o prazo recomeça.
+- **Sobrecarga no meio da resposta:** o Claude Code a refaz num pedido sem stream, que só chega inteiro e pode levar minutos. Enquanto
+  isso aparece "Pensando…", com limite de 5 minutos. Só vale se o servidor ainda falava quando a resposta foi interrompida.
 - **Sair do app:** todo pedido de saída espera o Chat gravar o que veio e encerrar os processos, por no máximo 10 s; só então saem, uma
-  vez, o auxiliar da CPU, os terminais e o banco. Abrir o app durante a espera não mostra janela: ele abre de novo no fim.
+  vez, o auxiliar da CPU, os terminais e o banco. Abrir o app durante a espera não mostra janela: ele abre de novo no fim, se esse
+  foi o último pedido da pessoa.
 - **Processo que sai no instante da pergunta:** se ele já tinha respondido outra e não disse nada desta, a pergunta vai uma vez para um
   processo novo, com a conversa.
 - **Busca:** lê as mensagens em fatias de 8 ms, para não travar os terminais, e uma busca nova derruba a anterior.

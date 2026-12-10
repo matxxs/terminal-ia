@@ -31,10 +31,14 @@ interface Tempos {
   silencio: number;
   /** O mesmo durante uma pesquisa, em que o Claude Code não repassa os sinais. */
   pesquisa: number;
+  /** O mesmo enquanto ele refaz, num pedido sem stream, uma resposta interrompida por sobrecarga. É o limite do próprio pedido. */
+  semStream: number;
   /** Quanto a saída do app pode esperar o Chat. Pedir, matar a árvore e ler o resto levam no máximo 8 s. */
   saida: number;
 }
-const TEMPOS: Tempos = { ocioso: 5 * 60_000, parar: 3_000, gravar: 2_000, fechar: 2_000, silencio: 60_000, pesquisa: 90_000, saida: 10_000 };
+const TEMPOS: Tempos = { ocioso: 5 * 60_000, parar: 3_000, gravar: 2_000, fechar: 2_000, silencio: 60_000, pesquisa: 90_000, semStream: 300_000, saida: 10_000 };
+/** Relógio de silêncio que toca com este atraso: o computador dormiu. */
+const ATRASO_DE_SONO = 5_000;
 
 export interface OpcoesChat {
   historico: HistoricoChat;
@@ -62,6 +66,8 @@ interface Turno {
   relogioParar: NodeJS.Timeout | null;
   relogioGravar: NodeJS.Timeout | null;
   relogioSilencio: NodeJS.Timeout | null;
+  /** Quando o relógio de silêncio devia tocar. */
+  previsto: number;
 }
 
 /** Conversa com resposta em andamento, com processo vivo, ou os dois. */
@@ -263,7 +269,7 @@ export class ServicoChat {
 
   private comecar(c: ConversaReg, pergunta: MensagemChat, resposta: MensagemChat, anteriores: MensagemChat[], caminho: string): EnvioChat {
     const a: Ativa = this.ativas.get(c.id) ?? { conversa: c, turno: null, processo: null, relogioOcioso: null, uso: 0 };
-    const t: Turno = { resposta, montador: new Montador(), enviada: false, repetir: null, parar: false, relogioParar: null, relogioGravar: null, relogioSilencio: null };
+    const t: Turno = { resposta, montador: new Montador(), enviada: false, repetir: null, parar: false, relogioParar: null, relogioGravar: null, relogioSilencio: null, previsto: Infinity };
     this.ativas.set(c.id, a);
     a.conversa = c;
     a.turno = t;
@@ -305,6 +311,7 @@ export class ServicoChat {
     }
     t.enviada = true;
     t.montador.ultimoSinal = Date.now();
+    t.previsto = Infinity;
     this.vigiar(a, t);
     a.processo?.perguntar(pergunta, contexto);
   }
@@ -316,9 +323,11 @@ export class ServicoChat {
   private vigiar(a: Ativa, t: Turno): void {
     t.relogioSilencio = limpar(t.relogioSilencio);
     if (t.parar) return; // o "Parar" tem o prazo dele
-    const limite = t.montador.atividade?.tipo === 'pesquisando' ? this.tempos.pesquisa : this.tempos.silencio;
-    const falta = t.montador.ultimoSinal + limite - Date.now();
+    const agora = Date.now();
+    if (agora - t.previsto > ATRASO_DE_SONO) t.montador.ultimoSinal = agora; // ninguém falou porque estava tudo parado: mais um período
+    const falta = t.montador.ultimoSinal + this.limite(t) - agora;
     if (falta > 0) {
+      t.previsto = agora + falta;
       t.relogioSilencio = setTimeout(() => this.vigiar(a, t), falta);
       return;
     }
@@ -326,19 +335,27 @@ export class ServicoChat {
     this.concluir(a, t, 'erro', explicarErro(t.montador.desistir()));
   }
 
+  private limite(t: Turno): number {
+    if (t.montador.semStream) return this.tempos.semStream;
+    return t.montador.atividade?.tipo === 'pesquisando' ? this.tempos.pesquisa : this.tempos.silencio;
+  }
+
   private aoItem(a: Ativa, i: ItemClaude): void {
     const t = a.turno;
     if (!t?.enviada) return;
     t.repetir = null;
     const de = { conversaId: a.conversa.id, mensagemId: t.resposta.id };
+    const limite = this.limite(t);
     for (const m of t.montador.receber(i)) {
       this.emitir({ ...de, ...m });
       if (m.tipo === 'texto') t.relogioGravar ??= setTimeout(() => this.gravarParcial(a, t), this.tempos.gravar);
     }
-    // O limite da pesquisa é maior: sem isto, o relógio dela valeria para o que vem depois.
-    if (i.tipo === 'resultado-pesquisa') this.vigiar(a, t);
     const fim = t.montador.fim;
-    if (!fim) return;
+    if (!fim) {
+      // Acabou a pesquisa ou o pedido sem stream: sem isto, o relógio deles, maior, valeria para o que vem depois.
+      if (this.limite(t) < limite) this.vigiar(a, t);
+      return;
+    }
     if (fim.ok) {
       this.concluir(a, t, 'completa', null);
     } else if (t.parar) {
