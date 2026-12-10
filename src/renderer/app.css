@@ -524,7 +524,8 @@ body:has(#principal > .ch) #avisos { bottom: 96px; } /* acima do campo da pergun
 .ch-rolagem > .ch-coluna { display: flex; flex-direction: column; min-height: 100%; padding-block: 32px 16px; }
 .ch-convite { margin: auto; padding-bottom: 32px; text-align: center; }
 .ch-convite h2 { margin-bottom: 8px; font-size: var(--fs-titulo); }
-.ch-convite p { color: var(--suave); text-wrap: balance; }
+.ch-convite p { max-width: 520px; margin-inline: auto; color: var(--suave); text-wrap: balance; overflow-wrap: anywhere; }
+.ch-convite .ch-verificar { margin-top: 20px; }
 .ch-falha { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .ch-mensagens { display: flex; flex-direction: column; gap: 16px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-nome); line-height: 1.6; }
 .ch-msg { min-width: 0; }
@@ -552,7 +553,9 @@ body:has(#principal > .ch) #avisos { bottom: 96px; } /* acima do campo da pergun
 .ch-claude > .ch-nota { margin-top: 8px; font-size: var(--fs-sm); color: var(--amarelo); }
 
 .ch-rodape { flex: none; padding: 8px 0 20px; overflow: hidden; scrollbar-gutter: stable both-edges; }
-.ch-aviso { padding: 0 4px 8px; font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
+.ch-linha-aviso { display: flex; align-items: center; gap: 12px; }
+.ch-linha-aviso > .ch-verificar { flex: none; margin-bottom: 8px; }
+.ch-aviso { flex: 1; min-width: 0; padding: 0 4px 8px; font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
 .ch-aviso:empty { padding: 0; }
 .ch-aviso-erro { color: var(--vermelho); }
 .ch-caixa { display: flex; align-items: flex-end; gap: 8px; padding: 7px; border: 1px solid var(--borda-campo); border-radius: 14px; background: var(--fundo); cursor: text; }
@@ -570,6 +573,9 @@ body:has(#principal > .ch) #avisos { bottom: 96px; } /* acima do campo da pergun
 
 /* Texto das respostas. */
 .md { overflow-wrap: anywhere; }
+/* Cada texto no sentido da sua primeira letra (árabe, hebraico). Não com dir="auto": o navegador a procuraria de novo a cada
+   elemento que entra, e milhares de marcas sem letra nenhuma travariam a tela. */
+.md :is(p, .md-t, th, td) { unicode-bidi: plaintext; }
 .md > * + * { margin-top: 12px; }
 .md > .md-t { margin-top: 24px; }
 .md > .md-t:first-child { margin-top: 0; }

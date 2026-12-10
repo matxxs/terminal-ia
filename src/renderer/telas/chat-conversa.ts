@@ -12,7 +12,7 @@ import {
 export interface PainelConversa {
   el: HTMLElement;
   pintar(): void;
-  /** No campo da pergunta; false se ele está desligado. */
+  /** No campo da pergunta ou, se ele está desligado, em "Verificar de novo". false: nenhum dos dois está à vista. */
   focar(): boolean;
   destruir(): void;
 }
@@ -34,6 +34,27 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     },
     aoCopiar: (): void => falar('Copiado.'),
   };
+
+  // ---- Claude ausente ou antigo ----
+  const verificar: HTMLButtonElement[] = [];
+  let verificando = false;
+  /** Depois de instalar ou atualizar o Claude Code, sem reabrir o app. */
+  function criarVerificar(): HTMLButtonElement {
+    const b = botao('btn ch-verificar', 'Verificar de novo');
+    b.addEventListener('click', async () => {
+      if (verificando) return;
+      const pintarBotoes = (sim: boolean): void => {
+        verificando = sim;
+        for (const x of verificar) { x.textContent = sim ? 'Verificando…' : 'Verificar de novo'; x.setAttribute('aria-disabled', String(sim)); }
+      };
+      pintarBotoes(true);
+      await estado.conferir();
+      pintarBotoes(false);
+      falar(estado.indisponivel() ?? 'O Chat já pode ser usado.');
+    });
+    verificar.push(b);
+    return b;
+  }
 
   // ---- Mensagens ----
   function itemDaPessoa(m: MensagemTela): Item {
@@ -88,7 +109,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
   const convite = el('div', 'ch-convite');
   const conviteTitulo = el('h2');
   const conviteTexto = el('p');
-  convite.append(conviteTitulo, conviteTexto);
+  convite.append(conviteTitulo, conviteTexto, criarVerificar());
   const mensagens = el('ol', 'ch-mensagens');
   const falha = el('div', 'ch-falha');
   const falhaTexto = el('p');
@@ -109,12 +130,14 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
   const campo = el('textarea', 'ch-campo');
   campo.id = 'ch-campo';
   campo.rows = 1;
-  campo.dataset.focoInicial = '';
   const dica = el('span', 'so-leitor', 'Enter envia. Shift+Enter pula linha.');
   dica.id = 'ch-dica';
   const aviso = el('p', 'ch-aviso');
   aviso.id = 'ch-aviso';
   aviso.setAttribute('role', 'status');
+  const verificarNoRodape = criarVerificar();
+  const linhaDoAviso = el('div', 'ch-linha-aviso');
+  linhaDoAviso.append(aviso, verificarNoRodape);
   campo.setAttribute('aria-describedby', `${aviso.id} ${dica.id}`);
   const btnEnviar = botao('btn btn-primario ch-enviar', 'Enviar');
   const btnParar = botao('btn ch-parar', '', ICONE_PARAR);
@@ -126,7 +149,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
   const btnFim = botao('btn ch-fim', 'Ir para o fim', ICONE_DESCER);
   btnFim.hidden = true;
   const colunaCampo = el('div', 'ch-coluna');
-  colunaCampo.append(aviso, caixa, dica);
+  colunaCampo.append(linhaDoAviso, caixa, dica);
   const rodape = el('div', 'ch-rodape');
   rodape.append(colunaCampo);
   const raiz = el('div', 'ch-painel');
@@ -151,16 +174,17 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     rolagemAntes = rolagem.scrollTop;
   }
   function acompanhar(): void {
-    if (seguindo) rolarPara(rolagem.scrollHeight);
+    if (seguindo) rolarPara(rolagem.scrollHeight); else rolagemAntes = rolagem.scrollTop; // o texto pode ter encurtado
     btnFim.hidden = seguindo || estaNoFim(medir());
   }
-  rolagem.addEventListener('scroll', () => {
+  function aoRolar(): void {
     const m = medir();
     seguindo = seguirDepoisDeRolar(seguindo, rolagemAntes, m);
     rolagemAntes = m.rolagem;
     btnFim.hidden = seguindo || estaNoFim(m);
     if (vista && !posicionar) estado.guardarRolagem(vista, seguindo ? null : m.rolagem);
-  }, { passive: true });
+  }
+  rolagem.addEventListener('scroll', aoRolar, { passive: true });
   btnFim.addEventListener('click', () => {
     seguindo = true;
     if (vista) estado.guardarRolagem(vista, null);
@@ -208,6 +232,11 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     if (campo.value !== c.rascunho) campo.value = c.rascunho;
     campo.disabled = motivo !== null;
     campo.placeholder = motivo === null ? 'Escreva sua pergunta…' : '';
+    for (const b of verificar) b.hidden = motivo === null;
+    const vazia = c.mensagens?.length === 0;
+    if (vazia) verificarNoRodape.hidden = true;
+    campo.toggleAttribute('data-foco-inicial', motivo === null);
+    for (const b of verificar) b.toggleAttribute('data-foco-inicial', motivo !== null && (b === verificarNoRodape) !== vazia);
     if (!ocupada) tentou = false;
     if (btnEnviar.hidden && !ocupada) trocouEm = performance.now();
     btnEnviar.hidden = ocupada;
@@ -216,7 +245,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     btnParar.setAttribute('aria-disabled', String(c.parando));
     pararTexto.textContent = c.parando ? 'Parando…' : 'Parar';
     // Na conversa vazia, o motivo toma o lugar do convite (ver pintarMensagens).
-    const texto = motivo !== null ? (c.mensagens?.length === 0 ? '' : motivo) : c.erro ?? avisoDoEnvio(situacao, c.rascunho, tentou) ?? '';
+    const texto = motivo !== null ? (vazia ? '' : motivo) : c.erro ?? avisoDoEnvio(situacao, c.rascunho, tentou) ?? '';
     if (aviso.textContent !== texto) aviso.textContent = texto;
     aviso.classList.toggle('ch-aviso-erro', c.erro !== null || situacao === 'longa');
     if (situacao === 'longa') campo.setAttribute('aria-invalid', 'true'); else campo.removeAttribute('aria-invalid');
@@ -257,12 +286,17 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
   return {
     el: raiz,
     pintar() {
+      if (vista === estado.aberta() && Math.abs(rolagem.scrollTop - rolagemAntes) > 0.5) aoRolar(); // a pessoa rolou, e o evento ainda não veio
       pintarCampo(); // antes das mensagens: a altura do campo muda a da rolagem
       pintarMensagens(estado.aberta());
       acompanhar();
     },
     focar() {
-      if (campo.disabled) return false;
+      if (campo.disabled) {
+        const b = verificar.find((x) => x.checkVisibility());
+        b?.focus();
+        return b !== undefined;
+      }
       campo.focus();
       campo.setSelectionRange(campo.value.length, campo.value.length);
       return true;

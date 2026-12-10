@@ -180,7 +180,7 @@ export function montarChat(raiz: HTMLElement): () => void {
     },
   });
   // De volta ao app: o Claude pode ter sido instalado, e "Hoje" pode ter virado "Ontem".
-  const aoVoltar = (): void => { if (estado.indisponivel() !== null) estado.conferir(); pintar(); };
+  const aoVoltar = (): void => { if (estado.indisponivel() !== null) void estado.conferir(); pintar(); };
   window.addEventListener('focus', aoVoltar);
 
   raiz.replaceChildren(secao);
@@ -189,7 +189,7 @@ export function montarChat(raiz: HTMLElement): () => void {
   observador.observe(raiz);
   estado.buscar(''); // a busca começa vazia, como o campo
   pintar();
-  estado.conferir();
+  void estado.conferir();
   estado.carregar();
 
   return () => {

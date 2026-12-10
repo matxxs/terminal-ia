@@ -90,7 +90,6 @@ export function criarTextoFormatado(ganchos: GanchosTexto): TextoFormatado {
   function linha<E extends HTMLElement>(e: E, trechos: readonly Trecho[]): { el: E; mudar: (ts: readonly Trecho[]) => void } {
     const nos: No<Trecho>[] = [];
     const mudar = (ts: readonly Trecho[]): void => reconciliar(e, nos, ts, montarTrecho);
-    e.dir = 'auto';
     mudar(trechos);
     return { el: e, mudar };
   }
