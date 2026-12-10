@@ -33,7 +33,7 @@
   --magenta: #e39bdd;
 
   --fonte-ui: 'Inter', system-ui, sans-serif;
-  --fonte-mono: 'Cascadia Mono', Consolas, monospace;
+  --fonte-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace; /* a do desenho, se estiver instalada */
 
   --fs-xs: 12px;
   --fs-sm: 13px;
