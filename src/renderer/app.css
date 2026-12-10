@@ -173,16 +173,16 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* O nome e o X de cada lado. A linha de cima de cor marca o lado em uso, junto com o nome em negrito. */
 .ld-cab { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 2px 0 12px; border-top: 2px solid transparent; background: var(--fundo); }
 .ld-em-uso > .ld-cab { border-top-color: var(--acento-texto); }
-.ld-nome { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--fonte-mono); font-size: var(--fs-sm); }
-.ld-em-uso .ld-nome { font-weight: 600; }
+.ld-nome { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--suave); font-family: var(--fonte-mono); font-size: var(--fs-sm); }
+.ld-em-uso .ld-nome { color: var(--texto); font-weight: 600; }
 .ld-cab > .btn-icone { margin-left: auto; }
 .ld-cab > .btn-icone:focus-visible { outline-offset: -2px; }
-/* A divisória. Para pegá-la com o mouse, ela avança sobre a folga à esquerda do terminal da direita e, na linha dos nomes, tem 32px. */
+/* A divisória. Para pegá-la com o mouse, ela avança sobre a folga à esquerda do terminal da direita e, na linha dos nomes (onde
+   só há o nome, que não se clica), tem 32px. */
 .ld-divisoria { position: relative; z-index: 1; border-inline: 1px solid var(--borda); background: var(--fundo); cursor: col-resize; touch-action: none; }
 .ld-divisoria::before { content: ""; position: absolute; inset: 0 -8px 0 0; }
 .ld-divisoria::after { content: ""; position: absolute; top: 0; left: -1px; width: var(--alvo-min); height: 36px; }
-.ld-divisoria + .tt > .ld-cab { padding-left: 40px; }
-.ld-divisoria:hover { border-color: var(--borda-campo); }
+.ld-divisoria:hover { border-color: var(--acento-texto); }
 .ld-divisoria:focus-visible { outline-offset: 0; }
 .btn-icone { flex: none; display: inline-grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); cursor: pointer; }
 .btn-icone:hover { background: var(--painel); color: var(--texto); }
