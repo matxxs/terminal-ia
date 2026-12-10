@@ -10,6 +10,8 @@ import type { ItemClaude } from './protocolo.ts';
 export interface FimProcesso {
   /** O Claude instalado é antigo e recusou as opções do Chat. */
   opcaoDesconhecida: boolean;
+  /** Última linha do stderr (só o do Codex diz): para reconhecer o motivo, nunca para mostrar. */
+  aviso?: string | null;
 }
 
 export interface OpcoesProcesso {
