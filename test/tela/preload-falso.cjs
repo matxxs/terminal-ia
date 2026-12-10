@@ -4,8 +4,8 @@ const { contextBridge } = require('electron');
 
 const { projetos, terminais, instaladas, tema, demoras } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [] };
-const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, ...demoras };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [] };
+const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set() };
 const ouvir = (conjunto) => (cb) => { conjunto.add(cb); return () => { conjunto.delete(cb); }; };
@@ -14,7 +14,15 @@ const demora = (qual) => new Promise((r) => { setTimeout(r, esperas[qual]); });
 const config = { 'usuario.nome': 'Teste', tema };
 
 contextBridge.exposeInMainWorld('api', {
-  config: { obter: async (chave, padrao) => config[chave] ?? padrao, salvar: async () => ok(null) },
+  config: {
+    obter: async (chave, padrao) => config[chave] ?? padrao,
+    salvar: async (chave, valor) => {
+      pedidos.salvar.push([chave, valor]);
+      await demora('salvar');
+      config[chave] = valor;
+      return ok(null);
+    },
+  },
   projetos: {
     escolher: async () => ok(null), adicionar: async (caminho) => ok(projetos.find((p) => p.caminho === caminho)), listar: async () => projetos,
     remover: async () => ok(null), ramo: async () => ok('main'),

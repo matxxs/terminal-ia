@@ -528,6 +528,8 @@ const testes = {
   },
 };
 
+Object.assign(testes, require('./temas.cjs'));
+
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   const nomes = Object.keys(testes).filter((n) => n.includes(process.env.TELA_SO ?? '')); // TELA_SO="clique duplo": só esses
