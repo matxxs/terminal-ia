@@ -85,7 +85,7 @@ test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre 
     assert.equal(corDoTexto(s), 'texto', s);
   }
   const sobreBorda = [...css.matchAll(/([^{}\n]+) \{[^}]*background(?:-color)?: var\(--borda(?:-campo)?\)/g)].map((m) => m[1]!.trim());
-  assert.deepEqual(sobreBorda, ['.ab-x:hover .icone']);
+  assert.deepEqual(sobreBorda, ['nav::-webkit-scrollbar-thumb', '.ab-x:hover .icone']); // nenhum dos dois tem texto
 });
 
 test('X da aba com o mouse: é um ícone, sem texto, e tem 3:1 sobre o quadrado na cor de borda em todos os temas', () => {

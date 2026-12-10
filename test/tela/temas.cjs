@@ -15,6 +15,19 @@ async function abrirEditor(j, nome) {
 }
 
 module.exports = {
+  async 'barra lateral: a barra de rolagem aparece sem mexer nos itens, aberta e recolhida'(abre) {
+    const j = await abre([term(1, 'claude')], { projetos });
+    const itens = () => j.js(`(() => { const n = document.querySelector('#lateral nav');
+      return [n.scrollHeight > n.clientHeight, [...n.querySelectorAll('button')].map((b) => { const c = b.getBoundingClientRect(); return [c.x, c.width]; })]; })()`);
+    for (const estado of ['aberta', 'recolhida']) {
+      const medidas = [];
+      for (const altura of [1400, 480]) { j.janela.setContentSize(1280, altura); await j.assentar(); medidas.push(await itens()); }
+      assert.deepEqual(medidas.map(([rola]) => rola), [false, true], estado);
+      assert.deepEqual(medidas[1][1], medidas[0][1], estado);
+      await j.clicar('.lateral-alternar'); await j.assentar();
+    }
+  },
+
   async 'editor de tema com mudanças: pergunta antes de sair por uma aba, pelo Início e por outro projeto'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'codex', { projetoId: 2 })], { projetos });
     const saidas = [

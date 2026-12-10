@@ -31,7 +31,10 @@ h2 { font-size: var(--fs-base); }
 .lateral-alternar:hover:not(:disabled) { background: var(--lateral-hover); }
 
 /* A barra de rolagem fica na folga à direita dos itens: com ou sem ela, eles têm a mesma largura. A folga de 2px é do anel de foco. */
-nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--borda-campo) transparent; padding: 4px 2px 4px 4px; margin: -4px -12px -4px -4px; }
+nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 4px 2px 4px 4px; margin: -4px -12px -4px -4px; }
+/* Discreta: 4px à vista no meio da folga de 10px, sem setas (scrollbar-width e scrollbar-color, aqui, as trariam de volta). */
+nav::-webkit-scrollbar { width: 10px; }
+nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--borda-campo); background-clip: padding-box; }
 .marca, .rodape-lateral { flex: none; }
 .nav-secao { margin: 18px 10px 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .06em; color: var(--suave); }
 .nav-secao:first-of-type { margin-top: 16px; }
