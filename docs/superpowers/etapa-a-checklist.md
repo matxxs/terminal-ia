@@ -201,7 +201,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 12. Atalhos
 
 - [ ] Abra "Atalhos", em "MINHA CONTA".
-  Esperado: 13 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
+  Esperado: 14 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
 - [ ] De dentro de um terminal e, depois, de outra tela (ex.: "Configurações"), aperte `Ctrl+Shift+N`.
   Esperado: aparece a tela de terminais do projeto com o "+" aberto e o foco na primeira opção; `Esc` fecha. Sem projeto aberto, um aviso pede para abrir uma pasta ou escolher um projeto.
 - [ ] Com um Codex à vista, aperte `Ctrl+Shift+T` e depois `Ctrl+Shift+W`, segurando a tecla nos dois.
@@ -233,6 +233,25 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: a CLI nova mostra "medindo…", nunca 0%, até o primeiro valor. Sem nenhum terminal rodando, a CPU some do rodapé.
 - [ ] Saia por completo e abra de novo; depois desmarque a opção.
   Esperado: ao reabrir ela continua marcada. Desmarcada, a CPU some do rodapé. Se aparecer "CPU indisponível", os terminais continuam funcionando; desmarcar e marcar tenta de novo.
+
+## 14. Dois projetos lado a lado
+
+- [ ] Com dois projetos que tenham terminais, marque em "Configurações" a opção "Mostrar dois projetos lado a lado" e volte aos terminais.
+  Esperado: a opção vem desmarcada. Marcada, o projeto aberto fica à esquerda e outro à direita, cada um com o nome, um X, as abas, o "+" e o "⋯". Nenhum terminal novo é criado.
+- [ ] Clique num lado, depois no outro, e digite em cada um.
+  Esperado: o lado em que você clicou tem uma linha colorida em cima e o nome em negrito; no menu, ele tem a marca forte e o outro, uma barra fina. O rodapé e a CPU são do lado em uso. O que você digita vai sempre para o terminal em que clicou.
+- [ ] Clique no menu num projeto que já está à vista; depois num que não está.
+  Esperado: o primeiro só passa a ser o lado em uso. O segundo entra no lugar do lado em uso; o outro lado continua como estava, sem piscar nem perder a rolagem.
+- [ ] Use `Ctrl+Tab`, `Ctrl+Shift+T`, `F6`, copiar e colar em cada lado, e `Ctrl+Shift+P`.
+  Esperado: tudo vale para o lado em uso. `Ctrl+Shift+P` leva o teclado para o terminal do outro lado.
+- [ ] Arraste a divisória entre os lados; com o foco nela (`Tab`), use as setas, `Home`, `End` e `Enter`; dê um clique duplo nela.
+  Esperado: cada lado fica com pelo menos 400px; `Enter` e o clique duplo voltam ao meio. Os terminais se ajustam quando você solta, sem embaralhar o texto.
+- [ ] Clique no X de um lado.
+  Esperado: o projeto sai da vista e o outro ocupa a largura toda, sem o nome e o X em cima. Os terminais dele continuam rodando: clicando no projeto no menu, ele volta ao lado com os mesmos terminais.
+- [ ] Estreite a janela até não caberem os dois lados e alargue de novo.
+  Esperado: estreita, aparece só o lado em uso, como se estivesse sozinho; larga, os dois voltam.
+- [ ] Saia do app e abra de novo; depois desmarque a opção.
+  Esperado: os mesmos dois projetos, a mesma largura e o mesmo lado em uso. Desmarcada, fica só o projeto do lado em uso, como antes.
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
