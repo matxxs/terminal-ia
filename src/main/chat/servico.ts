@@ -1,0 +1,415 @@
+// Serviço do Chat: conversas, respostas em andamento e os processos do Claude. O histórico do banco é a única fonte; o
+// processo só guarda o contexto enquanto vive, e qualquer processo novo recebe a conversa de novo (contexto.ts).
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, statSync } from 'node:fs';
+import type { ConversaChat, EnvioChat, EventoChat, MensagemChat } from '../../shared/chat.ts';
+import type { Resp } from '../../shared/api.ts';
+import { ARGUMENTOS, acharClaude, ambienteDoChat, lerVersao, montarComando, versaoServe } from './comando.ts';
+import type { Ambiente } from './comando.ts';
+import { montarContexto } from './contexto.ts';
+import { ERRO_GENERICO, ERRO_SEM_CLAUDE, ERRO_VERSAO_ANTIGA, ERRO_VERSAO_ILEGIVEL, explicarErro } from './erros.ts';
+import { tituloDaPergunta } from './historico.ts';
+import type { ConversaReg, HistoricoChat } from './historico.ts';
+import { Montador } from './montador.ts';
+import { ProcessoClaude } from './processo.ts';
+import type { FimProcesso, OpcoesProcesso, ProcessoDoChat } from './processo.ts';
+import type { ItemClaude } from './protocolo.ts';
+
+export const MAX_PROCESSOS = 3;
+
+/** Em milissegundos. */
+interface Tempos {
+  /** Processo sem pergunta há este tempo encerra. */
+  ocioso: number;
+  /** Quanto esperar o Claude atender o "Parar". */
+  parar: number;
+  /** Intervalo das gravações durante a escrita. */
+  gravar: number;
+  /** Quanto esperar o processo sair sozinho. */
+  fechar: number;
+}
+const TEMPOS: Tempos = { ocioso: 5 * 60_000, parar: 3_000, gravar: 2_000, fechar: 2_000 };
+
+export interface OpcoesChat {
+  historico: HistoricoChat;
+  /** Pasta de trabalho dos processos: neutra e vazia. */
+  pasta: string;
+  emitir: (e: EventoChat) => void;
+  /** Daqui para baixo, só os testes mudam. */
+  env?: Ambiente;
+  acharClaude?: (env: Ambiente) => string | null;
+  comando?: typeof montarComando;
+  lerVersao?: typeof lerVersao;
+  criarProcesso?: (o: OpcoesProcesso) => ProcessoDoChat;
+  tempos?: Tempos;
+}
+
+/** Resposta em andamento. */
+interface Turno {
+  resposta: MensagemChat;
+  montador: Montador;
+  /** A pergunta já foi para o processo. */
+  enviada: boolean;
+  parar: boolean;
+  relogioParar: NodeJS.Timeout | null;
+  relogioGravar: NodeJS.Timeout | null;
+}
+
+/** Conversa com resposta em andamento, com processo vivo, ou os dois. */
+interface Ativa {
+  conversa: ConversaReg;
+  turno: Turno | null;
+  processo: ProcessoDoChat | null;
+  relogioOcioso: NodeJS.Timeout | null;
+  /** Ordem do último uso: o menor é o parado há mais tempo. */
+  uso: number;
+}
+
+const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
+const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
+const NAO_ENCONTRADA = falha('Conversa não encontrada.');
+const SAINDO = falha('O aplicativo está fechando.');
+const RESPONDENDO = falha('Espere a resposta terminar ou clique em Parar.');
+const LOTADO = falha('Três conversas já estão respondendo. Espere uma terminar ou pare uma delas e envie de novo.');
+const NAO_SALVOU = falha('Não foi possível salvar a pergunta.');
+
+const limpar = (r: NodeJS.Timeout | null): null => { if (r) clearTimeout(r); return null; };
+
+export class ServicoChat {
+  private o: OpcoesChat;
+  private env: Ambiente;
+  private tempos: Tempos;
+  private ativas = new Map<string, Ativa>();
+  private vivos = new Set<ProcessoDoChat>();
+  private saindoProcessos = new Set<ProcessoDoChat>();
+  private esperandoVaga = 0;
+  /** Respostas prontas que o banco recusou: valem no lugar do que está gravado até a gravação dar certo. */
+  private naoSalvas = new Map<string, MensagemChat>();
+  private versaoBoa: string | null = null;
+  private usos = 0;
+  private saindo = false;
+
+  constructor(o: OpcoesChat) {
+    this.o = o;
+    this.env = ambienteDoChat(o.env ?? process.env);
+    this.tempos = o.tempos ?? TEMPOS;
+    try { o.historico.pararInterrompidas(); } catch { /* o app abre mesmo assim */ }
+  }
+
+  // ---- consultas
+
+  async disponivel(): Promise<Resp<{ disponivel: boolean; motivo: string | null }>> {
+    const v = await this.verificarClaude();
+    return ok('motivo' in v ? { disponivel: false, motivo: v.motivo } : { disponivel: true, motivo: null });
+  }
+
+  listar(busca: string): Resp<ConversaChat[]> {
+    return ok(this.o.historico.listar(busca).map((c) => this.comEstado(c)));
+  }
+
+  abrir(id: string): Resp<{ conversa: ConversaChat; mensagens: MensagemChat[] }> {
+    const c = this.o.historico.obter(id);
+    return c ? ok({ conversa: this.comEstado(c), mensagens: this.mensagens(id) }) : NAO_ENCONTRADA;
+  }
+
+  private comEstado(c: ConversaReg): ConversaChat {
+    return { ...c, respondendo: Boolean(this.ativas.get(c.id)?.turno) };
+  }
+
+  /** As do banco, com o texto de agora da resposta em andamento. */
+  private mensagens(id: string): MensagemChat[] {
+    this.salvarPendentes();
+    const t = this.ativas.get(id)?.turno;
+    return this.o.historico.mensagens(id).map((m) =>
+      (t?.resposta.id === m.id ? { ...t.resposta, texto: t.montador.texto } : this.naoSalvas.get(m.id) ?? m));
+  }
+
+  // ---- ações
+
+  async enviar(id: string | null, texto: string): Promise<Resp<EnvioChat>> {
+    const v = await this.verificarClaude();
+    // Daqui ao fim não há espera: dois envios juntos não passam os dois pelas conferências.
+    const conversa = id === null ? null : this.o.historico.obter(id);
+    const recusa = id !== null && !conversa ? NAO_ENCONTRADA : this.recusar(id, v);
+    if (recusa || 'motivo' in v) return recusa ?? SAINDO;
+    const agora = Date.now();
+    const c: ConversaReg = conversa ? { ...conversa, atualizadaEm: agora }
+      : { id: randomUUID(), titulo: tituloDaPergunta(texto), criadaEm: agora, atualizadaEm: agora };
+    const comum = { conversaId: c.id, erro: null, criadaEm: agora };
+    const pergunta: MensagemChat = { ...comum, id: randomUUID(), papel: 'pessoa', texto, estado: 'completa' };
+    const resposta: MensagemChat = { ...comum, id: randomUUID(), papel: 'claude', texto: '', estado: 'escrevendo' };
+    let anteriores: MensagemChat[] = [];
+    try {
+      if (conversa) {
+        anteriores = this.mensagens(c.id);
+        this.o.historico.acrescentar(pergunta, resposta);
+      } else {
+        this.o.historico.criar(c, pergunta, resposta);
+      }
+    } catch {
+      return NAO_SALVOU;
+    }
+    return ok(this.comecar(c, pergunta, resposta, anteriores, v.caminho));
+  }
+
+  /** Sempre num processo novo: o vivo já conhece a pergunta e a resposta que não serviu. */
+  async tentarDeNovo(id: string): Promise<Resp<EnvioChat>> {
+    const v = await this.verificarClaude();
+    const conversa = this.o.historico.obter(id);
+    const recusa = conversa ? this.recusar(id, v) : NAO_ENCONTRADA;
+    if (recusa || !conversa || 'motivo' in v) return recusa ?? SAINDO;
+    const todas = this.mensagens(id);
+    const pergunta = todas.at(-2);
+    const ultima = todas.at(-1);
+    if (pergunta?.papel !== 'pessoa' || ultima?.papel !== 'claude' || (ultima.estado !== 'erro' && ultima.estado !== 'parada')) {
+      return falha('Não há resposta para tentar de novo.');
+    }
+    const agora = Date.now();
+    const resposta: MensagemChat = { ...ultima, texto: '', estado: 'escrevendo', erro: null, criadaEm: agora };
+    try {
+      this.o.historico.refazer(resposta);
+    } catch {
+      return NAO_SALVOU;
+    }
+    this.naoSalvas.delete(resposta.id);
+    const a = this.ativas.get(id);
+    if (a) this.soltar(a);
+    return ok(this.comecar({ ...conversa, atualizadaEm: agora }, pergunta, resposta, todas.slice(0, -2), v.caminho));
+  }
+
+  parar(id: string): Resp<null> {
+    const a = this.ativas.get(id);
+    const t = a?.turno;
+    if (!a || !t || t.parar) return ok(null);
+    t.parar = true;
+    if (!t.enviada || !a.processo) {
+      this.concluir(a, t, 'parada', null);
+      return ok(null);
+    }
+    a.processo.interromper();
+    t.relogioParar = setTimeout(() => {
+      if (a.turno !== t) return;
+      this.soltar(a, 0);
+      this.concluir(a, t, 'parada', null);
+    }, this.tempos.parar);
+    return ok(null);
+  }
+
+  renomear(id: string, titulo: string): Resp<ConversaChat> {
+    const c = this.o.historico.renomear(id, titulo);
+    if (!c) return NAO_ENCONTRADA;
+    const a = this.ativas.get(id);
+    if (a) a.conversa = c;
+    this.emitir({ tipo: 'conversa', conversa: this.comEstado(c) });
+    return ok(this.comEstado(c));
+  }
+
+  /** O banco primeiro: se ele falhar, nada muda. */
+  apagar(id: string): Resp<null> {
+    this.o.historico.apagar(id);
+    for (const m of this.naoSalvas.values()) if (m.conversaId === id) this.naoSalvas.delete(m.id);
+    const a = this.ativas.get(id);
+    if (a) {
+      if (a.turno) this.pararRelogios(a.turno);
+      a.turno = null;
+      this.soltar(a);
+    }
+    this.emitir({ tipo: 'apagada', conversaId: id });
+    return ok(null);
+  }
+
+  /** Saída do app: grava já o que veio e espera os processos saírem. Depois disso o banco pode fechar. */
+  async encerrar(): Promise<void> {
+    this.saindo = true;
+    for (const a of [...this.ativas.values()]) {
+      const t = a.turno;
+      this.soltar(a);
+      if (t) this.concluir(a, t, 'parada', null);
+    }
+    this.salvarPendentes();
+    await Promise.all([...this.vivos].map((p) => p.encerrar()));
+  }
+
+  // ---- resposta
+
+  private recusar(id: string | null, v: { caminho: string } | { motivo: string }): { ok: false; erro: string } | null {
+    if (this.saindo) return SAINDO;
+    if (id !== null && this.ativas.get(id)?.turno) return RESPONDENDO;
+    if ('motivo' in v) return falha(v.motivo);
+    return [...this.ativas.values()].filter((a) => a.turno).length >= MAX_PROCESSOS ? LOTADO : null;
+  }
+
+  private comecar(c: ConversaReg, pergunta: MensagemChat, resposta: MensagemChat, anteriores: MensagemChat[], caminho: string): EnvioChat {
+    const a: Ativa = this.ativas.get(c.id) ?? { conversa: c, turno: null, processo: null, relogioOcioso: null, uso: 0 };
+    const t: Turno = { resposta, montador: new Montador(), enviada: false, parar: false, relogioParar: null, relogioGravar: null };
+    this.ativas.set(c.id, a);
+    a.conversa = c;
+    a.turno = t;
+    a.uso = ++this.usos;
+    a.relogioOcioso = limpar(a.relogioOcioso);
+    const conversa = this.comEstado(c);
+    this.emitir({ tipo: 'conversa', conversa });
+    this.emitir({ tipo: 'atividade', conversaId: c.id, mensagemId: resposta.id, atividade: t.montador.atividade });
+    // setImmediate: a resposta desta chamada sai antes dos eventos do Claude.
+    setImmediate(() => {
+      this.perguntar(a, t, pergunta.texto, anteriores, caminho).catch(() => {
+        if (a.turno !== t) return;
+        this.soltar(a);
+        this.concluir(a, t, 'erro', ERRO_GENERICO);
+      });
+    });
+    return { conversa, pergunta, resposta };
+  }
+
+  private async perguntar(a: Ativa, t: Turno, pergunta: string, anteriores: MensagemChat[], caminho: string): Promise<void> {
+    if (a.turno !== t) return;
+    let contexto: string | null = null;
+    if (!a.processo) {
+      this.esperandoVaga++;
+      try {
+        while (a.turno === t && this.vivos.size >= MAX_PROCESSOS) await this.umaSaida();
+      } finally {
+        this.esperandoVaga--;
+      }
+      // Sem espera entre achar a vaga e abrir o processo: outra pergunta na fila tomaria a mesma vaga.
+      if (a.turno !== t) return; // parada, apagada ou app saindo
+      contexto = montarContexto(anteriores);
+      this.abrirProcesso(a, caminho);
+    }
+    t.enviada = true;
+    a.processo?.perguntar(pergunta, contexto);
+  }
+
+  private aoItem(a: Ativa, i: ItemClaude): void {
+    const t = a.turno;
+    if (!t?.enviada) return;
+    const de = { conversaId: a.conversa.id, mensagemId: t.resposta.id };
+    for (const m of t.montador.receber(i)) {
+      this.emitir({ ...de, ...m });
+      if (m.tipo === 'texto') t.relogioGravar ??= setTimeout(() => this.gravarParcial(a, t), this.tempos.gravar);
+    }
+    const fim = t.montador.fim;
+    if (!fim) return;
+    if (fim.ok) {
+      this.concluir(a, t, 'completa', null);
+    } else if (t.parar) {
+      this.concluir(a, t, 'parada', null);
+    } else {
+      this.soltar(a); // depois de um erro, a próxima pergunta começa num processo novo
+      this.concluir(a, t, 'erro', explicarErro(fim));
+    }
+  }
+
+  private gravarParcial(a: Ativa, t: Turno): void {
+    t.relogioGravar = null;
+    if (a.turno !== t) return;
+    try {
+      this.o.historico.gravarResposta({ ...t.resposta, texto: t.montador.texto });
+    } catch {
+      /* a gravação do fim diz à pessoa se não deu */
+    }
+  }
+
+  private pararRelogios(t: Turno): void {
+    t.relogioParar = limpar(t.relogioParar);
+    t.relogioGravar = limpar(t.relogioGravar);
+  }
+
+  private concluir(a: Ativa, t: Turno, estado: 'completa' | 'parada' | 'erro', erro: string | null): void {
+    this.pararRelogios(t);
+    a.turno = null;
+    const mensagem: MensagemChat = { ...t.resposta, texto: t.montador.texto, estado, erro };
+    let salva = true;
+    try {
+      this.o.historico.gravarResposta(mensagem);
+    } catch {
+      salva = false;
+      this.naoSalvas.set(mensagem.id, mensagem);
+    }
+    if (t.montador.atividade) this.emitir({ tipo: 'atividade', conversaId: mensagem.conversaId, mensagemId: mensagem.id, atividade: null });
+    this.emitir({ tipo: 'mensagem', mensagem, salva });
+    this.emitir({ tipo: 'conversa', conversa: this.comEstado(a.conversa) });
+    if (a.processo) a.relogioOcioso = setTimeout(() => this.soltar(a), this.tempos.ocioso);
+    else this.esquecer(a);
+  }
+
+  private salvarPendentes(): void {
+    for (const m of [...this.naoSalvas.values()]) {
+      try {
+        this.o.historico.gravarResposta(m);
+        this.naoSalvas.delete(m.id);
+      } catch {
+        return;
+      }
+    }
+  }
+
+  private emitir(e: EventoChat): void {
+    try { this.o.emitir(e); } catch { /* janela fechando */ }
+  }
+
+  // ---- processos
+
+  /** Programa e versão. A versão boa é lembrada enquanto o arquivo não muda; a ruim é lida de novo, porque a pessoa pode atualizar. */
+  private async verificarClaude(): Promise<{ caminho: string } | { motivo: string }> {
+    const caminho = (this.o.acharClaude ?? acharClaude)(this.env);
+    if (!caminho) return { motivo: ERRO_SEM_CLAUDE };
+    const s = statSync(caminho, { throwIfNoEntry: false });
+    const arquivo = `${caminho}|${s?.mtimeMs}|${s?.size}`;
+    if (arquivo === this.versaoBoa) return { caminho };
+    try { mkdirSync(this.o.pasta, { recursive: true }); } catch { /* a leitura da versão ou a abertura do processo falha e avisa */ }
+    const versao = await (this.o.lerVersao ?? lerVersao)((this.o.comando ?? montarComando)(caminho, ['--version'], this.env), this.o.pasta);
+    if (versao === null) return { motivo: ERRO_VERSAO_ILEGIVEL };
+    if (!versaoServe(versao)) return { motivo: ERRO_VERSAO_ANTIGA };
+    this.versaoBoa = arquivo;
+    return { caminho };
+  }
+
+  private abrirProcesso(a: Ativa, caminho: string): void {
+    mkdirSync(this.o.pasta, { recursive: true });
+    const criar = this.o.criarProcesso ?? ((x: OpcoesProcesso): ProcessoDoChat => new ProcessoClaude(x));
+    const p = criar({
+      comando: (this.o.comando ?? montarComando)(caminho, ARGUMENTOS, this.env), pasta: this.o.pasta, prazoFechar: this.tempos.fechar,
+      aoItem: (i) => { if (a.processo === p) this.aoItem(a, i); },
+      aoFim: (f) => { if (a.processo === p) this.aoFimProcesso(a, f); },
+    });
+    a.processo = p;
+    this.vivos.add(p);
+    void p.terminou.then(() => { this.vivos.delete(p); this.saindoProcessos.delete(p); });
+  }
+
+  private aoFimProcesso(a: Ativa, f: FimProcesso): void {
+    a.processo = null;
+    a.relogioOcioso = limpar(a.relogioOcioso);
+    const t = a.turno;
+    // Saiu antes de receber a pergunta: perguntar() abre outro.
+    if (t?.enviada) this.concluir(a, t, t.parar ? 'parada' : 'erro', t.parar ? null : f.opcaoDesconhecida ? ERRO_VERSAO_ANTIGA : ERRO_GENERICO);
+    else if (!t) this.esquecer(a);
+  }
+
+  /** Separa o processo da conversa e o encerra: o que ele ainda disser não conta. */
+  private soltar(a: Ativa, prazo?: number): void {
+    a.relogioOcioso = limpar(a.relogioOcioso);
+    const p = a.processo;
+    a.processo = null;
+    if (p) {
+      this.saindoProcessos.add(p);
+      void p.encerrar(prazo);
+    }
+    if (!a.turno) this.esquecer(a);
+  }
+
+  private esquecer(a: Ativa): void {
+    if (this.ativas.get(a.conversa.id) === a) this.ativas.delete(a.conversa.id);
+  }
+
+  /** Com 3 vivos, encerra o parado há mais tempo, um para cada pergunta esperando, e termina quando algum sai. */
+  private umaSaida(): Promise<void> {
+    if (this.saindoProcessos.size < this.esperandoVaga) {
+      const parados = [...this.ativas.values()].filter((x) => x.processo && !x.turno).sort((x, y) => x.uso - y.uso);
+      if (parados[0]) this.soltar(parados[0]);
+    }
+    if (this.saindoProcessos.size === 0) throw new Error('sem vaga'); // recusar() não deixa chegar aqui
+    return Promise.race([...this.saindoProcessos].map((p) => p.terminou));
+  }
+}

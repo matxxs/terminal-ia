@@ -53,6 +53,8 @@ export interface Cena {
   pids: () => number[];
   entrada: () => Record<string, unknown>[];
   chamada: () => { args: string[]; cwd: string; env: string[] };
+  /** O que fechar antes de apagar a pasta, em ordem (os t.after rodam do primeiro ao último). */
+  aoLimpar: (() => unknown)[];
 }
 
 export type Jeito = 'exe' | 'cmd';
@@ -76,16 +78,18 @@ export function montarCena(t: TestContext, jeito: Jeito, env: Ambiente = {}): Ce
     const f = path.join(registro, 'pids.txt');
     return existsSync(f) ? readFileSync(f, 'utf8').trim().split('\n').map(Number) : [];
   };
+  const aoLimpar: (() => unknown)[] = [];
   t.after(async () => {
+    for (const f of aoLimpar) await f();
     for (const p of pids()) if (vivo(p)) { try { process.kill(p); } catch { /* já saiu */ } }
     await espera(50);
-    rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    rmSync(base, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 });
   });
   const semClaude = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|NODE_)/i.test(k)));
   const nodeNoPath = `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`;
   for (const k of Object.keys(semClaude)) if (k.toLowerCase() === 'path') delete semClaude[k];
   return {
-    base, pasta, caminho, env: { ...semClaude, PATH: nodeNoPath, FALSO_PASTA: registro, ...env }, pids,
+    base, pasta, caminho, aoLimpar, env: { ...semClaude, PATH: nodeNoPath, FALSO_PASTA: registro, ...env }, pids,
     // O .exe simulado é o próprio node com o roteiro na frente; o resto do comando é o de produção.
     comando: (c, args, e) => {
       const cmd = montarComando(c, args, e);

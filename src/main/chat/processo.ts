@@ -97,9 +97,13 @@ export class ProcessoClaude implements ProcessoDoChat {
     this.escrever(linhaInterromper(randomUUID()));
   }
 
-  /** Fecha a entrada, que é como o Claude termina sozinho; se ele ignorar, mata a árvore. Pode ser chamado de novo com prazo menor. */
+  /**
+   * Interrompe e fecha a entrada, que é como o Claude termina sozinho (só fechada, ele acabaria a resposta antes); se ele
+   * ignorar, mata a árvore. Pode ser chamado de novo com prazo menor.
+   */
   async encerrar(prazo: number = this.prazoFechar): Promise<void> {
     if (!this.acabou && this.filho) {
+      if (!this.filho.stdin.writableEnded) this.interromper();
       this.filho.stdin.end();
       if (prazo <= 0) this.matar(); else this.depois(prazo, () => this.matar());
     }

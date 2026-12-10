@@ -1,11 +1,14 @@
 // O que a pessoa lê quando o Chat não responde. O texto técnico do Claude só aparece no limite do plano e na conta,
 // em que ele diz o que fazer.
 import { limparNome } from '../../shared/nome-terminal.ts';
+import { VERSAO_MINIMA } from './comando.ts';
 import type { FimResposta } from './montador.ts';
 
 export const ERRO_GENERICO = 'Não foi possível responder.';
 export const ERRO_LOGIN = 'Entre na sua conta do Claude: abra um terminal do Claude Code, digite /login e tente de novo.';
 export const ERRO_SEM_CLAUDE = 'O Chat usa o Claude Code, que não foi encontrado neste computador.';
+export const ERRO_VERSAO_ANTIGA = `O Chat precisa do Claude Code ${VERSAO_MINIMA} ou mais novo. Atualize com o comando claude update e tente de novo.`;
+export const ERRO_VERSAO_ILEGIVEL = 'Não foi possível conferir a versão do Claude Code. Veja se ele abre em um terminal e tente de novo.';
 const ERRO_LIMITE = 'O limite de uso do seu plano do Claude foi atingido.';
 
 /** Categorias da conta e do plano (tipo SDKAssistantMessageError do Claude Code): tentar de novo logo não resolve. */
