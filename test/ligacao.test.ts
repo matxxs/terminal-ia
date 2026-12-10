@@ -129,7 +129,7 @@ test('sair com um subagente em andamento: "encerrado" e o nome da conversa vão 
   await ate('o nome da conversa', () => p.eventos.some((e) => e.tipo === 'terminal.nome' && e.nome === 'Conversa falsa'), contexto);
   assert.equal((await lerEstado(app.api)).ativos.length, 1);
   assert.equal(readdirSync(app.pastas.fila).length, 1);
-  app.sair();
+  await app.sair();
   assert.deepEqual(readdirSync(app.pastas.fila), []);
   const banco = new Banco(app.caminhoBanco);
   try {
@@ -154,9 +154,25 @@ test('CPU: mede o Claude que tem um subagente em andamento; ao sair, o auxiliar 
   assert.ok(auxiliar && outros.length === 0);
   const paradoAoFechar: (boolean | undefined)[] = [];
   app.api.aoEvento((e) => { if (e.tipo === 'subagente.encerrado') paradoAoFechar.push(auxiliar.stdin?.writableEnded); });
-  app.sair();
+  await app.sair();
   assert.deepEqual(paradoAoFechar, [true], 'CPU, terminais, subagentes e banco, nesta ordem');
   await ate('o auxiliar terminar', () => auxiliar.exitCode !== null || auxiliar.signalCode !== null, contexto);
+});
+
+test('sair fechando a janela, com mais pedidos enquanto o Chat encerra: só depois dele os passos, e cada um uma vez', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido);
+  const p = ouvir(app.api);
+  await abrirClaude(app, p);
+  const encerrados: string[] = [];
+  app.api.aoEvento((e) => { if (e.tipo === 'subagente.encerrado') encerrados.push(e.motivo); });
+  app.fecharJanela();
+  app.fecharJanela();
+  assert.deepEqual([app.saiu, encerrados, readdirSync(app.pastas.fila).length], [false, [], 1], 'nada fecha antes do Chat');
+  await app.sair(); // mais um pedido, segurado como os outros
+  assert.deepEqual([encerrados, readdirSync(app.pastas.fila), app.reaberto], [['terminal'], [], 0]);
+  app.fecharJanela();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(encerrados, ['terminal'], 'depois de sair, nada roda de novo');
 });
 
 test('opção dos painéis desligada: o próximo Claude abre como sem o recurso; um valor estranho vale ligada', NO_WINDOWS, async (t) => {

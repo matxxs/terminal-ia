@@ -18,7 +18,7 @@ if (!EVENTOS || !TRANSCRIPT) {
 }
 
 const NOMES = {
-  SessionStart: 'hook-session-start.json', SubagentStart: 'hook-subagent-start.json',
+  SubagentStart: 'hook-subagent-start.json',
   SubagentStop: 'hook-subagent-stop.json', SessionEnd: 'hook-session-end.json',
 };
 const CWD_DEMO = 'C:\\dev\\projeto-demo';

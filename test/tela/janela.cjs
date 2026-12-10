@@ -529,7 +529,7 @@ const testes = {
   },
 };
 
-Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./lados.cjs'));
+Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./lados.cjs'));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);

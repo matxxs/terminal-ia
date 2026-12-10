@@ -2,7 +2,8 @@
 // Simula o Claude Code para o teste ponta a ponta (Task 8): lê --settings, roda os hooks configurados como o
 // Claude faz (shell, JSON no stdin) e escreve um transcript de subagente aos poucos, com as linhas reais
 // anonimizadas. Pasta de projetos: FAKE_RAIZ_PROJETOS (nunca o ~/.claude real). O subagente só termina depois que
-// FAKE_PAINEL_ABERTO existe (o teste o cria ao receber "iniciado"), ou depois de 20 s. Com FAKE_PASSOS, anota nesse arquivo
+// FAKE_PAINEL_ABERTO existe (o teste o cria ao receber "iniciado"), ou depois de 20 s. Com FAKE_SEM_FIM, o processo sai nesse
+// ponto sem nenhum hook (na saída, o SessionEnd real se perdeu em 5 de 5 vezes). Com FAKE_PASSOS, anota nesse arquivo
 // a hora de cada passo: num arquivo, e não na saída, para valer mesmo que a saída do terminal seja o que parou.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -37,7 +38,6 @@ function hook(evento, fixture) {
 process.stdout.write('\x1b]0;✳ Conversa falsa\x07claude falso\r\n');
 fs.mkdirSync(pastaSub, { recursive: true });
 fs.writeFileSync(transcriptPai, '');
-hook('SessionStart', 'hook-session-start.json');
 const linhas = fs.readFileSync(path.join(__dirname, 'transcript-agente.jsonl'), 'utf8').split('\n').filter(Boolean);
 fs.writeFileSync(transcriptSub, linhas.slice(0, 2).join('\n') + '\n'); // o 1º bloco chega antes do hook
 dormir(50);
@@ -51,6 +51,7 @@ const limite = Date.now() + 20000;
 while (!fs.existsSync(process.env.FAKE_PAINEL_ABERTO) && Date.now() < limite) dormir(20);
 passo('fim da espera pelo painel');
 process.stdout.write(`painel aberto antes do fim: ${fs.existsSync(process.env.FAKE_PAINEL_ABERTO) ? 'sim' : 'nao'}\r\n`);
+if (process.env.FAKE_SEM_FIM) process.exit(0);
 hook('SubagentStop', 'hook-subagent-stop.json');
 fs.writeFileSync(path.join(pastaSub, `agent-${agente}.meta.json`), JSON.stringify({ agentType: inicio.agent_type, finished: true }));
 hook('SessionEnd', 'hook-session-end.json');

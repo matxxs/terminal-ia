@@ -1,0 +1,28 @@
+{"parentUuid":null,"isSidechain":true,"agentId":"a0000000000000001","type":"user","message":{"role":"user","content":"SUB:falha faça a tarefa"},"rowSource":"recorded","uuid":"00000000-0000-4000-8000-000000000001","timestamp":"2026-01-01T00:00:00.000Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"api-request-shape"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request"}
+{"parentUuid":"00000000-0000-4000-8000-000000000003","isSidechain":true,"agentId":"a0000000000000001","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Vou ler."}],"model":"claude-opus-5-5","stop_reason":"tool_use"},"uuid":"00000000-0000-4000-8000-000000000004","timestamp":"2026-01-01T00:00:00.181Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}
+{"parentUuid":"00000000-0000-4000-8000-000000000004","isSidechain":true,"agentId":"a0000000000000001","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_falso30","name":"Read","input":{"file_path":"C:\\dev\\projeto-demo"}}],"model":"claude-opus-5-5","stop_reason":"tool_use"},"uuid":"00000000-0000-4000-8000-000000000005","timestamp":"2026-01-01T00:00:00.181Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}
+{"parentUuid":"00000000-0000-4000-8000-000000000005","isSidechain":true,"agentId":"a0000000000000001","type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_falso30","content":"1\tconteúdo de a.txt\n2\tlinha dois\n3\t"}]},"uuid":"00000000-0000-4000-8000-000000000006","timestamp":"2026-01-01T00:00:00.521Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"api-request-blob"}
+{"type":"api-request"}
+{"type":"api-request"}
+{"type":"api-request"}
+{"type":"api-request-shape"}
+{"type":"api-request-blob"}
+{"type":"api-request"}
+{"type":"api-request"}
+{"type":"api-request"}
+{"parentUuid":"00000000-0000-4000-8000-000000000007","isSidechain":true,"agentId":"a0000000000000001","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"API Error: 400 pedido falso recusado"}],"model":"<synthetic>","stop_reason":"stop_sequence"},"isApiErrorMessage":true,"apiErrorStatus":400,"uuid":"00000000-0000-4000-8000-000000000008","timestamp":"2026-01-01T00:00:00.551Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}

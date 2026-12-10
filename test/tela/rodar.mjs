@@ -1,15 +1,16 @@
-// npm run test:tela: a tela de terminais num Electron de verdade, com window.api falsa (sem PTY, banco nem área de
+// npm run test:tela: as telas num Electron de verdade, com window.api falsa (sem PTY, banco nem área de
 // transferência), janela oculta e tudo numa pasta temporária. Fica fora do `npm test` porque o binário do Electron
 // não está instalado em toda cópia de trabalho; TERMINAL_IA_ELECTRON aponta para outro.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { construirRenderer } from '../../scripts/build.mjs';
 
-const LIMITE_MS = 600_000;
+// 420 s antes dos painéis de subagente (+180 s) e do Chat (+480 s).
+const LIMITE_MS = 1_080_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.
@@ -29,6 +30,10 @@ try {
   const saida = join(pasta, 'saida.txt'); // o electron.exe nem sempre escreve no console de quem o chamou
   const env = { ...process.env, TELA_PASTA: pasta, TELA_SAIDA: saida };
   delete env.ELECTRON_RUN_AS_NODE;
+  // Nada aqui chama uma CLI, e nem por engano chamaria o Claude de verdade: a pasta dele sai do PATH.
+  for (const k of Object.keys(env).filter((x) => x.toUpperCase() === 'PATH')) {
+    env[k] = env[k].split(delimiter).filter((p) => !['claude', 'claude.exe', 'claude.cmd'].some((n) => existsSync(join(p, n)))).join(delimiter);
+  }
   const filho = spawn(electron, [aqui('janela.cjs')], { env, stdio: 'ignore', windowsHide: true });
   let estourou = false;
   const limite = setTimeout(() => { estourou = true; filho.kill(); }, LIMITE_MS);

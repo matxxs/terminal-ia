@@ -19,12 +19,11 @@ test('SubagentStart vira inicio com o transcript da sessão pai', () => {
   } });
 });
 
-test('SubagentStop vira fim; SessionEnd vira sessao-fim; SessionStart é ignorado', () => {
+test('SubagentStop vira fim; SessionEnd vira sessao-fim', () => {
   const fim = interpretarLinhaFila(linhaDe('SubagentStop', 'hook-subagent-stop.json'), 't1');
   assert.equal(fim.tipo === 'sinal' && fim.sinal.tipo, 'fim');
   const sessao = interpretarLinhaFila(linhaDe('SessionEnd', 'hook-session-end.json'), 't1');
   assert.equal(sessao.tipo === 'sinal' && sessao.sinal.tipo, 'sessao-fim');
-  assert.deepEqual(interpretarLinhaFila(linhaDe('SessionStart', 'hook-session-start.json'), 't1'), { tipo: 'ignorado' });
 });
 
 test('linhas inválidas viram invalido com motivo', () => {
@@ -80,6 +79,24 @@ test('lê linhas novas, guarda linha parcial até o \\n e não repete sinal', as
     appendFileSync(arq, linhaDe('SubagentStop', 'hook-subagent-stop.json') + '\n');
     m.obs.varrerAgora();
     assert.deepEqual(m.sinais.map((s) => s.tipo), ['inicio', 'fim']);
+  } finally { m.limpar(); }
+});
+
+test('subagente continuado: o mesmo id começa e termina de novo, e cada linha vale uma vez mesmo que a fila seja relida', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    const l = (evento: string, ts: number) => linhaDe(evento, evento === 'SubagentStart' ? 'hook-subagent-start.json' : 'hook-subagent-stop.json', { ts }) + '\n';
+    const tudo = l('SubagentStart', 1) + l('SubagentStop', 2) + l('SubagentStart', 3) + l('SubagentStop', 4);
+    writeFileSync(arq, tudo);
+    m.obs.varrerAgora();
+    const esperado = [['inicio', 1], ['fim', 2], ['inicio', 3], ['fim', 4]];
+    assert.deepEqual(m.sinais.map((s) => [s.tipo, s.ts]), esperado);
+    rmSync(arq);
+    writeFileSync(arq, tudo); // outro arquivo com o mesmo conteúdo: lido do começo
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => [s.tipo, s.ts]), esperado);
   } finally { m.limpar(); }
 });
 
@@ -403,5 +420,4 @@ test('uma fila com mais de 8 MB é lida em ciclos, sem perder nem repetir linhas
 
 test('evento desconhecido é classificado antes de exigir session_id', () => {
   assert.deepEqual(interpretarLinhaFila(JSON.stringify({ evento: 'Outro', ts: 1 }), 't1'), { tipo: 'invalido', motivo: 'evento' });
-  assert.deepEqual(interpretarLinhaFila(JSON.stringify({ evento: 'SessionStart', ts: 1 }), 't1'), { tipo: 'ignorado' });
 });

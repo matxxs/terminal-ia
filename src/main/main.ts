@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, session, shell } from 'electron';
 import type { Tray } from 'electron';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,9 @@ import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
 import { criarBandeja } from './bandeja.ts';
+import { criarSaida } from './saida.ts';
+import { registrarIpcChat } from './chat/ipc.ts';
+import { ServicoChat } from './chat/servico.ts';
 import { registrarCpu } from './cpu/ipc-cpu.ts';
 import type { JanelaCpu } from './cpu/ipc-cpu.ts';
 import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/servico.ts';
@@ -77,7 +80,16 @@ if (!app.requestSingleInstanceLock()) {
   let gerenciador: GerenciadorPty | null = null;
   let cpu: { parar(): void } | null = null;
   let subagentes: ServicoSubagentes | null = null; // só na instância única: ao iniciar ele apaga todas as filas
-  app.on('second-instance', () => { if (gerenciador) mostrar(gerenciador); });
+  let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
+  // Todo pedido de saída passa por aqui. Nesta ordem: fechar os terminais encerra os subagentes deles, o que ainda vai
+  // para o banco e apaga as filas.
+  const saida = criarSaida({
+    chat: () => chat,
+    depois: [() => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; }],
+    sair: () => app.quit(), reabrir: () => app.relaunch(),
+  });
+  const abrir = (): void => { if (!saida.reabrir() && gerenciador) mostrar(gerenciador); };
+  app.on('second-instance', abrir);
   const caminhoBanco = (): string => path.join(app.getPath('userData'), 'terminal-ia.db');
   app.whenReady().then(() => {
     // Sem menu (nenhum atalho de menu, como Ctrl+Shift+I, chega ao renderer) e nenhuma permissão web
@@ -102,7 +114,10 @@ if (!app.requestSingleInstanceLock()) {
     gerenciador = g;
     registrarIpc(b, g, nomes, () => win, sub);
     cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null });
-    bandeja = criarBandeja(() => mostrar(g), () => { saindo = true; g.encerrarTodos(); app.quit(); });
+    const c = new ServicoChat({ historico: b.chat, pasta: path.join(app.getPath('userData'), 'chat'), emitir: cb.aoEventoChat });
+    chat = c;
+    registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url), () => win);
+    bandeja = criarBandeja(abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
   }).catch((erro: unknown) => {
     // Sem esta caixa o app só sumiria (ex.: banco corrompido ou travado por outro processo).
@@ -114,14 +129,7 @@ if (!app.requestSingleInstanceLock()) {
     app.exit(1);
   });
   app.on('before-quit', () => { saindo = true; });
-  app.on('will-quit', () => {
-    try { cpu?.parar(); } catch { /* ignora */ }
-    // Nesta ordem: fechar os terminais encerra os subagentes deles, o que ainda vai para o banco e apaga as filas.
-    try { gerenciador?.encerrarTodos(); } catch { /* ignora */ }
-    try { subagentes?.parar(); } catch { /* ignora */ }
-    try { banco?.fechar(); } catch { /* ignora */ }
-    banco = null;
-  });
+  app.on('will-quit', (ev) => saida.aoSair(ev));
   // Oculta na bandeja o app segue vivo; sem bandeja ou sem terminais vivos, sai ao fechar a janela.
   app.on('window-all-closed', () => { if (!bandeja || !gerenciador || gerenciador.quantosVivos() === 0) app.quit(); });
 }

@@ -11,6 +11,7 @@ import { temaXterm } from './xterm-tema.ts';
 import { confirmar } from './confirmar.ts';
 import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
+import { copiarTexto } from './copiar.ts';
 import { idDaAba, idDoCorpo } from './barra-abas.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { EVENTO_TEMA } from '../tema.ts';
@@ -74,19 +75,6 @@ export function segurarAjustes(v: boolean): void {
   for (const agendar of todos) agendar();
 }
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
-
-/** Copia pelo evento copy (execCommand): funciona com as permissões web negadas, ao contrário de navigator.clipboard. */
-export function copiarTexto(texto: string): boolean {
-  if (texto.trim() === '') return false; // trocaria por nada o que o usuário tinha copiado
-  const aoCopiar = (e: ClipboardEvent): void => {
-    e.clipboardData?.setData('text/plain', texto);
-    e.preventDefault();
-    e.stopImmediatePropagation(); // o xterm trocaria o texto pelo da seleção dele
-  };
-  document.addEventListener('copy', aoCopiar, true);
-  try { return document.execCommand('copy'); } catch { return false; /* sem área de transferência */ }
-  finally { document.removeEventListener('copy', aoCopiar, true); }
-}
 
 export function temaAtual() {
   const css = getComputedStyle(document.documentElement);

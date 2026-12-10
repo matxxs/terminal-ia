@@ -1,15 +1,36 @@
-import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
-import path from 'node:path';
-import { criarFormatadorTranscript } from './transcript.ts';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { metaTerminou, VigiaFim } from './fim-sem-hook.ts';
+import { abertoDentroDaRaiz } from './raiz.ts';
+import { criarFormatadorTranscript, objetoDaLinha } from './transcript.ts';
 
 // Lê o agent-<id>.jsonl de UM subagente enquanto ele cresce (o Claude escreve em blocos; o primeiro, de
 // ~95 KB, chega ~46 ms antes do hook SubagentStart) e entrega o texto formatado. Só lê; nunca escreve.
-export interface Leitor { iniciar(): void; finalizar(): void; parar(): void }
+// Com `aoFim`, também diz quando o subagente acabou (fim-sem-hook.ts): a vigia vive exatamente o que vive a leitura.
+export interface Leitor {
+  iniciar(): void;
+  finalizar(): void;
+  parar(): void;
+  /** Chegou o SubagentStop: `aoFim` vem quando o fim se confirmar. */
+  avisarFim(hora: number): void;
+  /** Chegou outro SubagentStart do mesmo subagente, sem ele ter terminado. */
+  recomecar(hora: number): void;
+  /** O SubagentStop chegou e ainda não foi confirmado nem desmentido. */
+  readonly fimAvisado: boolean;
+}
 export interface OpcoesLeitor {
   arquivo: string;
   /** Raiz dos projetos do Claude: o arquivo, com links resolvidos, tem de ficar sob ela quando for aberto pela primeira vez. */
   raiz: string;
   aoTexto: (texto: string) => void;
+  /** O subagente acabou. Ainda falta chamar finalizar(). */
+  aoFim?: () => void;
+  /** Hora (ms) a partir da qual uma prova do fim vale. */
+  desde?: number;
+  /** Bytes já mostrados num painel anterior do mesmo subagente: este começa depois deles. */
+  aPartirDe?: number;
+  intervaloMetaMs?: number;
+  esperaFimMs?: number;
+  silencioFimMs?: number;
   intervaloMs?: number;
   esperaArquivoMs?: number;
   limiteBytes?: number;
@@ -23,48 +44,18 @@ export const AVISO_ABANDONADO = '\r\n\x1b[90m[Não foi possível continuar lendo
 const BLOCO = 1024 * 1024;
 const MAX_FINALIZAR = 32 * 1024 * 1024;
 
-/**
- * Caminho real de `arquivo` se ele (com todos os links simbólicos e junções resolvidos) fica sob a raiz real;
- * senão null. O arquivo pode ainda não existir: resolve-se o ancestral mais próximo que existe.
- */
-export function caminhoRealDentroDaRaiz(arquivo: string, raiz: string): string | null {
-  let realRaiz: string;
-  try { realRaiz = realpathSync(raiz); } catch { return null; }
-  let atual = path.resolve(arquivo);
-  const resto: string[] = [];
-  let real: string;
-  for (;;) {
-    try { real = realpathSync(atual); break; } catch (e) {
-      const codigo = (e as NodeJS.ErrnoException).code;
-      if (codigo !== 'ENOENT' && codigo !== 'ENOTDIR') return null;
-      // Existe mas não resolve (link pendurado): pode passar a apontar para fora depois.
-      try { lstatSync(atual); return null; } catch { /* não existe mesmo */ }
-      const pai = path.dirname(atual);
-      if (pai === atual) return null;
-      resto.unshift(path.basename(atual));
-      atual = pai;
-    }
-  }
-  const final = path.join(real, ...resto);
-  const rel = path.relative(realRaiz, final);
-  // path.relative compara em minúsculas no Windows; o sinal Kelvin (U+212A) vira "k" e enganaria. Exige também maiúsculas.
-  const prefixo = final.slice(0, realRaiz.length);
-  if (process.platform === 'win32' ? prefixo.toLowerCase() !== realRaiz.toLowerCase() || prefixo.toUpperCase() !== realRaiz.toUpperCase() : prefixo !== realRaiz) return null;
-  if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return null;
-  return final;
-}
-
 export class LeitorTranscript implements Leitor {
   private readonly arquivo: string;
   private readonly raiz: string;
-  private readonly formatar = criarFormatadorTranscript();
+  private readonly formatar: ReturnType<typeof criarFormatadorTranscript>;
+  private readonly vigia: VigiaFim | null;
   private readonly aoTexto: (texto: string) => void;
   private readonly intervaloMs: number;
   private readonly esperaArquivoMs: number;
   private readonly limiteBytes: number;
   private readonly maxLinhaBruta: number;
   private readonly agora: () => number;
-  private offset = 0;
+  private offset: number;
   private resto = Buffer.alloc(0);
   private pulando = false;
   private entregue = 0;
@@ -91,7 +82,18 @@ export class LeitorTranscript implements Leitor {
     this.limiteBytes = o.limiteBytes ?? 200 * 1024;
     this.maxLinhaBruta = o.maxLinhaBruta ?? 8 * 1024 * 1024;
     this.agora = o.agora ?? Date.now;
+    this.offset = o.aPartirDe ?? 0;
+    this.formatar = criarFormatadorTranscript(this.offset > 0);
+    const meta = this.arquivo.replace(/\.jsonl$/, '.meta.json');
+    this.vigia = !o.aoFim ? null : new VigiaFim({
+      desde: o.desde ?? 0, aoFim: o.aoFim, lerRegistro: () => this.ler(MAX_FINALIZAR, false), terminou: (desde) => metaTerminou(meta, this.raiz, desde),
+      intervaloMetaMs: o.intervaloMetaMs, esperaMs: o.esperaFimMs, silencioMs: o.silencioFimMs,
+    });
   }
+
+  get fimAvisado(): boolean { return this.vigia?.fimAvisado ?? false; }
+  avisarFim(hora: number): void { this.vigia?.avisarFim(hora); }
+  recomecar(hora: number): void { this.vigia?.recomecar(hora); }
 
   iniciar(): void {
     if (this.iniciado || this.encerrado || this.parado) return;
@@ -99,6 +101,7 @@ export class LeitorTranscript implements Leitor {
     this.iniciadoEm = this.agora();
     this.timer = setInterval(() => this.ler(BLOCO, false), this.intervaloMs);
     this.timer.unref?.();
+    this.vigia?.iniciar();
     this.ler(BLOCO, false);
   }
 
@@ -107,6 +110,7 @@ export class LeitorTranscript implements Leitor {
     if (this.encerrado || this.parado) return;
     this.encerrado = true;
     this.pararTimer();
+    this.vigia?.parar();
     this.ler(MAX_FINALIZAR, true);
     this.descarregar(); // ler sai cedo se já truncou; o aviso pendente sai aqui
   }
@@ -116,6 +120,7 @@ export class LeitorTranscript implements Leitor {
     this.parado = true;
     this.encerrado = true;
     this.pararTimer();
+    this.vigia?.parar();
     this.saida.length = 0;
   }
 
@@ -124,13 +129,16 @@ export class LeitorTranscript implements Leitor {
     this.timer = null;
   }
 
+  /** Nada mais a tirar do registro: o texto passou do limite e ninguém espera as linhas que dizem se o subagente acabou. */
+  private get satisfeito(): boolean { return this.truncado && (!this.vigia || this.encerrado); }
+
   /** Só enfileira; quem chama aoTexto é descarregar(), com o estado da leitura já fechado. */
   private emitir(texto: string): void {
     if (!texto || this.truncado) return;
     const bytes = Buffer.byteLength(texto, 'utf8');
     if (this.entregue + bytes > this.limiteBytes) {
       this.truncado = true;
-      this.pararTimer();
+      if (this.satisfeito) this.pararTimer();
       this.saida.push(AVISO_TRUNCADO);
       return;
     }
@@ -155,19 +163,16 @@ export class LeitorTranscript implements Leitor {
     this.emitir(AVISO_ABANDONADO);
   }
 
-  /** Primeira abertura: o arquivo aberto é o mesmo que o caminho real, e esse caminho fica sob a raiz. */
-  private dentroDaRaiz(ino: bigint): boolean {
-    const real = caminhoRealDentroDaRaiz(this.arquivo, this.raiz);
-    if (!real) return false;
-    try { return statSync(real, { bigint: true }).ino === ino; } catch { return false; }
-  }
-
-  private formatarSeguro(linha: string): string {
-    try { return this.formatar(linha); } catch { return ''; } // uma linha que não formata não pode custar o resto
+  private interpretar(linha: string): string {
+    const o = objetoDaLinha(linha);
+    if (!o) return '';
+    this.vigia?.linha(o);
+    if (this.truncado) return '';
+    try { return this.formatar(o); } catch { return ''; } // uma linha que não formata não pode custar o resto
   }
 
   private ler(maximo: number, final: boolean): void {
-    if (this.lendo || this.parado || this.truncado || this.abandonado) return;
+    if (this.lendo || this.parado || this.satisfeito || this.abandonado) return;
     this.lendo = true;
     try { this.lerArquivo(maximo, final); } catch { /* erro de E/S: o próximo ciclo tenta de novo */ } finally { this.lendo = false; }
     this.descarregar();
@@ -188,7 +193,7 @@ export class LeitorTranscript implements Leitor {
       const tamanho = Number(st.size);
       const criadoEm = Number(st.birthtimeMs);
       if (!this.visto) {
-        if (!this.dentroDaRaiz(st.ino)) { this.abandonar(); return; } // pasta virou link para fora da raiz depois da checagem do chamador
+        if (!abertoDentroDaRaiz(this.arquivo, this.raiz, st.ino) || tamanho < this.offset) { this.abandonar(); return; } // pasta virou link para fora da raiz depois da checagem do chamador
         this.visto = true; this.ino = st.ino; this.criadoEm = criadoEm;
       } else if (this.ino !== st.ino || this.criadoEm !== criadoEm || tamanho < this.offset) {
         // Outro arquivo no mesmo nome, ou o mesmo truncado: o Claude só acrescenta, então algo mexeu nele.
@@ -197,7 +202,7 @@ export class LeitorTranscript implements Leitor {
         return;
       }
       let restante = Math.min(maximo, tamanho - this.offset);
-      while (restante > 0 && !this.truncado) {
+      while (restante > 0 && !this.satisfeito) {
         const buf = Buffer.alloc(Math.min(BLOCO, restante));
         const lidos = readSync(fd, buf, 0, buf.length, this.offset);
         if (lidos <= 0) break;
@@ -208,7 +213,7 @@ export class LeitorTranscript implements Leitor {
       if (final && !this.truncado && this.offset >= tamanho && !this.pulando && this.resto.length > 0) {
         const ultima = this.resto.toString('utf8');
         this.resto = Buffer.alloc(0);
-        this.emitir(this.formatarSeguro(ultima));
+        this.emitir(this.interpretar(ultima));
       }
     } finally { closeSync(fd); }
   }
@@ -219,10 +224,11 @@ export class LeitorTranscript implements Leitor {
     let saida = '';
     let saidaBytes = 0;
     let nl = dados.indexOf(0x0a);
-    while (nl >= 0 && !this.truncado) {
+    while (nl >= 0 && !this.satisfeito) {
       if (this.pulando) this.pulando = false;            // fim de uma linha grande demais: descarta
-      else if (nl <= this.maxLinhaBruta) {
-        const t = this.formatarSeguro(dados.subarray(0, nl).toString('utf8'));
+      else if (nl > this.maxLinhaBruta) this.vigia?.trabalho();
+      else {
+        const t = this.interpretar(dados.subarray(0, nl).toString('utf8'));
         const bytes = Buffer.byteLength(t, 'utf8');
         if (this.entregue + saidaBytes + bytes > this.limiteBytes) { this.emitir(saida); saida = ''; saidaBytes = 0; this.emitir(t); }
         else { saida += t; saidaBytes += bytes; }
@@ -230,8 +236,8 @@ export class LeitorTranscript implements Leitor {
       dados = dados.subarray(nl + 1);
       nl = dados.indexOf(0x0a);
     }
-    if (!this.pulando && dados.length > this.maxLinhaBruta) this.pulando = true;
-    this.resto = this.pulando || this.truncado ? Buffer.alloc(0) : Buffer.from(dados);
+    if (!this.pulando && dados.length > this.maxLinhaBruta) { this.pulando = true; this.vigia?.trabalho(); }
+    this.resto = this.pulando || this.satisfeito ? Buffer.alloc(0) : Buffer.from(dados);
     this.emitir(saida);
   }
 }

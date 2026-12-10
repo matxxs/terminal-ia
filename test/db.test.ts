@@ -109,7 +109,7 @@ test('migração grava user_version = VERSAO_SCHEMA no arquivo', () => {
   const { arq, limpar } = arquivoTemp();
   try {
     new Banco(arq).fechar();
-    assert.equal(VERSAO_SCHEMA, 2);
+    assert.equal(VERSAO_SCHEMA, 3);
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
   } finally { limpar(); }
 });
@@ -186,7 +186,7 @@ function colunas(arq: string, tabela: string): string[] {
   finally { db.close(); }
 }
 
-test('arquivo na versão 1 sobe para a 2 com a coluna nome, sem perder dados', () => {
+test('arquivo na versão 1 sobe para a atual com a coluna nome, sem perder dados', () => {
   const { arq, limpar } = arquivoTemp();
   try {
     const cru = new DatabaseSync(arq);
@@ -198,7 +198,7 @@ test('arquivo na versão 1 sobe para a 2 com a coluna nome, sem perder dados', (
     assert.equal(b.listarEventos('t1').length, 1);
     assert.equal(b.renomearTerminal('t1', 'revisor')?.nome, 'revisor');
     b.fechar();
-    assert.equal(versaoDe(arq), 2);
+    assert.equal(versaoDe(arq), VERSAO_SCHEMA);
     assert.deepEqual(colunas(arq, 'terminais'), ['id', 'projeto_id', 'tipo', 'titulo', 'criado_em', 'nome']);
     const c = new Banco(arq); // reabrir não migra de novo
     assert.equal(c.listarTerminais(1)[0]!.nome, 'revisor');
@@ -215,7 +215,7 @@ test('migração 2 pode rodar de novo: coluna nome já criada com user_version 1
     const b = new Banco(arq);
     assert.equal(b.listarTerminais(1)[0]!.nome, 'api');
     b.fechar();
-    assert.equal(versaoDe(arq), 2);
+    assert.equal(versaoDe(arq), VERSAO_SCHEMA);
   } finally { limpar(); }
 });
 
@@ -242,7 +242,7 @@ test('falha na migração 2 depois do ALTER e antes do COMMIT desfaz a coluna e 
     assert.deepEqual(b.listarTerminais(1).map((x) => [x.id, x.nome]), [['t1', null]]);
     assert.equal(b.listarEventos('t1').length, 1);
     b.fechar();
-    assert.equal(versaoDe(arq), 2);
+    assert.equal(versaoDe(arq), VERSAO_SCHEMA);
   } finally { limpar(); }
 });
 

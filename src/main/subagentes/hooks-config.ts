@@ -3,7 +3,7 @@ import path from 'node:path';
 
 // Gera <userData>/hooks/: hook.cjs (cópia de dist/main/hook.cjs) e claude-settings.json, que o app passa ao
 // Claude com --settings. Nada em ~/.claude é lido ou alterado.
-export const EVENTOS_HOOK = ['SessionStart', 'SubagentStart', 'SubagentStop', 'SessionEnd'] as const;
+export const EVENTOS_HOOK = ['SubagentStart', 'SubagentStop', 'SessionEnd'] as const;
 export const VAR_TERMINAL = 'TERMINAL_IA_TERMINAL_ID';
 // O comando do hook passa pelo shell (cmd no Windows) e o caminho do settings pode passar por um shim .cmd.
 const PROIBIDOS = /["%^&|<>$`\u0000-\u001f\u007f]/;

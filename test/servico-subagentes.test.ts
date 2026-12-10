@@ -43,7 +43,7 @@ function montar(extra: Partial<OpcoesServico> = {}, nomePasta = 'servico com esp
 }
 const projeto = (raiz: string, sid: string) => join(raiz, 'C--dev-projeto-demo', `${sid}.jsonl`);
 const linhaFila = (evento: string, raiz: string, sid: string, agente: string, extra: object = {}) =>
-  JSON.stringify({ evento, ts: 5, session_id: sid, agent_id: agente, agent_type: 'general-purpose', transcript_path: projeto(raiz, sid), ...extra }) + '\n';
+  JSON.stringify({ evento, ts: Date.now(), session_id: sid, agent_id: agente, agent_type: 'general-purpose', transcript_path: projeto(raiz, sid), ...extra }) + '\n';
 function transcriptDe(raiz: string, sid: string, agente: string, linhas: string[]): string {
   const pasta = join(raiz, 'C--dev-projeto-demo', sid, 'subagents');
   mkdirSync(pasta, { recursive: true });
@@ -51,6 +51,9 @@ function transcriptDe(raiz: string, sid: string, agente: string, linhas: string[
   writeFileSync(arq, linhas.length ? linhas.join('\n') + '\n' : '');
   return arq;
 }
+/** O Claude marca o fim no arquivo meta logo depois do SubagentStop. */
+const marcarFim = (raiz: string, sid: string, agente: string) =>
+  writeFileSync(join(raiz, 'C--dev-projeto-demo', sid, 'subagents', `agent-${agente}.meta.json`), '{"agentType":"general-purpose","finished":true}');
 const doAgente = (m: ReturnType<typeof montar>, agente: string) =>
   m.eventos.filter((e) => 'agentId' in e && e.agentId === agente).map((e) => e.tipo);
 
@@ -247,6 +250,7 @@ test('dois terminais ao mesmo tempo, subagentes intercalados: cada um tem inicia
     for (const [t, sid, ag] of [['t2', sid2, 'agenteB'], ['t1', sid1, 'agenteA']] as const) {
       appendFileSync(join(m.raiz, 'C--dev-projeto-demo', sid, 'subagents', `agent-${ag}.jsonl`), LINHAS.slice(8).join('\n') + '\n');
       appendFileSync(m.fila(t), linhaFila('SubagentStop', m.raiz, sid, ag));
+      marcarFim(m.raiz, sid, ag);
       await esperar(() => doAgente(m, ag).includes('subagente.encerrado'));
     }
     for (const ag of ['agenteA', 'agenteB']) {
@@ -269,6 +273,7 @@ test('sinal de fim e última linha do transcript chegando juntos: iniciado, todo
     const sid = 'sessao-junto';
     transcriptDe(m.raiz, sid, 'agenteJ', LINHAS);
     appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, sid, 'agenteJ') + linhaFila('SubagentStop', m.raiz, sid, 'agenteJ'));
+    marcarFim(m.raiz, sid, 'agenteJ');
     await esperar(() => doAgente(m, 'agenteJ').includes('subagente.encerrado'));
     assert.deepEqual(doAgente(m, 'agenteJ'), ['subagente.iniciado', 'subagente.encerrado']);
     assert.equal(m.dados.map((d) => d.texto).join(''), TEXTO_TODO);

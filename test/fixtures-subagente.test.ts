@@ -9,9 +9,9 @@ const ler = (n: string): string => readFileSync(new URL(n, dir), 'utf8');
 const json = (n: string) => JSON.parse(ler(n));
 const transcript = () => ler('transcript-agente.jsonl').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 
-test('os 4 payloads reais de hook estão lá', () => {
+test('os 3 payloads reais de hook estão lá', () => {
   const pares: [string, string][] = [
-    ['hook-session-start.json', 'SessionStart'], ['hook-subagent-start.json', 'SubagentStart'],
+    ['hook-subagent-start.json', 'SubagentStart'],
     ['hook-subagent-stop.json', 'SubagentStop'], ['hook-session-end.json', 'SessionEnd'],
   ];
   for (const [n, ev] of pares) assert.equal(json(n).hook_event_name, ev, n);

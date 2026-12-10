@@ -23,7 +23,7 @@ export type IdAcao =
   | 'terminal.novo' | 'terminal.novoMesmaCli' | 'terminal.fechar' | 'terminal.renomear'
   | 'aba.proxima' | 'aba.anterior' | 'projeto.outro'
   | 'terminal.sairProximo' | 'terminal.sairAnterior' | 'terminal.copiar' | 'terminal.colar'
-  | 'app.abrirPasta' | 'app.lateral' | 'app.configuracoes';
+  | 'app.abrirPasta' | 'app.novaConversa' | 'app.lateral' | 'app.configuracoes';
 
 export interface Acao {
   readonly id: IdAcao;
@@ -51,6 +51,7 @@ export const ACOES: readonly Acao[] = [
   { id: 'terminal.copiar', grupo: 'Dentro do terminal', rotulo: 'Copiar no terminal', padrao: 'Ctrl+Shift+C', soNoTerminal: true },
   { id: 'terminal.colar', grupo: 'Dentro do terminal', rotulo: 'Colar no terminal', padrao: 'Ctrl+Shift+V', soNoTerminal: true },
   { id: 'app.abrirPasta', grupo: 'Aplicativo', rotulo: 'Abrir pasta', padrao: 'Ctrl+Shift+O' },
+  { id: 'app.novaConversa', grupo: 'Aplicativo', rotulo: 'Nova conversa no Chat', padrao: 'Ctrl+Shift+L' },
   { id: 'app.lateral', grupo: 'Aplicativo', rotulo: 'Recolher ou expandir o menu lateral', padrao: 'Ctrl+Shift+B' },
   { id: 'app.configuracoes', grupo: 'Aplicativo', rotulo: 'Abrir Configurações', padrao: 'Ctrl+,' },
 ];

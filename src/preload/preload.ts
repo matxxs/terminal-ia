@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api, MedidaCpu } from '../shared/api.ts';
 import { dadosSubagenteValidos } from '../shared/eventos.ts';
+import type { EventoChat } from '../shared/chat.ts';
 import type { Evento } from '../shared/eventos.ts';
 
 const api: Api = {
@@ -32,6 +33,22 @@ const api: Api = {
       const h = (_e: unknown, m: MedidaCpu) => cb(m);
       ipcRenderer.on('cpu:medida', h);
       return () => { ipcRenderer.removeListener('cpu:medida', h); };
+    },
+  },
+  chat: {
+    disponivel: () => ipcRenderer.invoke('chat:disponivel'),
+    listar: (busca) => ipcRenderer.invoke('chat:listar', busca ?? ''),
+    abrir: (conversaId) => ipcRenderer.invoke('chat:abrir', conversaId),
+    enviar: (conversaId, texto) => ipcRenderer.invoke('chat:enviar', conversaId, texto),
+    tentarDeNovo: (conversaId) => ipcRenderer.invoke('chat:tentarDeNovo', conversaId),
+    parar: (conversaId) => ipcRenderer.invoke('chat:parar', conversaId),
+    renomear: (conversaId, titulo) => ipcRenderer.invoke('chat:renomear', conversaId, titulo),
+    apagar: (conversaId) => ipcRenderer.invoke('chat:apagar', conversaId),
+    abrirLink: (url) => ipcRenderer.invoke('chat:abrirLink', url),
+    aoEvento: (cb) => {
+      const h = (_e: unknown, ev: EventoChat) => cb(ev);
+      ipcRenderer.on('chat:evento', h);
+      return () => { ipcRenderer.removeListener('chat:evento', h); };
     },
   },
   caminhoDoArquivo: (arquivo) => webUtils.getPathForFile(arquivo),

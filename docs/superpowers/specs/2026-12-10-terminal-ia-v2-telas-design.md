@@ -85,6 +85,7 @@ Igual à página 9 do PDF em estrutura, proporções, textos e estados. As cores
 | Sair do terminal para o próximo / anterior | F6 / Shift+F6 |
 | Copiar / colar no terminal | Ctrl+Shift+C / Ctrl+Shift+V |
 | Abrir pasta | Ctrl+Shift+O |
+| Nova conversa no Chat | Ctrl+Shift+L |
 | Recolher ou expandir o menu lateral | Ctrl+Shift+B |
 | Abrir Configurações | Ctrl+vírgula |
 
@@ -92,6 +93,8 @@ Igual à página 9 do PDF em estrutura, proporções, textos e estados. As cores
   caminho normal. Novo terminal vale em qualquer tela: vai aos terminais do projeto e abre o "+" com o foco na primeira opção;
   sem projeto, avisa que é preciso abrir uma pasta. O da mesma CLI cria um da CLI da aba à vista; sem abas, é igual a Novo
   terminal. Fechar faz a mesma pergunta do X. Renomear, num Claude, explica que o nome vem da conversa.
+- Nova conversa no Chat vale em qualquer tela: abre o Chat numa conversa nova, com o cursor no campo. A conversa em que a pessoa
+  estava fica como estava, com o rascunho. Quem já usava essa combinação em outra ação continua com ela, e esta fica sem tecla.
 - Próxima aba e aba anterior dão a volta e levam o foco ao terminal que aparece; são as únicas que repetem com a tecla segurada.
 - Copiar só age com uma seleção, que depois some: sem ela a tecla chega à CLI. Colar só com o foco num terminal que roda; o
   Ctrl+Shift+V próprio do navegador não cola no terminal.

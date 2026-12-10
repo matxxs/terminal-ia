@@ -33,6 +33,7 @@ test('padrões: a tabela do desenho, uma tecla por ação e nenhum padrão que p
     'Copiar no terminal': 'Ctrl+Shift+C',
     'Colar no terminal': 'Ctrl+Shift+V',
     'Abrir pasta': 'Ctrl+Shift+O',
+    'Nova conversa no Chat': 'Ctrl+Shift+L',
     'Recolher ou expandir o menu lateral': 'Ctrl+Shift+B',
     'Abrir Configurações': 'Ctrl+vírgula',
   });
@@ -213,6 +214,25 @@ test('duas ações que trocaram de tecla entre si continuam trocadas', () => {
 
 test('padrão tomado pela escolha de outra ação: vale a escolha, e a dona do padrão fica sem atalho', () => {
   assert.deepEqual(mapaEfetivo({ 'terminal.novo': 'Ctrl+Shift+T' }), com({ 'terminal.novo': 'Ctrl+Shift+T', 'terminal.novoMesmaCli': null }));
+});
+
+test('quem já tinha trocado os atalhos antes de existir "Nova conversa no Chat" continua com as mesmas escolhas', () => {
+  const tecla = acaoDe('app.novaConversa').padrao;
+  const antigas = ACOES.filter((a) => a.id !== 'app.novaConversa');
+  assert.deepEqual(mapaEfetivo({ 'terminal.novo': 'F9', 'app.lateral': null }), com({ 'terminal.novo': 'F9', 'app.lateral': null }));
+  // A combinação nova já era de outra ação: a escolha fica, também nas obrigatórias, e a ação nova começa sem atalho.
+  for (const a of antigas) {
+    const salvo = { [a.id]: tecla };
+    const mapa = mapaEfetivo(salvo);
+    assert.deepEqual(mapa, com({ ...salvo, 'app.novaConversa': null }), a.id);
+    assert.deepEqual(mapaEfetivo(valorParaGravar(mapa, salvo)), mapa, a.id);
+    // Dá para escolher outra tecla para ela sem mexer na antiga, e Restaurar propõe a troca em vez de tomar a tecla.
+    assert.deepEqual(propor(mapa, 'app.novaConversa', 'F9'), { tipo: 'livre', mapa: { ...mapa, 'app.novaConversa': 'F9' } });
+    assert.deepEqual(propor(mapa, 'app.novaConversa', tecla), { tipo: 'conflito', outra: a.id, outraFica: a.padrao, mapa: PADRAO }, a.id);
+  }
+  // Uma troca entre duas ações, com a combinação nova no meio.
+  const troca = { 'terminal.novo': tecla, 'terminal.fechar': 'Ctrl+Shift+N' };
+  assert.deepEqual(mapaEfetivo(troca), com({ ...troca, 'app.novaConversa': null }));
 });
 
 test('a mesma tecla gravada em duas ações: fica com a primeira da lista, e a outra volta ao padrão', () => {

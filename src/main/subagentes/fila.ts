@@ -8,7 +8,6 @@ import type { SinalSubagente } from './sinais.ts';
 // porque fs.watch no Windows pode perder eventos.
 export type ResultadoFila =
   | { tipo: 'sinal'; sinal: SinalSubagente }
-  | { tipo: 'ignorado' }
   | { tipo: 'invalido'; motivo: string };
 
 const MAX_LINHA = 64 * 1024;
@@ -24,7 +23,6 @@ export function interpretarLinhaFila(linha: string, idArquivo: string): Resultad
   const r = o as Record<string, unknown>;
   if (typeof r.ts !== 'number' || !Number.isFinite(r.ts)) return invalido('ts');
   const ts = r.ts;
-  if (r.evento === 'SessionStart') return { tipo: 'ignorado' };
   if (r.evento !== 'SessionEnd' && r.evento !== 'SubagentStart' && r.evento !== 'SubagentStop') return invalido('evento');
   if (typeof r.session_id !== 'string' || !ID_SESSAO.test(r.session_id)) return invalido('session_id');
   const sessionId = r.session_id;
@@ -64,9 +62,12 @@ export function apagarFilasVelhas(pasta: string): void {
   for (const n of nomes) if (n.endsWith('.jsonl')) try { rmSync(path.join(pasta, n), { force: true }); } catch { /* presa: fica para o próximo início */ }
 }
 
-/** Sinal que só vale uma vez. O fim da sessão não tem chave: uma sessão retomada termina de novo. */
+/**
+ * Linha que só vale uma vez, mesmo que a fila seja lida de novo. A hora entra na chave: um subagente continuado começa e termina
+ * outra vez com o mesmo id. O fim da sessão não tem chave: uma sessão retomada termina de novo.
+ */
 function chaveDe(s: SinalSubagente): string | null {
-  return s.tipo === 'sessao-fim' ? null : `${s.terminalId}|${s.agentId}|${s.tipo}`;
+  return s.tipo === 'sessao-fim' ? null : `${s.terminalId}|${s.agentId}|${s.tipo}|${s.ts}`;
 }
 
 export class ObservadorFila {
@@ -213,7 +214,6 @@ export class ObservadorFila {
   private tratarLinha(id: string, linha: string): void {
     const r = interpretarLinhaFila(linha, id);
     if (r.tipo === 'invalido') { this.descartar(r.motivo); return; }
-    if (r.tipo === 'ignorado') return;
     const chave = chaveDe(r.sinal);
     if (chave !== null) {
       if (this.vistos.has(chave)) return;

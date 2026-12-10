@@ -99,7 +99,7 @@ test('teclas no painel: rolar e Ctrl+C, que só copia; o resto não fica com o x
 });
 
 // Receptor: junta o retrato do main com o que chega por mensagem. A tela de mentira guarda o que cada painel mostra.
-function tela(dispensados = new Set<string>(), terminais = ['t1', 't2']) {
+function tela(dispensados = new Map<string, number>(), terminais = ['t1', 't2']) {
   const abertos = new Map<string, string>();
   const historia: string[] = [];
   const r = criarReceptor({
@@ -126,6 +126,29 @@ test('receptor: abre, escreve e fecha na ordem em que chega, com o último texto
   assert.equal(abertos.get(P('a')), 'olá fim');
   r.evento(encerrado('a'));
   assert.deepEqual(historia, ['abrir a ao vivo', 'escrever olá ', 'escrever fim', 'fechar a']);
+});
+
+test('receptor: subagente continuado, com o mesmo id, abre outro painel só com o texto novo, também depois de fechado com X', () => {
+  for (const comX of [false, true]) {
+    const { r, abertos, dispensados } = tela();
+    r.repor(retrato());
+    r.evento(iniciado('a')); r.dados(dados('a', 0, 'primeira'));
+    if (comX) r.dispensar(P('a'));
+    r.evento(iniciado('a', 't1', 2));
+    assert.equal(abertos.size, comX ? 0 : 1, 'início repetido na mesma execução não muda nada');
+    r.evento(encerrado('a'));
+    r.evento(iniciado('a', 't1', 3)); r.dados(dados('a', 0, 'segunda'));
+    assert.deepEqual([...abertos], [[P('a'), 'segunda']]);
+    assert.equal(dispensados.size, 0);
+  }
+});
+
+test('receptor: fim e recomeço que chegaram antes do retrato: fica só o texto da execução nova, uma vez', () => {
+  const { r, abertos } = tela();
+  r.dados(dados('a', 4, 'resto')); r.evento(encerrado('a')); r.evento(iniciado('a', 't1', 3)); r.dados(dados('a', 0, 'novo '));
+  r.repor(retrato(ativo('a', 'novo ')));
+  r.dados(dados('a', 5, 'texto'));
+  assert.deepEqual([...abertos], [[P('a'), 'novo texto']]);
 });
 
 test('receptor: até o retrato chegar nada aparece; depois, o texto sai uma vez só, seja qual for a ordem', () => {
@@ -163,7 +186,7 @@ test('receptor: se o main não guardou todo o texto, uma linha "[…]" marca o q
   const a = (texto: string, entregues: number) => ({ terminalId: 't1', sessionId: 's', agentId: 'a', agentType: 'Explore', texto, entregues, iniciadoEm: 1 });
   const mostrar = (texto: string, entregues: number): string => {
     let visto = '';
-    const r = criarReceptor({ temTerminal: () => true, abrir: () => {}, escrever: (_id, t) => { visto += t; }, fechar: () => {} }, new Set());
+    const r = criarReceptor({ temTerminal: () => true, abrir: () => {}, escrever: (_id, t) => { visto += t; }, fechar: () => {} }, new Map());
     r.repor({ disponivel: true, motivo: null, ativos: [a(texto, entregues)] });
     r.dados({ terminalId: 't1', agentId: 'a', texto: 'novo\r\n', inicio: entregues });
     return visto;
@@ -203,11 +226,20 @@ test('receptor: painel dispensado não volta, nem ao abrir a tela de novo; o fim
 });
 
 test('receptor: dispensados que terminaram com a tela fechada são esquecidos ao abri-la; sem resposta do main, não', () => {
-  const dispensados = new Set([P('a'), P('b', 't9')]);
+  const dispensados = new Map([[P('a'), 1], [P('b', 't9'), 1]]);
   tela(dispensados).r.repor(null);
   assert.equal(dispensados.size, 2);
   tela(dispensados).r.repor(retrato(ativo('b', 'x', 't9')));
-  assert.deepEqual([...dispensados], [P('b', 't9')]);
+  assert.deepEqual([...dispensados.keys()], [P('b', 't9')]);
+});
+
+test('receptor: dispensado que começou outra execução com a tela fechada volta a ter painel; a mesma execução, não', () => {
+  const { r, dispensados } = tela();
+  r.repor(retrato(ativo('a', 'x'), ativo('b', 'y')));
+  r.dispensar(P('a')); r.dispensar(P('b'));
+  const outra = tela(dispensados);
+  outra.r.repor(retrato({ ...ativo('a', 'novo'), iniciadoEm: 5 }, ativo('b', 'y')));
+  assert.deepEqual([[...outra.abertos], [...dispensados.keys()]], [[[P('a'), 'novo']], [P('b')]]);
 });
 
 test('receptor: fechar a aba fecha só os painéis dela, e o que ainda chega deles é ignorado', () => {

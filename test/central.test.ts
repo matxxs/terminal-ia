@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CentralSubagentes } from '../src/main/subagentes/central.ts';
+import { interpretarLinhaFila } from '../src/main/subagentes/fila.ts';
 import type { Leitor, OpcoesLeitor } from '../src/main/subagentes/leitor-transcript.ts';
 import type { SinalSubagente } from '../src/main/subagentes/sinais.ts';
 import type { DadosSubagente, Evento } from '../src/shared/eventos.ts';
@@ -19,6 +20,10 @@ class LeitorFalso implements Leitor {
   iniciar(): void { this.log.push(`iniciar:${this.o.arquivo}`); }
   finalizar(): void { this.o.aoTexto('resto'); this.log.push('finalizar'); }
   parar(): void { this.log.push('parar'); }
+  // A confirmação do fim é do leitor (test/fim-sem-hook.test.ts); este confirma na hora.
+  fimAvisado = false;
+  avisarFim(_hora: number): void { this.o.aoFim?.(); }
+  recomecar(hora: number): void { this.log.push(`recomecar:${hora}`); }
 }
 
 function montar() {
@@ -120,6 +125,98 @@ test('inicio repetido é ignorado; fim sem inicio bloqueia um inicio atrasado', 
   m.central.receber(inicio({ agentId: 'outro' }));
   assert.equal(m.leitores.length, 1);
   assert.deepEqual(m.eventos.map((e) => e.tipo), ['subagente.iniciado']);
+});
+
+test('início repetido de um ativo não abre outro painel: só avisa o leitor, e só se for mais novo', () => {
+  const m = montar();
+  m.central.receber(inicio());
+  for (const ts of [5, 10, 15, 15]) m.central.receber(inicio({ ts }));
+  assert.deepEqual(m.eventos.map((e) => e.tipo), ['subagente.iniciado']);
+  assert.deepEqual(m.log.filter((l) => l.startsWith('recomecar')), ['recomecar:15']);
+});
+
+test('execução nova do mesmo id: abre de novo, com a hora do início como limite das provas; a primeira tolera o atraso do hook', () => {
+  const m = montar();
+  m.central.receber(inicio({ ts: 100_000 }));
+  m.central.receber({ ...sinalFim(), ts: 101_000 });
+  m.central.receber(inicio({ ts: 100_500 })); // mais velho que o fim: não é outra execução
+  assert.equal(m.leitores.length, 1);
+  m.central.receber(inicio({ ts: 104_000 }));
+  m.central.receber({ ...sinalFim(), ts: 105_000 });
+  assert.deepEqual(m.eventos.map((e) => e.tipo), ['subagente.iniciado', 'subagente.encerrado', 'subagente.iniciado', 'subagente.encerrado']);
+  assert.deepEqual(m.leitores.map((l) => l.o.desde), [95_000, 104_000]);
+});
+
+test('o fim passou na frente do início: o início atrasado não abre; o da continuação, depois, abre', () => {
+  const m = montar();
+  m.central.receber({ ...sinalFim(), ts: 100_000 });
+  m.central.receber(inicio({ ts: 100_300 }));
+  assert.equal(m.eventos.length, 0, 'um painel assim não teria quem o fechasse');
+  m.central.receber(inicio({ ts: 102_000 }));
+  assert.deepEqual(m.eventos.map((e) => e.tipo), ['subagente.iniciado']);
+  m.central.receber({ ...sinalFim('outro'), ts: 100_000 });
+  m.central.receber(inicio({ agentId: 'outro', ts: 109_000 }));
+  assert.equal(m.eventos.length, 2, 'longe do fim não é atraso');
+});
+
+test('painel fechado com X: some nesta execução; um início mais novo é outra execução e abre outro', () => {
+  const m = montar();
+  m.central.receber(inicio({ ts: 100 }));
+  m.central.dispensar('t1', ini.agent_id);
+  m.central.receber(inicio({ ts: 100 }));
+  assert.deepEqual([m.leitores.length, m.central.listarAtivos().length], [1, 0], 'a mesma execução segue escondida');
+  m.central.receber(inicio({ ts: 150 }));
+  assert.deepEqual([m.leitores.length, m.central.listarAtivos().length], [2, 1], 'continuado: abre outro painel');
+  assert.deepEqual(m.eventos.map((e) => (e.tipo === 'subagente.encerrado' ? `${e.tipo}:${e.motivo}` : e.tipo)),
+    ['subagente.iniciado', 'subagente.encerrado:fim', 'subagente.iniciado'], 'a escondida acaba antes de a nova abrir');
+  assert.equal(m.leitores[1]!.o.desde, 150, 'só vale a prova de fim mais nova que este início');
+  m.central.receber({ ...sinalFim(), ts: 200 });
+  m.central.receber(inicio({ ts: 300 }));
+  assert.deepEqual([m.leitores.length, m.central.listarAtivos().length], [3, 1]);
+});
+
+test('compactação: SubagentStop de ids que nunca começaram não abre nem fecha nada', () => {
+  const m = montar();
+  m.central.receber(inicio());
+  const antes = m.log.length;
+  const linhas = readFileSync(new URL('./fixtures/subagente/fila-compactacao.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
+  const sinais = linhas.map((l) => interpretarLinhaFila(l, 't1'));
+  assert.deepEqual(sinais.map((r) => r.tipo === 'sinal' && r.sinal.tipo), ['fim', 'fim', 'fim', 'fim', 'sessao-fim']);
+  for (const r of sinais) if (r.tipo === 'sinal') m.central.receber(r.sinal);
+  assert.equal(m.log.length, antes);
+  assert.equal(m.central.listarAtivos().length, 1);
+});
+
+test('SubagentStop ainda por confirmar quando a sessão ou o terminal acaba: o motivo é o fim, e o resto do texto sai', () => {
+  for (const acabar of [
+    (c: CentralSubagentes) => c.encerrarTerminal('t1'),
+    (c: CentralSubagentes) => c.receber({ tipo: 'sessao-fim', terminalId: 't1', sessionId: ini.session_id, ts: 30 }),
+  ]) {
+    const m = montar();
+    m.central.receber(inicio());
+    m.leitores[0]!.avisarFim = () => { m.leitores[0]!.fimAvisado = true; };
+    m.central.receber(sinalFim());
+    assert.equal(m.eventos.length, 1);
+    acabar(m.central);
+    assert.deepEqual(m.log.slice(2), ['dados:resto', 'finalizar', 'evento:subagente.encerrado']);
+    assert.equal((m.eventos[1] as { motivo?: string }).motivo, 'fim');
+  }
+});
+
+test('leitor que não começou ou que falha ao confirmar: o SubagentStop fecha na hora', () => {
+  const m = montar();
+  m.central.receber(inicio());
+  m.leitores[0]!.avisarFim = () => { throw new Error('x'); };
+  m.central.receber(sinalFim());
+  assert.deepEqual(m.eventos.map((e) => e.tipo), ['subagente.iniciado', 'subagente.encerrado']);
+  const eventos: string[] = [];
+  const central = new CentralSubagentes({
+    raizProjetos: RAIZ, plataforma: 'win32', aoEvento: (e) => eventos.push(e.tipo), aoDados: () => {},
+    criarLeitor: (o) => Object.assign(new LeitorFalso(o, []), { iniciar: () => { throw new Error('x'); }, avisarFim: () => {} }),
+  });
+  central.receber(inicio());
+  central.receber(sinalFim());
+  assert.deepEqual(eventos, ['subagente.iniciado', 'subagente.encerrado']);
 });
 
 test('sessao-fim fecha só os subagentes daquela sessão, com motivo sessao', () => {

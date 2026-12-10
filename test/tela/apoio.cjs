@@ -32,13 +32,14 @@ function usaTransferencia(keyCode, modifiers) {
 
 async function abrir(terminais, {
   projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], tema = 'grafite', demoras = {}, largura = 1280,
-  altura = 800, config = {}, xterms = null, lembrar = false,
+  altura = 800, config = {}, xterms = null, lembrar = false, chat = {}, desenhar = false,
 } = {}) {
+  // desenhar: todos os quadros, como numa janela à vista, para medir tempo. A oculta desenha um por segundo, e a página espera por ele.
   const w = new BrowserWindow({
     width: largura, height: altura, useContentSize: true, show: false,
     webPreferences: {
-      preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false,
-      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, lembrar, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
+      preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, offscreen: desenhar,
+      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, lembrar, chat, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
     },
   });
   const pagina = w.webContents;
@@ -68,7 +69,8 @@ async function abrir(terminais, {
      */
     async assentar() {
       for (let i = 0; i < 3; i++) { await capturar(); await esperar(80); }
-      await j.ate(`document.getAnimations().every((a) => a.playState !== 'running')`, 'fim das animações');
+      // O ponto de "respondendo" pulsa sem fim: não é de se esperar.
+      await j.ate(`document.getAnimations().every((a) => a.playState !== 'running' || a.effect.getTiming().iterations === Infinity)`, 'fim das animações');
     },
     async ate(codigo, oQue) {
       for (let i = 0; i < 100; i++) { if (await js(codigo)) return; await esperar(50); }
@@ -94,7 +96,10 @@ async function abrir(terminais, {
     descer(keyCode, modifiers = []) {
       assert.ok(!usaTransferencia(keyCode, modifiers), `${[...modifiers, keyCode].join('+')} usaria a área de transferência do usuário: use j.sintetica`);
       pagina.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
-      const char = { Enter: '\r', Space: ' ' }[keyCode] ?? (keyCode.length === 1 ? keyCode : null);
+      // Como no Windows: com Ctrl, uma letra vira o caractere de controle dela (Ctrl+W = 0x17), que nenhum campo escreve.
+      const soCtrl = modifiers.includes('control') && !modifiers.includes('alt');
+      const letra = !soCtrl ? keyCode : /^[a-z]$/i.test(keyCode) ? String.fromCharCode(keyCode.charCodeAt(0) & 0x1f) : '';
+      const char = { Enter: '\r', Space: ' ' }[keyCode] ?? (keyCode.length === 1 ? letra : '');
       if (char) pagina.sendInputEvent({ type: 'char', keyCode: char, modifiers });
     },
     async tecla(keyCode, modifiers = []) {
@@ -120,7 +125,7 @@ async function abrir(terminais, {
       document.activeElement.dispatchEvent(new KeyboardEvent('keyup', dados));
       return baixo.defaultPrevented;
     })()`),
-    /** O que foi "copiado": a área de transferência dos testes fica na própria página. */
+    /** O que foi "copiado": a área de transferência dos testes fica na própria página (ver preload-falso.cjs). */
     copiados: () => js('window.copiados'),
     cpu: (porTerminal) => js(`window.falso.medir(${JSON.stringify(porTerminal)})`),
     falhar: (qual, sim = true) => js(`window.falso.falhar('${qual}', ${sim})`),
@@ -141,15 +146,6 @@ async function abrir(terminais, {
       return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.firstChild.textContent); })()`),
     fechar: () => w.destroy(),
   };
-  // Recarregar também passa por aqui: nenhuma página fica com o execCommand de verdade.
-  pagina.on('dom-ready', () => {
-    void js(`window.copiados = []; document.execCommand = (comando) => {
-      const e = new ClipboardEvent(comando, { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
-      document.activeElement.dispatchEvent(e);
-      window.copiados.push([comando, e.clipboardData.getData('text/plain')]);
-      return true;
-    }; 0`);
-  });
   await w.loadFile(path.join(PASTA, 'renderer', 'index.html'));
   // Com dois projetos lado a lado, quem chama diz quantos xterms a tela abre.
   const doPrimeiro = xterms ?? terminais.filter((t) => t.projetoId === projetos[0].id).length;

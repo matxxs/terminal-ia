@@ -14,6 +14,7 @@ import { opcaoPaineis } from './opcao-paineis.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
 import { montarAtalhos } from './telas/atalhos.ts';
+import { montarChat, novaConversa } from './telas/chat.ts';
 import { montarConfiguracoes } from './telas/configuracoes.ts';
 import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
 import { montarSemProjeto, montarTerminais, type ContextoTerminais } from './telas/terminais.ts';
@@ -23,7 +24,7 @@ import { montarLados, type TelaLados } from './telas/lados.ts';
 import type { Projeto } from '../main/db.ts';
 
 const TITULOS: Record<Tela, string> = {
-  inicio: 'Início', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
+  inicio: 'Início', chat: 'Chat', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
   memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', uso: 'Uso e custos',
   atalhos: 'Atalhos', configuracoes: 'Configurações',
 };
@@ -39,6 +40,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   limparTela?.();
   limparTela = null;
   if (tela === 'inicio') { montarBoasVindas(principal, m.aoConcluir, m.boasVindas()); return; }
+  if (tela === 'chat') { limparTela = montarChat(principal); return; }
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
   if (tela === 'aparencia') { limparTela = m.aparencia(principal); return; }
   if (tela === 'atalhos') { limparTela = montarAtalhos(principal); return; }
@@ -107,6 +109,7 @@ async function iniciar(): Promise<void> {
     },
     avisarSemProjeto: () => { avisar('Para criar um terminal, primeiro abra uma pasta ou escolha um projeto na barra lateral.'); },
     abrirPasta: estado.aoEscolherPasta,
+    novaConversa: () => { void (async () => { if (await podeSair()) novaConversa(() => irPara('chat')); })(); },
     alternarLateral: estado.aoAlternarLateral,
     abrirConfiguracoes: () => { irPara('configuracoes'); },
     irAoOutroLado: () => { mostrarVista(outroLado(lados.vista()), true); },

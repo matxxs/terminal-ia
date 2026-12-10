@@ -13,8 +13,10 @@ const LADO = (i) => `#principal > section.tt:nth-of-type(${i + 1})`;
 const XL = (i) => `${LADO(i)} .ld-cab button`;
 const TELA = (id) => `#ct-${id}-corpo .xterm-screen`;
 const DIV = '.ld-divisoria';
-const ir = (j, tela) => j.clicar(`[data-foco="nav-${tela}"]`);
-const projetoNoMenu = (j, id) => j.clicar(`[data-foco="projeto-${id}"]`);
+// Com três projetos e o Chat, "Configurações" fica abaixo do que a lista mostra: rola até ele, como a pessoa faria.
+const clicarRolando = async (j, s) => { await j.js(`document.querySelector(${JSON.stringify(s)}).scrollIntoView({ block: 'center' })`); await j.clicar(s); };
+const ir = (j, tela) => clicarRolando(j, `[data-foco="nav-${tela}"]`);
+const projetoNoMenu = (j, id) => clicarRolando(j, `[data-foco="projeto-${id}"]`);
 /** Clica, com o mouse, no item do menu aberto do lado i que começa com o texto. */
 async function noMenuDoLado(j, i, texto) {
   const p = await j.js(`(() => { const b = [...document.querySelectorAll('${LADO(i)} .menu:popover-open .menu-item')].find((e) => e.textContent.startsWith(${JSON.stringify(texto)})).getBoundingClientRect();

@@ -583,3 +583,165 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
   --t-ponto-acento: var(--acento); --t-ponto-verde: var(--verde); --t-ponto-vermelho: var(--vermelho); --t-ponto-amarelo: var(--amarelo);
   --t-ponto-azul: var(--azul); --t-ponto-magenta: var(--magenta);
 }
+
+/* Chat: o histórico ao lado da conversa; na janela estreita (.ch-estreita), uma barra fina e o histórico por cima. */
+#principal:has(> .ch) { padding: 0; overflow: hidden; }
+body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) + 8px); } /* acima do campo da pergunta, que cresce */
+.ch { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+:where(.ch) p { margin: 0; }
+.ch-corpo { position: relative; flex: 1; min-height: 0; display: flex; }
+
+.ch-historico { flex: none; display: flex; flex-direction: column; width: 264px; min-height: 0; border-right: 1px solid var(--borda); background: var(--lateral); }
+.ch-historico-topo { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 16px 12px 8px; }
+.ch-nova { min-height: 36px; color: var(--texto); }
+.ch-nova .icone { width: 16px; height: 16px; }
+.ch-busca { width: 100%; height: 36px; padding-block: 1px; }
+/* O X de limpar, com área de clique de 32px. */
+.ch-busca::-webkit-search-cancel-button { appearance: none; width: 32px; height: 32px; margin: 0 -8px 0 0; cursor: pointer; background: linear-gradient(45deg, transparent 45%, var(--suave) 45% 55%, transparent 55%) center / 11px 11px no-repeat, linear-gradient(-45deg, transparent 45%, var(--suave) 45% 55%, transparent 55%) center / 11px 11px no-repeat; }
+.ch-busca::placeholder, .ch-campo::placeholder { color: var(--suave); opacity: 1; }
+.ch-lista { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--borda-campo) transparent; padding: 0 2px 16px 12px; }
+.ch-lista:empty { display: none; }
+.ch-lista ul { list-style: none; margin: 0; padding: 0; }
+.ch-grupo-nome { padding: 14px 10px 4px; font-size: var(--fs-xs); color: var(--suave); }
+.ch-item { position: relative; }
+.ch-abrir { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 10px; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; text-align: left; cursor: pointer; }
+.ch-abrir:focus-visible, .ch-mais:focus-visible { outline-offset: -2px; }
+.ch-item:is(:hover, :focus-within) > .ch-abrir { background: var(--lateral-hover); color: var(--texto); }
+/* A aberta tem a faixa ao lado, não só outra cor. */
+.ch-item > .ch-abrir[aria-current="true"] { background: var(--lateral-ativo); box-shadow: inset 3px 0 var(--acento-texto); color: var(--texto); }
+.ch-titulo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-ponto { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--acento-texto); animation: ch-pulso 1.6s ease-in-out infinite; }
+.ch-abrir:not(.ch-respondendo) > .ch-ponto { display: none; }
+@keyframes ch-pulso { 50% { opacity: .35; } }
+/* A regra geral só encurta as animações: uma que nunca acaba ficaria piscando. */
+@media (prefers-reduced-motion: reduce) {
+  .ch-ponto { animation: none; }
+}
+/* As opções aparecem com o mouse ou o foco, no lugar do fim do nome; no toque, ficam à vista. */
+.ch-mais { position: absolute; top: 2px; right: 2px; opacity: 0; }
+.ch-mais .icone { stroke-width: 3; }
+.ch-mais:is(:hover, [aria-expanded="true"]) { background: var(--btn-hover); color: var(--texto); }
+.ch-item:is(:hover, :focus-within) > .ch-mais, .ch-mais[aria-expanded="true"] { opacity: 1; }
+.ch-item:is(:hover, :focus-within) > .ch-abrir { padding-right: 38px; }
+@media (hover: none) {
+  .ch-mais { opacity: 1; }
+  .ch-abrir { padding-right: 38px; }
+}
+.ch-item .menu { min-width: 160px; }
+.ch-recado { padding: 12px 22px; font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
+.ch-recarregar { align-self: flex-start; margin: 0 22px; }
+
+.ch-barra { flex: none; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--borda); background: var(--lateral); }
+.ch-abrir-lista { padding-inline: 10px 12px; }
+.ch-abrir-lista .icone { width: 16px; height: 16px; }
+.ch-barra-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ch-barra .btn-icone:hover { background: var(--lateral-hover); }
+.ch-estreita .ch-historico { position: absolute; z-index: 2; inset: 0 auto 0 0; width: min(320px, 85%); }
+.ch-veu { position: absolute; z-index: 1; inset: 0; background: color-mix(in srgb, var(--fundo) 75%, transparent); }
+
+.ch-painel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* O espaço da barra de rolagem é reservado dos dois lados, aqui e no rodapé: as mensagens e o campo ficam alinhados. */
+.ch-rolagem { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable both-edges; scrollbar-color: var(--borda-campo) transparent; overflow-anchor: none; }
+.ch-rolagem:focus-visible { outline-offset: -2px; }
+.ch-coluna { width: 100%; max-width: 768px; margin: 0 auto; padding: 0 24px; } /* 720px de texto */
+.ch-rolagem > .ch-coluna { display: flex; flex-direction: column; min-height: 100%; padding-block: 32px 16px; }
+.ch-convite { margin: auto; padding-bottom: 32px; text-align: center; }
+.ch-convite h2 { margin-bottom: 8px; font-size: var(--fs-titulo); }
+.ch-convite p { max-width: 520px; margin-inline: auto; color: var(--suave); text-wrap: balance; overflow-wrap: anywhere; }
+.ch-convite .ch-verificar { margin-top: 20px; }
+.ch-falha { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.ch-mensagens { display: flex; flex-direction: column; gap: 16px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-nome); line-height: 1.6; }
+.ch-msg { min-width: 0; }
+.ch-autor { margin-bottom: 4px; font-size: var(--fs-xs); line-height: 18px; color: var(--suave); }
+/* A pergunta é um balão à direita; a resposta, texto corrido na largura toda. */
+.ch-pessoa { align-self: flex-end; max-width: 85%; }
+.ch-pessoa .ch-autor { text-align: right; }
+.ch-balao { padding: 10px 16px; border: 1px solid var(--borda); border-radius: 14px 4px 14px 14px; background: var(--painel); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* O pé da resposta tem sempre a mesma altura: a atividade some e as ações aparecem sem empurrar nada. */
+.ch-pe { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: var(--alvo-min); margin: 4px 0 0 -8px; font-size: var(--fs-sm); line-height: 18px; }
+.ch-atividade, .ch-interrompida { display: flex; align-items: center; gap: 8px; min-width: 0; padding-inline: 8px; color: var(--suave); overflow-wrap: anywhere; }
+.ch-interrompida .icone { width: 14px; height: 14px; }
+.copiar { display: inline-flex; align-items: center; gap: 6px; min-height: var(--alvo-min); padding: 4px 8px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
+.copiar:hover { background: var(--btn-hover); color: var(--texto); }
+.copiar .icone { width: 15px; height: 15px; }
+.ch-pe > .copiar:not(.ch-refazer) { opacity: 0; }
+.ch-claude:is(:hover, :focus-within, .ch-ultima) > .ch-pe > .copiar { opacity: 1; }
+@media (hover: none) {
+  .ch-pe > .copiar:not(.ch-refazer) { opacity: 1; }
+}
+.ch-refazer { color: var(--texto); }
+.ch-erro { display: flex; align-items: flex-start; gap: 10px; margin-top: 8px; padding: 10px 14px; border: 1px solid var(--vermelho); border-radius: var(--raio-btn); background: var(--painel); font-size: var(--fs-md); line-height: 20px; overflow-wrap: anywhere; }
+.ch-erro p { min-width: 0; }
+.ch-erro .icone { margin-top: 1px; color: var(--vermelho); }
+.ch-claude > .ch-nota { margin-top: 8px; font-size: var(--fs-sm); color: var(--amarelo); }
+
+.ch-rodape { anchor-name: --ch-rodape; flex: none; padding: 8px 0 20px; overflow: hidden; scrollbar-gutter: stable both-edges; }
+.ch-linha-aviso { display: flex; align-items: center; gap: 12px; }
+.ch-linha-aviso > .ch-verificar { flex: none; margin-bottom: 8px; }
+.ch-aviso { flex: 1; min-width: 0; padding: 0 4px 8px; font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
+.ch-aviso:empty { padding: 0; }
+.ch-aviso-erro { color: var(--vermelho); }
+.ch-caixa { display: flex; align-items: flex-end; gap: 8px; padding: 7px; border: 1px solid var(--borda-campo); border-radius: 14px; background: var(--fundo); cursor: text; }
+.ch-caixa:focus-within { border-color: var(--acento-texto); box-shadow: 0 0 0 1px var(--acento-texto); }
+.ch-campo { flex: 1; min-width: 0; min-height: 36px; max-height: min(204px, 30vh); field-sizing: content; resize: none; padding: 6px 8px; border: 0; background: transparent; font-size: var(--fs-nome); line-height: 24px; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--borda-campo) transparent; }
+.ch-campo:focus-visible { outline: none; } /* o anel fica na caixa */
+.ch-caixa:has(:disabled) { border-style: dashed; background: transparent; cursor: default; }
+.ch-caixa > .btn { flex: none; min-height: 36px; }
+.ch-parar { color: var(--texto); }
+.ch-parar .icone { width: 14px; height: 14px; fill: currentColor; }
+.ch-caixa > .btn[aria-disabled="true"] { border-color: var(--borda); background: transparent; color: var(--suave); cursor: default; }
+.ch-fim-lugar { flex: none; position: relative; height: 0; }
+.ch-fim { position: absolute; bottom: 4px; left: 50%; translate: -50% 0; padding-inline: 12px 14px; border-radius: 999px; background: var(--painel); color: var(--texto); font-size: var(--fs-sm); }
+.ch-fim .icone { width: 14px; height: 14px; }
+
+/* Texto das respostas. */
+.md { overflow-wrap: anywhere; }
+/* Cada texto no sentido da sua primeira letra (árabe, hebraico). Não com dir="auto": o navegador a procuraria de novo a cada
+   elemento que entra, e milhares de marcas sem letra nenhuma travariam a tela. */
+.md :is(p, .md-t, th, td) { unicode-bidi: plaintext; }
+.md > * + * { margin-top: 12px; }
+.md > .md-t { margin-top: 24px; }
+.md > .md-t:first-child { margin-top: 0; }
+.md-t { margin: 0; font-weight: 600; line-height: 1.4; }
+.md-t1 { font-size: var(--fs-lg); }
+.md-t2 { font-size: 17px; }
+.md-t3 { font-size: var(--fs-nome); }
+.md > .md-t + * { margin-top: 8px; }
+.md strong { font-weight: 600; }
+.md :is(ul, ol) { margin: 0; padding-left: 24px; }
+.md > :is(ul, ol) { margin-top: 12px; }
+.md ul { list-style: disc; }
+.md li::marker { color: var(--suave); }
+.md li + li, .md li > * + * { margin-top: 6px; }
+.md blockquote { margin: 0; padding-left: 14px; border-left: 3px solid var(--borda-campo); color: var(--suave); }
+.md > blockquote { margin-top: 12px; }
+.md blockquote > * + * { margin-top: 8px; }
+.md hr { height: 0; margin: 24px 0; border: 0; border-top: 1px solid var(--borda); }
+/* Sem ligaduras: "--" e "=>" têm de aparecer como são digitados. */
+.md :is(code, pre) { font-variant-ligatures: none; }
+.md-c { -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 2px 5px; border: 1px solid var(--borda); border-radius: 5px; background: var(--fundo); color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); }
+.md-codigo { border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--fundo); color: var(--texto); overflow: hidden; }
+.md-codigo-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 1px 2px 1px 14px; border-bottom: 1px solid var(--borda); background: var(--painel); font-size: var(--fs-xs); line-height: 18px; color: var(--suave); }
+.md-linguagem { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--fonte-mono); }
+.md-codigo-topo > .copiar { flex: none; font-size: var(--fs-xs); }
+.md-codigo-topo > .copiar:focus-visible { outline-offset: -2px; }
+.md-codigo-topo > .copiar:disabled { visibility: hidden; }
+.md-codigo pre { margin: 0; padding: 12px 14px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--borda-campo) transparent; font-family: var(--fonte-mono); font-size: var(--fs-sm); line-height: 1.6; overflow-wrap: normal; tab-size: 4; }
+.md-codigo pre:focus-visible, .md-tabela:focus-visible { outline-offset: -2px; }
+.md-codigo code { font: inherit; }
+/* A tabela larga rola dentro dela mesma, com colunas que dão para ler. */
+.md-tabela { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--borda-campo) transparent; border: 1px solid var(--borda); border-radius: var(--raio-btn); font-size: var(--fs-md); line-height: 1.5; }
+.md-tabela table { width: 100%; border-collapse: collapse; }
+.md-tabela :is(th, td) { min-width: 96px; max-width: 360px; padding: 8px 12px; text-align: start; vertical-align: top; overflow-wrap: break-word; }
+.md-tabela th { background: var(--painel); font-weight: 600; }
+.md-tabela td { border-top: 1px solid var(--borda); }
+.md-tabela .md-centro { text-align: center; }
+.md-tabela .md-direita { text-align: right; }
+.md-link { color: var(--acento-texto); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; unicode-bidi: isolate; }
+.md-link:hover { text-decoration-thickness: 2px; }
+.md-link:focus-visible { border-radius: 3px; }
+/* Para onde o link leva: sempre da esquerda para a direita e inteiro, seja qual for o texto em volta. */
+.md-destino { direction: ltr; unicode-bidi: isolate; font-size: var(--fs-sm); color: var(--suave); }
+.md-destino::before { content: "("; }
+.md-destino::after { content: ")"; }
+.ch [hidden] { display: none; }

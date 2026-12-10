@@ -32,8 +32,8 @@ export interface SubagentesDaTela {
 }
 
 // Até fechar o app, também com a tela de terminais fechada.
-/** Painéis que o usuário fechou com o subagente trabalhando. */
-const dispensados = new Set<string>();
+/** Painéis que o usuário fechou com o subagente trabalhando, com o início da execução escondida. */
+const dispensados = new Map<string, number>();
 /** Claudes que abriram sem painéis, e o motivo. */
 const semPaineis = new Map<string, string | null>();
 
