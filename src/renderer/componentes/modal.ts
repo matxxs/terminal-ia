@@ -8,10 +8,10 @@ let instalado = false;
 let fechar: (() => void) | null = null;
 
 function fundo(): HTMLElement { return document.getElementById('modal-fundo')!; }
-function aberto(): boolean { return !fundo().hidden; }
+export function modalAberto(): boolean { return !fundo().hidden; }
 
 function aoTeclar(e: KeyboardEvent): void {
-  if (!aberto()) return;
+  if (!modalAberto()) return;
   if (e.key === 'Escape') { e.preventDefault(); fechar?.(); return; }
   if (e.key !== 'Tab') return;
   const modal = document.getElementById('modal')!;
