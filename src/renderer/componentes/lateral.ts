@@ -6,6 +6,7 @@ import { irPara, aoMudarTela, type Tela } from '../roteador.ts';
 import {
   corDoProjeto, iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral, textoTerminais,
 } from './lateral-estado.ts';
+import { linhaDoComputador, medidorNaLinha } from './medidor.ts';
 
 export interface EstadoLateral {
   nome: string;
@@ -212,8 +213,10 @@ export function montarLateral(estado: EstadoLateral): () => void {
       if (recolhida) rotularSoIcone(b, rotuloProjetoLateral(p.nome, n));
       if (p.id === estado.projetoAtivo) b.setAttribute('aria-current', 'true');
       b.addEventListener('click', () => estado.aoEscolherProjeto(p.id));
+      medidorNaLinha(b, p.id, n);
       nav.append(b);
     }
+    nav.append(linhaDoComputador());
     const abrir = document.createElement('button');
     abrir.type = 'button';
     abrir.className = 'nav-item nav-abrir';

@@ -33,8 +33,8 @@ function blocoTerminais(): HTMLElement {
     void cpu.definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
   });
   const opcao = el('label', 'cf-opcao');
-  opcao.append(caixa, 'Mostrar consumo de CPU dos terminais');
-  const descricao = el('p', 'cf-opcao-d', 'Aparece na barra de baixo da tela de terminais.');
+  opcao.append(caixa, 'Mostrar consumo de CPU e RAM');
+  const descricao = el('p', 'cf-opcao-d', 'Aparece na barra de baixo e em cada pasta do menu.');
   descricao.id = 'cf-cpu-d';
   const grupo = el('div');
   grupo.append(opcao, descricao);

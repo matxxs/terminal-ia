@@ -85,15 +85,18 @@ test('a soma da pasta aberta é a mesma do rodapé, para quaisquer valores', () 
   }
 });
 
-test('linha Computador: some sem terminal vivo e com a opção desligada; sem valor novo, diz que mede', () => {
+test('linha Computador: some sem terminal vivo, com a opção desligada e com a medição indisponível; sem valor novo, diz que mede', () => {
   assert.equal(linhaComputador(consumo({ ligada: false, projetoDe: { a: 1 }, computador: { cpu: 5 } })), null);
   assert.equal(linhaComputador(consumo({ computador: { cpu: 71, ramUsada: 13.4 * GB, ramTotal: 16 * GB } })), null, 'nenhum terminal vivo');
   assert.deepEqual(linhaComputador(consumo({ projetoDe: { a: 1 }, computador: { cpu: 71.4, ramUsada: 13.44 * GB, ramTotal: 16 * GB } })), {
-    texto: 'Computador: CPU 71% · RAM 84%', leitor: 'Computador inteiro: CPU 71%, RAM 84%', dica: 'Todos os programas do computador. Memória em uso: 13,4 GB de 16,0 GB',
+    rotulo: 'Computador', valor: 'CPU 71% · RAM 84%', leitor: 'Computador inteiro: CPU 71%, RAM 84%',
+    dica: 'Todos os programas do computador. Memória em uso: 13,4 GB de 16,0 GB',
   });
-  assert.deepEqual(linhaComputador(consumo({ projetoDe: { a: 1 } })), { texto: 'Computador: medindo…', leitor: 'Computador inteiro: medindo', dica: 'Todos os programas do computador.' });
-  assert.deepEqual(linhaComputador(consumo({ projetoDe: { a: 1 }, computador: { cpu: 7 } }))?.texto, 'Computador: CPU 7% · RAM …');
-  const ind = linhaComputador(consumo({ indisponivel: true }))!;
-  assert.equal(ind.texto, 'Consumo indisponível');
-  assert.match(ind.dica, /Configurações/);
+  assert.deepEqual(linhaComputador(consumo({ projetoDe: { a: 1 } })),
+    { rotulo: 'Computador', valor: 'medindo…', leitor: 'Computador inteiro: medindo', dica: 'Todos os programas do computador.' });
+  assert.deepEqual(linhaComputador(consumo({ projetoDe: { a: 1 }, computador: { cpu: 7 } }))?.valor, 'CPU 7% · RAM …');
+  assert.equal(linhaComputador(consumo({ indisponivel: true, projetoDe: { a: 1 } })), null, 'o rodapé é quem avisa');
+  for (const o of [{ indisponivel: true }, { ligada: false }]) {
+    assert.equal(medidorDaPasta(consumo({ ...o, projetoDe: { a: 1 }, cpu: { a: 5 } }), 1, new Map()), null, JSON.stringify(o));
+  }
 });

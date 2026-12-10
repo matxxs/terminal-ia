@@ -100,7 +100,7 @@ export function pastasComConsumo(c: ConsumoMedido): Map<number, Pasta> {
  * das abas; quem não está lá (acabou de abrir) entra no fim como "Terminal".
  */
 export function medidorDaPasta(c: ConsumoMedido, projeto: number, titulos: ReadonlyMap<string, string>): Medidor | null {
-  const p = pastasComConsumo(c).get(projeto);
+  const p = c.ligada && !c.indisponivel ? pastasComConsumo(c).get(projeto) : undefined;
   if (!p) return null;
   const total = c.computador?.ramTotal;
   const mostrado = p.cpu === undefined ? undefined : Math.round(p.cpu);
@@ -128,26 +128,25 @@ export function medidorDaPasta(c: ConsumoMedido, projeto: number, titulos: Reado
   };
 }
 
-export interface LinhaComputador { texto: string; leitor: string; dica: string }
+/** Em duas linhas (rótulo em cima, valor embaixo): "Computador: CPU 100% · RAM 100%" não cabe numa só na barra aberta. */
+export interface LinhaComputador { rotulo: string; valor: string; leitor: string; dica: string }
 
-const INDISPONIVEL: LinhaComputador = {
-  texto: 'Consumo indisponível', leitor: 'Consumo de CPU e RAM indisponível',
-  dica: 'Para tentar de novo, desmarque e marque a opção em Configurações.',
-};
-
-/** A linha do fim da lista de pastas. null: não aparece (opção desligada, ou nenhum terminal vivo). */
+/**
+ * A linha do fim da lista de pastas. null: não aparece (opção desligada, nenhum terminal vivo, ou medição indisponível:
+ * esta o rodapé já avisa, com o jeito de tentar de novo, e o menu fica como o de hoje).
+ */
 export function linhaComputador(c: ConsumoMedido): LinhaComputador | null {
-  if (!c.ligada) return null;
-  if (c.indisponivel) return INDISPONIVEL;
+  if (!c.ligada || c.indisponivel) return null;
   if (Object.keys(c.projetoDe).length === 0) return null;
   const k = c.computador;
   const cpu = numero(k?.cpu) ? pct(k.cpu) : undefined;
   const temRam = numero(k?.ramUsada) && numero(k?.ramTotal) && k.ramTotal > 0;
   const ram = temRam ? pct((100 * k!.ramUsada!) / k!.ramTotal!) : undefined;
   const dica = 'Todos os programas do computador.' + (temRam ? ` Memória em uso: ${textoRam(k!.ramUsada!)} de ${textoRam(k!.ramTotal!)}` : '');
-  if (cpu === undefined && ram === undefined) return { texto: `Computador: ${MEDINDO}`, leitor: 'Computador inteiro: medindo', dica };
+  if (cpu === undefined && ram === undefined) return { rotulo: 'Computador', valor: MEDINDO, leitor: 'Computador inteiro: medindo', dica };
   return {
-    texto: `Computador: CPU ${cpu ?? '…'} · RAM ${ram ?? '…'}`,
+    rotulo: 'Computador',
+    valor: `CPU ${cpu ?? '…'} · RAM ${ram ?? '…'}`,
     leitor: `Computador inteiro: CPU ${cpu ?? 'medindo'}, RAM ${ram ?? 'medindo'}`,
     dica,
   };
