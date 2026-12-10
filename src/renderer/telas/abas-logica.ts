@@ -1,0 +1,66 @@
+// Lógica pura (sem DOM) da barra de abas e das contagens do rodapé: testada em test/abas-logica.test.ts.
+import type { TerminalReg } from '../../main/db.ts';
+import type { EstadoTerminal, TipoCli } from '../../shared/eventos.ts';
+import { textoDaAba, tituloCompleto, type TextoAba } from '../../shared/nome-terminal.ts';
+import { TEXTO_SEM_ESTADO, textoDoEstado } from '../componentes/estado-texto.ts';
+import { textoTerminais } from '../componentes/lateral-estado.ts';
+
+export interface Aba {
+  id: string;
+  tipo: TipoCli;
+  texto: TextoAba;
+  /** Nome completo ("Claude Code - Corrigir login"): dica, leitor de tela, avisos e perguntas. */
+  titulo: string;
+  estado: EstadoTerminal | null;
+}
+
+/** O terminal comum não tem status: nem sinal na aba, nem aviso, nem contagem. */
+export function temStatus(tipo: TipoCli): boolean {
+  return tipo !== 'comum';
+}
+
+/** Uma aba por terminal do projeto, na ordem de criação. O número só entra quando dois teriam o mesmo nome. */
+export function modeloAbas(regs: TerminalReg[], estadoDe: (id: string) => EstadoTerminal | null): Aba[] {
+  const ordenados = [...regs].sort((a, b) => a.criadoEm - b.criadoEm); // estável: empate mantém a ordem do banco
+  const nomes = ordenados.map((t) => tituloCompleto(t, false));
+  return ordenados.map((t, i) => {
+    const repetido = nomes.some((n, j) => j !== i && n === nomes[i]);
+    return { id: t.id, tipo: t.tipo, texto: textoDaAba(t, repetido), titulo: tituloCompleto(t, repetido), estado: estadoDe(t.id) };
+  });
+}
+
+/** "Claude Code - Corrigir login, Aguardando": nome acessível e dica da aba, onde o status é só um sinal. */
+export function rotuloDaAba(a: Aba): string {
+  return temStatus(a.tipo) ? `${a.titulo}, ${a.estado ? textoDoEstado(a.estado) : TEXTO_SEM_ESTADO}` : a.titulo;
+}
+
+/** Terminal à vista ao abrir o projeto: o último que esteve, se ainda existe; senão o criado por último. */
+export function vistaLembrada(ids: string[], lembrada: string | undefined): string | null {
+  return ids.find((id) => id === lembrada) ?? ids.at(-1) ?? null;
+}
+
+/** Terminal à vista depois de fechar `fechado`: se era ele, o da direita, senão o da esquerda (null: era o último). */
+export function vistaAposFechar(ids: string[], vista: string, fechado: string): string | null {
+  if (vista !== fechado) return vista;
+  const i = ids.indexOf(fechado);
+  return ids[i + 1] ?? ids[i - 1] ?? null;
+}
+
+/** Partes do rodapé; null: não aparece. */
+export interface Contagens { total: string; trabalhando: string | null; pedindo: string | null }
+
+export function contagensDoRodape(terminais: { tipo: TipoCli; estado: EstadoTerminal | null }[]): Contagens {
+  const com = (e: EstadoTerminal): number => terminais.filter((t) => temStatus(t.tipo) && t.estado === e).length;
+  const trabalhando = com('ocupado');
+  const pedindo = com('pergunta');
+  return {
+    total: terminais.length === 0 ? 'Nenhum terminal' : textoTerminais(terminais.length),
+    trabalhando: trabalhando === 0 ? null : `${trabalhando} trabalhando`,
+    pedindo: pedindo === 0 ? null : `${pedindo} ${pedindo === 1 ? 'precisa' : 'precisam'} da sua resposta`,
+  };
+}
+
+/** Há abas escondidas antes ou depois do trecho à vista da barra (1px de folga: a rolagem é fracionária). */
+export function restoDasAbas(barra: { rolagem: number; largura: number; total: number }): { antes: boolean; depois: boolean } {
+  return { antes: barra.rolagem > 1, depois: barra.rolagem + barra.largura < barra.total - 1 };
+}

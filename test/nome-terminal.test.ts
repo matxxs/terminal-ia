@@ -9,7 +9,7 @@ import {
   MAX_NOME_TERMINAL, ROTULO_CLI, nomeAutomatico, nomeExibicao, partesTitulo, sanitizarNomeTerminal, tituloCompleto,
 } from '../src/shared/nome-terminal.ts';
 
-test('rótulos das CLIs (nome padrão do terminal e título do painel)', () => {
+test('rótulos das CLIs (nome padrão do terminal)', () => {
   assert.deepEqual(ROTULO_CLI, { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' });
 });
 
@@ -71,7 +71,7 @@ test('partesTitulo: número do título gravado e nome próprio', () => {
   assert.deepEqual(partesTitulo({ titulo: 'Meu terminal', tipo: 'comum', nome: 'x' }), { numero: null, nome: 'x' });
 });
 
-test('tituloCompleto: "CLI - nome"; com mais de um terminal da mesma CLI, também o número', () => {
+test('tituloCompleto: "CLI - nome"; com outro de mesmo nome, também o número', () => {
   const t = { titulo: '2 · Claude Code', tipo: 'claude' as const, nome: 'Corrigir login do app' };
   assert.equal(tituloCompleto(t, false), 'Claude Code - Corrigir login do app');
   assert.equal(tituloCompleto(t, true), 'Claude Code #2 - Corrigir login do app');
@@ -86,7 +86,7 @@ test('nomeAutomatico: só o Claude dá o próprio nome', () => {
   assert.deepEqual(TIPOS_CLI.filter(nomeAutomatico), ['claude']);
 });
 
-test('toda tela usa os mesmos nomes de CLI: Início, seletor "Novo terminal" e detecção', () => {
+test('toda tela usa os mesmos nomes de CLI: Início, menu "Novo terminal" e detecção', () => {
   for (const c of modeloClis([])) assert.equal(c.nome, ROTULO_CLI[c.tipo]);
   for (const o of opcoesNovoTerminal([])) assert.equal(o.nome, ROTULO_CLI[o.tipo]);
   for (const c of detectarClis({ PATH: '' })) assert.equal(c.nome, ROTULO_CLI[c.tipo]);
