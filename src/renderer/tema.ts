@@ -7,6 +7,14 @@ const TOKENS: [keyof Tema, string][] = [
   ['amarelo', '--amarelo'], ['vermelho', '--vermelho'],
 ];
 
+/** Leitor de token CSS a partir de um tema que não está aplicado (prévias e cores do terminal dele). */
+export function lerTokenDe(t: Tema): (token: string) => string {
+  return (token) => {
+    const par = TOKENS.find(([, nome]) => nome === token);
+    return par ? (t[par[0]] as string) : '';
+  };
+}
+
 /** Disparado em `document` depois de aplicar um tema (o xterm relê as cores dos tokens). */
 export const EVENTO_TEMA = 'tema-aplicado';
 

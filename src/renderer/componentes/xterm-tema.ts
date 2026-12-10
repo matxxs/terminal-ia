@@ -2,6 +2,8 @@
 // Toda cor ANSI definida aqui sai dos tokens e é ajustada para contraste >= 4,5:1 sobre o fundo do terminal.
 import type { ITheme } from '@xterm/xterm';
 import { razaoContraste } from '../../shared/temas.ts';
+import type { Tema } from '../../shared/temas.ts';
+import { lerTokenDe } from '../tema.ts';
 
 export const CORES_ANSI = [
   'black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
@@ -78,4 +80,12 @@ export function temaXterm(ler: (token: string) => string, claro: boolean): IThem
     if (cor !== undefined) tema[k] = fundo ? comContraste(cor, fundo, claro) : cor;
   }
   return tema;
+}
+
+export interface CoresDoTema { acento: string; verde: string; vermelho: string; amarelo: string; azul: string; magenta: string }
+
+/** As 6 cores mostradas na biblioteca: o acento e as cores que o terminal usa de fato nesse tema. */
+export function coresDoTema(t: Tema): CoresDoTema {
+  const x = temaXterm(lerTokenDe(t), !t.escuro);
+  return { acento: t.acento, verde: x.green!, vermelho: x.red!, amarelo: x.yellow!, azul: x.blue!, magenta: x.magenta! };
 }

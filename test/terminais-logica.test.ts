@@ -322,7 +322,7 @@ test('aceitaEntrada: terminal encerrado ou indisponível não recebe digitação
 
 const kebab = (s: string): string => s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
-test('cores ANSI definidas pelo app têm contraste >= 4,5:1 sobre o fundo do terminal nos 10 temas', () => {
+test('cores ANSI definidas pelo app têm contraste >= 4,5:1 sobre o fundo do terminal nos 12 temas', () => {
   for (const t of TEMAS) {
     const valores = t as unknown as Record<string, string>;
     const ler = (token: string): string => {

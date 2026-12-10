@@ -1,17 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TEMAS, razaoContraste, validarTema, achados } from '../src/shared/temas.ts';
+import { CORES_TEMA, TEMAS, razaoContraste, validarTema, achados, falhasContraste } from '../src/shared/temas.ts';
 
 test('razaoContraste conhecida', () => {
   assert.ok(Math.abs(razaoContraste('#000000', '#ffffff') - 21) < 0.01);
   assert.ok(Math.abs(razaoContraste('#777777', '#ffffff') - 4.48) < 0.05);
 });
-test('10 temas embutidos, ids únicos, grafite primeiro', () => {
-  assert.equal(TEMAS.length, 10);
-  assert.equal(new Set(TEMAS.map((t) => t.id)).size, 10);
+test('os 12 temas do desenho, na ordem dele, com autor e modo', () => {
+  assert.deepEqual(TEMAS.map((t) => `${t.nome} | ${t.escuro ? 'Escuro' : 'Claro'} | ${t.autor}`), [
+    'Grafite | Escuro | Padrão do app', 'Claro | Claro | Padrão do app', 'Dracula | Escuro | Zeno Rocha',
+    'Nord | Escuro | Arctic Ice Studio', 'Tokyo Night | Escuro | enkia', 'Catppuccin Mocha | Escuro | Catppuccin',
+    'One Dark | Escuro | Atom', 'Gruvbox Dark | Escuro | Pavel Pertsev', 'Solarized Dark | Escuro | Ethan Schoonover',
+    'Solarized Light | Claro | Ethan Schoonover', 'GitHub Light | Claro | GitHub Primer', 'Catppuccin Latte | Claro | Catppuccin',
+  ]);
+  assert.equal(new Set(TEMAS.map((t) => t.id)).size, 12);
   assert.equal(TEMAS[0]!.id, 'grafite');
-  assert.ok(TEMAS.some((t) => !t.escuro) && TEMAS.some((t) => t.escuro));
+  for (const t of TEMAS) assert.equal(validarTema(t).ok, true, t.id);
+});
+test('falhasContraste traz os dados que achados escreve em texto', () => {
+  assert.equal(CORES_TEMA.length, 13);
+  assert.deepEqual(falhasContraste(TEMAS[0]!), []);
+  const ruim = { ...TEMAS[0]!, sobreAcento: TEMAS[0]!.acento };
+  assert.deepEqual(falhasContraste(ruim), [{ cor: 'sobreAcento', sobre: 'acento', razao: 1, minimo: 4.5 }]);
+  assert.deepEqual(achados(ruim), ['sobreAcento sobre acento: 1.00 (mínimo 4.5)']);
 });
 for (const t of TEMAS) {
   test(`contraste AA no tema ${t.id}`, () => assert.deepEqual(achados(t), []));
