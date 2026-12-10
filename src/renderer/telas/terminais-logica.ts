@@ -74,17 +74,26 @@ export function notaDoEstado(e: EstadoTerminal | null): string | null {
   return null;
 }
 
+/** Para as dicas faladas: a tecla configurada, por extenso, e o que ela faz; nada se a ação está sem tecla. */
+export function fraseDaTecla(mapa: MapaAtalhos, id: IdAcao, faz: string): string[] {
+  const c = mapa[id];
+  return c === null ? [] : [`${falaCombinacao(c)} ${faz}`];
+}
+export const juntarFrases = (frases: string[]): string => frases.filter(Boolean).map((f) => `${f}.`).join(' ');
+
 /**
  * Frase oculta (aria-describedby) do xterm: como digitar e como sair, que só é dito aqui; só leitura se ele não roda. As
  * teclas são as configuradas, por extenso; copiar ou colar sem tecla não é citado.
  */
-export function dicaDoTerminal(aceitaDigitacao: boolean, mapa: MapaAtalhos): string {
-  const com = (id: IdAcao, faz: string): string[] => { const c = mapa[id]; return c === null ? [] : [`${falaCombinacao(c)} ${faz}`]; };
-  const transferencia = [...com('terminal.copiar', 'copia a seleção'), ...(aceitaDigitacao ? com('terminal.colar', 'cola') : [])].join(' e ');
-  return [
+export function dicaDoTerminal(aceitaDigitacao: boolean, mapa: MapaAtalhos, comPaineis = false): string {
+  const transferencia = [
+    ...fraseDaTecla(mapa, 'terminal.copiar', 'copia a seleção'), ...(aceitaDigitacao ? fraseDaTecla(mapa, 'terminal.colar', 'cola') : []),
+  ].join(' e ');
+  return juntarFrases([
     aceitaDigitacao ? 'Digite direto no terminal' : 'Terminal somente leitura: a digitação é ignorada',
-    ...com('terminal.sairProximo', 'sai do terminal para a aba dele'), transferencia,
-  ].filter(Boolean).map((frase) => `${frase}.`).join(' ');
+    ...fraseDaTecla(mapa, 'terminal.sairProximo', comPaineis ? 'vai aos painéis de subagente e, depois deles, à aba do terminal' : 'sai do terminal para a aba dele'),
+    transferencia,
+  ]);
 }
 
 /** Terminal que não roda mais (encerrado ou que não iniciou): a digitação no xterm é descartada. */

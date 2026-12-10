@@ -27,6 +27,7 @@ test('padrões: a tabela do desenho, uma tecla por ação e nenhum padrão que p
     'Renomear o terminal à vista': 'F2',
     'Próxima aba': 'Ctrl+Tab',
     'Aba anterior': 'Ctrl+Shift+Tab',
+    'Ir para o outro projeto à vista': 'Ctrl+Shift+P',
     'Sair do terminal para o próximo': 'F6',
     'Sair do terminal para o anterior': 'Shift+F6',
     'Copiar no terminal': 'Ctrl+Shift+C',

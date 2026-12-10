@@ -1,0 +1,22 @@
+{
+  "fonte": "spike claude 2.1.341, amostragem de 300 ms do agent-*.jsonl",
+  "crescimentosMs": [
+    0,
+    1340,
+    2412,
+    3436,
+    4358,
+    5246,
+    6496
+  ],
+  "tamanhos": [
+    95613,
+    188883,
+    197869,
+    204124,
+    210408,
+    216693,
+    218712
+  ],
+  "primeiroBlocoAntesDoHookMs": 45
+}

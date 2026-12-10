@@ -1,8 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, session, shell } from 'electron';
 import type { Tray } from 'electron';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { NOME_VISIVEL } from '../shared/marca.ts';
+import { CHAVE_PAINEIS, paineisLigados } from '../shared/opcao-paineis.ts';
+import { acharNoPath } from './clis.ts';
 import { Banco } from './db.ts';
 import { TITULO_FALHA_INICIO, mensagemFalhaInicio } from './falha-inicio.ts';
 import { GerenciadorPty } from './pty-manager.ts';
@@ -14,6 +17,8 @@ import { registrarIpcChat } from './chat/ipc.ts';
 import { ServicoChat } from './chat/servico.ts';
 import { registrarCpu } from './cpu/ipc-cpu.ts';
 import type { JanelaCpu } from './cpu/ipc-cpu.ts';
+import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/servico.ts';
+import { raizProjetosClaude } from './subagentes/transcript.ts';
 
 app.setName('terminal-ia-v2');
 app.setAppUserModelId('terminal-ia-v2');
@@ -23,6 +28,15 @@ let win: BrowserWindow | null = null;
 let bandeja: Tray | null = null; // referência forte: senão o ícone some por coleta de lixo
 let saindo = false;
 let avisou = false;
+
+/** Vazia se o sistema não diz qual é a pasta da pessoa (homedir() lança): só os painéis de subagente ficam indisponíveis. */
+function raizDoClaude(): string {
+  try {
+    return raizProjetosClaude(process.env, homedir());
+  } catch {
+    return '';
+  }
+}
 
 function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   const w = new BrowserWindow({
@@ -65,10 +79,13 @@ if (!app.requestSingleInstanceLock()) {
   let banco: Banco | null = null;
   let gerenciador: GerenciadorPty | null = null;
   let cpu: { parar(): void } | null = null;
+  let subagentes: ServicoSubagentes | null = null; // só na instância única: ao iniciar ele apaga todas as filas
   let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
+  // Todo pedido de saída passa por aqui. Nesta ordem: fechar os terminais encerra os subagentes deles, o que ainda vai
+  // para o banco e apaga as filas.
   const saida = criarSaida({
     chat: () => chat,
-    depois: [() => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => { banco?.fechar(); banco = null; }],
+    depois: [() => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; }],
     sair: () => app.quit(), reabrir: () => app.relaunch(),
   });
   const abrir = (): void => { if (!saida.reabrir() && gerenciador) mostrar(gerenciador); };
@@ -84,15 +101,24 @@ if (!app.requestSingleInstanceLock()) {
     banco = b;
     const cb = criarCallbacks(b, () => win);
     const nomes = new NomesDoClaude({ gravar: (id, nome) => { b.renomearTerminal(id, nome); }, avisar: cb.aoEvento });
-    const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes });
+    // Painéis de subagente do Claude: se algo faltar (ex.: node fora do PATH), o app segue sem eles.
+    const sub = criarServicoSubagentes({
+      pastaUserData: app.getPath('userData'), fonteHook: path.join(__dirname, 'hook.cjs'),
+      raizProjetos: raizDoClaude(),
+      nodeDisponivel: acharNoPath('node', process.env, process.platform) !== null,
+      ligado: () => paineisLigados(b.obterConfig<unknown>(CHAVE_PAINEIS, true)),
+      aoEvento: cb.aoEvento, aoDados: cb.aoDadosSubagente, log: (m) => console.warn(`[subagentes] ${m}`),
+    });
+    subagentes = sub;
+    const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes, extrasClaude: sub.extrasClaude, aoTerminalEncerrado: sub.aoTerminalEncerrado });
     gerenciador = g;
-    registrarIpc(b, g, nomes, () => win);
+    registrarIpc(b, g, nomes, () => win, sub);
     cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null,
       projetoDe: (id) => b.obterTerminal(id)?.projetoId ?? null });
     const c = new ServicoChat({ historico: b.chat, pasta: path.join(app.getPath('userData'), 'chat'), emitir: cb.aoEventoChat });
     chat = c;
     registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url), () => win);
-    bandeja = criarBandeja(abrir, () => { saindo = true; g.encerrarTodos(); app.quit(); });
+    bandeja = criarBandeja(abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
   }).catch((erro: unknown) => {
     // Sem esta caixa o app só sumiria (ex.: banco corrompido ou travado por outro processo).

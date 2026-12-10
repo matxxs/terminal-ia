@@ -9,18 +9,25 @@ import type { Tela } from './roteador.ts';
 export interface SituacaoTerminais {
   /** CLI da aba à vista; null: não há abas. */
   vista: TipoCli | null;
-  /** No xterm à vista, em outro lugar da tela, ou fora dela (barra lateral). */
-  foco: 'xterm' | 'tela' | 'fora';
+  /** No xterm à vista, no texto de um painel de subagente, em outro lugar da tela, ou fora dela (barra lateral). */
+  foco: 'xterm' | 'painel' | 'tela' | 'fora';
   /** O terminal à vista ainda recebe o que se digita. */
   vivo: boolean;
+  /** No terminal à vista; com o foco num painel, nele. */
   selecao: boolean;
+  /** À vista do outro lado: num painel ou, com o foco num painel, no terminal ou em outro painel. */
+  selecaoAoLado: boolean;
 }
 
 export interface Situacao {
   tela: Tela | null;
   projeto: boolean;
-  /** A tela de terminais do projeto, quando é a que está aberta. */
+  /** A tecla de copiar é Ctrl+C, que no terminal também interrompe o programa. */
+  copiaComCtrlC: boolean;
+  /** A tela de terminais do projeto, quando é a que está aberta; com dois à vista, a do lado em uso. */
   terminais: SituacaoTerminais | null;
+  /** Há dois projetos à vista, lado a lado. */
+  doisLados?: boolean;
 }
 
 /** Feito pela tela de terminais. */
@@ -28,11 +35,16 @@ export type EfeitoTerminais =
   | 'abrirMenuNovo' | 'criarIgual' | 'fechar' | 'renomear' | 'avisarNomeAutomatico' | 'proximaAba' | 'abaAnterior'
   | 'sairProximo' | 'sairAnterior' | 'copiar' | 'colar';
 /** Feito pelo app, em qualquer tela. 'nada': a tecla é do app, mas não há o que fazer. */
-export type EfeitoApp = 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'novaConversa' | 'alternarLateral' | 'abrirConfiguracoes' | 'nada';
+export type EfeitoApp = 'irAoOutroLado' | 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'novaConversa' | 'alternarLateral' | 'abrirConfiguracoes' | 'nada';
 export type Efeito = EfeitoTerminais | EfeitoApp;
 
 /** O que a tela de terminais aberta oferece aos atalhos. */
-export interface ControleTerminais { situacao(): SituacaoTerminais; fazer: Record<EfeitoTerminais, () => void> }
+export interface ControleTerminais {
+  situacao(): SituacaoTerminais;
+  fazer: Record<EfeitoTerminais, () => void>;
+  /** Foco no terminal à vista ou, sem terminais, no que abre um; com a lista ainda carregando, assim que ela chegar. */
+  focar(): void;
+}
 
 /** null: o atalho não se aplica, e a tecla segue o caminho normal. */
 export function efeitoDoAtalho(id: IdAcao, s: Situacao): Efeito | null {
@@ -46,11 +58,16 @@ export function efeitoDoAtalho(id: IdAcao, s: Situacao): Efeito | null {
     case 'terminal.renomear': return comAba(t?.vista && nomeAutomatico(t.vista) ? 'avisarNomeAutomatico' : 'renomear');
     case 'aba.proxima': return comAba('proximaAba');
     case 'aba.anterior': return comAba('abaAnterior');
+    case 'projeto.outro': return t && s.doisLados ? 'irAoOutroLado' : null;
     case 'terminal.sairProximo': return naTela('sairProximo');
     case 'terminal.sairAnterior': return naTela('sairAnterior');
-    // Sem seleção, a tecla chega à CLI: quem escolhe Ctrl+C para copiar ainda consegue interromper.
-    case 'terminal.copiar': return t?.foco === 'xterm' && t.selecao ? 'copiar' : null;
-    case 'terminal.colar': return t?.foco === 'xterm' && t.vivo ? 'colar' : null;
+    // Sem seleção, a tecla chega à CLI: quem escolhe Ctrl+C para copiar ainda consegue interromper, mesmo com texto marcado num painel.
+    case 'terminal.copiar': {
+      if (t?.foco !== 'xterm' && t?.foco !== 'painel') return null;
+      return t.selecao || (t.selecaoAoLado && !(t.foco === 'xterm' && s.copiaComCtrlC)) ? 'copiar' : null;
+    }
+    // No painel não há onde colar, e a tecla para nele: se o painel fechasse no meio do pedido, o texto iria para o Claude.
+    case 'terminal.colar': return t?.foco === 'painel' ? 'nada' : t?.foco === 'xterm' && t.vivo ? 'colar' : null;
     case 'app.abrirPasta': return 'abrirPasta';
     case 'app.novaConversa': return 'novaConversa';
     case 'app.lateral': return 'alternarLateral';

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api, MedidaCpu } from '../shared/api.ts';
+import { dadosSubagenteValidos } from '../shared/eventos.ts';
 import type { EventoChat } from '../shared/chat.ts';
 import type { Evento } from '../shared/eventos.ts';
 
@@ -60,6 +61,15 @@ const api: Api = {
     const h = (_e: unknown, id: string, dados: string) => cb(id, dados);
     ipcRenderer.on('terminal:dados', h);
     return () => { ipcRenderer.removeListener('terminal:dados', h); };
+  },
+  subagentes: {
+    estado: () => ipcRenderer.invoke('subagentes:estado'),
+    dispensar: (terminalId, agentId) => ipcRenderer.invoke('subagentes:dispensar', terminalId, agentId),
+  },
+  aoDadosSubagente: (cb) => {
+    const h = (_e: unknown, d: unknown) => { if (dadosSubagenteValidos(d)) cb(d); };
+    ipcRenderer.on('subagente:dados', h);
+    return () => { ipcRenderer.removeListener('subagente:dados', h); };
   },
 };
 

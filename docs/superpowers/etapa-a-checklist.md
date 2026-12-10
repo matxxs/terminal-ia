@@ -98,7 +98,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Com o foco dentro do terminal (xterm), aperte `Tab`.
   Esperado: o `Tab` fica dentro do terminal (vai para o programa), não sai.
 - [ ] Aperte `F6` várias vezes.
-  Esperado: do terminal, `F6` vai à aba dele; da aba (ou do "+" e do "⋯"), volta ao terminal. O leitor de tela anuncia, ao entrar no terminal, como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
+  Esperado: do terminal, `F6` vai à aba dele; da aba (ou do "+" e do "⋯"), volta ao terminal. Com painéis de subagente abertos, ele passa por eles antes da aba (ver `subagentes-checklist.md`). O leitor de tela anuncia, ao entrar no terminal, como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
 - [ ] Selecione um texto no terminal com o mouse e aperte `Ctrl+Shift+C`; cole em outro programa (ex.: Bloco de Notas).
   Esperado: o texto selecionado foi copiado. Copie algo em outro programa e, com o foco no terminal, aperte `Ctrl+Shift+V`: o texto é colado no terminal. `Ctrl+C` sozinho continua interrompendo o programa do terminal. Depois de copiar, a seleção some; sem seleção, `Ctrl+Shift+C` não copia nada. Num terminal encerrado dá para copiar, mas não para colar. O leitor de tela anuncia esses atalhos ao entrar no terminal.
 - [ ] No terminal comum, digite um comando (ex.: `dir`) e aperte `Enter`.
@@ -201,7 +201,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 12. Atalhos
 
 - [ ] Abra "Atalhos", em "MINHA CONTA".
-  Esperado: 14 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
+  Esperado: 15 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
 - [ ] De dentro de um terminal e, depois, de outra tela (ex.: "Configurações"), aperte `Ctrl+Shift+N`.
   Esperado: aparece a tela de terminais do projeto com o "+" aberto e o foco na primeira opção; `Esc` fecha. Sem projeto aberto, um aviso pede para abrir uma pasta ou escolher um projeto.
 - [ ] Com um Codex à vista, aperte `Ctrl+Shift+T` e depois `Ctrl+Shift+W`, segurando a tecla nos dois.
@@ -263,7 +263,26 @@ Precisa do Claude Code instalado e com a sua conta. Cada pergunta usa um pouco d
 - [ ] Apague essa conversa e busque a mesma palavra.
   Esperado: o app pergunta antes de apagar. Depois, a busca não acha mais nada dela.
 
-## 15. Consumo de cada pasta (menu lateral)
+## 15. Dois projetos lado a lado
+
+- [ ] Com dois projetos que tenham terminais, marque em "Configurações" a opção "Mostrar dois projetos lado a lado" e volte aos terminais.
+  Esperado: a opção vem desmarcada. Marcada, o projeto aberto fica à esquerda e outro à direita, cada um com o nome, um X, as abas, o "+" e o "⋯". Nenhum terminal novo é criado.
+- [ ] Clique num lado, depois no outro, e digite em cada um.
+  Esperado: o lado em que você clicou tem uma linha colorida em cima e o nome em negrito; no menu, ele tem a marca forte e o outro, uma barra fina. O rodapé e a CPU são do lado em uso. O que você digita vai sempre para o terminal em que clicou.
+- [ ] Clique no menu num projeto que já está à vista; depois num que não está.
+  Esperado: o primeiro só passa a ser o lado em uso. O segundo entra no lugar do lado em uso; o outro lado continua como estava, sem piscar nem perder a rolagem.
+- [ ] Use `Ctrl+Tab`, `Ctrl+Shift+T`, `F6`, copiar e colar em cada lado, e `Ctrl+Shift+P`.
+  Esperado: tudo vale para o lado em uso. `Ctrl+Shift+P` leva o teclado para o terminal do outro lado.
+- [ ] Arraste a divisória entre os lados; com o foco nela (`Tab`), use as setas, `Home`, `End` e `Enter`; dê um clique duplo nela.
+  Esperado: cada lado fica com pelo menos 400px; `Enter` e o clique duplo voltam ao meio. Os terminais se ajustam quando você solta, sem embaralhar o texto.
+- [ ] Clique no X de um lado.
+  Esperado: o projeto sai da vista e o outro ocupa a largura toda, sem o nome e o X em cima. Os terminais dele continuam rodando: clicando no projeto no menu, ele volta ao lado com os mesmos terminais.
+- [ ] Estreite a janela até não caberem os dois lados e alargue de novo.
+  Esperado: estreita, aparece só o lado em uso, como se estivesse sozinho; larga, os dois voltam.
+- [ ] Saia do app e abra de novo; depois desmarque a opção.
+  Esperado: os mesmos dois projetos, a mesma largura e o mesmo lado em uso. Desmarcada, fica só o projeto do lado em uso, como antes.
+
+## 16. Consumo de cada pasta (menu lateral)
 
 - [ ] Abra duas pastas com terminais. Na primeira, rode no terminal comum algo que ocupe um núcleo (ex.: `node -e "while(true);"`); na segunda, deixe o Claude parado. Marque "Mostrar consumo nas pastas do menu" em "Configurações".
   Esperado: em até 7 segundos, no lugar do ícone de cada pasta com terminal aberto aparece uma faixa sem moldura, da altura da linha, que enche de baixo para cima com a CPU da pasta, com o percentual no meio: cinza abaixo de 30%, amarelo de 30% a 59% e vermelho a partir de 60%, em tons suaves. Cada pasta continua numa linha só, da mesma altura; o nome começa no mesmo lugar das pastas sem faixa e nada aparece embaixo dele. Dá para ver qual pasta está ocupada sem olhar a cor: a faixa dela está mais cheia e o número é maior. A pasta sem terminal fica como antes. Nome comprido termina em "…" e aparece inteiro parando o mouse.
@@ -271,6 +290,8 @@ Precisa do Claude Code instalado e com a sua conta. Cada pergunta usa um pouco d
   Esperado: a CPU da primeira pasta fica perto da coluna "CPU" do `node.exe` (alguns pontos de diferença: cada um mede num momento). Na pasta aberta, o número da faixa é o mesmo de "CPU neste projeto" na dica da barra de baixo (com a caixa dela marcada).
 - [ ] Pare o mouse sobre a faixa de uma pasta; depois chegue nela com `Tab`. Renomeie um terminal ("⋯ > Renomear") e pare o mouse de novo.
   Esperado: aparecem a CPU com o nível e a RAM da pasta (ex.: "CPU 62% (alto) · RAM 3,4 GB"; "atenção" ou "alto" depois da RAM quando ela passa de um quarto ou da metade da memória do computador) e cada terminal, pelo nome (ex.: "Claude Code - Login: 48% · 2,1 GB"). A RAM fica perto da soma da coluna "Memória (conjunto de trabalho privado ativo)" dos programas dos terminais da pasta. O nome novo aparece. Pelo teclado, o detalhe fica ao lado do menu e acompanha os números novos; `Esc` o fecha. Com leitor de tela, ouve-se o nome da pasta, a CPU com o nível e a RAM, sem repetir a cada 3 segundos.
+- [ ] Com a opção "Mostrar dois projetos lado a lado" marcada e um projeto de cada lado, olhe o menu e a barra de baixo; clique no outro lado.
+  Esperado: as pastas dos dois lados (e as que não estão à vista, com terminal aberto) têm a faixa; a marca de cada lado no menu continua, e o nome fica no mesmo lugar. Na barra de baixo, "Computador" não muda; a dica de cada IA passa a ser a do lado em que você clicou.
 - [ ] Recolha o menu lateral.
   Esperado: no lugar das iniciais de cada pasta com terminal aberto fica a faixa, embaixo do número de terminais, que não fica por cima dela; em 100% sai o "%". As linhas não mudam de altura.
 - [ ] Deixe "Efeitos de animação" desligado no Windows (Configurações > Acessibilidade > Efeitos visuais) e espere os números mudarem.

@@ -1,4 +1,4 @@
-// Copiar para a área de transferência (terminais e Chat) e o botão "Copiar" das respostas e dos blocos de código do Chat.
+// Copiar para a área de transferência (terminais, painéis de subagente e Chat) e o botão "Copiar" das respostas e dos blocos de código do Chat.
 import { avisar } from './avisos.ts';
 import { el, icone } from './dom.ts';
 import { botao } from './pecas.ts';
@@ -13,6 +13,7 @@ export function copiarTexto(texto: string): boolean {
   const aoCopiar = (e: ClipboardEvent): void => {
     e.clipboardData?.setData('text/plain', texto);
     e.preventDefault();
+    e.stopImmediatePropagation(); // o xterm trocaria o texto pelo da seleção dele
   };
   document.addEventListener('copy', aoCopiar, true);
   try { return document.execCommand('copy'); } catch { return false; /* sem área de transferência */ }

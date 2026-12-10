@@ -1,6 +1,6 @@
 # Terminal IA v2 — Painéis de subagente (design)
 
-Data: 2026-12-10. Escopo: acompanhamento ao vivo de subagentes do Claude Code. Parte da Etapa B+ (depois da Etapa A, já pronta na branch `v2`).
+Data: 2026-12-10. Escopo: acompanhamento ao vivo de subagentes do Claude Code. Parte da Etapa B+ (depois da Etapa A, já pronta na branch `v2`). Status: implementado pelo caminho HOOKS (ver `docs/superpowers/subagentes-verificacao.md`); falta o teste manual de `docs/superpowers/subagentes-checklist.md`.
 
 ## Objetivo
 

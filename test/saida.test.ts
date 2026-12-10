@@ -79,8 +79,13 @@ test('durante a espera vale o último pedido da pessoa: sair ou abrir', async ()
 test('o main usa a regra: will-quit passa por ela, e quem abre a janela pergunta antes', () => {
   const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
   assert.match(main, /app\.on\('will-quit', \(ev\) => saida\.aoSair\(ev\)\);/);
-  assert.match(main, /depois: \[\(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \}\]/);
+  // Fechar os terminais encerra os subagentes deles, o que ainda vai para o banco.
+  assert.match(main, /depois: \[\(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => subagentes\?\.parar\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \}\]/);
   assert.match(main, /app\.on\('second-instance', abrir\);/);
-  assert.match(main, /criarBandeja\(abrir,/);
+  // Sair pela bandeja é só mais um pedido: nada é encerrado antes do Chat, nem duas vezes.
+  assert.match(main, /criarBandeja\(abrir, \(\) => \{ saindo = true; app\.quit\(\); \}\);/);
+  assert.equal(main.match(/encerrarTodos\(/g)?.length, 1, 'os terminais só fecham num passo da saída');
+  assert.equal(main.match(/\.parar\(\)/g)?.length, 2, 'CPU e subagentes param só na saída');
+  assert.doesNotMatch(main, /\bapp\.exit\((?!1\))/, 'nenhuma saída pula os passos');
   assert.match(main, /if \(!saida\.reabrir\(\) && gerenciador\) mostrar\(gerenciador\);/);
 });

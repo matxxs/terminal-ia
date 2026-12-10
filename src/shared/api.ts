@@ -1,4 +1,4 @@
-import type { EstadoTerminal, Evento, TipoCli } from './eventos.ts';
+import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat } from './chat.ts';
 
@@ -54,5 +54,17 @@ export interface Api {
   caminhoDoArquivo(arquivo: File): string;
   aoEvento(cb: (e: Evento) => void): () => void;
   aoDados(cb: (id: string, dados: string) => void): () => void;
+  /**
+   * Disponibilidade dos painéis e subagentes em andamento (reidrata a tela). Pode mudar, nos dois sentidos, a cada
+   * Claude aberto, e nenhum evento avisa: releia depois de criar um. A resposta não tem ordem em relação às mensagens
+   * de aoEvento e aoDadosSubagente: assine-as antes de pedir e junte o texto com parteNova (texto-subagente.ts).
+   */
+  subagentes: {
+    estado(): Promise<Resp<EstadoSubagentes>>;
+    /** A pessoa fechou o painel: o texto deste subagente não vem mais, nem em estado(). O evento do fim ainda vem. */
+    dispensar(terminalId: string, agentId: string): Promise<Resp<null>>;
+  };
+  /** Texto novo do transcript de um subagente; sempre chega antes do evento subagente.encerrado. */
+  aoDadosSubagente(cb: (d: DadosSubagente) => void): () => void;
 }
 declare global { interface Window { api: Api } }

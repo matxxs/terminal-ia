@@ -36,6 +36,8 @@ export interface GanchosCorpo {
 
 export interface CorpoTerminal {
   el: HTMLElement;
+  /** Onde fica o xterm; a coluna de subagentes entra nela, ao lado dele. */
+  linha: HTMLElement;
   reg(): TerminalReg;
   estado(): EstadoTerminal | null;
   atualizarEstado(e: EstadoTerminal): void;
@@ -48,19 +50,33 @@ export interface CorpoTerminal {
   definirAVista(v: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
   focar(): void;
+  /** Com painéis de subagente ao lado, "Sair do terminal" passa por eles antes da aba: muda a dica falada. */
+  definirPaineis(v: boolean): void;
   /** Com algum texto: arrastar ou dar um clique duplo no vazio também marca, mas não há o que copiar. */
   temSelecao(): boolean;
   /** Copia a seleção e a desfaz: apertada de novo, a tecla já chega à CLI. */
   copiar(): void;
+  limparSelecao(): void;
   renomear(): Promise<void>;
   pedirFechar(): Promise<void>;
   destruir(): void;
 }
 
-const ATRASO_AJUSTE_MS = 100;
+/** Passa dos 150 ms em que subagentes que terminam e começam em seguida contam como um só: a coluna fecha, abre e o PTY não muda. */
+const ATRASO_AJUSTE_MS = 180;
+// Com a divisória dos dois lados na mão, a largura muda a cada passo: os terminais esperam e se ajustam uma vez, depois que ela para.
+let segurando = false;
+const esperandoAjuste = new Set<() => void>();
+export function segurarAjustes(v: boolean): void {
+  segurando = v;
+  if (v) return;
+  const todos = [...esperandoAjuste];
+  esperandoAjuste.clear();
+  for (const agendar of todos) agendar();
+}
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
-function temaAtual() {
+export function temaAtual() {
   const css = getComputedStyle(document.documentElement);
   return temaXterm((token) => css.getPropertyValue(token), document.documentElement.style.colorScheme === 'light');
 }
@@ -79,6 +95,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
   let renomeando = false;
+  let comPaineis = false;
   let teclou = false; // alguma tecla foi apertada com o foco já aqui
   let atual: TerminalReg = t; // o nome muda ao renomear e quando o Claude dá outro à conversa
   let titulo = tituloCompleto(t, false);
@@ -104,7 +121,10 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   nota.className = 'ct-nota';
   nota.id = `${base}-nota`;
   nota.hidden = true;
-  el.append(nota, caixaXterm);
+  const linha = document.createElement('div');
+  linha.className = 'ct-linha';
+  linha.append(caixaXterm);
+  el.append(nota, linha);
 
   const pintarTitulo = (): void => {
     // Com o foco nela, o leitor de tela falaria cada nome novo que o Claude dá: o rótulo espera o foco sair.
@@ -113,6 +133,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     entrada.setAttribute('aria-label', `Entrada do terminal ${titulo}`);
   };
 
+  const pintarDica = (): void => { dica.textContent = dicaDoTerminal(aceitaEntrada(estadoAtual), atalhos.mapa(), comPaineis); };
   const pintarEstado = (): void => {
     const explicacao = notaDoEstado(estadoAtual);
     nota.textContent = explicacao ?? '';
@@ -120,7 +141,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     // Encerrado ou indisponível: o xterm não manda digitação (o main já ignora id sem PTY), e quem entra
     // nele ouve a nota e que é só leitura.
     const vivo = aceitaEntrada(estadoAtual);
-    dica.textContent = dicaDoTerminal(vivo, atalhos.mapa());
+    pintarDica();
     term?.textarea?.setAttribute('aria-describedby', explicacao === null ? dica.id : `${nota.id} ${dica.id}`);
     if (term) term.options.disableStdin = !vivo;
   };
@@ -131,9 +152,9 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   // O copiar do navegador (Ctrl+Insert) não passa pelos atalhos, e o xterm copiaria uma seleção em branco.
   caixaXterm.addEventListener('copy', (e) => { if (!temSelecao()) e.stopPropagation(); }, true);
 
-  // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso).
+  // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso; a coluna de subagentes, também).
   el.addEventListener('mousedown', (e) => {
-    if (!term || e.button !== 0 || (e.target instanceof Element && e.target.closest('.xterm'))) return;
+    if (!term || e.button !== 0 || (e.target instanceof Element && e.target.closest('.xterm, .sa'))) return;
     e.preventDefault();
     term.focus();
   });
@@ -150,7 +171,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   };
   const agendarAjuste = (): void => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; ajustar(); }, ATRASO_AJUSTE_MS);
+    timer = setTimeout(() => { timer = null; if (segurando) esperandoAjuste.add(agendarAjuste); else ajustar(); }, ATRASO_AJUSTE_MS);
   };
   const observador = new ResizeObserver(() => agendarAjuste());
   observador.observe(area);
@@ -238,7 +259,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       fit = f;
       pintarTitulo();
       pintarEstado();
-      novoTerm.textarea?.addEventListener('blur', () => { teclou = false; pintarTitulo(); });
+      novoTerm.textarea?.addEventListener('blur', () => { teclou = false; pintarTitulo(); pintarDica(); });
     } catch {
       falhar();
       return;
@@ -277,6 +298,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
 
   return {
     el,
+    linha,
     reg: () => atual,
     estado: () => estadoAtual,
     atualizarEstado(e) { estadoAtual = e; pintarEstado(); },
@@ -291,6 +313,11 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (vivo && term) term.write(dados); else pendentes.push(dados);
     },
     definirAVista(v) { el.inert = !v; },
+    definirPaineis(v) {
+      comPaineis = v;
+      // Com o foco no terminal, o leitor de tela falaria a dica inteira por cima de quem digita: ela espera o foco sair.
+      if (!term || term.textarea !== document.activeElement) pintarDica();
+    },
     focar() {
       if (term) { term.focus(); return; }
       ganchos.focarAba();
@@ -298,6 +325,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     },
     temSelecao,
     copiar() { if (term && copiarTexto(term.getSelection())) term.clearSelection(); },
+    limparSelecao() { term?.clearSelection(); },
     renomear,
     pedirFechar,
     destruir() {
@@ -307,6 +335,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       pendentes = [];
       if (timer) clearTimeout(timer);
       timer = null;
+      esperandoAjuste.delete(agendarAjuste);
       observador.disconnect();
       pararDicas();
       document.removeEventListener(EVENTO_TEMA, aoTema);

@@ -47,6 +47,9 @@ nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px
 .nav-projeto .nav-mono { font-weight: 400; }
 /* Uma linha por pasta: nome comprido termina em "…" (inteiro na dica e no nome acessível); a linha nunca encolhe. */
 .nav-projeto > .nav-rotulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Dois projetos lado a lado: o do lado em uso tem a marca de sempre e o nome em negrito; o outro, só uma barra mais fina. */
+.nav-na-tela:not([aria-current]) { padding-left: 8px; border-left: 2px solid var(--acento-texto); }
+.nav-na-tela[aria-current="true"] .nav-mono { font-weight: 600; }
 .nav-item[aria-disabled="true"] { cursor: default; }
 .nav-item[aria-disabled="true"]:hover { background: transparent; color: var(--suave); }
 .nav-rotulo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -96,6 +99,7 @@ nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px
    4,5:1 nos 12 temas (test/tela/medidor.cjs). A linha não muda de altura e o nome começa onde começava com o ícone. */
 .nav-projeto[data-consumo] { gap: 3px; padding-left: 4px; }
 .nav-projeto[data-consumo][aria-current="true"] { padding-left: 2px; } /* com a borda de 3px da pasta aberta, a faixa fica no mesmo lugar */
+.nav-projeto.nav-na-tela[data-consumo]:not([aria-current]) { padding-left: 3px; } /* idem com a borda de 2px do outro lado */
 .nav-projeto[data-consumo] > .icone { display: none; }
 .faixa { --cheio: 0; --alto-faixa: 34px; position: relative; flex: none; width: 29px; height: var(--alto-faixa); border-radius: 5px; background: color-mix(in srgb, var(--texto) 7%, transparent); color: var(--texto); overflow: hidden; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; letter-spacing: -.03em; white-space: nowrap; }
 .faixa-cheia { position: absolute; inset: auto 0 0; height: calc(var(--cheio) * 100%); overflow: hidden; background: var(--suave); color: var(--fundo); transition: height .6s ease; }
@@ -182,6 +186,30 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 #principal:has(> .tt) { padding: 0; overflow: hidden; }
 .tt { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .tt [hidden] { display: none; }
+/* Dois projetos lado a lado: uma tela de terminais inteira em cada lado, a divisória entre elas e, embaixo, na largura toda, só o
+   rodapé do lado em uso. Trocar o lado em uso não muda o tamanho de nada. As medidas são as de telas/lados-logica.ts. */
+#principal.ld { --ld-esquerda: 1fr; --ld-direita: 1fr; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(400px, var(--ld-esquerda)) 4px minmax(400px, var(--ld-direita)); padding: 0 0 28px; overflow: hidden; }
+#principal.ld > .tt { min-width: 0; }
+#principal.ld > .tt > .tt-rodape { position: absolute; right: 0; bottom: 0; left: 0; }
+#principal.ld > .tt:not(.ld-em-uso) > .tt-rodape { display: none; }
+/* Sem largura para os dois: ficam na mesma área, e só o lado em uso aparece, como se estivesse sozinho. */
+#principal.ld-pilha { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+#principal.ld-pilha > .tt { grid-area: 1 / 1; }
+#principal.ld-pilha > .tt[inert] { visibility: hidden; }
+/* O nome e o X de cada lado. A linha de cima de cor marca o lado em uso, junto com o nome em negrito. */
+.ld-cab { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 2px 0 12px; border-top: 2px solid transparent; background: var(--fundo); }
+.ld-em-uso > .ld-cab { border-top-color: var(--acento-texto); }
+.ld-nome { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--suave); font-family: var(--fonte-mono); font-size: var(--fs-sm); }
+.ld-em-uso .ld-nome { color: var(--texto); font-weight: 600; }
+.ld-cab > .btn-icone { margin-left: auto; }
+.ld-cab > .btn-icone:focus-visible { outline-offset: -2px; }
+/* A divisória. Para pegá-la com o mouse, ela avança sobre a folga à esquerda do terminal da direita e, na linha dos nomes (onde
+   só há o nome, que não se clica), tem 32px. */
+.ld-divisoria { position: relative; z-index: 1; border-inline: 1px solid var(--borda); background: var(--fundo); cursor: col-resize; touch-action: none; }
+.ld-divisoria::before { content: ""; position: absolute; inset: 0 -8px 0 0; }
+.ld-divisoria::after { content: ""; position: absolute; top: 0; left: -1px; width: var(--alvo-min); height: 36px; }
+.ld-divisoria:hover { border-color: var(--acento-texto); }
+.ld-divisoria:focus-visible { outline-offset: 0; }
 .btn-icone { flex: none; display: inline-grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); cursor: pointer; }
 .btn-icone:hover { background: var(--painel); color: var(--texto); }
 .btn-icone .icone { width: 16px; height: 16px; }
@@ -238,6 +266,8 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* Menus "+" e "⋯": presos abaixo do botão; sem espaço à direita, abrem para a esquerda. */
 .menu { position-area: bottom span-right; position-try-fallbacks: flip-inline; inset: auto; margin: 4px 0; min-width: 240px; max-width: 360px; max-height: calc(100vh - 56px); overflow: auto; padding: 4px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
 .menu-texto { margin: 0 0 4px; padding: 6px 11px 8px; border-bottom: 1px solid var(--borda); font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); overflow-wrap: anywhere; }
+.menu-nota { margin: 0 0 4px; padding: 2px 11px 8px; border-bottom: 1px solid var(--borda); font-size: var(--fs-xs); color: var(--texto); overflow-wrap: anywhere; }
+.menu-nota:empty { display: none; }
 .menu-item, .op { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
 .menu-tecla { margin-left: auto; padding-left: 16px; color: var(--suave); font-size: var(--fs-xs); }
 .menu-item:hover, .op:hover:not([aria-disabled="true"]) { background: var(--principal); }
@@ -249,7 +279,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .op-nome { flex: 1; }
 .op-situacao { font-size: var(--fs-xs); color: var(--amarelo); }
 
-/* Área dos terminais em linha: a pilha ocupa tudo; um painel ao lado dela divide a largura. */
+/* Área dos terminais: a pilha ocupa tudo. */
 .tt-area { flex: 1; min-height: 0; display: flex; }
 .tt-vazio-area { flex: 1; min-width: 0; overflow: auto; display: grid; place-items: center; padding: 20px; }
 .tt-vazio { width: min(360px, 100%); display: flex; flex-direction: column; gap: 8px; }
@@ -284,14 +314,45 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
    tamanho certo e a troca não redimensionar nada. */
 .tt-pilha { flex: 1; min-width: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .tt-pilha:empty { display: none; }
-.ct-corpo { grid-area: 1 / 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ct-corpo { grid-area: 1 / 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: ct-corpo / inline-size; }
 .ct-corpo[inert] { visibility: hidden; }
-.ct-xterm-caixa { flex: 1; min-height: 0; padding: 4px 2px 2px 8px; background: var(--fundo); contain: size; } /* o xterm nunca empurra a área: só ocupa o espaço que sobra */
+.ct-linha { flex: 1; min-height: 0; display: flex; }
+/* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
+.ct-xterm-caixa { flex: 1; min-width: 0; min-height: 0; padding: 4px 2px 2px 8px; overflow: hidden; background: var(--fundo); contain: size; }
 .ct-xterm-caixa:focus-within { outline: var(--foco-anel); outline-offset: -2px; }
 .ct-xterm { width: 100%; height: 100%; }
 .ct-falha { margin: 0; color: var(--vermelho); }
 .ct-nota { flex: none; margin: 0; padding: 4px 10px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); line-height: 1.35; }
 .ct-nota[hidden] { display: none; }
+/* Subagentes do Claude: uma coluna à direita do terminal dele, na mesma aba. O tamanho dela só depende da área, nunca do que
+   há dentro: o PTY muda de tamanho quando ela abre e quando fecha, e mais nada. */
+.sa { flex: none; display: flex; flex-direction: column; width: max(40%, 320px); border-left: 1px solid var(--borda); background: var(--painel); contain: size; }
+.sa-lista { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
+.sa-painel { flex: 1 0 120px; min-width: 0; display: flex; flex-direction: column; container: sa-painel / inline-size; }
+.sa-painel:not(:nth-child(1 of :not([hidden]))) { border-top: 1px solid var(--borda); }
+.sa-cab { flex: none; display: flex; align-items: center; gap: 8px; height: 33px; padding-left: 10px; border-bottom: 1px solid var(--borda); }
+.sa-titulo { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.sa-estado { flex: none; margin: 0 0 0 auto; font-size: var(--fs-xs); white-space: nowrap; color: var(--suave); }
+.sa-cab > .btn-icone:hover { background: var(--principal); }
+.sa-cab > .btn-icone:focus-visible, .sa-mais:focus-visible { outline-offset: -2px; }
+.sa-mais { flex: none; height: 33px; padding: 0 12px; border: 0; border-top: 1px solid var(--borda); background: transparent; color: var(--texto); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.sa-mais:hover { background: var(--principal); }
+/* Com a coluna ao lado, sobrariam menos de 400px para o terminal: ela vai para baixo dele, com os painéis lado a lado. */
+@container ct-corpo (width < 720px) {
+  .ct-linha { flex-direction: column; }
+  .sa { width: auto; height: 40%; border-left: 0; border-top: 1px solid var(--borda); }
+  .sa-lista { flex-direction: row; overflow: hidden; }
+  .sa-painel { flex: 1 1 0; }
+  .sa-painel:not(:nth-child(1 of :not([hidden]))) { border-top: 0; border-left: 1px solid var(--borda); }
+}
+/* Painel estreito: o título vale mais. Ele só existe enquanto o subagente trabalha, e a dica falada diz que é só leitura. */
+@container sa-painel (width < 460px) {
+  .sa-trabalhando { display: none; }
+}
+@container sa-painel (width < 340px) {
+  .sa-estado { display: none; }
+  .sa-cab > .btn-icone { margin-left: auto; }
+}
 /* Modal "Renomear" */
 .rn { display: flex; flex-direction: column; gap: 6px; }
 .rn label { font-size: var(--fs-sm); font-weight: 600; }

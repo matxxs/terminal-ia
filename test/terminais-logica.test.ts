@@ -62,6 +62,11 @@ test('dicaDoTerminal: vivo explica a digitação; encerrado ou indisponível avi
     'Terminal somente leitura: a digitação é ignorada. F6 sai do terminal para a aba dele. Control mais Shift mais C copia a seleção.');
 });
 
+test('dicaDoTerminal: com painéis de subagente, diz que a tecla passa por eles antes da aba', () => {
+  assert.equal(dicaDoTerminal(true, mapaEfetivo({ 'terminal.sairProximo': 'F8' }), true),
+    'Digite direto no terminal. F8 vai aos painéis de subagente e, depois deles, à aba do terminal. Control mais Shift mais C copia a seleção e Control mais Shift mais V cola.');
+});
+
 test('dicaDoTerminal: diz as teclas configuradas, e não fala de copiar ou colar quando a ação não tem tecla', () => {
   const inicio = 'Digite direto no terminal. Control mais vírgula sai do terminal para a aba dele.';
   const dica = (salvo: object, vivo = true): string => dicaDoTerminal(vivo, mapaEfetivo({ 'terminal.sairProximo': 'Ctrl+,', ...salvo }));

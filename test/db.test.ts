@@ -259,3 +259,13 @@ test('renomearTerminal grava e limpa o nome; terminal inexistente devolve null',
   assert.deepEqual(b.obterTerminal('t1'), t);
   assert.equal(b.obterTerminal('nao-existe'), null);
 });
+
+test('eventos de subagente voltam do banco validados', () => {
+  const b = new Banco(':memory:');
+  const p = b.adicionarProjeto('/x/p');
+  b.criarTerminal({ id: 't1', projetoId: p.id, tipo: 'claude', titulo: '1 · Claude Code' });
+  b.gravarEvento({ tipo: 'subagente.iniciado', terminalId: 't1', sessionId: 's-1', agentId: 'a1', agentType: 'Explore', transcriptPath: 'C:\\x\\s-1.jsonl', ts: 1 });
+  b.gravarEvento({ tipo: 'subagente.encerrado', terminalId: 't1', agentId: 'a1', motivo: 'fim', ts: 2 });
+  assert.deepEqual(b.listarEventos('t1').map((e) => e.tipo), ['subagente.iniciado', 'subagente.encerrado']);
+  b.fechar();
+});

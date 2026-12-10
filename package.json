@@ -11,7 +11,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && electron .",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test --test-force-exit test/*.test.ts",
     "test:tela": "node test/tela/rodar.mjs",
     "typecheck": "tsc --noEmit"
   },

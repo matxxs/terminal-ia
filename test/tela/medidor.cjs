@@ -345,13 +345,12 @@ module.exports = {
     assert.deepEqual((await linhas(j)).map((l) => l.numero), [null, '5%', '3%'], 'e não volta');
     // Remover uma pasta (ela sumiu do disco): a linha sai; quando nenhum terminal vive mais, o main manda uma medida vazia, e
     // nada fica com número velho.
-    await j.falhar('pasta');
+    await j.js(`window.falso.sumir('C:\\\\projetos\\\\outro')`);
     await j.clicar(LINHA(2));
     await j.ate(`!document.querySelector('${LINHA(2)}')`, 'pasta removida dos recentes');
     assert.deepEqual((await linhas(j)).map((l) => [l.nome, l.numero]), [['exemplo', null], ['terceiro', '3%']]);
     await j.consumo({ porTerminal: {} });
     assert.equal(await j.js(`document.querySelectorAll('[data-consumo], .faixa').length`), 0);
-    await j.falhar('pasta', false);
     await j.clicar(LINHA(1));
     await j.assentar();
     assert.equal(await visto(j), null);

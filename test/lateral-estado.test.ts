@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   CHAVE_LATERAL, corDoProjeto, iniciaisProjeto, lerRecolhida, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral,
-  salvarRecolhida, textoTerminais, valorRecolhida,
+  salvarRecolhida, textoDoLado, textoTerminais, valorRecolhida,
 } from '../src/renderer/componentes/lateral-estado.ts';
 import type { Resp } from '../src/shared/api.ts';
 
@@ -92,4 +92,11 @@ test('app.ts lê sidebar.recolhida antes de qualquer outra configuração e já 
   assert.ok(inicio > 0 && lateral > 0, 'leitura de CHAVE_LATERAL em iniciar()');
   assert.ok(lateral < app.indexOf('\n', primeiroAwait), 'a primeira espera de iniciar() é a leitura de sidebar.recolhida');
   assert.match(app.slice(inicio, inicio + 600), /classList\.toggle\('lateral-recolhida'/);
+});
+
+test('dois projetos lado a lado: o menu diz em texto onde está cada um e qual está em uso; sozinho, nada muda', () => {
+  assert.deepEqual([textoDoLado([7, 9], 7, 9), textoDoLado([7, 9], 9, 9), textoDoLado([7, 9], 8, 9)], ['à vista à esquerda', 'à vista à direita, em uso', '']);
+  assert.deepEqual([textoDoLado([7], 7, 7), textoDoLado([], 7, null)], ['', '']);
+  assert.equal(rotuloProjetoLateral('api', 1, 'à vista à direita, em uso'), 'api, 1 terminal, à vista à direita, em uso');
+  assert.equal(rotuloProjetoLateral('api', 1, ''), 'api, 1 terminal');
 });

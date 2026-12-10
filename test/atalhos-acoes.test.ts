@@ -6,7 +6,7 @@ import { TIPOS_CLI } from '../src/shared/eventos.ts';
 import type { Tela } from '../src/renderer/roteador.ts';
 
 const naTela = (t: Partial<SituacaoTerminais> = {}): Situacao =>
-  ({ tela: 'terminais', projeto: true, terminais: { vista: 'codex', foco: 'xterm', vivo: true, selecao: true, ...t } });
+  ({ tela: 'terminais', projeto: true, copiaComCtrlC: false, terminais: { vista: 'codex', foco: 'xterm', vivo: true, selecao: true, selecaoAoLado: false, ...t } });
 const todos = (s: Situacao): Partial<Record<IdAcao, Efeito>> =>
   Object.fromEntries(ACOES.map((a) => [a.id, efeitoDoAtalho(a.id, s)]).filter(([, e]) => e !== null));
 
@@ -22,24 +22,24 @@ test('tela de terminais, com o foco no terminal: todas as ações agem', () => {
 
 test('outras telas: só novo terminal, que vai à tela de terminais, e as ações do app; as outras teclas seguem', () => {
   for (const tela of ['inicio', 'chat', 'aparencia', 'atalhos'] satisfies Tela[]) {
-    assert.deepEqual(todos({ tela, projeto: true, terminais: null }), { ...DO_APP, 'terminal.novo': 'irParaNovo' }, tela);
+    assert.deepEqual(todos({ tela, projeto: true, copiaComCtrlC: false, terminais: null }), { ...DO_APP, 'terminal.novo': 'irParaNovo' }, tela);
   }
 });
 
 test('em Configurações, o atalho dela não recomeça a tela (o nome que se digita ficaria perdido)', () => {
-  assert.equal(efeitoDoAtalho('app.configuracoes', { tela: 'configuracoes', projeto: true, terminais: null }), 'nada');
+  assert.equal(efeitoDoAtalho('app.configuracoes', { tela: 'configuracoes', projeto: true, copiaComCtrlC: false, terminais: null }), 'nada');
 });
 
 test('nova conversa no Chat: em qualquer tela, com ou sem projeto, e com o foco no terminal', () => {
   for (const tela of ['inicio', 'chat', 'configuracoes', 'terminais'] satisfies Tela[]) {
-    for (const projeto of [true, false]) assert.equal(efeitoDoAtalho('app.novaConversa', { tela, projeto, terminais: null }), 'novaConversa', tela);
+    for (const projeto of [true, false]) assert.equal(efeitoDoAtalho('app.novaConversa', { tela, projeto, copiaComCtrlC: false, terminais: null }), 'novaConversa', tela);
   }
   assert.equal(efeitoDoAtalho('app.novaConversa', naTela()), 'novaConversa');
 });
 
 test('sem projeto aberto: novo terminal avisa, em qualquer tela; o da mesma CLI também, na tela de terminais', () => {
   for (const tela of ['inicio', 'configuracoes', 'terminais'] satisfies Tela[]) {
-    const s: Situacao = { tela, projeto: false, terminais: null };
+    const s: Situacao = { tela, projeto: false, copiaComCtrlC: false, terminais: null };
     assert.equal(efeitoDoAtalho('terminal.novo', s), 'avisarSemProjeto', tela);
     assert.equal(efeitoDoAtalho('terminal.novoMesmaCli', s), tela === 'terminais' ? 'avisarSemProjeto' : null, tela);
   }
@@ -61,15 +61,42 @@ test('copiar só com o foco no terminal e uma seleção: sem ela, a tecla chega 
   assert.equal(efeitoDoAtalho('terminal.copiar', naTela({ vivo: false })), 'copiar'); // num terminal encerrado também se copia
 });
 
+test('copiar sem seleção onde está o foco: vale a que está à vista do outro lado, menos se a tecla é Ctrl+C no terminal', () => {
+  const copiar = (t: Partial<SituacaoTerminais>, copiaComCtrlC = false) => efeitoDoAtalho('terminal.copiar', { ...naTela({ selecao: false, selecaoAoLado: true, ...t }), copiaComCtrlC });
+  for (const foco of ['xterm', 'painel'] as const) assert.equal(copiar({ foco }), 'copiar', foco);
+  for (const foco of ['tela', 'fora'] as const) assert.equal(copiar({ foco }), null, foco);
+  assert.equal(copiar({ foco: 'xterm' }, true), null, 'Ctrl+C interrompe o Claude, qualquer que seja a seleção num painel');
+  assert.equal(copiar({ foco: 'xterm', selecao: true }, true), 'copiar');
+  assert.equal(copiar({ foco: 'painel' }, true), 'copiar');
+});
+
 test('colar só com o foco num terminal que ainda roda', () => {
   assert.equal(efeitoDoAtalho('terminal.colar', naTela({ selecao: false })), 'colar');
   for (const t of [{ vivo: false }, { foco: 'tela' }, { foco: 'fora' }] as const) assert.equal(efeitoDoAtalho('terminal.colar', naTela(t)), null, JSON.stringify(t));
+});
+
+test('com o foco no texto de um painel de subagente, tudo age como no terminal, menos colar, que não faz nada', () => {
+  const { 'terminal.colar': colar, ...resto } = todos(naTela({ foco: 'painel' }));
+  const { 'terminal.colar': _, ...noTerminal } = todos(naTela());
+  assert.deepEqual([resto, colar], [noTerminal, 'nada'], 'a tecla de colar para no painel: se ele fechasse, o texto iria para o Claude');
+  assert.equal(efeitoDoAtalho('terminal.copiar', naTela({ foco: 'painel', selecao: false })), null);
 });
 
 test('foco na barra lateral: sair do terminal não se aplica; as ações da aba à vista, sim', () => {
   const s = naTela({ foco: 'fora' });
   for (const id of ['terminal.sairProximo', 'terminal.sairAnterior', 'terminal.copiar', 'terminal.colar'] as const) assert.equal(efeitoDoAtalho(id, s), null, id);
   for (const id of ['terminal.fechar', 'terminal.renomear', 'aba.proxima', 'terminal.novoMesmaCli'] as const) assert.notEqual(efeitoDoAtalho(id, s), null, id);
+});
+
+test('ir para o outro projeto: só com dois à vista na tela de terminais, de qualquer foco; sem eles, a tecla segue o caminho normal', () => {
+  for (const foco of ['xterm', 'painel', 'tela', 'fora'] as const) {
+    assert.equal(efeitoDoAtalho('projeto.outro', { ...naTela({ foco }), doisLados: true }), 'irAoOutroLado', foco);
+    assert.equal(efeitoDoAtalho('projeto.outro', naTela({ foco })), null, foco);
+  }
+  assert.equal(efeitoDoAtalho('projeto.outro', { ...naTela({ vista: null, vivo: false }), doisLados: true }), 'irAoOutroLado', 'lado sem terminais');
+  for (const tela of ['inicio', 'configuracoes', 'aparencia'] satisfies Tela[]) {
+    assert.equal(efeitoDoAtalho('projeto.outro', { tela, projeto: true, copiaComCtrlC: false, terminais: null, doisLados: true }), null, tela);
+  }
 });
 
 test('ligarAcoes: toda ação é registrada, a condição segue a situação da hora, e só o efeito dela roda', () => {

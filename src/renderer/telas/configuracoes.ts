@@ -2,9 +2,14 @@ import { validarNome } from '../../shared/nome.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
+import { opcaoPaineis } from '../opcao-paineis.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
 
-export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'>;
+export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'> & {
+  ladoALado: boolean;
+  /** Muda na hora; se não gravar, quem chama avisa, e vale até fechar o app. */
+  aoMudarLadoALado: (ligada: boolean) => void;
+};
 
 export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoes): void {
   const secao = el('section', 'cf');
@@ -15,44 +20,54 @@ export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoe
   textos.append(h1, el('p', 'tela-sub', 'Ajuste o app do seu jeito. Tudo fica guardado neste computador.'));
   const cabeca = el('header', 'tela-cabeca');
   cabeca.append(textos);
-  secao.append(cabeca, blocoNome(ctx), blocoTerminais());
+  secao.append(cabeca, blocoNome(ctx), blocoTerminais(ctx));
   raiz.replaceChildren(secao);
 }
 
-function blocoTerminais(): HTMLElement {
+function opcao(id: string, rotulo: string, descricao: string, ligada: boolean, aoMudar: (caixa: HTMLInputElement) => void): HTMLElement {
+  const caixa = el('input');
+  caixa.id = id;
+  caixa.type = 'checkbox';
+  caixa.checked = ligada;
+  caixa.setAttribute('aria-describedby', `${id}-d`);
+  caixa.addEventListener('change', () => { aoMudar(caixa); });
+  const linha = el('label', 'cf-opcao');
+  linha.append(caixa, rotulo);
+  const d = el('p', 'cf-opcao-d', descricao);
+  d.id = `${id}-d`;
+  const grupo = el('div');
+  grupo.append(linha, d);
+  return grupo;
+}
+
+function blocoTerminais(ctx: ContextoConfiguracoes): HTMLElement {
   const bloco = el('section', 'ap-cartao cf-bloco');
   bloco.setAttribute('aria-labelledby', 'cf-terminais-t');
   const h2 = el('h2', 'cf-bloco-t', 'Terminais');
   h2.id = 'cf-terminais-t';
-  // Duas caixas independentes; com as duas desmarcadas nada é medido.
+  // As duas caixas de consumo são independentes; com as duas desmarcadas nada é medido.
+  const consumo = (definir: (v: boolean) => Promise<string | null>) => (caixa: HTMLInputElement): void => {
+    void definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
+  };
   bloco.append(
     h2,
-    caixaConsumo('cf-cpu-pastas', 'Mostrar consumo nas pastas do menu',
+    opcao('cf-cpu-pastas', 'Mostrar consumo nas pastas do menu',
       'Uma faixa com a CPU no lugar do ícone da pasta; a RAM e cada terminal aparecem passando o mouse.',
-      cpu.consumo().ligada, (v) => cpu.definirPastas(v)),
-    caixaConsumo('cf-cpu', 'Mostrar consumo na barra de baixo',
+      cpu.consumo().ligada, consumo((v) => cpu.definirPastas(v))),
+    opcao('cf-cpu', 'Mostrar consumo na barra de baixo',
       'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.',
-      cpu.estado().ligada, (v) => cpu.definir(v)),
+      cpu.estado().ligada, consumo((v) => cpu.definir(v))),
+    opcao('cf-paineis', 'Abrir painéis dos subagentes do Claude', 'Vale para os próximos terminais do Claude que você abrir.', opcaoPaineis.ligada(), (caixa) => {
+      void opcaoPaineis.definir(caixa.checked).then((erro) => {
+        caixa.checked = opcaoPaineis.ligada(); // sem gravar, o próximo Claude abriria como antes
+        if (erro) avisar(erro, 'erro');
+      });
+    }),
+    opcao('cf-lados', 'Mostrar dois projetos lado a lado', 'Na tela de terminais, clique em outro projeto no menu para abrir ao lado.', ctx.ladoALado, (caixa) => {
+      ctx.aoMudarLadoALado(caixa.checked);
+    }),
   );
   return bloco;
-}
-
-function caixaConsumo(id: string, rotulo: string, texto: string, marcada: boolean, definir: (v: boolean) => Promise<string | null>): HTMLElement {
-  const caixa = el('input');
-  caixa.id = id;
-  caixa.type = 'checkbox';
-  caixa.checked = marcada;
-  caixa.setAttribute('aria-describedby', `${id}-d`);
-  caixa.addEventListener('change', () => {
-    void definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
-  });
-  const opcao = el('label', 'cf-opcao');
-  opcao.append(caixa, rotulo);
-  const descricao = el('p', 'cf-opcao-d', texto);
-  descricao.id = `${id}-d`;
-  const grupo = el('div');
-  grupo.append(opcao, descricao);
-  return grupo;
 }
 
 // Mesma regra e mesmo callback da tela de boas-vindas.

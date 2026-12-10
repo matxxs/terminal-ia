@@ -1,0 +1,19 @@
+{"parentUuid":null,"isSidechain":true,"agentId":"a0000000000000001","type":"user","message":{"role":"user","content":"SUB:tc faça a tarefa"},"rowSource":"recorded","uuid":"00000000-0000-4000-8000-000000000001","timestamp":"2026-01-01T00:00:00.000Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.341"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"api-request-shape"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request"}
+{"parentUuid":"00000000-0000-4000-8000-000000000003","isSidechain":true,"agentId":"a0000000000000001","type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]},"rowSource":"harness","uuid":"00000000-0000-4000-8000-000000000004","timestamp":"2026-01-01T00:00:01.837Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.341"}
+{"parentUuid":"00000000-0000-4000-8000-000000000004","isSidechain":true,"agentId":"a0000000000000001","type":"user","isMeta":true,"origin":{"kind":"coordinator"},"message":{"role":"user","content":"The coordinator sent a message while you were working:\ncontinue por favor\n\nAddress this before completing your current task."},"uuid":"00000000-0000-4000-8000-000000000005","timestamp":"2026-01-01T00:00:05.194Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.341"}
+{"type":"api-request-blob"}
+{"type":"api-request"}
+{"parentUuid":"00000000-0000-4000-8000-000000000005","isSidechain":true,"agentId":"a0000000000000001","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Sub falou 2."}],"model":"claude-opus-5-5","stop_reason":"end_turn"},"uuid":"00000000-0000-4000-8000-000000000006","timestamp":"2026-01-01T00:00:07.920Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.341"}
+{"type":"attachment"}

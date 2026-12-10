@@ -22,9 +22,15 @@ interface Entrada {
   recebeu: boolean;
   /** Fechado pelo app: a saída do processo (que vem depois do kill) não vira "encerrado". */
   fechado: boolean;
+  /** aoTerminalEncerrado já chamado para este terminal. */
+  avisouFim: boolean;
 }
 
 export interface OpcoesCriar { id: string; tipo: TipoCli; cwd: string; cols: number; rows: number }
+
+/** Argumentos e variáveis a mais para lançar o Claude (painéis de subagente; ver src/main/subagentes/servico.ts). */
+export interface ExtrasLancamento { args: string[]; env: Record<string, string> }
+export interface ContextoLancamento { terminalId: string; comando: string; cwd: string }
 
 /** `spawn` e `resolverComando` são pontos de injeção para testes (sem processo real); em produção ficam os padrões. */
 export interface OpcoesGerenciador {
@@ -32,6 +38,38 @@ export interface OpcoesGerenciador {
   nomes?: NomesDoClaude;
   spawn?: typeof nodePty.spawn;
   resolverComando?: (tipo: TipoCli) => string | null;
+  /** Só para tipo 'claude'. Null ou erro: abre sem extras. */
+  extrasClaude?: (ctx: ContextoLancamento) => ExtrasLancamento | null;
+  /** Uma vez por terminal: o processo saiu, o app fechou ou ele não iniciou. */
+  aoTerminalEncerrado?: (id: string) => void;
+}
+
+/** Extras malformados (vindos de código opcional) são ignorados por inteiro. */
+function extrasValidos(x: ExtrasLancamento): boolean {
+  if (!Array.isArray(x.args) || !x.args.every((a) => typeof a === 'string' && !a.includes('\0'))) return false;
+  if (typeof x.env !== 'object' || x.env === null || Array.isArray(x.env)) return false;
+  return Object.entries(x.env).every(([k, v]) => k !== '' && !k.includes('=') && !k.includes('\0') && typeof v === 'string' && !v.includes('\0'));
+}
+
+const METACARACTERES_CMD = /[&|<>^(),;=]/;
+
+/**
+ * Prepara os argumentos extras para o node-pty. No Windows o node-pty só põe aspas em argumento com espaço;
+ * um shim .cmd/.bat passa pelo cmd.exe, que leria `&`, `|`, `^`... soltos como comandos. Nesse caso monta a
+ * linha de comando já com aspas. Devolve null quando não há como entregar o argumento intacto (aí o Claude
+ * abre sem extras): aspas ou `%` e `!` num shim, e argumento com espaço cercado de aspas.
+ */
+export function prepararArgumentos(comando: string, args: string[], plataforma: string = process.platform): string[] | string | null {
+  if (plataforma !== 'win32') return args;
+  for (const a of args) {
+    if (a.length > 1 && /\s/.test(a) && a.startsWith('"') && a.endsWith('"')) return null;
+  }
+  if (!/\.(cmd|bat)$/i.test(comando)) return args;
+  if (args.some((a) => /["%!\r\n]/.test(a))) return null;
+  if (!args.some((a) => METACARACTERES_CMD.test(a))) return args;
+  return args
+    .map((a) => (a === '' || /[\s&|<>^(),;=]/.test(a) ? `"${a.replace(/(\\+)$/, '$1$1')}"` : a))
+    .join(' ');
 }
 
 export class GerenciadorPty {
@@ -40,6 +78,8 @@ export class GerenciadorPty {
   private aoDados: (id: string, dados: string) => void;
   private spawn: typeof nodePty.spawn;
   private resolver: (tipo: TipoCli) => string | null;
+  private extrasClaude: ((ctx: ContextoLancamento) => ExtrasLancamento | null) | undefined;
+  private aoTerminalEncerrado: ((id: string) => void) | undefined;
   private nomes: NomesDoClaude | undefined;
 
   constructor(aoEvento: (e: Evento) => void, aoDados: (id: string, dados: string) => void, opcoes: OpcoesGerenciador = {}) {
@@ -48,6 +88,8 @@ export class GerenciadorPty {
     this.nomes = opcoes.nomes;
     this.spawn = opcoes.spawn ?? nodePty.spawn;
     this.resolver = opcoes.resolverComando ?? ((tipo) => this.resolverComando(tipo));
+    this.extrasClaude = opcoes.extrasClaude;
+    this.aoTerminalEncerrado = opcoes.aoTerminalEncerrado;
   }
 
   private emitir(e: Evento): void {
@@ -64,6 +106,12 @@ export class GerenciadorPty {
     this.emitir({ tipo: 'terminal.estado', terminalId: id, estado, ts: Date.now() });
   }
 
+  private avisarFim(id: string, e: Entrada): void {
+    if (e.avisouFim) return;
+    e.avisouFim = true;
+    try { this.aoTerminalEncerrado?.(id); } catch { /* callback nunca derruba o main */ }
+  }
+
   private resolverComando(tipo: TipoCli): string | null {
     if (tipo === 'comum') return comandoPadrao('comum', process.platform, process.env);
     return acharNoPath(tipo, process.env, process.platform);
@@ -72,6 +120,7 @@ export class GerenciadorPty {
   private falhar(id: string, e: Entrada): void {
     e.vivo = false;
     this.pararMonitores(e);
+    this.avisarFim(id, e);
     // setImmediate: a resposta do invoke (com o id) precisa chegar ao renderer antes do evento.
     setImmediate(() => { if (!e.fechado) this.emitirEstado(id, e, 'indisponivel'); });
   }
@@ -80,7 +129,7 @@ export class GerenciadorPty {
     const t = limitarTamanho(o.cols, o.rows) ?? { cols: 80, rows: 24 };
     const status = new StatusTerminal(t.cols, t.rows);
     const e: Entrada = {
-      pty: null, status, observador: null, timer: null, buffer: '', ultimoEstado: null, vivo: false, recebeu: false, fechado: false,
+      pty: null, status, observador: null, timer: null, buffer: '', ultimoEstado: null, vivo: false, recebeu: false, fechado: false, avisouFim: false,
     };
     this.terminais.set(o.id, e);
     let pty: IPty;
@@ -91,7 +140,24 @@ export class GerenciadorPty {
       const env = { ...process.env } as { [k: string]: string };
       // Só para as CLIs (não procurar o executável na pasta do projeto); o terminal comum fica como o do usuário.
       if (process.platform === 'win32' && o.tipo !== 'comum') env.NoDefaultCurrentDirectoryInExePath = '1';
-      pty = this.spawn(comando, [], { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env });
+      let args: string[] | string = [];
+      if (o.tipo === 'claude' && this.extrasClaude) {
+        try {
+          const extras = this.extrasClaude({ terminalId: o.id, comando, cwd: o.cwd });
+          if (extras && extrasValidos(extras)) {
+            const pronto = prepararArgumentos(comando, [...extras.args]);
+            if (pronto !== null) {
+              args = pronto;
+              const protegida = env.NoDefaultCurrentDirectoryInExePath;
+              Object.assign(env, extras.env);
+              if (protegida !== undefined) env.NoDefaultCurrentDirectoryInExePath = protegida;
+            }
+          }
+        } catch {
+          args = []; // painéis de subagente são opcionais: o Claude abre normalmente
+        }
+      }
+      pty = this.spawn(comando, args, { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env });
     } catch {
       this.falhar(o.id, e);
       return;
@@ -113,6 +179,7 @@ export class GerenciadorPty {
     pty.onExit(() => {
       e.vivo = false;
       this.pararMonitores(e);
+      this.avisarFim(o.id, e);
       if (e.fechado) return; // fechado pelo app: o terminal já saiu da tela e do banco
       this.nomes?.encerrar(o.id);
       this.emitirEstado(o.id, e, e.recebeu ? 'encerrado' : 'indisponivel');
@@ -174,6 +241,7 @@ export class GerenciadorPty {
     this.terminais.delete(id);
     this.nomes?.esquecer(id);
     this.pararMonitores(e);
+    this.avisarFim(id, e);
     try {
       if (e.vivo) e.pty?.kill();
     } catch {

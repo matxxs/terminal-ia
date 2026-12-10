@@ -17,7 +17,7 @@ const colagens: unknown[][] = [];
 let falhar = false;
 const pagina = { paste: (...a: unknown[]) => { if (falhar) throw new Error('x'); colagens.push(a); } };
 let janela: unknown = { isDestroyed: () => false, webContents: pagina };
-registrarIpc({} as never, {} as never, {} as never, () => janela as never);
+registrarIpc({} as never, {} as never, {} as never, () => janela as never, null);
 const colar = (sender: unknown, ...a: unknown[]): unknown => canais.get('terminal:colar')!({ sender }, ...a);
 
 test('terminal:colar: cola na página da janela do app, sem argumentos', () => {
