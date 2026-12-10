@@ -156,6 +156,19 @@ const cenarios = {
     assert.deepEqual([(await j.pedidos()).fechar, (await l.gravados()).at(-1)], [[], ['projetos.lados', { ids: [], proporcao: 0.5, emUso: 0 }]]);
   },
 
+  async 'lado a lado: clique duplo no X da esquerda não renomeia o terminal que fica embaixo do mouse, do outro projeto'(abre) {
+    // À direita, um terminal que se pode renomear fica onde estava o X da esquerda quando a linha dos nomes some.
+    const j = await abre([p1(1, 'codex'), p2(2, 'codex'), p2(3, 'comum')], { projetos, config: ligada([1, 2]), xterms: 3 });
+    const l = ld(j);
+    await l.pronto(3);
+    await j.clicar(aba('t3')); // a barra da direita lembra a última aba clicada: é ela que o clique duplo renomearia
+    await j.clicar(TELA('t1'));
+    const x = await j.meio(XL(0));
+    j.apertar(x, 1); j.apertar(x, 2); await esperar(300);
+    assert.deepEqual([await l.lados(), await j.modal(), await j.menu(), await l.onde()], [['outro em uso'], null, null, 'outro t3']);
+    assert.deepEqual((await j.pedidos()).renomear, []);
+  },
+
   async 'lado a lado: projeto removido à vista sai da vista com o aviso; o outro fica; sem nenhum, vai para o Início'(abre) {
     const j = await abre(dois(), { projetos, config: ligada([1, 2]), xterms: 4 });
     const l = ld(j);

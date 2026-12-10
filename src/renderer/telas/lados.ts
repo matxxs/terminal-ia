@@ -52,10 +52,12 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
     x.addEventListener('click', (e) => {
       if (e.detail > 1) return;
       g.aoTirar(p.id);
-      // O segundo clique de um clique duplo cairia no que tomou o lugar do X (o "⋯" do lado que ficou).
+      // O segundo clique de um clique duplo cairia no que tomou o lugar do X: o "⋯" ou uma aba do lado que ficou, que o
+      // dblclick renomearia.
+      const tipos = ['mousedown', 'click', 'dblclick'] as const;
       const engolir = (ev: MouseEvent): void => { if (ev.detail > 1) { ev.preventDefault(); ev.stopPropagation(); } };
-      for (const t of ['mousedown', 'click'] as const) window.addEventListener(t, engolir, true);
-      setTimeout(() => { for (const t of ['mousedown', 'click'] as const) window.removeEventListener(t, engolir, true); }, 600);
+      for (const t of tipos) window.addEventListener(t, engolir, true);
+      setTimeout(() => { for (const t of tipos) window.removeEventListener(t, engolir, true); }, 600);
     });
     cabeca.append(nome, x);
     // O clique não deixa o teclado no X nem em nada: ele fica no terminal deste lado.
