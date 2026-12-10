@@ -106,8 +106,8 @@ histórico desses chats iniciados".
 ## Acessibilidade
 
 Mensagens em uma lista com autor em texto. Leitor de tela ouve "Claude está respondendo" e, no fim, a resposta uma vez, não cada
-pedaço. Foco fica no campo depois de enviar. Rolagem acompanha o texto só se a pessoa já estava no fim; senão, aparece "Ir para o
-fim". Valem as regras do app: cor por `var(--…)`, texto de 12px ou mais, alvos de 32px ou mais, AA nos 12 temas,
+pedaço. Foco fica no campo depois de enviar. Rolagem acompanha o texto só se a pessoa já estava no fim e não há
+um trecho das mensagens selecionado; senão, aparece "Ir para o fim". Valem as regras do app: cor por `var(--…)`, texto de 12px ou mais, alvos de 32px ou mais, AA nos 12 temas,
 `prefers-reduced-motion`, sem dependência nova.
 
 ## Pronto quando
