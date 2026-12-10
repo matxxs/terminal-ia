@@ -289,8 +289,16 @@ export function montarEditor(raiz: HTMLElement, ctx: ContextoTemas, saida: Saida
       const id = editado?.id ?? gerarId(rascunho.nome, new Set(todosOsTemas(ctx.estado()).map((t) => t.id)));
       const t = temaDoRascunho(rascunho, id, ctx.nomeUsuario());
       if (!t.ok) { avisar('O tema não passou na validação. Confira as cores.', 'erro'); return; }
-      const r = await guardarPessoal(ctx.estado(), t.tema, ctx.salvar);
-      if (!r.ok) { avisar('Não foi possível salvar o tema. Nada foi perdido: tente de novo.', 'erro'); return; }
+      // Parado enquanto grava: o que fosse digitado agora não entraria no tema salvo.
+      const foco = document.activeElement;
+      form.inert = true;
+      const r = await guardarPessoal(ctx.estado(), t.tema, ctx.salvar).finally(() => { form.inert = false; });
+      if (!r.ok) {
+        // Parado, o formulário solta o foco para a página em volta. Se a pessoa já foi a outro lugar, fica lá.
+        if (document.activeElement?.contains(form) && foco instanceof HTMLElement) foco.focus();
+        avisar('Não foi possível salvar o tema. Nada foi perdido: tente de novo.', 'erro');
+        return;
+      }
       ctx.mudar(r.estado);
       // Salvo: não há mais o que perguntar ao sair.
       base = t.tema;
