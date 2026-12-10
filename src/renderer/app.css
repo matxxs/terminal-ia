@@ -77,7 +77,8 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; o
 .btn-ghost { background: transparent; border-color: transparent; }
 input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--fundo); color: var(--texto); font: inherit; }
 
-#avisos { position: fixed; right: 16px; bottom: 16px; max-width: min(560px, calc(100vw - 32px)); overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+/* Acima do rodapé dos terminais, e o clique passa para o que está embaixo: os avisos só têm texto. */
+#avisos { position: fixed; right: 16px; bottom: 36px; pointer-events: none; max-width: min(560px, calc(100vw - 32px)); overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
 #modal-fundo { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--fundo) 75%, transparent); z-index: 60; }
 #modal-fundo[hidden] { display: none; }
 #modal { min-width: 360px; max-width: 560px; padding: 20px; background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); }
