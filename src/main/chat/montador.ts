@@ -64,7 +64,7 @@ export class Montador {
         this.buscas = 0;
         this.resposta = i.id;
         if (i.id !== null) this.transmitidas.add(i.id);
-        this.abandonar(i.id);
+        this.abandonar(null); // também quando o id se repete: é outra tentativa
         this.pesquisas.clear();
         this.separar = !this.cortada;
         this.cortada = false;
@@ -178,7 +178,9 @@ export class Montador {
     for (const b of i.blocos) {
       if (b.tipo === 'texto') {
         if (b.texto === '') continue;
-        const t = this.trechos.find((x) => !x.confirmado) ?? this.abrir(-1, '');
+        // O Claude abre blocos de texto que ficam vazios e não os repete na mensagem completa: o texto é do primeiro que tem algo.
+        const abertos = this.trechos.filter((x) => !x.confirmado);
+        const t = abertos.find((x) => x.texto !== '') ?? abertos[0] ?? this.abrir(-1, '');
         t.texto = b.texto;
         t.confirmado = true;
         t.uuid = i.uuid;
@@ -223,7 +225,7 @@ export class Montador {
 
   private terminar(i: Extract<ItemClaude, { tipo: 'fim' }>): Mudanca[] {
     let mudancas: Mudanca[] = [];
-    if (i.ok && this.texto.trim() === '' && i.texto.trim() !== '') {
+    if (i.ok && !this.aviso && this.texto.trim() === '' && i.texto.trim() !== '' && !/^\s*API Error/i.test(i.texto)) {
       this.trechos = [];
       this.abrir(-1, i.texto);
       mudancas = this.refazerTexto();

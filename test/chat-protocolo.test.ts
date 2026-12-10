@@ -208,3 +208,27 @@ test('o motivo de uma tentativa que deu certo não explica um silêncio posterio
   assert.deepEqual([rodar(falhou).m.desistir().categoria, rodar(falhou).m.desistir().status], ['rate_limit', 429]);
   assert.equal(rodar(falhou, inicio('m1')).m.desistir().categoria, null);
 });
+
+test('bloco de texto vazio antes do texto não duplica a resposta', () => {
+  const r = rodar(inicio('m1'), abreTexto(0), fecha(0), abreTexto(1), delta('Oi ', 1), delta('tudo', 1), assistente('m1', texto('Oi tudo')), fecha(1), fim());
+  assert.deepEqual([r.m.texto, r.tela], ['Oi tudo', 'Oi tudo']);
+  const depois = rodar(inicio('m1'), abreTexto(0), delta('Oi'), assistente('m1', texto('Oi')), fecha(0), abreTexto(1), fecha(1), abreTexto(2), delta(' tudo', 2), assistente('m1', texto(' tudo')), fim());
+  assert.deepEqual([depois.m.texto, depois.tela], ['Oi tudo', 'Oi tudo']);
+  // Só a mensagem completa traz o texto: vai para o bloco aberto, e não para um novo.
+  assert.equal(rodar(inicio('m1'), abreTexto(0), assistente('m1', texto('Inteiro')), fim()).m.texto, 'Inteiro');
+});
+
+test('mensagem recomeçada com o mesmo id: o que não foi confirmado sai', () => {
+  const r = rodar(inicio('m1'), abreTexto(), delta('Primeira tent'), inicio('m1'), abreTexto(), delta('Segunda'), assistente('m1', texto('Segunda')), fim());
+  assert.deepEqual([r.m.texto, r.tela], ['Segunda', 'Segunda']);
+});
+
+test('aviso de erro que chega só no resultado, mesmo marcado como sucesso, não vira resposta', () => {
+  const aviso = assistente('x', texto('API Error: 400 {"type":"error"}'), { error: 'unknown' });
+  for (const linhas of [[fim({ result: 'API Error: 400 {"type":"error"}' })], [aviso, fim({ result: 'API Error: 400 {"type":"error"}' })]]) {
+    const r = rodar(...linhas);
+    assert.deepEqual([r.m.texto, r.m.fim!.ok], ['', false]);
+  }
+  // A resposta do modelo pode falar de "API Error": essa chega aos pedaços ou completa, e fica.
+  assert.equal(rodar(inicio('m1'), abreTexto(), delta('API Error é'), assistente('m1', texto('API Error é')), fim({ result: 'API Error é' })).m.texto, 'API Error é');
+});

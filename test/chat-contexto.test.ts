@@ -107,3 +107,13 @@ test('demora: diz o motivo que o Claude deu na última tentativa, ou manda confe
   for (const x of [{ categoria: 'rate_limit', status: 429 }, { categoria: 'overloaded', status: 529 }]) assert.equal(explicarErro(fim({ demorou: true, ...x })), ERRO_OCUPADO);
   assert.match(explicarErro(fim({ demorou: true, categoria: 'rate_limit', renovaEm: Date.now() })), /^O limite de uso do seu plano/);
 });
+
+test('texto que começa com "API Error" nunca aparece cru', () => {
+  const hora = new Date(2026, 11, 10, 15, 45).getTime();
+  for (const categoria of ['rate_limit', 'billing_error', 'account_on_hold', 'verification_required', 'oauth_org_not_allowed', 'unknown', null]) {
+    for (const x of [{}, { renovaEm: hora }, { status: 429 }, { mensagem: "API Error: You've hit your session limit {\"type\":\"error\"}" }]) {
+      assert.doesNotMatch(explicarErro(fim({ categoria, mensagem: 'API Error: 400 {"type":"error"}', ...x }), hora), /API Error|\{/, JSON.stringify([categoria, x]));
+    }
+  }
+  assert.equal(explicarErro(fim({ categoria: 'rate_limit', mensagem: 'API Error: 429 x', renovaEm: hora }), hora), 'O limite de uso do seu plano do Claude foi atingido. (renova às 15:45)');
+});

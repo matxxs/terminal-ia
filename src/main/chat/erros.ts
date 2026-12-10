@@ -15,6 +15,7 @@ export const ERRO_SALDO = 'A sua conta do Claude está sem saldo. Confira o paga
 export const ERRO_MODELO = 'O modelo padrão do seu Claude Code não está disponível na sua conta. Abra um terminal do Claude Code, escolha outro com /model e tente de novo.';
 export const ERRO_RECUSA = 'O Claude não respondeu por causa das regras de uso dele. Escreva a pergunta de outra forma.';
 const ERRO_LIMITE = 'O limite de uso do seu plano do Claude foi atingido.';
+const ERRO_CONTA = 'A sua conta do Claude precisa de atenção. Abra um terminal do Claude Code para ver o motivo e tente de novo.';
 
 /** Categorias da conta e do plano (tipo SDKAssistantMessageError do Claude Code): tentar de novo logo não resolve. */
 const DA_CONTA = ['rate_limit', 'billing_error', 'account_on_hold', 'verification_required', 'oauth_org_not_allowed'];
@@ -37,6 +38,8 @@ export function explicarErro(f: FimResposta, agora: number = Date.now()): string
   // 429 e 529 sem ser o limite do plano, que tem texto próprio ("You've hit your...").
   if (!limite && (f.status === 529 || f.categoria === 'overloaded' || (f.categoria === 'rate_limit' && (f.demorou || /^API Error/i.test(aviso))))) return ERRO_OCUPADO;
   if (!limite && !DA_CONTA.includes(f.categoria ?? '')) return f.demorou ? ERRO_DEMORA : ERRO_GENERICO;
-  const texto = Array.from(aviso).slice(0, MAX_AVISO).join('') || ERRO_LIMITE;
+  // "API Error" é o texto técnico da resposta da API, com JSON: nunca aparece.
+  const proprio = limite || f.categoria === 'rate_limit' ? ERRO_LIMITE : f.categoria === 'billing_error' ? ERRO_SALDO : ERRO_CONTA;
+  const texto = /^API Error/i.test(aviso) ? proprio : Array.from(aviso).slice(0, MAX_AVISO).join('') || proprio;
   return f.renovaEm === null || /\breset/i.test(texto) ? texto : `${texto} (renova ${quando(f.renovaEm, agora)})`;
 }
