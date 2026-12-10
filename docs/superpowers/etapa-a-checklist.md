@@ -14,8 +14,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: título "Bem-vindo ao Terminal IA", campo "Seu nome" (até 40 caracteres) com o botão "Continuar"; nome vazio ou só com espaços mostra o erro junto ao campo.
 - [ ] Salve um nome (ex.: "Ana Souza"). Aperte `Enter` duas vezes seguidas.
   Esperado: um único aviso "Nome salvo."; o título muda para a saudação pela hora local ("Bom dia, Ana" das 5h às 11h, "Boa tarde, Ana" das 12h às 17h, "Boa noite, Ana" no resto); o avatar da lateral e o rodapé dela mostram "AS" e "Ana Souza"; o botão passa a ser "Salvar".
-- [ ] Em "Aparência e temas", troque o nome no campo "Nome" (botão "Salvar nome") e volte ao Início.
-  Esperado: a saudação e a lateral usam o nome novo.
+- [ ] Em "Configurações" (menu lateral, "MINHA CONTA", ícone de engrenagem), troque o nome no campo "Nome" (botão "Salvar nome") e volte ao Início.
+  Esperado: a saudação e a lateral usam o nome novo. O campo não está mais em "Aparência e temas".
 
 ## 2. Teclado e foco
 
@@ -92,11 +92,17 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 
 ## 8. Temas
 
-- [ ] Em "Aparência e temas", aplique cada um dos 10 temas: Grafite, Claro, Dracula, Nord, Tokyo Night, Catppuccin Mocha, One Dark, Gruvbox Dark, Solarized Light, GitHub Light.
-  Esperado: tudo legível em todos (lateral, cartões, botões, avisos, a zona "Arraste uma pasta aqui"); nos temas claros (Claro, Solarized Light, GitHub Light) o texto do terminal também é legível (nada branco sobre claro).
-- [ ] Use "Buscar tema" para filtrar a lista.
-  Esperado: a contagem de temas se atualiza e é anunciada.
-- [ ] Importar tema válido: "Importar tema (JSON)" e escolha um arquivo `.json` com este conteúdo:
+- [ ] Quem já usava o app: abra "Aparência e temas" logo depois de atualizar.
+  Esperado: o tema de antes continua aplicado e, com os importados, aparece em "Instalados (N)", junto de Grafite e Claro.
+- [ ] Na aba "Explorar biblioteca", clique em "Baixar" no Dracula e depois em "Aplicar".
+  Esperado: "Baixar" não usa internet; o botão vira "Aplicar" e o número de "Instalados" sobe. Ao aplicar, o cartão mostra "Em uso ✓" e o botão "Em uso". Só com o teclado, o foco fica no mesmo botão.
+- [ ] Baixe e aplique cada um dos 12 temas: Grafite, Claro, Dracula, Nord, Tokyo Night, Catppuccin Mocha, One Dark, Gruvbox Dark, Solarized Dark, Solarized Light, GitHub Light, Catppuccin Latte.
+  Esperado: tudo legível em todos (lateral, cartões, botões, avisos, a zona "Arraste uma pasta aqui"); nos temas claros (Claro, Solarized Light, GitHub Light, Catppuccin Latte) o texto do terminal também é legível (nada branco sobre claro). A prévia de cada cartão mantém as cores do próprio tema.
+- [ ] Busque por nome e por autor no campo "Buscar tema ou autor…" (ex.: "ethan") e use Todos, Escuros e Claros, em "Explorar biblioteca" e em "Instalados".
+  Esperado: a lista filtra enquanto você digita, sem diferenciar acento nem maiúscula, e a quantidade é anunciada pelo leitor de tela. Sem resultado, aparece "Nenhum tema encontrado. Mude a busca ou o filtro."
+- [ ] Em "Instalados", remova um tema da biblioteca que não está em uso e, depois, o que está em uso.
+  Esperado: o primeiro sai na hora e volta a mostrar "Baixar" em "Explorar biblioteca"; o segundo pede confirmação e o app volta ao Grafite. Grafite e Claro não têm "Remover".
+- [ ] Importar tema válido: "Importar arquivo de tema…" e escolha um arquivo `.json` com este conteúdo:
 
 ```json
 {
@@ -120,11 +126,19 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 }
 ```
 
-  Esperado: o tema aparece na lista como importado (com botão "Remover") e pode ser aplicado.
+  Esperado: a aba "Instalados" abre com o tema, marcado "Importado" e com o botão "Remover", e ele pode ser aplicado.
 - [ ] Importar tema inválido: o mesmo JSON, mas com `"id": "baixo-contraste"`, `"texto": "#33343a"` e `"suave": "#34353b"` (contraste muito baixo).
   Esperado: a importação é recusada e TODOS os erros de contraste aparecem listados (texto e suave sobre fundo, painel e principal), não só o primeiro. Teste também um JSON malformado e uma cor fora do formato `#rrggbb`.
 - [ ] Remover o tema importado ("Remover" > confirmar "Remover tema").
-  Esperado: some da lista; se estava ativo, o app volta ao tema Grafite.
+  Esperado: some da lista; se estava em uso, o app volta ao tema Grafite.
+- [ ] Na aba "Criar o meu", escolha um tema em "Começar de", dê um nome e mude algumas cores, pela amostra e pelo campo `#rrggbb`.
+  Esperado: a prévia muda na hora e o tema do app não. "Salvar tema" e o que falta para salvar ficam sempre à vista, embaixo.
+- [ ] Ponha em "Texto" uma cor parecida com a do fundo (ex.: `#555555` a partir do Grafite).
+  Esperado: "Contraste mínimo" lista a cor, com os valores em português; clicar nela leva ao campo. Enquanto houver cor na lista, o tema não é salvo.
+- [ ] Com mudanças não salvas, clique em outra aba, em um item da barra lateral e em "Cancelar".
+  Esperado: cada um pergunta "Sair sem salvar?"; `Esc` ou "Continuar editando" mantém tudo como estava.
+- [ ] Corrija a cor e salve. Depois use "Editar" e "Remover" no tema criado.
+  Esperado: ele entra em "Instalados" como "Criado por você", com o seu nome como autor. Salvar a edição do tema em uso atualiza o app na hora.
 
 ## 9. Acessibilidade e janela
 
@@ -145,7 +159,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: o app abre já com a barra recolhida, sem mostrar antes a barra larga nem animar. Expanda, saia e abra de novo: ela volta expandida.
 - [ ] Com "Efeitos de animação" desligado no Windows (seção 9), alterne a barra.
   Esperado: a largura muda na hora, sem animação.
-- [ ] Com a barra recolhida, abra Início e Aparência e temas.
+- [ ] Com a barra recolhida, abra Início, Aparência e temas e Configurações.
   Esperado: as telas usam a largura extra normalmente; o item da tela atual continua destacado na barra.
 
 ## 11. Terminais agrupados na barra lateral
@@ -167,7 +181,7 @@ Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu in
 
 Anote e envie:
 
-- A tela (boas-vindas, terminais, aparência e temas) e o passo deste checklist.
+- A tela (boas-vindas, terminais, aparência e temas, configurações) e o passo deste checklist.
 - O que era esperado e o que aconteceu (print ajuda).
 - O tema ativo no momento (principalmente em problema de legibilidade).
 - A CLI envolvida (Claude Code, Codex, terminal comum...) e a versão, em problemas de digitação ou de status.
