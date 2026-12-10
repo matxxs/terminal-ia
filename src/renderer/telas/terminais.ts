@@ -1,15 +1,17 @@
-// Tela de terminais do projeto: cabeçalho de uma linha, faixa de recolhidos, grade que ocupa a área
-// toda e barra de status fina.
+// Tela de terminais do projeto: cabeçalho de uma linha, faixa de recolhidos, grade que ocupa a área toda (um
+// painel por CLI, cada um com um dos seus terminais à vista) e barra de status fina.
 // Os PTYs vivem no main: sair da tela só desmonta os xterm, nunca mata terminais.
 import type { Projeto, TerminalReg } from '../../main/db.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
 import { eventoValido } from '../../shared/eventos.ts';
 import { avisar } from '../componentes/avisos.ts';
-import { montarCartao, type Cartao } from '../componentes/cartao-terminal.ts';
+import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
 import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
+import { montarPainel, type PainelCli } from '../componentes/painel-cli.ts';
 import { irPara } from '../roteador.ts';
 import { registroGlobal } from '../estados-terminais.ts';
 import { tituloExibicao } from '../../shared/nome-terminal.ts';
+import { chavePainel, modeloPaineis, ordemDoPainel, vistaAposFechar, type ModeloPainel } from './paineis-logica.ts';
 import {
   acoesParaFocar, anuncioDeTransicao, assinaturaTerminais, atendeFocoPendente, contarEmExecucao, destinoF6,
   DICA_F6_RODAPE, layoutGrade, posicaoDeInsercao, proximoFoco, textoRamo, textoRodape, type FocoAtual, type LocalFoco,
@@ -27,9 +29,13 @@ export interface ContextoTerminais {
 let focoPendente: string | null = null;
 let irNaTelaAberta: ((id: string) => void) | null = null;
 
+// Por projeto e CLI (chavePainel), até fechar o app: o terminal à vista e as filas de terminais abertas.
+const vistos = new Map<string, string>();
+const filasAbertas = new Set<string>();
+
 /**
- * Leva o foco ao xterm de um terminal do projeto ativo, expandindo o cartão e saindo do maximizado que
- * o esconder. Devolve false se a tela de terminais não está aberta: quem chamou abre a tela, que atende.
+ * Leva o foco ao xterm de um terminal do projeto ativo, pondo-o à vista no painel dele, expandindo o painel
+ * e saindo do maximizado que o esconder. Devolve false se a tela de terminais não está aberta: quem chamou abre a tela, que atende.
  */
 export function pedirFocoTerminal(id: string): boolean {
   if (irNaTelaAberta) { irNaTelaAberta(id); return true; }
@@ -98,12 +104,11 @@ export function montarSemProjeto(raiz: HTMLElement, aoAbrirPasta: () => void): (
   return () => {};
 }
 
-interface Item { cartao: Cartao; reg: TerminalReg }
-
 export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: ContextoTerminais = {}): () => void {
   const api = window.api;
   const estados = registroGlobal();
-  const itens = new Map<string, Item>();
+  const terminais = new Map<string, CorpoTerminal>();
+  const paineis = new Map<string, PainelCli>(); // por CLI (data-painel)
   let montada = true;
   let carregado = false;
   let maximizado: string | null = null;
@@ -127,7 +132,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const btnFecharProjeto = botaoIcone('Fechar projeto', ICONE_FECHAR_PROJETO);
   cabeca.append(icone(ICONE_PASTA, 'icone tt-pasta'), h1, caminho, ramo, espaco, btnNovo, btnRecolherTodos, btnFecharProjeto);
 
-  // Lista de terminais: faixa de recolhidos (só o cabeçalho) e grade dos abertos.
+  // Lista de painéis: faixa de recolhidos (só o cabeçalho) e grade dos abertos.
   const lista = el('div', 'tt-lista');
   lista.setAttribute('role', 'list');
   lista.setAttribute('aria-label', `Terminais de ${projeto.nome}`);
@@ -165,26 +170,40 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   secao.append(cabeca, lista, vazio, rodape);
   raiz.replaceChildren(secao);
 
+  // Só os painéis de CLI: a grade pode ter filhos de outro tipo.
   const ordemDom = (): string[] =>
-    [...lista.querySelectorAll<HTMLElement>('.ct')].map((e) => e.dataset.terminal ?? '');
+    [...lista.querySelectorAll<HTMLElement>('.ct')].map((e) => e.dataset.painel ?? '').filter((k) => paineis.has(k));
+  const visiveis = (): string[] =>
+    ordemDom().filter((k) => !maximizado || k === maximizado || paineis.get(k)!.recolhido());
+
+  const modelos = (): ModeloPainel[] => modeloPaineis(
+    [...terminais.values()].map((t) => t.reg()),
+    (id) => terminais.get(id)!.estado(),
+    (tipo) => vistos.get(chavePainel(projeto.id, tipo)),
+  );
+  const porNaVista = (tipo: TipoCli, id: string): void => { vistos.set(chavePainel(projeto.id, tipo), id); };
 
   const atualizar = (): void => {
-    const todos = [...itens.values()];
+    const todos = [...terminais.values()];
     const total = todos.length;
-    const recolhidos = todos.filter((i) => i.cartao.recolhido()).length;
+    const recolhidos = [...paineis.values()].filter((p) => p.recolhido()).length;
     contagem.textContent = carregado || total > 0
-      ? textoRodape({ total, emExecucao: contarEmExecucao(todos.map((i) => i.cartao.estado())), recolhidos })
+      ? textoRodape({ total, emExecucao: contarEmExecucao(todos.map((t) => t.estado())), recolhidos })
       : 'Carregando terminais…';
     const semTerminais = carregado && total === 0;
     vazio.hidden = !semTerminais;
     lista.hidden = semTerminais;
     btnRecolherTodos.disabled = total === 0;
-    const expandir = total > 0 && recolhidos === total;
+    const expandir = total > 0 && recolhidos === paineis.size;
     rotularIcone(btnRecolherTodos, expandir ? 'Expandir todos' : 'Recolher todos', expandir ? ICONE_EXPANDIR_TODOS : ICONE_RECOLHER_TODOS);
     grade.classList.toggle('tt-max', maximizado !== null);
     aplicarLayout();
+    for (const m of modelos()) {
+      porNaVista(m.tipo, m.vista.id);
+      paineis.get(m.tipo)!.pintar(m, filasAbertas.has(chavePainel(projeto.id, m.tipo)));
+    }
     // Só quando a lista muda: mudança de estado não redesenha a barra lateral.
-    const regs = todos.map((i) => i.reg);
+    const regs = todos.map((t) => t.reg());
     const assinatura = assinaturaTerminais(regs);
     if (carregado && assinatura !== assinaturaAvisada) {
       assinaturaAvisada = assinatura;
@@ -193,59 +212,73 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   };
 
   // Grade dos abertos (layoutGrade): só variáveis CSS inline; o CSS cai para uma coluna quando a área
-  // fica estreita demais para dois terminais de 240px.
+  // fica estreita demais para dois painéis de 240px.
   const aplicarLayout = (): void => {
     const abertos = [...grade.children] as HTMLElement[];
-    const visiveis = maximizado ? abertos.filter((e) => e.dataset.terminal === maximizado) : abertos;
-    const l = layoutGrade(visiveis.length);
+    const aMostra = maximizado ? abertos.filter((e) => e.dataset.painel === maximizado) : abertos;
+    const l = layoutGrade(aMostra.length);
     grade.style.setProperty('--grade-colunas', l.colunas);
     grade.style.setProperty('--grade-linhas', l.linhas);
     grade.style.setProperty('--grade-areas', l.areas);
     grade.style.setProperty('--grade-linhas-auto', l.linhasAuto);
     for (const e of abertos) e.style.removeProperty('--ct-area');
-    visiveis.forEach((e, i) => { const a = l.nomes[i]; if (a) e.style.setProperty('--ct-area', a); });
+    aMostra.forEach((e, i) => { const a = l.nomes[i]; if (a) e.style.setProperty('--ct-area', a); });
   };
 
-  // Mantém a ordem de criação em cada contêiner.
-  const inserir = (destino: HTMLElement, item: Item): void => {
+  // Mantém a ordem das CLIs em cada contêiner.
+  const inserir = (destino: HTMLElement, painel: PainelCli): void => {
     const irmaos = [...destino.children] as HTMLElement[];
-    const ordens = irmaos.map((e) => itens.get(e.dataset.terminal ?? '')?.reg.criadoEm ?? 0);
-    const i = posicaoDeInsercao(ordens, item.reg.criadoEm);
-    destino.insertBefore(item.cartao.el, irmaos[i] ?? null);
+    const i = posicaoDeInsercao(irmaos.map((e) => ordemDoPainel(e.dataset.painel)), ordemDoPainel(painel.el.dataset.painel));
+    destino.insertBefore(painel.el, irmaos[i] ?? null);
   };
 
   const definirMaximizado = (alvo: string | null): void => {
-    if (maximizado && maximizado !== alvo) itens.get(maximizado)?.cartao.definirMaximizado(false);
+    if (maximizado && maximizado !== alvo) paineis.get(maximizado)?.definirMaximizado(false);
     maximizado = alvo;
-    if (alvo) itens.get(alvo)?.cartao.definirMaximizado(true);
+    if (alvo) paineis.get(alvo)?.definirMaximizado(true);
     atualizar();
   };
 
-  const definirRecolhido = (idTerm: string, recolher: boolean, manterFoco: boolean): void => {
-    const item = itens.get(idTerm);
-    if (!item || item.cartao.recolhido() === recolher) return;
-    if (recolher && maximizado === idTerm) definirMaximizado(null);
-    // Expandir com outro maximizado: sai do maximizado, senão o cartão expandido ficaria escondido.
-    if (!recolher && maximizado && maximizado !== idTerm) definirMaximizado(null);
-    const tinhaFoco = item.cartao.el.contains(document.activeElement);
-    item.cartao.definirRecolhido(recolher);
-    inserir(recolher ? faixa : grade, item); // mover tira o foco do botão: devolve abaixo
-    if (manterFoco && tinhaFoco) item.cartao.focarRecolher();
+  const definirRecolhido = (chave: string, recolher: boolean): void => {
+    const painel = paineis.get(chave);
+    if (!painel || painel.recolhido() === recolher) return;
+    if (recolher && maximizado === chave) definirMaximizado(null);
+    // Expandir com outro maximizado: sai do maximizado, senão o painel expandido ficaria escondido.
+    if (!recolher && maximizado && maximizado !== chave) definirMaximizado(null);
+    painel.definirRecolhido(recolher);
+    const ativo = document.activeElement;
+    inserir(recolher ? faixa : grade, painel); // mover tira o foco do botão clicado: devolve
+    if (ativo instanceof HTMLElement && painel.el.contains(ativo)) ativo.focus();
     atualizar();
   };
 
-  const remover = (idTerm: string): void => {
-    const item = itens.get(idTerm);
-    if (!item) return;
-    const seguinte = proximoFoco(ordemDom(), idTerm);
-    if (maximizado === idTerm) maximizado = null;
-    item.cartao.destruir();
-    item.cartao.el.remove();
-    itens.delete(idTerm);
-    estados.esquecer(idTerm);
+  const remover = (id: string): void => {
+    const fechado = terminais.get(id);
+    if (!fechado) return;
+    const { tipo } = fechado.reg();
+    const painel = paineis.get(tipo)!;
+    const m = modelos().find((x) => x.tipo === tipo)!;
+    const seguinte = vistaAposFechar(m.itens.map((i) => i.id), m.vista.id, id);
+    const vizinho = proximoFoco(maximizado === tipo ? ordemDom() : visiveis(), tipo);
+    // O foco segue quem fechou o terminal; quem já foi para outro lugar, ou anda na fila, fica onde está.
+    const ativo = document.activeElement;
+    const semLugar = ativo === null || ativo === document.body || ativo === raiz;
+    const moverFoco = semLugar || (m.vista.id === id && painel.el.contains(ativo) && !ativo.closest('[role="tab"]'));
+
+    terminais.delete(id);
+    estados.esquecer(id);
+    if (seguinte === null) {
+      if (maximizado === tipo) maximizado = null;
+      painel.destruir();
+      painel.el.remove();
+      paineis.delete(tipo);
+    } else {
+      porNaVista(tipo, seguinte);
+    }
     atualizar();
-    const alvo = seguinte ? itens.get(seguinte) : undefined;
-    if (alvo) alvo.cartao.focarRecolher();
+    if (!moverFoco) return;
+    if (seguinte !== null) painel.focarCabecalho();
+    else if (vizinho !== null) paineis.get(vizinho)!.focarCabecalho();
     else (vazio.hidden ? btnNovo : btnNovoVazio).focus();
   };
 
@@ -254,37 +287,53 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     void api.terminais.listar(projeto.id).then((l) => ctx.aoMudarTerminais?.(l), () => {});
   };
 
-  const adicionar = (reg: TerminalReg, novo: boolean): Item | null => {
-    if (itens.has(reg.id) || reg.projetoId !== projeto.id) return itens.get(reg.id) ?? null;
-    const inicial = estados.obter(reg.id);
-    const cartao = montarCartao(reg, api, () => remover(reg.id), {
-      estadoInicial: inicial,
-      novo,
-      aoPedirRecolher: (v) => definirRecolhido(reg.id, v, true),
+  const painelDe = (tipo: TipoCli): PainelCli => {
+    const existente = paineis.get(tipo);
+    if (existente) return existente;
+    const painel = montarPainel(tipo, {
+      aoEscolher: mostrar,
+      aoPedirFila: (abrir) => {
+        const chave = chavePainel(projeto.id, tipo);
+        if (abrir) filasAbertas.add(chave); else filasAbertas.delete(chave);
+        atualizar();
+      },
+      aoPedirRecolher: (v) => definirRecolhido(tipo, v),
       aoPedirMaximizar: (v) => {
-        if (v && itens.get(reg.id)?.cartao.recolhido()) definirRecolhido(reg.id, false, true);
-        definirMaximizado(v ? reg.id : null);
-      },
-      aoSincronizarEstado: (_anterior, novo) => {
-        estados.aplicar({ tipo: 'terminal.estado', terminalId: reg.id, estado: novo, ts: Date.now() });
-        atualizar();
-      },
-      aoRenomear: (novo) => {
-        if (!montada) { avisarListaAtual(); return; } // saiu da tela com a gravação em andamento
-        const i = itens.get(reg.id);
-        if (!i) return;
-        i.reg = novo;
-        atualizar();
+        if (v) definirRecolhido(tipo, false);
+        definirMaximizado(v ? tipo : null);
       },
     });
-    const item: Item = { cartao, reg };
-    itens.set(reg.id, item);
-    inserir(grade, item);
+    paineis.set(tipo, painel);
+    inserir(grade, painel);
+    return painel;
+  };
+
+  const adicionar = (reg: TerminalReg, novo: boolean): void => {
+    if (terminais.has(reg.id) || reg.projetoId !== projeto.id) return;
+    const inicial = estados.obter(reg.id);
+    const painel = painelDe(reg.tipo);
+    const corpo = montarCorpo(reg, api, {
+      estadoInicial: inicial,
+      novo,
+      aoSincronizarEstado: (e) => {
+        estados.aplicar({ tipo: 'terminal.estado', terminalId: reg.id, estado: e, ts: Date.now() });
+        atualizar();
+      },
+      aoRenomear: (_reg, focar) => {
+        if (!montada) { avisarListaAtual(); return; } // saiu da tela com a gravação em andamento
+        if (!terminais.has(reg.id)) return;
+        atualizar();
+        if (focar) painel.focarTerminal();
+      },
+      aoFechar: () => { if (montada) remover(reg.id); else avisarListaAtual(); },
+      focarCabecalho: painel.focarCabecalho,
+    });
+    terminais.set(reg.id, corpo);
+    painel.adicionar(corpo);
     if (novo && inicial) {
       const fala = anuncioDeTransicao(tituloExibicao(reg), null, inicial);
       if (fala) avisar(fala);
     }
-    return item;
   };
 
   async function criar(tipo: TipoCli): Promise<void> {
@@ -295,20 +344,26 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       return;
     }
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
-    const item = adicionar(r.dados, true);
-    if (maximizado) definirMaximizado(null);
-    atualizar();
-    item?.cartao.focarTerminal(); // digita-se direto no terminal novo
+    adicionar(r.dados, true);
+    mostrar(r.dados.id); // digita-se direto no terminal novo
   }
 
-  const irAoTerminal = (idTerm: string): void => {
-    if (!carregado) { focoPendente = idTerm; return; } // a lista ainda não chegou: o carregamento atende
-    const item = itens.get(idTerm);
-    if (!item) return;
-    const a = acoesParaFocar(idTerm, { recolhido: item.cartao.recolhido(), maximizado });
+  // Põe o terminal à vista no painel dele, tira o que o esconde e leva o foco ao xterm.
+  function mostrar(id: string): void {
+    const terminal = terminais.get(id);
+    if (!terminal) return;
+    const { tipo } = terminal.reg();
+    const painel = paineis.get(tipo)!;
+    porNaVista(tipo, id);
+    const a = acoesParaFocar(tipo, { recolhido: painel.recolhido(), maximizado });
     if (a.restaurar) definirMaximizado(null);
-    if (a.expandir) definirRecolhido(idTerm, false, false);
-    item.cartao.focarTerminal();
+    if (a.expandir) definirRecolhido(tipo, false);
+    atualizar();
+    painel.focarTerminal();
+  }
+
+  const irAoTerminal = (id: string): void => {
+    if (carregado) mostrar(id); else focoPendente = id; // a lista ainda não chegou: o carregamento atende
   };
   irNaTelaAberta = irAoTerminal;
   const focoAtual = (): FocoAtual => {
@@ -330,11 +385,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (ctx.aoFecharProjeto) ctx.aoFecharProjeto(); else irPara('inicio');
   });
   btnRecolherTodos.addEventListener('click', () => {
-    const todos = [...itens.keys()];
-    const recolher = todos.some((k) => !itens.get(k)!.cartao.recolhido());
-    for (const k of todos) definirRecolhido(k, recolher, false);
+    const todos = [...paineis.keys()];
+    const recolher = todos.some((k) => !paineis.get(k)!.recolhido());
+    for (const k of todos) definirRecolhido(k, recolher);
   });
-  // Esc restaura o cartão maximizado, exceto dentro do xterm (lá o Esc é da CLI).
+  // Esc restaura o painel maximizado, exceto dentro do xterm (lá o Esc é da CLI).
   secao.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !maximizado) return;
     if (e.target instanceof Element && e.target.closest('.ct-xterm')) return;
@@ -343,14 +398,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   });
 
   // F6 / Shift+F6 (no documento, só com o foco nesta tela): sai do xterm, que fica com Tab, e anda
-  // entre o cabeçalho da página e, em cada cartão visível, o cabeçalho e o terminal.
+  // entre o cabeçalho da página e, em cada painel visível, o cabeçalho e o terminal à vista.
   const localDoFoco = (alvo: Element): LocalFoco => {
     if (cabeca.contains(alvo)) return { tipo: 'pagina' };
-    const cartao = alvo.closest<HTMLElement>('.ct');
-    const idTerm = cartao?.dataset.terminal;
-    if (!cartao || !idTerm) return { tipo: 'fora' };
-    if (alvo.closest('.ct-xterm')) return { tipo: 'xterm', id: idTerm };
-    return { tipo: 'cab', id: idTerm };
+    const id = alvo.closest<HTMLElement>('.ct')?.dataset.painel;
+    if (!id) return { tipo: 'fora' };
+    return { tipo: alvo.closest('.ct-xterm') ? 'xterm' : 'cab', id };
   };
   const aoTeclarF6 = (e: KeyboardEvent): void => {
     if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -358,27 +411,24 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const naTela = ativo instanceof Element && (secao.contains(ativo) || ativo === raiz);
     if (!naTela || !lista.isConnected) return;
     e.preventDefault();
-    const visiveis = ordemDom()
-      .filter((k) => !maximizado || k === maximizado || itens.get(k)?.cartao.recolhido())
-      .map((k) => ({ id: k, recolhido: itens.get(k)?.cartao.recolhido() ?? false }));
-    const destino = destinoF6(visiveis, ativo === raiz ? { tipo: 'fora' } : localDoFoco(ativo), e.shiftKey);
+    const paradas = visiveis().map((k) => ({ id: k, recolhido: paineis.get(k)!.recolhido() }));
+    const destino = destinoF6(paradas, ativo === raiz ? { tipo: 'fora' } : localDoFoco(ativo), e.shiftKey);
     if (destino.tipo === 'pagina') { (vazio.hidden ? btnNovo : btnNovoVazio).focus(); return; }
-    const item = itens.get(destino.id);
-    if (!item) return;
-    if (destino.tipo === 'xterm') item.cartao.focarTerminal(); else item.cartao.focarRecolher();
+    const painel = paineis.get(destino.id);
+    if (destino.tipo === 'xterm') painel?.focarTerminal(); else painel?.focarCabecalho();
   };
   document.addEventListener('keydown', aoTeclarF6);
 
   // Uma assinatura de saída para a tela inteira, roteada por id; e uma de eventos para status.
-  const pararDados = api.aoDados((idTerm, dados) => { itens.get(idTerm)?.cartao.receberDados(dados); });
+  const pararDados = api.aoDados((idTerm, dados) => { terminais.get(idTerm)?.receberDados(dados); });
   const pararEventos = api.aoEvento((e) => {
     if (!eventoValido(e) || e.tipo !== 'terminal.estado') return;
-    const item = itens.get(e.terminalId);
-    if (!item) return; // outro projeto ou sem cartão ainda: o registro global guarda
-    const anterior = item.cartao.estado();
+    const terminal = terminais.get(e.terminalId);
+    if (!terminal) return; // outro projeto ou ainda não montado: o registro global guarda
+    const anterior = terminal.estado();
     if (anterior === e.estado) return;
-    item.cartao.atualizarEstado(e.estado);
-    const fala = anuncioDeTransicao(tituloExibicao(item.reg), anterior, e.estado);
+    terminal.atualizarEstado(e.estado);
+    const fala = anuncioDeTransicao(tituloExibicao(terminal.reg()), anterior, e.estado);
     if (fala) avisar(fala);
     atualizar();
   });
@@ -415,7 +465,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     document.removeEventListener('keydown', aoTeclarF6);
     pararDados();
     pararEventos();
-    for (const { cartao } of itens.values()) cartao.destruir();
-    itens.clear();
+    for (const p of paineis.values()) p.destruir();
+    paineis.clear();
+    terminais.clear();
   };
 }

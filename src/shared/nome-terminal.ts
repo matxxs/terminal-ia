@@ -36,7 +36,8 @@ export function sanitizarNomeTerminal(bruto: unknown): ResultadoNomeTerminal {
 
 type ComNome = { tipo: TipoCli; nome: string | null };
 
-function nomeProprio(t: ComNome): string | null {
+/** Nome dado pelo usuário, ou null se o terminal usa o nome da CLI. */
+export function nomeProprio(t: ComNome): string | null {
   return t.nome === null || semTextoVisivel(t.nome) ? null : t.nome.trim();
 }
 

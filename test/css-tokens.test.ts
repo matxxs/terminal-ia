@@ -90,33 +90,76 @@ test('tema.ts cobre toda chave de cor de Tema', () => {
   for (const k of CHAVES_COR) assert.ok(fonte.includes(`['${k}', '--${kebab(k)}']`), k);
 });
 
-test('cabeçalho do cartão: o nome nunca sai da vista e o status nunca ganha reticências', () => {
+interface Regra { seletor: string; corpo: string; ate: number | null }
+
+/** Regras de app.css; `ate`: largura máxima do painel (@container ct) em que valem, ou null se valem sempre. */
+function regrasDoPainel(): Regra[] {
   const css = ler('app.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  const regras = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ seletor: m[1]!.trim(), corpo: m[2]! }));
-  const titulo = regras.filter((r) => /\.ct-titulo\b/.test(r.seletor));
-  assert.ok(titulo.length >= 2, 'regra base e de cartão estreito');
-  for (const r of titulo) assert.doesNotMatch(r.corpo, /display:\s*none|clip:|visibility:\s*hidden/, r.seletor);
-  assert.match(titulo[0]!.corpo, /text-overflow:\s*ellipsis/);
-  for (const r of regras.filter((x) => /\.ct-estado/.test(x.seletor))) {
-    assert.doesNotMatch(r.corpo, /text-overflow|overflow:\s*hidden|nowrap/, r.seletor);
+  const simples = (texto: string, ate: number | null): Regra[] =>
+    [...texto.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ seletor: m[1]!.trim(), corpo: m[2]!, ate }));
+  const blocos = [...css.matchAll(/@container ct \(max-width: (\d+)px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)];
+  assert.ok(blocos.length >= 2, 'faixas de largura do painel');
+  let resto = css;
+  for (const b of blocos) resto = resto.replace(b[0], '');
+  return [...simples(resto, null), ...blocos.flatMap((b) => simples(b[2]!, Number(b[1])))];
+}
+
+test('cabeçalho do painel: número e status nunca são cortados; só o nome próprio ganha reticências', () => {
+  const regras = regrasDoPainel();
+  for (const r of regras.filter((x) => /\.ct-(num|estado|estado-texto|qtd|cli|cli-nome)$/.test(x.seletor))) {
+    assert.doesNotMatch(r.corpo, /text-overflow|overflow:\s*hidden|display:\s*none|visibility:\s*hidden/, r.seletor);
   }
-  const info = regras.find((r) => r.seletor === '.ct-info');
-  assert.match(info?.corpo ?? '', /flex-wrap:\s*wrap/); // não cabe ao lado: desce de linha
+  const base = (s: string): string => regras.find((r) => r.ate === null && r.seletor === s)?.corpo ?? '';
+  assert.match(base('.ct-num'), /flex:\s*none/);
+  assert.match(base('.ct-nome'), /text-overflow:\s*ellipsis/);
+  assert.doesNotMatch(base('.ct-estado'), /nowrap/); // sem espaço, quebra em duas linhas
 });
 
-// Se a segunda linha aumentasse o cabeçalho, cada troca de status redimensionaria o PTY (e a CLI repintaria).
-test('cabeçalho do cartão: nome e status em duas linhas cabem na altura de uma', () => {
-  const css = ler('app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+// Se o cabeçalho crescesse com o status, cada troca redimensionaria o PTY (e a CLI repintaria).
+test('cabeçalho do painel: altura fixa em cada faixa de largura, igual à soma das linhas', () => {
+  const cabs = regrasDoPainel().filter((r) => /--cab:/.test(r.corpo));
+  assert.deepEqual(cabs.map((r) => r.seletor), ['.ct-cab', '.ct-cab', '.ct-varios .ct-cab', '.ct-cab']);
+  for (const r of cabs) {
+    const altura = Number(/--cab:\s*(\d+)px/.exec(r.corpo)?.[1]);
+    const linhas = /grid-template(?:-rows)?:\s*([^/;]+)/.exec(r.corpo)?.[1]?.trim().split(/\s+/).map(parseFloat) ?? [];
+    assert.equal(linhas.reduce((a, b) => a + b, 0), altura, `${r.seletor} ${r.ate}`);
+  }
+  // só o cabeçalho define altura, e sempre por --cab
+  const alturas = regrasDoPainel().filter((r) => /\.ct-cab$/.test(r.seletor)).flatMap((r) => [...r.corpo.matchAll(/(?:^|[ ;])((?:min-|max-)?height:[^;]+)/g)].map((m) => m[1]));
+  assert.deepEqual(alturas, ['height: calc(var(--cab) + 1px)', 'height: var(--cab)']);
+});
+
+test('cabeçalho do painel: nome e status em duas linhas, ou o status em duas, cabem na altura de uma', () => {
+  const regras = regrasDoPainel();
   const tokens = ler('tokens.css');
-  const regra = (s: string): string => new RegExp(`(?:^|\\n)${s.replace('.', '\\.')} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  const regra = (s: string): string => regras.find((r) => r.ate === null && r.seletor === s)?.corpo ?? '';
   const linha = (s: string): number => {
     const fonte = /font-size:\s*var\((--fs-[a-z]+)\)/.exec(regra(s))?.[1];
     const px = new RegExp(`${fonte}:\\s*(\\d+)px`).exec(tokens)?.[1];
     return Number(px) * Number(/line-height:\s*([\d.]+)/.exec(regra(s))?.[1]);
   };
-  const util = Number(/min-height:\s*(\d+)px/.exec(regra('.ct-cab'))?.[1]) - 1; // menos a borda de baixo
-  assert.equal(util, 32);
-  assert.ok(linha('.ct-titulo') + linha('.ct-estado') <= util, `${linha('.ct-titulo')} + ${linha('.ct-estado')} > ${util}`);
+  assert.ok(linha('.ct-titulo') + linha('.ct-estado') <= 32, `${linha('.ct-titulo')} + ${linha('.ct-estado')}`);
+  assert.ok(2 * linha('.ct-estado') <= 32, String(2 * linha('.ct-estado')));
   assert.doesNotMatch(regra('.ct-info'), /padding|row-gap/);
   assert.match(regra('.ct-info'), /gap:\s*0 /);
+});
+
+test('faixa de recolhidos: colunas em que o cabeçalho cabe numa linha, sem depender do conteúdo', () => {
+  const regras = regrasDoPainel();
+  const corte = Math.max(...regras.filter((r) => /--cab:/.test(r.corpo)).map((r) => r.ate ?? 0));
+  const faixa = regras.find((r) => r.seletor === '.tt-recolhidos')!.corpo;
+  assert.equal(Number(/minmax\(min\((\d+)px, 100%\), 1fr\)/.exec(faixa)?.[1]), corte + 1);
+});
+
+test('terminal fora da vista: invisível, nunca display: none (o PTY mantém o tamanho)', () => {
+  const corpo = regrasDoPainel().filter((r) => /\.ct-corpo\b/.test(r.seletor));
+  assert.match(corpo.find((r) => r.seletor === '.ct-corpo[inert]')?.corpo ?? '', /visibility:\s*hidden/);
+  for (const r of corpo) assert.doesNotMatch(r.corpo, /display:\s*none/, r.seletor);
+});
+
+test('fila de terminais: itens com pelo menos o alvo mínimo, na largura e na altura', () => {
+  const abas = regrasDoPainel().filter((r) => r.seletor === '.ct-aba');
+  assert.match(abas[0]!.corpo, /(?:^|[ ;])height:\s*var\(--alvo-min\)/);
+  assert.match(abas[0]!.corpo, /min-width:\s*calc-size\(max-content, max\(var\(--alvo-min\),/);
+  for (const r of abas.slice(1)) assert.doesNotMatch(r.corpo, /width|height/, String(r.ate));
 });
