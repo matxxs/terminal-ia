@@ -12,7 +12,7 @@ export interface Raiz { id: string; pid: number; projeto?: number }
 /** Processos (por `pid:criacao`) que pertencem a cada terminal; vai de uma medida para a seguinte (órfãos continuam do terminal). */
 export type Membros = Map<string, Set<string>>;
 export interface ResultadoCpu {
-  /** Percentual do computador inteiro por id de terminal, sempre entre 0 e 100. */
+  /** Percentual do computador inteiro por id de terminal, sempre entre 0 e 100; sem quem não tem nada na leitura. */
   cpu: Record<string, number>;
   /** Memória privada em uso (bytes) por id de terminal, na leitura de agora; ausente se a leitura não trouxe memória. */
   ram?: Record<string, number>;
@@ -65,12 +65,16 @@ export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[],
   const sementes: Array<{ id: string; p: Processo }> = [];
   const ids: string[] = [];
   const vistos = new Set<string>();
+  /** Terminais com algo na leitura. Os outros (raiz sumida e nada herdado) ficam fora do resultado: 0 seria um valor inventado. */
+  const medidos = new Set<string>();
   for (const r of raizes) {
     if (!r || typeof r.id !== 'string' || vistos.has(r.id)) continue;
     vistos.add(r.id);
     ids.push(r.id);
     const p = agora.get(r.pid);
-    if (!p || dono.has(chave(p))) continue; // raiz sumida, ou pid já tomado por outro terminal
+    if (!p) continue; // raiz sumida (acabou de nascer, ou de terminar)
+    medidos.add(r.id);
+    if (dono.has(chave(p))) continue; // pid já tomado por outro terminal: este é medido, e nada é dele
     dono.set(chave(p), r.id);
     sementes.push({ id: r.id, p });
   }
@@ -80,7 +84,7 @@ export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[],
   for (const id of ids) {
     for (const k of membrosAnteriores?.get(id) ?? []) {
       const p = porChave.get(k);
-      if (p && !dono.has(k)) { dono.set(k, id); sementes.push({ id, p }); }
+      if (p && !dono.has(k)) { dono.set(k, id); sementes.push({ id, p }); medidos.add(id); }
     }
   }
   // Cada semente anda pelos filhos; um processo já de outro terminal (aninhado) não é cruzado.
@@ -115,12 +119,13 @@ export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[],
   }
 
   const cpu: Record<string, number> = {};
-  for (const id of ids) {
+  const comValor = ids.filter((id) => medidos.has(id));
+  for (const id of comValor) {
     const pct = ((soma.get(id) ?? 0) / capacidade) * 100;
     cpu[id] = finito(pct) ? Math.min(100, Math.max(0, pct)) : 0;
   }
   if (!comRam) return { cpu, membros };
-  return { cpu, ram: Object.fromEntries(ids.map((id) => [id, ram.get(id) ?? 0])), membros };
+  return { cpu, ram: Object.fromEntries(comValor.map((id) => [id, ram.get(id) ?? 0])), membros };
 }
 
 /**

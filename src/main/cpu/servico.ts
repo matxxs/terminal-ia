@@ -41,6 +41,8 @@ export class ServicoCpu {
   private anterior: Snapshot | null = null;
   private membros: Membros | undefined;
   private falhas = 0;
+  /** Mandou valores de terminais desde a última medida vazia (ou desde ligar). */
+  private mediuTerminais = false;
   /** Valores seguidos desde a última falha: só uma sequência longa prova que o auxiliar voltou a funcionar. */
   private valoresSeguidos = 0;
   /** Muda a cada pausa: o que uma leitura antiga traz depois da pausa é descartado. */
@@ -77,6 +79,7 @@ export class ServicoCpu {
       return;
     }
     this.ligado = false;
+    this.mediuTerminais = false;
     this.pausar();
     this.cancelarTimer();
   }
@@ -144,10 +147,24 @@ export class ServicoCpu {
     if (this.encerrado || !this.ligado || this.indisponivel || this.lendo) return;
     if (!this.podeMedir()) {
       this.pausar();
+      this.avisarSemTerminais();
       this.agendarPasso(this.intervalo); // vigia: olha de novo daqui a pouco
       return;
     }
     this.medir();
+  }
+
+  /**
+   * O último terminal saiu: uma medida vazia, uma vez. Sem ela a tela ficaria com os números de quem saiu, porque nada mais
+   * chega (fechar uma aba não gera evento). Janela só oculta não conta: a tela esquece os números sozinha.
+   */
+  private avisarSemTerminais(): void {
+    if (!this.mediuTerminais) return;
+    let vazio = false;
+    try { vazio = this.d.terminais().length === 0; } catch { /* sem a lista, não sabe: não avisa */ }
+    if (!vazio) return;
+    this.mediuTerminais = false;
+    this.emitir({ disponivel: true, porTerminal: {} });
   }
 
   private medir(): void {
@@ -195,6 +212,7 @@ export class ServicoCpu {
       // Só uma sequência de valores zera as falhas: um auxiliar que dá um ou poucos valores e morre não reinicia para sempre.
       if (++this.valoresSeguidos >= VALORES_PARA_ZERAR) this.falhas = 0;
       this.membros = r.membros;
+      this.mediuTerminais = true;
       this.emitir(this.medida(r, raizes, calcularComputador(anterior, atual, this.d.nucleos)));
       this.anterior = atual;
     } else if (!(atual.instante > anterior.instante)) {
@@ -209,7 +227,8 @@ export class ServicoCpu {
     for (const [id, v] of Object.entries(this.mediaCpu.proxima(r.cpu))) porTerminal[id] = decimo(v);
     const m: MedidaCpu = { disponivel: true, porTerminal };
     if (r.ram) m.ramPorTerminal = Object.fromEntries(Object.entries(this.mediaRam.proxima(r.ram)).map(([id, v]) => [id, Math.round(v)]));
-    const projetos = raizes.filter((x) => x && Object.hasOwn(r.cpu, x.id) && Number.isInteger(x.projeto));
+    // A pasta de todo terminal vivo, medido ou não: quem ainda não tem valor aparece "medindo…" na pasta dele.
+    const projetos = raizes.filter((x) => x && typeof x.id === 'string' && Number.isInteger(x.projeto));
     if (projetos.length > 0) m.projetoPorTerminal = Object.fromEntries(projetos.map((x) => [x.id, x.projeto!]));
     let memoria: { total: number; livre: number } | null = null;
     try { memoria = this.d.memoria?.() ?? null; } catch { /* vai sem a memória */ }

@@ -19,7 +19,7 @@ test('RAM de cada terminal: a raiz e todos os que ela abriu, na leitura de agora
   const a = snap(10, [p(100, 4, 1, 1, 50), p(200, 100, 2, 1, 300), p(300, 4, 1, 1, 900)]);
   const b = snap(13, [p(100, 4, 1, 1, 40), p(200, 100, 2, 1, 310), p(250, 200, 11, 0, 25), p(300, 4, 1, 1, 900)]);
   const r = calcularCpu(a, b, [{ id: 't1', pid: 100 }, { id: 't2', pid: 777 }], NUCLEOS)!;
-  assert.deepEqual(r.ram, { t1: (40 + 310 + 25) * MB, t2: 0 });
+  assert.deepEqual(r.ram, { t1: (40 + 310 + 25) * MB }, 't2, sem a raiz na leitura, fica de fora (não é 0 medido)');
 });
 
 test('RAM: órfão que já era do terminal continua contando; aninhado conta para o mais interno', () => {

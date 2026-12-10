@@ -93,6 +93,60 @@ test('números que não pulam: com a média de 3 leituras, CPU e RAM acompanham 
   assert.deepEqual([c.medidas[5]!.disponivel && c.medidas[5]!.porTerminal.a, c.medidas[5]!.disponivel && c.medidas[5]!.ramPorTerminal!.a], [0, 50 * MB]);
 });
 
+test('o computador também vai pela média das últimas leituras (CPU e memória em uso), não pelo valor de uma só', async () => {
+  // Parado em cada intervalo de 12 s de CPU: 9,6 s, 6 s e 2,4 s, ou seja, 20%, 50% e 80% de uso.
+  const ociosos = [100, 109.6, 115.6, 118];
+  const roteiro = ociosos.map((o, i) => leitura(10 + 3 * i, { ocioso: o, a: 1, b: 1, ramA: 1, ramB: 1 }));
+  const livres = [12_000, 8_000, 4_000];
+  const c = montar(roteiro, { leiturasNaMedia: 3, memoria: () => ({ total: 16_000 * MB, livre: (livres.shift() ?? 0) * MB }) });
+  c.servico.ligar(true);
+  for (let i = 0; i < 4; i++) await c.passo();
+  assert.deepEqual(c.medidas.map((m) => (m.disponivel ? [m.computador?.cpu, m.computador!.ramUsada! / MB] : null)),
+    [[20, 4_000], [35, 6_000], [50, 8_000]]);
+});
+
+test('raiz que não aparece na leitura fica de fora da medida (nunca um 0 medido, nem na média): a tela diz "medindo…"', async () => {
+  const roteiro = [10, 13, 16].map((s, i) => leitura(s, { ocioso: 100 + 6 * i, a: 1 + 1.2 * i, b: 1, ramA: 300, ramB: 50 }));
+  const c = montar(roteiro, { leiturasNaMedia: 3 });
+  c.estado.terminais = [{ id: 'a', pid: 100, projeto: 1 }, { id: 'novo', pid: 999, projeto: 3 }];
+  c.servico.ligar(true);
+  await c.passo(); await c.passo();
+  c.estado.terminais = [{ id: 'a', pid: 100, projeto: 1 }, { id: 'novo', pid: 200, projeto: 3 }]; // agora aparece (o pid 200)
+  await c.passo();
+  const [m1, m2] = c.medidas;
+  assert.deepEqual(m1, {
+    disponivel: true, porTerminal: { a: 10 }, ramPorTerminal: { a: 300 * MB }, projetoPorTerminal: { a: 1, novo: 3 }, computador: { cpu: 50 },
+  }, 'sem valor do novo, mas com a pasta dele');
+  assert.deepEqual(m2?.disponivel && m2.porTerminal, { a: 10, novo: 0 }, 'a primeira leitura com ele: 0 de verdade, sem um 0 antigo na média');
+});
+
+test('sem terminal vivo: uma medida vazia, uma vez só, e o auxiliar para (antes, a tela ficava com os números de quem saiu)', async () => {
+  const roteiro = [10, 13].map((s, i) => leitura(s, { ocioso: 100 + 6 * i, a: 1 + 1.2 * i, b: 1, ramA: 300, ramB: 50 }));
+  const c = montar(roteiro);
+  c.servico.ligar(true);
+  await c.passo(); await c.passo();
+  assert.equal(c.medidas.length, 1);
+  c.estado.terminais = [];
+  for (let i = 0; i < 3; i++) await c.passo();
+  assert.deepEqual(c.medidas.slice(1), [{ disponivel: true, porTerminal: {} }]);
+  assert.equal(c.leitores[0]!.parou, true);
+  // Nunca mediu nada: sem terminal, não manda nada. Com a janela oculta quando o último sai, manda do mesmo jeito.
+  const nada = montar([]);
+  nada.estado.terminais = [];
+  nada.servico.ligar(true);
+  for (let i = 0; i < 3; i++) await nada.passo();
+  assert.deepEqual(nada.medidas, []);
+  const oculta = montar([10, 13].map((s, i) => leitura(s, { ocioso: 100 + 6 * i, a: 1, b: 1, ramA: 1, ramB: 1 })));
+  oculta.servico.ligar(true);
+  await oculta.passo(); await oculta.passo();
+  oculta.estado.visivel = false;
+  await oculta.passo();
+  assert.equal(oculta.medidas.length, 1, 'só oculta: nada de medida vazia (a tela esquece sozinha)');
+  oculta.estado.terminais = [];
+  await oculta.passo();
+  assert.deepEqual(oculta.medidas.slice(1), [{ disponivel: true, porTerminal: {} }]);
+});
+
 class WcFalso extends EventEmitter {
   enviados: unknown[][] = [];
   isDestroyed() { return false; }
