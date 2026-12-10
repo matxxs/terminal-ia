@@ -376,7 +376,9 @@ const testes = {
   async '"⋯": caminho da pasta, renomear o terminal à vista (menos no Claude) e fechar o projeto'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'codex')]);
     await j.clicar(PROJETO);
-    assert.deepEqual([await j.menu(), await j.js(`document.querySelector('.menu:popover-open .menu-texto').textContent`)], [['Renomear terminal', 'Fechar projeto'], 'C:\\projetos\\exemplo']);
+    // "Remover do app…", abaixo de "Fechar projeto": desenho de organizar e remover pastas (pastas.cjs testa o que ele faz).
+    assert.deepEqual([await j.menu(), await j.js(`document.querySelector('.menu:popover-open .menu-texto').textContent`)],
+      [['Renomear terminal', 'Fechar projeto', 'Remover do app…'], 'C:\\projetos\\exemplo']);
     assert.equal(await j.js(`[...document.querySelectorAll('.menu [role="menuitem"]')].every((i) => i.tagName === 'BUTTON')`), true);
     await j.tecla('Enter');
     assert.equal(await j.modal(), 'Renomear Codex');
@@ -385,7 +387,7 @@ const testes = {
     assert.deepEqual([await j.abas(), await j.rotulo('t2'), await j.foco()], [['Claude Code', 'abc'], 'Codex - abc, Aguardando', 'Entrada do terminal Codex - abc']);
     await j.clicar(aba('t1'));
     await j.clicar(PROJETO);
-    assert.deepEqual(await j.menu(), ['Fechar projeto']);
+    assert.deepEqual(await j.menu(), ['Fechar projeto', 'Remover do app…']);
     await j.tecla('Enter');
     assert.equal(await j.js(`document.querySelector('.tt')`), null);
   },
@@ -529,7 +531,7 @@ const testes = {
   },
 };
 
-Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./lados.cjs'));
+Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./lados.cjs'), require('./pastas.cjs'));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);

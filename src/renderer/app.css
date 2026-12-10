@@ -745,3 +745,42 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .md-destino::before { content: "("; }
 .md-destino::after { content: ")"; }
 .ch [hidden] { display: none; }
+
+/* Grupo "PASTAS" do menu: o título abre e fecha a lista (a seta aponta para baixo com ela aberta); o "+" e o "⋯" ficam ao lado.
+   Recolhida, a barra mostra a divisória de sempre no lugar dele (lateral.ts). */
+.nav-grupo { display: flex; align-items: center; gap: 2px; margin: 10px 0 2px; }
+.nav-grupo-titulo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; min-height: var(--alvo-min); padding: 0 6px 0 8px; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .06em; text-align: left; cursor: pointer; }
+.nav-grupo-titulo .icone { width: 14px; height: 14px; stroke-width: 2.2; }
+.nav-grupo-titulo[aria-expanded="true"] .icone { rotate: 90deg; }
+.nav-grupo :is(.nav-grupo-titulo, .btn-icone):hover { background: var(--lateral-hover); color: var(--texto); }
+.nav-grupo :focus-visible { outline-offset: 0; }
+.nav-grupo-opcoes .icone { stroke-width: 3; }
+.nav-grupo-opcoes[aria-current="page"] { background: var(--lateral-ativo); color: var(--acento-texto); }
+/* Menu do botão direito numa pasta: perto do pé da janela, abre para cima. */
+.menu-contexto { position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
+/* A pergunta de remover: o que acontece com os terminais vem em destaque, depois de "os arquivos continuam". */
+.confirmar-texto + .confirmar-texto { margin-top: 8px; color: var(--texto); }
+
+/* Tela "Organizar pastas": uma linha por pasta, na ordem do menu. A que está sendo arrastada tem a barra ao lado, não só a cor. */
+.og { max-width: 880px; margin: 0 auto; }
+.og [hidden] { display: none; }
+.og-lista { list-style: none; margin: 0; padding: 0; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--painel); }
+.og-linha { display: flex; align-items: center; gap: 6px; min-height: 56px; padding: 8px 12px 8px 6px; border-top: 1px solid var(--borda); }
+.og-linha:first-child { border-top: 0; border-radius: var(--raio) var(--raio) 0 0; }
+.og-linha:last-child { border-radius: 0 0 var(--raio) var(--raio); }
+.og-linha:only-child { border-radius: var(--raio); }
+.og-alca { flex: none; display: grid; place-items: center; width: var(--alvo-min); height: 40px; border-radius: var(--raio-btn); color: var(--suave); cursor: grab; touch-action: none; }
+.og-alca:hover { background: var(--principal); color: var(--texto); }
+.og-alca .icone { stroke-width: 3; }
+.og-textos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; margin-left: 4px; }
+.og-nome { font-family: var(--fonte-mono); font-size: var(--fs-md); overflow-wrap: anywhere; }
+.og-caminho { font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); overflow-wrap: anywhere; }
+.og-linha > .btn-icone:hover { background: var(--principal); color: var(--texto); }
+.og-linha > .btn-icone[aria-disabled="true"] { opacity: .45; cursor: default; }
+.og-linha > .btn-icone[aria-disabled="true"]:hover { background: transparent; color: var(--suave); }
+.og-remover { min-height: 36px; margin-left: 6px; font-size: var(--fs-sm); }
+.og-por-nome { min-height: 36px; font-size: var(--fs-sm); }
+.og-por-nome[aria-disabled="true"] { border-color: color-mix(in srgb, var(--btn-borda) 55%, transparent); background: var(--principal); color: var(--tenue); cursor: default; }
+.og-arrastando { background: var(--lateral-ativo); box-shadow: inset 3px 0 var(--acento-texto); }
+.og-arrastando .og-alca { cursor: grabbing; }
+.og-vazio { margin: 0; color: var(--suave); }

@@ -41,6 +41,8 @@ export interface ContextoTerminais {
   /** Quantidade de terminais do projeto mudou (contador da barra lateral). */
   aoMudarQuantidade?: (n: number) => void;
   aoFecharProjeto?: () => void;
+  /** "Remover do app…" no "⋯": quem chama pergunta antes. Sem ele, o item não aparece. */
+  aoRemoverProjeto?: () => void;
   /** Chamado ao montar, com o que os atalhos podem fazer nesta tela. */
   aoAbrir?: (c: ControleTerminais) => void;
 }
@@ -59,6 +61,12 @@ function registroGlobal(): RegistroEstados {
 
 /** Terminal à vista em cada projeto, até fechar o app. */
 const vistos = new Map<number, string>();
+
+/** O projeto saiu do app: o que esta página lembrava dele e dos terminais dele vai junto. */
+export function esquecerProjeto(id: number, terminais: readonly string[]): void {
+  vistos.delete(id);
+  for (const t of terminais) registro?.esquecer(t);
+}
 /** CLIs achadas na última procura: o menu abre na hora com elas. */
 let detectadas: CliInfo[] | null = null;
 
@@ -115,10 +123,13 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   itemRenomear.addEventListener('click', () => { renomear(vista()); });
   const itemFechar = botao('menu-item', 'Fechar projeto');
   itemFechar.addEventListener('click', () => { if (ctx.aoFecharProjeto) ctx.aoFecharProjeto(); else irPara('inicio'); });
+  const itemRemover = botao('menu-item', 'Remover do app…');
+  itemRemover.hidden = !ctx.aoRemoverProjeto;
+  itemRemover.addEventListener('click', () => { ctx.aoRemoverProjeto?.(); });
   const btnProjeto = botao('btn-icone tt-projeto', '', ICONES.opcoes);
   rotular(btnProjeto, 'Opções do projeto');
   const semPaineis = el('p', 'menu-nota'); // aqui, e não na área do terminal, o aviso não muda o tamanho de nenhum PTY
-  const menuProjeto = montarMenu(btnProjeto, [itemRenomear, itemFechar], {
+  const menuProjeto = montarMenu(btnProjeto, [itemRenomear, itemFechar, itemRemover], {
     id: `${lugar.prefixo}-menu-projeto`, texto: projeto.caminho, nota: semPaineis,
     aoAbrir: () => {
       itemRenomear.hidden = !podeRenomear(vista());

@@ -6,8 +6,9 @@ import { irPara, aoMudarTela, type Tela } from '../roteador.ts';
 import {
   corDoProjeto, iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral, textoDoLado, textoTerminais,
 } from './lateral-estado.ts';
+import { cabecaPastas, montarMenuDaPasta, type GrupoPastas } from './lateral-pastas.ts';
 
-export interface EstadoLateral {
+export interface EstadoLateral extends GrupoPastas {
   nome: string;
   projetos: Projeto[];
   contagem: Record<number, number>;
@@ -140,8 +141,10 @@ export function montarLateral(estado: EstadoLateral): () => void {
   });
   raiz.addEventListener('focusout', esconderDica);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') esconderDica(); });
+  const menuDaPasta = montarMenuDaPasta(estado);
 
   const desenhar = (): void => {
+    menuDaPasta.fechar(); // antes de ver onde está o foco: fechar o devolve à pasta
     esconderDica();
     const recolhida = estado.recolhida;
     const app = document.getElementById('app');
@@ -181,8 +184,9 @@ export function montarLateral(estado: EstadoLateral): () => void {
     nav.append(criarItem({ tela: 'inicio', rotulo: 'Início' }, atual, recolhida));
     nav.append(criarItem({ tela: 'chat', rotulo: 'Chat' }, atual, recolhida));
 
-    nav.append(secao('PROJETOS (PASTAS)'));
-    for (const p of estado.projetos) {
+    // Recolhida, o grupo não tem como abrir e fechar: as pastas aparecem sempre, e o "+" vem depois delas.
+    nav.append(recolhida ? secao('PASTAS') : cabecaPastas(estado, atual === 'pastas'));
+    for (const p of recolhida || estado.pastasAbertas ? estado.projetos : []) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'nav-item nav-projeto';
@@ -236,7 +240,8 @@ export function montarLateral(estado: EstadoLateral): () => void {
     abrir.append(at);
     if (recolhida) rotularSoIcone(abrir, 'Abrir pasta…', 'app.abrirPasta');
     abrir.addEventListener('click', estado.aoEscolherPasta);
-    nav.append(abrir);
+    if (recolhida) nav.append(abrir);
+    menuDaPasta.ligar(nav);
 
     const ativo = estado.projetos.find((p) => p.id === estado.projetoAtivo);
     nav.append(ativo ? secao('EM ', ativo.nome) : secao('NO PROJETO'));
