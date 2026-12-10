@@ -1,12 +1,13 @@
 ---
 slug: bash-grep-sem-resultado-exit-1
-vezes: 4
+vezes: 5
 ultima: 2026-12-10
 ---
 ## O que aconteceu
 Em 2026-12-10, três comandos Bash encadeados (`;` e `|`) terminaram com `Exit code 1` depois de imprimir a saída esperada: 10:45 (`grep -n -i "evento" src/main/db.ts | head -20` seguido de outros comandos), 11:26 (`git diff src/renderer/app.css | grep "^-" | head -70; for c in ...`) e 14:00 (`sed -n '/ACOES/,/^\]/p' src/shared/atalhos.ts ...; for b in ...; echo ...`).
 Repetiu às 15:36, 15:37 e 15:38, com `S=...; cat > ...; ...` ou `ls ...; ...`, sempre com a saída útil já impressa.
 Em 17:35 e 17:42 o mesmo padrão voltou: um `cp ... && ... diff` terminou com `Exit code 1` e a saída mostrava a diferença pedida.
+Em 18:52 um `ls -la run-*.log && for f in ...` terminou com `Exit code 1` depois de listar os logs e imprimir o conteúdo.
 
 ## Causa
 Causa não registrada no diário. O exit code de uma cadeia é o do último comando executado; `grep` sem correspondência e `diff` com diferenças também devolvem 1, mesmo com a saída útil impressa.
