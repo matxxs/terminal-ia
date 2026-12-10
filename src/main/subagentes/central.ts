@@ -19,7 +19,6 @@ export interface OpcoesCentral {
 interface Ativo {
   info: SubagenteAtivo;
   leitor: Leitor;
-  iniciadoEmitido: boolean;   // o evento "iniciado" já foi entregue (dados só depois disso)
   leitorIniciado: boolean;
   fechando: boolean;          // fechar() já começou; ninguém mais fecha este agente
   encerradoEmitido: boolean;  // o "encerrado" saiu (ou nunca sairá): nada mais deste agente
@@ -47,7 +46,6 @@ export class CentralSubagentes {
       const est = this.terminais.get(s.terminalId);
       if (!est) return;
       for (const a of [...est.ativos.values()]) {
-        if (this.parado || this.terminaisEncerrados.has(s.terminalId)) return;
         if (a.info.sessionId === s.sessionId && !a.fechando) this.fechar(est, a, 'sessao', true);
       }
     }
@@ -61,15 +59,14 @@ export class CentralSubagentes {
       if (maisAntigo !== undefined) this.terminaisEncerrados.delete(maisAntigo);
     }
     const est = this.terminais.get(terminalId);
-    this.terminais.delete(terminalId);
     if (!est) return;
     for (const a of [...est.ativos.values()]) {
-      if (this.parado) return;
       if (a.encerradoEmitido) continue;
       a.fechando = true;
       this.pararLeitor(a);
       this.emitirEncerrado(est, a, 'terminal');
     }
+    this.terminais.delete(terminalId);
     est.ativos.clear();
     est.finalizados.clear();
   }
@@ -81,7 +78,6 @@ export class CentralSubagentes {
   }
 
   parar(): void {
-    if (this.parado) return;
     this.parado = true;
     const todos: Ativo[] = [];
     for (const est of this.terminais.values()) for (const a of est.ativos.values()) todos.push(a);
@@ -119,7 +115,7 @@ export class CentralSubagentes {
       raiz: this.o.raizProjetos,
       intervaloMs: this.o.intervaloLeitorMs,
       aoTexto: (texto) => {
-        if (!a || !a.iniciadoEmitido || a.encerradoEmitido || this.parado || this.terminaisEncerrados.has(s.terminalId)) return;
+        if (!a || a.encerradoEmitido) return;
         if (info.texto.length < LIMITE_TEXTO) info.texto += texto;
         this.seguro(() => this.o.aoDados({ terminalId: s.terminalId, agentId: s.agentId, texto }), 'aoDados');
       },
@@ -129,15 +125,14 @@ export class CentralSubagentes {
       this.descartar(`não foi possível criar o leitor do subagente: ${mensagem(e)}`);
       return;
     }
-    a = { info, leitor, iniciadoEmitido: false, leitorIniciado: false, fechando: false, encerradoEmitido: false };
+    a = { info, leitor, leitorIniciado: false, fechando: false, encerradoEmitido: false };
     est.ativos.set(s.agentId, a);
-    a.iniciadoEmitido = true;
     this.seguro(() => this.o.aoEvento({
       tipo: 'subagente.iniciado', terminalId: s.terminalId, sessionId: s.sessionId, agentId: s.agentId,
       agentType: s.agentType, transcriptPath: arquivo, ts: s.ts,
     }), 'aoEvento');
     // O callback pode ter fechado este agente, o terminal ou a central inteira.
-    if (a.fechando || this.parado) return;
+    if (a.fechando) return;
     a.leitorIniciado = true;
     try { leitor.iniciar(); } catch (e) { this.descartar(`falha ao iniciar o leitor do subagente: ${mensagem(e)}`); this.pararLeitor(a); }
   }
@@ -156,8 +151,6 @@ export class CentralSubagentes {
     if (lerResto && a.leitorIniciado) {
       try { a.leitor.finalizar(); } catch (e) { this.descartar(`falha ao finalizar o leitor do subagente: ${mensagem(e)}`); this.pararLeitor(a); }
     } else this.pararLeitor(a);
-    // Durante finalizar() um callback pode ter encerrado o terminal (que já emitiu o encerrado) ou parado a central.
-    if (this.parado || this.terminaisEncerrados.has(a.info.terminalId)) { est.ativos.delete(a.info.agentId); return; }
     this.emitirEncerrado(est, a, motivo);
   }
 
@@ -165,7 +158,6 @@ export class CentralSubagentes {
     if (a.encerradoEmitido) return;
     a.encerradoEmitido = true;
     if (est.ativos.get(a.info.agentId) === a) est.ativos.delete(a.info.agentId);
-    if (this.parado) return;
     this.seguro(() => this.o.aoEvento({
       tipo: 'subagente.encerrado', terminalId: a.info.terminalId, agentId: a.info.agentId, motivo, ts: (this.o.agora ?? Date.now)(),
     }), 'aoEvento');

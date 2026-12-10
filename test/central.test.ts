@@ -324,3 +324,40 @@ test('memória limitada: agentes finalizados e terminais fechados antigos são e
   m.central.receber(inicio({ terminalId: 'tx10499' }));
   assert.deepEqual(m.eventos.map((e) => e.terminalId), ['t1', 'tx0']);
 });
+
+test('parar dentro do encerrado do encerrarTerminal: todos os leitores são parados e nada sai depois', () => {
+  const eventos: Evento[] = [];
+  const log: string[] = [];
+  const central: CentralSubagentes = new CentralSubagentes({
+    raizProjetos: RAIZ, plataforma: 'win32',
+    aoEvento: (e) => { eventos.push(e); if (e.tipo === 'subagente.encerrado') central.parar(); },
+    aoDados: () => {},
+    criarLeitor: (o) => new LeitorFalso(o, log),
+  });
+  for (const id of ['a1', 'a2', 'a3']) central.receber(inicio({ agentId: id }));
+  central.encerrarTerminal('t1');
+  assert.equal(log.filter((l) => l === 'parar').length, 3);
+  assert.equal(eventos.filter((e) => e.tipo === 'subagente.encerrado').length, 1);
+  const n = eventos.length;
+  central.receber(inicio({ agentId: 'a9' }));
+  central.encerrarTerminal('t1');
+  assert.equal(eventos.length, n);
+  assert.deepEqual(central.listarAtivos(), []);
+});
+
+test('receber e encerrarTerminal do mesmo terminal dentro do encerrado são recusados', () => {
+  const eventos: Evento[] = [];
+  const central: CentralSubagentes = new CentralSubagentes({
+    raizProjetos: RAIZ, plataforma: 'win32',
+    aoEvento: (e) => {
+      eventos.push(e);
+      if (e.tipo === 'subagente.encerrado') { central.receber(inicio({ agentId: 'novo' })); central.encerrarTerminal('t1'); }
+    },
+    aoDados: () => {},
+    criarLeitor: (o) => new LeitorFalso(o, []),
+  });
+  central.receber(inicio({ agentId: 'a1' }));
+  central.receber(inicio({ agentId: 'a2' }));
+  central.encerrarTerminal('t1');
+  assert.deepEqual(eventos.map((e) => agente(e)), ['a1', 'a2', 'a1', 'a2']);
+});
