@@ -242,7 +242,7 @@ test('atualizado só mexe em terminal acompanhado que já teve nome', (t) => {
 
 // ---- no gerenciador de PTYs ----
 
-function gerenciador() {
+function gerenciador(t: { after(f: () => void): void }) {
   const pasta = mkdtempSync(join(tmpdir(), 'nome-claude-')); // pasta nova: não há sessão do Claude dela para observar
   const saida: string[] = [];
   const gravados: [string, string | null][] = [];
@@ -263,27 +263,25 @@ function gerenciador() {
     }) as never,
   });
   const criar = (id: string, tipo: TipoCli): void => g.criar({ id, tipo, cwd: pasta, cols: 80, rows: 24 });
-  const limpar = (): void => { g.encerrarTodos(); rmdirSync(pasta); };
-  return { g, limpar, nomes, saida, gravados, ptys, criar };
+  t.after(() => { g.encerrarTodos(); rmdirSync(pasta); }); // mesmo se falhar: um terminal vivo prenderia o processo
+  return { g, nomes, saida, gravados, ptys, criar };
 }
 
-test('gerenciador: lê o nome só de terminais do Claude, sem mudar a saída enviada à tela', () => {
-  const { g, limpar, saida, gravados, ptys, criar } = gerenciador();
-  try {
-    criar('c', 'claude');
-    criar('x', 'codex');
-    const blocos = ['abc\x1b]0;✳ Corri', 'gir login\x07def'];
-    for (const b of blocos) { ptys[0]!.dados(b); ptys[1]!.dados(b); }
-    assert.deepEqual(saida, blocos.flatMap((b) => [b, b]));
-    ptys[0]!.sair();
-    ptys[1]!.sair();
-    assert.deepEqual(gravados, [['c', 'Corrigir login']]);
-    assert.equal(g.reproduzir('c').dados, blocos.join(''));
-  } finally { limpar(); }
+test('gerenciador: lê o nome só de terminais do Claude, sem mudar a saída enviada à tela', (t) => {
+  const { g, saida, gravados, ptys, criar } = gerenciador(t);
+  criar('c', 'claude');
+  criar('x', 'codex');
+  const blocos = ['abc\x1b]0;✳ Corri', 'gir login\x07def'];
+  for (const b of blocos) { ptys[0]!.dados(b); ptys[1]!.dados(b); }
+  assert.deepEqual(saida, blocos.flatMap((b) => [b, b]));
+  ptys[0]!.sair();
+  ptys[1]!.sair();
+  assert.deepEqual(gravados, [['c', 'Corrigir login']]);
+  assert.equal(g.reproduzir('c').dados, blocos.join(''));
 });
 
-test('gerenciador: fechar descarta o nome que esperava; sair do app grava', () => {
-  const { g, limpar, nomes, gravados, ptys, criar } = gerenciador();
+test('gerenciador: fechar descarta o nome que esperava; sair do app grava', (t) => {
+  const { g, nomes, gravados, ptys, criar } = gerenciador(t);
   criar('a', 'claude');
   criar('b', 'claude');
   ptys[0]!.dados(osc('Nome a'));
@@ -293,6 +291,6 @@ test('gerenciador: fechar descarta o nome que esperava; sair do app grava', () =
   ptys[0]!.sair();
   assert.deepEqual(gravados, []);
   assert.equal(nomes.atualizado(reg('a')).nome, null);
-  limpar();
+  g.encerrarTodos();
   assert.deepEqual(gravados, [['b', 'Nome b']]);
 });
