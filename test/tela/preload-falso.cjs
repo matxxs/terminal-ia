@@ -2,6 +2,25 @@
 // tela pediu.
 const { contextBridge } = require('electron');
 
+// Antes de qualquer script da página: copiar, recortar e colar nunca chegam à área de transferência de verdade, que é a do
+// usuário. Nem pelo execCommand (o que o app usa), nem por navigator.clipboard. O que seria copiado fica em window.copiados.
+contextBridge.executeInMainWorld({
+  func: () => {
+    window.copiados = [];
+    window.copiarFalha = false;
+    const comando = (nome) => {
+      if (window.copiarFalha) return false;
+      const e = new ClipboardEvent(nome, { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+      (document.activeElement ?? document.body).dispatchEvent(e);
+      window.copiados.push([nome, e.clipboardData.getData('text/plain')]);
+      return true;
+    };
+    Object.defineProperty(Document.prototype, 'execCommand', { configurable: true, writable: true, value: comando });
+    const api = { writeText: async (t) => { window.copiados.push(['writeText', String(t)]); }, write: async () => { window.copiados.push(['write', '']); }, readText: async () => '', read: async () => [] };
+    Object.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: () => api });
+  },
+});
+
 const { projetos, terminais, instaladas, tema, demoras } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
 const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [] };
