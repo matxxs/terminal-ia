@@ -186,6 +186,35 @@ const cenarios = {
     assert.deepEqual((await l.gravados()).slice(antes), [['projetos.lados', { ids: [1], proporcao: 0.5, emUso: 0 }]], 'gravou uma vez');
   },
 
+  async 'lado a lado: Tab para dentro do outro lado o põe em uso'(abre) {
+    const j = await abre(dois(), { projetos, config: ligada([1, 2]), xterms: 4 });
+    const l = ld(j);
+    await l.pronto(4);
+    await j.clicar(TELA('t2'));
+    await j.focar(DIV); await j.tecla('Tab');
+    assert.match(await l.onde(), /^outro /);
+    assert.deepEqual([await l.lados(), await l.rodape()], [['exemplo', 'outro em uso'], ['outro · ramo main · 2 terminais']]);
+    await j.tecla('Tab', ['shift']); await j.tecla('Tab', ['shift']);
+    assert.match(await l.onde(), /^exemplo /);
+    assert.deepEqual(await l.lados(), ['exemplo em uso', 'outro']);
+  },
+
+  async 'lado a lado: clique no vazio da barra de abas do outro lado o põe em uso, com o teclado no terminal dele'(abre) {
+    const j = await abre([p1(1, 'codex'), p2(2, 'codex')], { projetos, config: ligada([1, 2]), xterms: 2 });
+    const l = ld(j);
+    await l.pronto(2);
+    await j.clicar(TELA('t1'));
+    const vazio = await j.js(`(() => { const s = '${LADO(1)}'; const mais = document.querySelector(s + ' [aria-label="Novo terminal"].btn-icone').getBoundingClientRect();
+      const tres = document.querySelector(s + ' .tt-projeto').getBoundingClientRect();
+      return { x: Math.round((mais.right + tres.left) / 2), y: Math.round(mais.top + mais.height / 2), folga: tres.left - mais.right }; })()`);
+    assert.ok(vazio.folga > 20, `há vazio entre o "+" e o "⋯": ${vazio.folga}px`);
+    assert.equal(await j.js(`document.elementFromPoint(${vazio.x}, ${vazio.y}).closest('button')`), null, 'o ponto não é um botão');
+    j.apertar(vazio); await esperar(200);
+    assert.deepEqual([await l.lados(), await l.onde()], [['exemplo', 'outro em uso'], 'outro t2']);
+    await j.tecla('w');
+    assert.deepEqual((await j.pedidos()).escrever, [['t2', 'w']]);
+  },
+
   async 'lado a lado: projeto removido à vista sai da vista com o aviso; o outro fica; sem nenhum, vai para o Início'(abre) {
     const j = await abre(dois(), { projetos, config: ligada([1, 2]), xterms: 4 });
     const l = ld(j);
