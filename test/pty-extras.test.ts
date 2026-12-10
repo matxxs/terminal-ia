@@ -1,0 +1,198 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import type { IPty } from '@lydell/node-pty';
+import { GerenciadorPty, type ContextoLancamento, type ExtrasLancamento } from '../src/main/pty-manager.ts';
+import type { TipoCli } from '../src/shared/eventos.ts';
+
+function ptyFalso() {
+  let aoSair: ((e: { exitCode: number }) => void) | null = null;
+  const pty = {
+    onData() { return { dispose() {} }; },
+    onExit(cb: (e: { exitCode: number }) => void) { aoSair = cb; return { dispose() {} }; },
+    write() {}, resize() {},
+    kill() { setImmediate(() => aoSair?.({ exitCode: 0 })); },
+  };
+  return { pty: pty as unknown as IPty, sair: () => aoSair?.({ exitCode: 0 }) };
+}
+
+function montar(
+  extras: ((c: ContextoLancamento) => ExtrasLancamento | null) | undefined,
+  resolver: (t: TipoCli) => string | null = (t) => (t === 'comum' ? 'cmd.exe' : `${t}.cmd`),
+) {
+  const chamadas: { arquivo: string; args: string[]; env: Record<string, string | undefined> }[] = [];
+  const encerrados: string[] = [];
+  const falsos: ReturnType<typeof ptyFalso>[] = [];
+  const g = new GerenciadorPty(() => {}, () => {}, {
+    resolverComando: resolver,
+    spawn: ((arquivo: string, args: string[], opcoes: { env?: Record<string, string | undefined> }) => {
+      chamadas.push({ arquivo, args, env: opcoes.env ?? {} });
+      const f = ptyFalso();
+      falsos.push(f);
+      return f.pty;
+    }) as never,
+    extrasClaude: extras,
+    aoTerminalEncerrado: (id) => { encerrados.push(id); },
+  });
+  return { g, chamadas, encerrados, falsos };
+}
+const criar = (g: GerenciadorPty, id: string, tipo: TipoCli) => g.criar({ id, tipo, cwd: tmpdir(), cols: 80, rows: 24 });
+const ciclo = () => new Promise((r) => setImmediate(r));
+
+test('só o claude recebe argumentos e variáveis extras, com o contexto do lançamento', () => {
+  const ctxs: ContextoLancamento[] = [];
+  const m = montar((c) => { ctxs.push(c); return { args: ['--settings', 'C:/x y/s.json'], env: { TERMINAL_IA_TERMINAL_ID: c.terminalId } }; });
+  try {
+    criar(m.g, 'c1', 'claude');
+    criar(m.g, 'x1', 'codex');
+    criar(m.g, 'p1', 'comum');
+    assert.deepEqual(ctxs, [{ terminalId: 'c1', comando: 'claude.cmd', cwd: tmpdir() }]);
+    assert.deepEqual(m.chamadas.map((c) => c.args), [['--settings', 'C:/x y/s.json'], [], []]);
+    assert.equal(m.chamadas[0]!.env.TERMINAL_IA_TERMINAL_ID, 'c1');
+    assert.equal(m.chamadas[1]!.env.TERMINAL_IA_TERMINAL_ID, process.env.TERMINAL_IA_TERMINAL_ID);
+  } finally { m.g.encerrarTodos(); }
+});
+
+test('extras nulos ou com erro: o Claude abre como antes', () => {
+  for (const extras of [() => null, () => { throw new Error('x'); }]) {
+    const m = montar(extras as () => ExtrasLancamento | null);
+    try {
+      criar(m.g, 'c1', 'claude');
+      assert.deepEqual(m.chamadas.map((c) => c.args), [[]]);
+    } finally { m.g.encerrarTodos(); }
+  }
+});
+
+test('aoTerminalEncerrado: uma vez quando o processo sai sozinho, mesmo se fechar depois', () => {
+  const m = montar(undefined);
+  criar(m.g, 'a', 'claude');
+  m.falsos[0]!.sair();
+  assert.deepEqual(m.encerrados, ['a']);
+  m.g.fechar('a');
+  assert.deepEqual(m.encerrados, ['a']);
+});
+
+test('aoTerminalEncerrado: uma vez ao fechar (a saída do processo depois não repete) e ao falhar', async () => {
+  const m = montar(undefined);
+  criar(m.g, 'a', 'comum');
+  m.g.fechar('a');
+  assert.deepEqual(m.encerrados, ['a']);
+  await ciclo();
+  await ciclo();
+  assert.deepEqual(m.encerrados, ['a']);
+  const f = montar(undefined, () => null);
+  criar(f.g, 'b', 'claude');
+  assert.deepEqual(f.encerrados, ['b']);
+  f.g.encerrarTodos();
+  assert.deepEqual(f.encerrados, ['b']);
+});
+
+test('erro no aoTerminalEncerrado não impede fechar', () => {
+  const falsos: ReturnType<typeof ptyFalso>[] = [];
+  const g = new GerenciadorPty(() => {}, () => {}, {
+    resolverComando: () => 'cmd.exe',
+    spawn: (() => { const f = ptyFalso(); falsos.push(f); return f.pty; }) as never,
+    aoTerminalEncerrado: () => { throw new Error('x'); },
+  });
+  criar(g, 'a', 'comum');
+  g.fechar('a');
+  assert.equal(g.quantosVivos(), 0);
+});
+
+test('extras malformados são ignorados e o Claude abre como antes', () => {
+  const ruins: unknown[] = [
+    { args: 'x', env: {} }, { args: [1], env: {} }, { args: [], env: null }, { args: [], env: { A: 1 } },
+    { args: ['ok'], env: { 'A=B': 'x' } }, { args: ['a\0b'], env: {} }, {}, 'texto', 42,
+  ];
+  for (const ruim of ruins) {
+    const m = montar((() => ruim) as never);
+    try {
+      criar(m.g, 'c1', 'claude');
+      assert.deepEqual(m.chamadas.map((c) => c.args), [[]]);
+      assert.equal(m.chamadas[0]!.env.A, process.env.A);
+    } finally { m.g.encerrarTodos(); }
+  }
+});
+
+test('variáveis extras não mudam process.env e não derrubam as do gerenciador', () => {
+  const antes = JSON.stringify(process.env);
+  const m = montar(() => ({ args: [], env: { TERMINAL_IA_X: '1', NoDefaultCurrentDirectoryInExePath: '0' } }));
+  try {
+    criar(m.g, 'c1', 'claude');
+    assert.equal(m.chamadas[0]!.env.TERMINAL_IA_X, '1');
+    assert.equal(JSON.stringify(process.env), antes);
+    assert.equal(process.env.TERMINAL_IA_X, undefined);
+    if (process.platform === 'win32') assert.equal(m.chamadas[0]!.env.NoDefaultCurrentDirectoryInExePath, '1');
+    assert.equal(m.chamadas[0]!.env.PATH ?? m.chamadas[0]!.env.Path, process.env.PATH ?? process.env.Path);
+  } finally { m.g.encerrarTodos(); }
+});
+
+test('extras: a lista de args é copiada (mudar depois não afeta o lançamento já feito)', () => {
+  const args = ['--a'];
+  const m = montar(() => ({ args, env: {} }));
+  try {
+    criar(m.g, 'c1', 'claude');
+    args.push('--b');
+    assert.deepEqual(m.chamadas[0]!.args, ['--a']);
+  } finally { m.g.encerrarTodos(); }
+});
+
+test('aoTerminalEncerrado: fechar e sair em corrida, e encerrarTodos, avisam uma vez cada', async () => {
+  const m = montar(undefined);
+  criar(m.g, 'a', 'claude');
+  criar(m.g, 'b', 'claude');
+  criar(m.g, 'c', 'comum');
+  m.falsos[0]!.sair(); // a sai sozinho
+  m.g.fechar('a'); // e é fechado logo depois
+  m.g.fechar('b'); // b fechado; o kill gera a saída depois
+  m.g.encerrarTodos(); // c
+  m.g.encerrarTodos();
+  await ciclo();
+  await ciclo();
+  assert.deepEqual([...m.encerrados].sort(), ['a', 'b', 'c']);
+});
+
+test('aoTerminalEncerrado: o spawn que lança, e a pasta inexistente, avisam uma vez', () => {
+  const encerrados: string[] = [];
+  const g = new GerenciadorPty(() => {}, () => {}, {
+    resolverComando: () => 'cmd.exe',
+    spawn: (() => { throw new Error('não abriu'); }) as never,
+    aoTerminalEncerrado: (id) => { encerrados.push(id); },
+  });
+  criar(g, 'a', 'comum');
+  g.criar({ id: 'b', tipo: 'comum', cwd: tmpdir() + '/nao-existe-xyz', cols: 80, rows: 24 });
+  g.encerrarTodos();
+  assert.deepEqual(encerrados, ['a', 'b']);
+});
+
+test('mesmo id aberto de novo é avisado de novo, uma vez por vida', () => {
+  const m = montar(undefined);
+  criar(m.g, 'a', 'comum');
+  m.g.fechar('a');
+  criar(m.g, 'a', 'comum');
+  m.falsos[1]!.sair();
+  m.g.fechar('a');
+  assert.deepEqual(m.encerrados, ['a', 'a']);
+});
+
+test('prepararArgumentos: shim .cmd no Windows', async () => {
+  const { prepararArgumentos } = await import('../src/main/pty-manager.ts');
+  assert.deepEqual(prepararArgumentos('x.exe', ['a&b', '"a b"x'], 'linux'), ['a&b', '"a b"x']);
+  assert.deepEqual(prepararArgumentos('C:\\x\\claude.exe', ['a&b', '100%', 'a"b'], 'win32'), ['a&b', '100%', 'a"b']);
+  assert.deepEqual(prepararArgumentos('C:\\x\\claude.cmd', ['--s', 'C:/a b/c'], 'win32'), ['--s', 'C:/a b/c']);
+  assert.equal(prepararArgumentos('C:\\x\\claude.CMD', ['a&b', 'c d', 'e\\', 'f g\\', ''], 'win32'), '"a&b" "c d" e\\ "f g\\\\" ""');
+  assert.equal(prepararArgumentos('c.cmd', ['a%b'], 'win32'), null);
+  assert.equal(prepararArgumentos('c.bat', ['a"b'], 'win32'), null);
+  assert.equal(prepararArgumentos('c.cmd', ['a!b'], 'win32'), null);
+  assert.equal(prepararArgumentos('c.exe', ['"a b"'], 'win32'), null);
+});
+
+test('extras que não dá para entregar intactos: o Claude abre sem argumentos e sem variáveis', () => {
+  if (process.platform !== 'win32') return;
+  const m = montar(() => ({ args: ['a%b'], env: { TERMINAL_IA_X: '1' } }));
+  try {
+    criar(m.g, 'c1', 'claude');
+    assert.deepEqual(m.chamadas.map((c) => c.args), [[]]);
+    assert.equal(m.chamadas[0]!.env.TERMINAL_IA_X, undefined);
+  } finally { m.g.encerrarTodos(); }
+});
