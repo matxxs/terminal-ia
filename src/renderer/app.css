@@ -151,11 +151,11 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt-barra > .tt-projeto { margin-left: auto; }
 .tt-projeto .icone { stroke-width: 3; }
 
-/* Abas: todas da mesma largura, de 240px a 128px; daí em diante a barra rola de lado, e a seta em cada ponta avisa que há
+/* Abas: todas da mesma largura, de 360px a 128px; daí em diante a barra rola de lado, e a seta em cada ponta avisa que há
    mais. A da vista tem a faixa em cima, não só outra cor. */
 .ab { position: relative; flex: 0 1 auto; min-width: 0; height: 100%; }
 .ab-trilho { display: flex; height: 100%; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-inline: 24px; }
-.ab-item { position: relative; flex: 0 1 auto; width: 240px; min-width: 128px; container: ab-item / inline-size; }
+.ab-item { position: relative; flex: 0 1 auto; width: 360px; min-width: 128px; container: ab-item / inline-size; }
 .ab-aba { display: flex; align-items: center; width: 100%; height: 100%; padding: 0 10px; border: 0; border-right: 1px solid var(--borda); background: transparent; color: var(--suave); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .ab-item:hover > .ab-aba { background: var(--principal); color: var(--texto); }
 .ab-item > .ab-aba[aria-selected="true"] { background: var(--fundo); box-shadow: inset 0 2px var(--acento-texto); color: var(--texto); }
@@ -167,7 +167,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ab-inicio, .ab-numero { flex: none; white-space: pre; }
 .ab-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 /* Aba estreita: "Claude - " tomaria o lugar do nome, e todas ficariam iguais. O logo já diz a CLI. */
-@container ab-item (max-width: 179px) {
+@container ab-item (width < 200px) {
   .ab-inicio { display: none; }
   .ab-aba { padding-left: 8px; }
   .ab-logo, .ab-status { margin-right: 4px; }

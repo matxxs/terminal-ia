@@ -106,7 +106,7 @@ test('barra de abas e rodapé: altura fixa, e a rolagem das abas não ocupa espa
 });
 
 test('abas: a largura não depende do texto; faltando espaço, só o nome é cortado', () => {
-  assert.match(regra('.ab-item'), /[ ;]width:\s*240px;\s*min-width:\s*128px/);
+  assert.match(regra('.ab-item'), /[ ;]width:\s*360px;\s*min-width:\s*128px/);
   assert.match(regra('.ab-inicio, .ab-numero'), /flex:\s*none/);
   assert.match(regra('.ab-nome'), /text-overflow:\s*ellipsis/);
 });
