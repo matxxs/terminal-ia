@@ -85,6 +85,19 @@ test('texto da zona de soltar (.bv-zona p) tem contraste >= 4,5 sobre a mancha d
   }
 });
 
+test('filtro marcado e selo "Em uso": texto com contraste >= 4,5 sobre a mancha de acento em todos os temas', () => {
+  const pct = Number(/--acento-suave:\s*color-mix\(in srgb, var\(--acento\) (\d+)%/.exec(ler('tokens.css'))?.[1]) / 100;
+  const css = ler('app.css');
+  assert.match(/\.pilula:has\(:checked\) \{([^}]*)\}/.exec(css)?.[1] ?? '', /background: var\(--acento-suave\); color: var\(--texto\)/);
+  assert.doesNotMatch(/\.ap-selo-uso \{([^}]*)\}/.exec(css)?.[1] ?? 'color:', /(?:^|[; ])color:/); // herda --texto
+  for (const t of TEMAS) {
+    for (const atras of [t.principal, t.painel]) { // filtros na tela e no editor; selo no cartão
+      const r = razaoContraste(t.texto, misturar(t.acento, atras, pct));
+      assert.ok(r >= 4.5, `${t.id}: ${r.toFixed(2)}`);
+    }
+  }
+});
+
 test('tema.ts cobre toda chave de cor de Tema', () => {
   const fonte = readFileSync(new URL('tema.ts', dir), 'utf8');
   for (const k of CHAVES_COR) assert.ok(fonte.includes(`['${k}', '--${kebab(k)}']`), k);

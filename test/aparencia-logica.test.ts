@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  LIMITE_IMPORTACAO, desserializarImportados, escolherTemaAtivo, filtrarTemas, interpretarImportacao,
-  normalizarBusca, serializarImportados,
+  LIMITE_AUTOR, LIMITE_IMPORTACAO, LIMITE_TEMAS_PESSOAIS, coresPrevia, desserializarPessoais, escolherTemaAtivo,
+  filtrarTemas, formatarRazao, interpretarImportacao, nivelContraste, normalizarBusca, razaoDoTexto, textoContraste,
 } from '../src/renderer/telas/aparencia-logica.ts';
-import { TEMAS } from '../src/shared/temas.ts';
+import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
 import type { Tema } from '../src/shared/temas.ts';
 
 const grafite = TEMAS.find((t) => t.id === 'grafite')!;
@@ -16,23 +16,57 @@ test('normalizarBusca ignora acento, caixa e espaços das pontas', () => {
 });
 
 test('filtrarTemas por modo', () => {
-  const imp = novo({ id: 'imp-claro', escuro: false });
-  const todos = [...TEMAS, imp];
-  const ids = new Set(['imp-claro']);
-  assert.equal(filtrarTemas(todos, ids, 'todos', '').length, 11);
-  assert.ok(filtrarTemas(todos, ids, 'escuros', '').every((t) => t.escuro));
-  assert.ok(filtrarTemas(todos, ids, 'claros', '').every((t) => !t.escuro));
-  assert.equal(filtrarTemas(todos, ids, 'claros', '').length, 4);
-  assert.deepEqual(filtrarTemas(todos, ids, 'importados', '').map((t) => t.id), ['imp-claro']);
+  const todos = [...TEMAS, novo({ id: 'imp-claro', escuro: false })];
+  assert.equal(filtrarTemas(todos, 'todos', '').length, 13);
+  assert.ok(filtrarTemas(todos, 'escuros', '').every((t) => t.escuro));
+  assert.deepEqual(filtrarTemas(todos, 'claros', '').map((t) => t.id),
+    ['claro', 'solarized-light', 'github-light', 'catppuccin-latte', 'imp-claro']);
 });
 
-test('filtrarTemas por busca sem acento e sem caixa, combinada com o modo', () => {
-  const todos = [...TEMAS, novo({ id: 'cafe', nome: 'Café Escuro' })];
-  const ids = new Set<string>();
-  assert.deepEqual(filtrarTemas(todos, ids, 'todos', 'CAFE').map((t) => t.id), ['cafe']);
-  assert.deepEqual(filtrarTemas(todos, ids, 'todos', 'solarized').map((t) => t.id), ['solarized-light']);
-  assert.deepEqual(filtrarTemas(todos, ids, 'escuros', 'light'), []);
-  assert.equal(filtrarTemas(todos, ids, 'todos', '   ').length, 11);
+test('busca por nome e por autor, sem acento e sem caixa, combinada com o modo', () => {
+  const todos = [...TEMAS, novo({ id: 'cafe', nome: 'Café Escuro', autor: 'José Antônio' })];
+  const ids = (modo: 'todos' | 'escuros' | 'claros', busca: string): string[] => filtrarTemas(todos, modo, busca).map((t) => t.id);
+  assert.deepEqual(ids('todos', 'CAFE'), ['cafe']);
+  assert.deepEqual(ids('todos', 'antonio'), ['cafe']);
+  assert.deepEqual(ids('todos', 'schoonover'), ['solarized-dark', 'solarized-light']); // autor
+  assert.deepEqual(ids('claros', 'ethan'), ['solarized-light']);
+  assert.deepEqual(ids('todos', 'catppuccin'), ['catppuccin-mocha', 'catppuccin-latte']);
+  assert.deepEqual(ids('escuros', 'light'), []);
+  assert.equal(ids('todos', '   ').length, 13);
+});
+
+test('nível do contraste: AAA a partir de 7, AA a partir de 4,5', () => {
+  assert.equal(nivelContraste(21), 'AAA');
+  assert.equal(nivelContraste(7), 'AAA');
+  assert.equal(nivelContraste(6.99), 'AA');
+  assert.equal(nivelContraste(4.5), 'AA');
+  assert.equal(nivelContraste(4.49), 'baixo');
+});
+
+test('razão com uma casa e vírgula, sem arredondar para cima (6,99 não vira 7,0 ao lado de AA)', () => {
+  assert.equal(formatarRazao(7), '7,0:1');
+  assert.equal(formatarRazao(6.99), '6,9:1');
+  assert.equal(formatarRazao(4.499), '4,4:1');
+  assert.equal(formatarRazao(12.39), '12,3:1');
+  assert.equal(formatarRazao(21), '21,0:1');
+});
+
+test('contraste do cartão: a menor razão do texto nas três superfícies, a mesma regra de achados', () => {
+  for (const t of TEMAS) {
+    const menor = Math.min(...[t.fundo, t.painel, t.principal].map((s) => razaoContraste(t.texto, s)));
+    assert.equal(razaoDoTexto(t), menor, t.id);
+    assert.equal(textoContraste(t), `Contraste do texto ${formatarRazao(menor)} · ${nivelContraste(menor)}`, t.id);
+    assert.doesNotMatch(textoContraste(t), /baixo/, t.id);
+  }
+  assert.equal(textoContraste(novo({ texto: '#000000' })), 'Contraste do texto 1,2:1 · baixo');
+});
+
+test('prévia do cartão: superfícies e as cores do terminal do próprio tema', () => {
+  const p = coresPrevia(grafite);
+  assert.deepEqual([p.lateral, p.corpo, p.terminal], [grafite.painel, grafite.principal, grafite.fundo]);
+  const claro = TEMAS.find((t) => t.id === 'claro')!;
+  const c = coresPrevia(claro);
+  assert.deepEqual([c.lateral, c.corpo, c.terminal], [claro.fundo, claro.painel, claro.fundo]);
 });
 
 test('interpretarImportacao aceita tema válido', () => {
@@ -81,6 +115,11 @@ test('interpretarImportacao rejeita id que colide com embutido ou importado, sem
   assert.equal(b.ok, false);
 });
 
+test('arquivo importado não se declara criado pelo usuário', () => {
+  const r = interpretarImportacao(JSON.stringify({ ...novo(), proprio: true }), TEMAS);
+  assert.ok(r.ok && !('proprio' in r.tema));
+});
+
 test('interpretarImportacao rejeita id fora do padrão', () => {
   const r = interpretarImportacao(JSON.stringify(novo({ id: '../x<script>' })), TEMAS);
   assert.equal(r.ok, false);
@@ -96,58 +135,31 @@ test('escolherTemaAtivo resolve por id e cai para grafite', () => {
   assert.equal(escolherTemaAtivo(undefined, TEMAS).id, 'grafite');
 });
 
-test('serializar e desserializar importados descarta inválidos, repetidos e colisões', () => {
+test('lista salva: descarta inválidos e repetidos, mantém a marca de tema próprio', () => {
   const bom = novo();
-  const dado = serializarImportados([bom]);
-  const lista = [...dado, { id: 'x' }, null, 'texto', { ...bom, id: 'grafite' }, { ...bom }, { ...bom, id: 'ruim', texto: '#2c2d31' }];
-  const r = desserializarImportados(lista);
-  assert.deepEqual(r.temas.map((t) => t.id), ['meu-tema']);
-  assert.equal(r.descartados, 6);
-  assert.deepEqual(desserializarImportados(undefined), { temas: [], descartados: 0 });
-  assert.deepEqual(desserializarImportados('lixo'), { temas: [], descartados: 0 });
-  assert.deepEqual(desserializarImportados(JSON.stringify([bom])).temas, [bom]);
+  const meu = { ...novo({ id: 'feito-aqui' }), proprio: true };
+  const r = desserializarPessoais([bom, meu, { id: 'x' }, null, 'texto', { ...bom }, { ...bom, id: 'ruim', texto: '#2c2d31' }]);
+  assert.deepEqual(r.temas, [bom, meu]);
+  assert.equal(r.descartados, 5);
+  assert.equal(r.renomeados.size, 0);
+  for (const v of [undefined, null, 'lixo', 3, {}]) assert.deepEqual(desserializarPessoais(v).temas, []);
+  assert.deepEqual(desserializarPessoais(JSON.stringify([bom])).temas, [bom]);
+  assert.deepEqual(desserializarPessoais([{ ...bom, proprio: 'sim' }]).temas, [bom]); // só true marca
 });
 
-import { LIMITE_AUTOR, LIMITE_TEMAS_IMPORTADOS, executarRemocao } from '../src/renderer/telas/aparencia-logica.ts';
-
-const falhaNa = (n: number, chamadas: string[]) => async (chave: string): Promise<boolean> => {
-  chamadas.push(chave);
-  return chamadas.length !== n;
-};
-
-test('remoção do tema ativo: primeira gravação falha, nada muda', async () => {
-  const c: string[] = [];
-  const r = await executarRemocao(true, falhaNa(1, c), []);
-  assert.deepEqual(c, ['temas.importados']);
-  assert.deepEqual(r, { removido: false, grafiteAplicado: false, temaGravado: false });
-});
-
-test('remoção do tema ativo: segunda gravação falha, lista removida e grafite aplicado', async () => {
-  const c: string[] = [];
-  const r = await executarRemocao(true, falhaNa(2, c), []);
-  assert.deepEqual(c, ['temas.importados', 'tema']);
-  assert.deepEqual(r, { removido: true, grafiteAplicado: true, temaGravado: false });
-});
-
-test('remoção do tema ativo: tudo certo grava lista e depois o tema', async () => {
-  const c: string[] = [];
-  const r = await executarRemocao(true, falhaNa(99, c), []);
-  assert.deepEqual(c, ['temas.importados', 'tema']);
-  assert.deepEqual(r, { removido: true, grafiteAplicado: true, temaGravado: true });
-});
-
-test('remoção de tema não ativo grava só a lista', async () => {
-  const c: string[] = [];
-  const r = await executarRemocao(false, falhaNa(99, c), []);
-  assert.deepEqual(c, ['temas.importados']);
-  assert.deepEqual(r, { removido: true, grafiteAplicado: false, temaGravado: true });
+test('importado antes com o id de um tema que agora vem no app: fica, com outro id', () => {
+  // Quem importou um "solarized-dark" na versão de 10 temas não pode perdê-lo na de 12.
+  const r = desserializarPessoais([novo({ id: 'solarized-dark', nome: 'Meu Solarized' }), novo({ id: 'solarized-dark-2' })]);
+  assert.equal(r.descartados, 0);
+  assert.deepEqual(r.temas.map((t) => [t.id, t.nome]), [['solarized-dark-3', 'Meu Solarized'], ['solarized-dark-2', 'Meu Tema']]);
+  assert.deepEqual([...r.renomeados], [['solarized-dark', 'solarized-dark-3']]);
 });
 
 test('importação: limite de temas, autor longo, nome só com espaços e vírgula decimal', () => {
-  const muitos = Array.from({ length: LIMITE_TEMAS_IMPORTADOS }, (_, i) => novo({ id: `imp-${i}` }));
+  const muitos = Array.from({ length: LIMITE_TEMAS_PESSOAIS }, (_, i) => novo({ id: `imp-${i}` }));
   const a = interpretarImportacao(JSON.stringify(novo({ id: 'extra' })), [...TEMAS, ...muitos]);
   assert.equal(a.ok, false);
-  if (!a.ok) assert.match(a.erros[0]!, /50 temas/);
+  if (!a.ok) assert.match(a.erros[0]!, /50 temas importados ou criados/);
   const b = interpretarImportacao(JSON.stringify(novo({ autor: 'a'.repeat(LIMITE_AUTOR + 1) })), TEMAS);
   assert.equal(b.ok, false);
   if (!b.ok) assert.ok(b.erros.some((e) => e.includes('"autor"')));
@@ -159,5 +171,5 @@ test('importação: limite de temas, autor longo, nome só com espaços e vírgu
 });
 
 test('tema armazenado com nome só de espaços é descartado', () => {
-  assert.equal(desserializarImportados([{ ...novo(), nome: '  ' }]).descartados, 1);
+  assert.equal(desserializarPessoais([{ ...novo(), nome: '  ' }]).descartados, 1);
 });

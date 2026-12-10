@@ -1,7 +1,5 @@
-import { TEMAS } from '../shared/temas.ts';
-import type { Tema } from '../shared/temas.ts';
 import { aplicarTema } from './tema.ts';
-import { irPara, aoMudarTela, type Tela } from './roteador.ts';
+import { irPara, aoMudarTela, podeSair, type Tela } from './roteador.ts';
 import { montarLateral } from './componentes/lateral.ts';
 import { CHAVE_LATERAL, lerRecolhida, salvarRecolhida } from './componentes/lateral-estado.ts';
 import { avisar } from './componentes/avisos.ts';
@@ -9,8 +7,8 @@ import { decidirAbertura, mesclarProjeto } from './projetos-lista.ts';
 import { nomeDaConfig } from '../shared/nome.ts';
 import type { Resp } from '../shared/api.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
-import { montarAparencia } from './telas/aparencia.ts';
-import { desserializarImportados, escolherTemaAtivo, serializarImportados } from './telas/aparencia-logica.ts';
+import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
+import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
 import { montarSemProjeto, montarTerminais, pedirFocoTerminal } from './telas/terminais.ts';
 import { assinaturaTerminais } from './telas/terminais-logica.ts';
 import { aoMudarEstado, registroGlobal } from './estados-terminais.ts';
@@ -22,7 +20,7 @@ const TITULOS: Record<Tela, string> = {
 };
 
 type Boas = Parameters<typeof montarBoasVindas>[2];
-interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void; aparencia: (raiz: HTMLElement) => void }
+interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void; aparencia: (raiz: HTMLElement) => () => void }
 
 // Limpeza da tela atual (a de terminais solta xterm e assinaturas; os PTYs seguem vivos no main).
 let limparTela: (() => void) | null = null;
@@ -33,7 +31,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   limparTela = null;
   if (tela === 'inicio') { montarBoasVindas(principal, m.aoConcluir, m.boasVindas()); return; }
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
-  if (tela === 'aparencia') { m.aparencia(principal); return; }
+  if (tela === 'aparencia') { limparTela = m.aparencia(principal); return; }
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
   principal.replaceChildren(h);
@@ -48,14 +46,9 @@ async function iniciar(): Promise<void> {
   let lateralRecolhida = lerRecolhida(await window.api.config.obter<unknown>(CHAVE_LATERAL, '0'));
   document.getElementById('app')?.classList.toggle('lateral-recolhida', lateralRecolhida);
   registroGlobal(); // ouve os estados desde já: a barra lateral mostra o status em qualquer tela
-  const lidos = desserializarImportados(await window.api.config.obter<unknown>('temas.importados', []));
-  let importados: Tema[] = lidos.temas;
-  // Limpa do disco o que era inválido, para o aviso não repetir a cada abertura (falha na gravação é ignorada).
-  if (lidos.descartados > 0) { try { await window.api.config.salvar('temas.importados', serializarImportados(importados)); } catch { /* segue */ } }
-  const ativoSalvo = await window.api.config.obter<unknown>('tema', 'grafite');
-  const temaInicial = escolherTemaAtivo(ativoSalvo, [...TEMAS, ...importados]);
-  let temaAtivoId = temaInicial.id;
-  aplicarTema(temaInicial);
+  const lidos = await carregarTemas((k, padrao) => window.api.config.obter<unknown>(k, padrao), salvarConfig);
+  let temas = lidos.estado;
+  aplicarTema(temaAtivo(temas));
 
   let nome = nomeDaConfig(await window.api.config.obter<unknown>('usuario.nome', ''));
   let projetos: Projeto[] = await window.api.projetos.listar();
@@ -80,7 +73,7 @@ async function iniciar(): Promise<void> {
     get recolhida() { return lateralRecolhida; },
     get terminais() { return doAtivo && doAtivo.projetoId === ativo ? doAtivo.regs : []; },
     estadoDe: (id: string) => registroGlobal().obter(id),
-    aoEscolherTerminal: (id: string) => { if (!pedirFocoTerminal(id)) irPara('terminais'); },
+    aoEscolherTerminal: (id: string) => { void podeSair().then((sair) => { if (sair && !pedirFocoTerminal(id)) irPara('terminais'); }); },
     // A barra muda na hora; se a gravação falhar, avisa e o estado vale até fechar o app.
     aoAlternarLateral: () => {
       lateralRecolhida = !lateralRecolhida;
@@ -117,7 +110,7 @@ async function iniciar(): Promise<void> {
       const d = decidirAbertura(r, p);
       if (d.acao === 'remover') { await removerRecente(d.id, d.aviso); irPara('inicio'); return; }
       if (d.acao === 'avisar') { avisar(d.aviso, 'erro'); return; }
-      if (d.acao === 'nada') return;
+      if (d.acao === 'nada' || !(await podeSair())) return;
       // Mesma posição na lateral (a lista não pula sob o mouse); a ordem nova vale na próxima abertura.
       projetos = projetos.map((x) => (x.id === d.projeto.id ? d.projeto : x));
       estado.projetos = projetos;
@@ -132,10 +125,11 @@ async function iniciar(): Promise<void> {
     if (!r.dados) return;
     projetos = mesclarProjeto(projetos, r.dados);
     estado.projetos = projetos;
-    ativo = r.dados.id;
+    const abrir = await podeSair(); // não: o projeto entra na lista, mas a tela aberta fica
+    if (abrir) ativo = r.dados.id;
     await recontar();
     redesenhar();
-    irPara('terminais');
+    if (abrir) irPara('terminais');
   }
 
   const contexto = (): Boas => ({
@@ -150,15 +144,8 @@ async function iniciar(): Promise<void> {
     },
     aoRemoverProjeto: removerRecente,
   });
-  const aparencia = (raiz: HTMLElement): void => {
-    montarAparencia(raiz, {
-      nomeSalvo: nome,
-      aoSalvarNome: (n) => { nome = n; redesenhar(); },
-      importados: () => importados,
-      temaAtivoId: () => temaAtivoId,
-      aoMudarTemas: (id, lista) => { temaAtivoId = id; importados = lista; },
-    });
-  };
+  const aparencia = (raiz: HTMLElement): (() => void) =>
+    montarAparencia(raiz, { nomeUsuario: () => nome, temas: () => temas, aoMudarTemas: (t) => { temas = t; } });
   const terminais = (raiz: HTMLElement): (() => void) => {
     const projeto = projetos.find((p) => p.id === ativo);
     if (!projeto) return montarSemProjeto(raiz, () => { void adicionar(); });
