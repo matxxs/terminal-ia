@@ -15,11 +15,15 @@ export interface SituacaoTerminais {
   vivo: boolean;
   /** No terminal à vista; com o foco num painel, nele. */
   selecao: boolean;
+  /** À vista do outro lado: num painel ou, com o foco num painel, no terminal ou em outro painel. */
+  selecaoAoLado: boolean;
 }
 
 export interface Situacao {
   tela: Tela | null;
   projeto: boolean;
+  /** A tecla de copiar é Ctrl+C, que no terminal também interrompe o programa. */
+  copiaComCtrlC: boolean;
   /** A tela de terminais do projeto, quando é a que está aberta. */
   terminais: SituacaoTerminais | null;
 }
@@ -49,8 +53,11 @@ export function efeitoDoAtalho(id: IdAcao, s: Situacao): Efeito | null {
     case 'aba.anterior': return comAba('abaAnterior');
     case 'terminal.sairProximo': return naTela('sairProximo');
     case 'terminal.sairAnterior': return naTela('sairAnterior');
-    // Sem seleção, a tecla chega à CLI: quem escolhe Ctrl+C para copiar ainda consegue interromper.
-    case 'terminal.copiar': return (t?.foco === 'xterm' || t?.foco === 'painel') && t.selecao ? 'copiar' : null;
+    // Sem seleção, a tecla chega à CLI: quem escolhe Ctrl+C para copiar ainda consegue interromper, mesmo com texto marcado num painel.
+    case 'terminal.copiar': {
+      if (t?.foco !== 'xterm' && t?.foco !== 'painel') return null;
+      return t.selecao || (t.selecaoAoLado && !(t.foco === 'xterm' && s.copiaComCtrlC)) ? 'copiar' : null;
+    }
     // No painel não há onde colar, e a tecla para nele: se o painel fechasse no meio do pedido, o texto iria para o Claude.
     case 'terminal.colar': return t?.foco === 'painel' ? 'nada' : t?.foco === 'xterm' && t.vivo ? 'colar' : null;
     case 'app.abrirPasta': return 'abrirPasta';

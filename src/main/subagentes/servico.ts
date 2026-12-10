@@ -2,8 +2,8 @@ import path from 'node:path';
 import { ID_TERMINAL, type DadosSubagente, type EstadoSubagentes, type Evento } from '../../shared/eventos.ts';
 import { prepararArgumentos, type ContextoLancamento, type ExtrasLancamento } from '../pty-manager.ts';
 import { CentralSubagentes } from './central.ts';
-import { ObservadorFila } from './fila.ts';
-import { prepararHooks, VAR_TERMINAL } from './hooks-config.ts';
+import { apagarFilasVelhas, ObservadorFila } from './fila.ts';
+import { pastaDaFila, prepararHooks, VAR_TERMINAL } from './hooks-config.ts';
 import { caminhoTranscriptSubagente } from './transcript.ts';
 
 // Painéis de subagente por hooks: prepara <userData>/hooks/, passa --settings a cada Claude aberto pelo app,
@@ -14,6 +14,8 @@ export interface OpcoesServico {
   fonteHook: string;
   raizProjetos: string;
   nodeDisponivel: boolean;
+  /** A opção de Configurações, lida ao criar o serviço e a cada Claude. Se lançar, vale ligada. */
+  ligado?: () => boolean;
   aoEvento: (e: Evento) => void;
   aoDados: (d: DadosSubagente) => void;
   intervaloFilaMs?: number;
@@ -24,6 +26,8 @@ export interface OpcoesServico {
 export interface ServicoSubagentes {
   extrasClaude(ctx: ContextoLancamento): ExtrasLancamento | null;
   aoTerminalEncerrado(id: string): void;
+  /** A pessoa fechou o painel deste subagente. */
+  dispensar(terminalId: string, agentId: string): void;
   estado(): EstadoSubagentes;
   parar(): void;
 }
@@ -52,6 +56,7 @@ function motivoLimpo(m: string): string {
 
 export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
   const shimOk = o.shimAceitaArgumentos ?? SHIM_ACEITA_ARGUMENTOS;
+  const ligado = (): boolean => { try { return o.ligado?.() ?? true; } catch { return true; } };
   let parado = false;
 
   // Log com limite: as 3 primeiras vezes de cada mensagem e depois só na 10ª, 100ª… (uma fila ruim não inunda o log).
@@ -111,12 +116,13 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
       falhaInicio(`Não foi possível observar a fila de hooks (código ${codigoDe(e)}).`);
     }
   };
-  iniciar();
+  try { apagarFilasVelhas(pastaDaFila(o.pastaUserData)); } catch { /* pasta de dados inválida: iniciar() diz por quê */ }
+  if (ligado()) iniciar();
 
   return {
     extrasClaude(ctx) {
       try {
-        if (parado) return null;
+        if (parado || !ligado()) return null; // desligada: o Claude abre como abria antes do recurso, e nada é preparado
         if (!fila) iniciar(); // uma falha passageira (pasta ocupada, antivírus) não dura até o app reiniciar
         if (!fila || !central) return null;
         if (!ID_TERMINAL.test(ctx.terminalId)) { registrar('id de terminal inválido para os painéis de subagente'); return null; }
@@ -161,10 +167,13 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
       t.unref?.();
       limpezas.add(t);
     },
+    dispensar(terminalId, agentId) {
+      if (!parado) central?.dispensar(terminalId, agentId);
+    },
     estado() {
       let ativos: EstadoSubagentes['ativos'] = [];
       try { ativos = central && !parado ? central.listarAtivos() : []; } catch { ativos = []; }
-      const m = motivo ?? motivoLancamento;
+      const m = ligado() ? motivo ?? motivoLancamento : null; // desligada pela pessoa não é falha: sem aviso
       return { disponivel: m === null, motivo: m, ativos };
     },
     parar() {

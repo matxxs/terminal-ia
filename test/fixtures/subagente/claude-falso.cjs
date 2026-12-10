@@ -9,6 +9,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
+const passo = (nome, quando = Date.now()) => { if (process.env.FAKE_PASSOS) fs.appendFileSync(process.env.FAKE_PASSOS, `${Math.round(quando)} ${nome}\n`); };
+passo('processo criado', performance.timeOrigin);
+passo(`argumentos ${JSON.stringify(process.argv.slice(2))} variável ${JSON.stringify(process.env.TERMINAL_IA_TERMINAL_ID ?? null)}`);
 const settings = JSON.parse(fs.readFileSync(arg('--settings'), 'utf8'));
 const raiz = process.env.FAKE_RAIZ_PROJETOS;
 const fx = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, n), 'utf8'));
@@ -20,9 +23,6 @@ const transcriptPai = path.join(pastaProjeto, `${sid}.jsonl`);
 const pastaSub = path.join(pastaProjeto, sid, 'subagents');
 const transcriptSub = path.join(pastaSub, `agent-${agente}.jsonl`);
 const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-const passo = (nome, quando = Date.now()) => { if (process.env.FAKE_PASSOS) fs.appendFileSync(process.env.FAKE_PASSOS, `${Math.round(quando)} ${nome}\n`); };
-passo('processo criado', performance.timeOrigin);
 
 function hook(evento, fixture) {
   const payload = { ...fx(fixture), transcript_path: transcriptPai, cwd: process.cwd() };

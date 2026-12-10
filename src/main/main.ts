@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { NOME_VISIVEL } from '../shared/marca.ts';
+import { CHAVE_PAINEIS, paineisLigados } from '../shared/opcao-paineis.ts';
 import { acharNoPath } from './clis.ts';
 import { Banco } from './db.ts';
 import { TITULO_FALHA_INICIO, mensagemFalhaInicio } from './falha-inicio.ts';
@@ -93,6 +94,7 @@ if (!app.requestSingleInstanceLock()) {
       pastaUserData: app.getPath('userData'), fonteHook: path.join(__dirname, 'hook.cjs'),
       raizProjetos: raizDoClaude(),
       nodeDisponivel: acharNoPath('node', process.env, process.platform) !== null,
+      ligado: () => paineisLigados(b.obterConfig<unknown>(CHAVE_PAINEIS, true)),
       aoEvento: cb.aoEvento, aoDados: cb.aoDadosSubagente, log: (m) => console.warn(`[subagentes] ${m}`),
     });
     subagentes = sub;

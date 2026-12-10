@@ -1,6 +1,6 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,6 +82,74 @@ test('linha na fila abre o subagente; fim do terminal fecha com motivo terminal'
     appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, ini.session_id, 'tardio1'));
     await pausa(150);
     assert.equal(m.eventos.length, n);
+  } finally { m.limpar(); }
+});
+
+test('opção desligada: nada é preparado, o Claude abre sem extras e isso não é um aviso de falha', () => {
+  const m = montar({ ligado: () => false });
+  try {
+    assert.equal(m.servico.extrasClaude({ terminalId: 't-1', comando: 'C:\\bin\\claude.exe', cwd: m.tmp }), null);
+    assert.equal(existsSync(join(m.tmp, 'dados')), false);
+    assert.deepEqual(m.servico.estado(), { disponivel: true, motivo: null, ativos: [] });
+    assert.deepEqual(m.logs, []);
+  } finally { m.limpar(); }
+  const semNode = montar({ ligado: () => false, nodeDisponivel: false });
+  try { assert.equal(semNode.servico.estado().motivo, null, 'desligada, a falta do node não interessa'); } finally { semNode.limpar(); }
+});
+
+test('opção lida a cada Claude: vale para os próximos, e o que já está aberto continua com os painéis', async () => {
+  let ligado = false;
+  const m = montar({ ligado: () => ligado });
+  try {
+    const abrir = (terminalId: string) => m.servico.extrasClaude({ terminalId, comando: 'C:\\bin\\claude.exe', cwd: m.tmp });
+    assert.equal(abrir('t-1'), null);
+    ligado = true;
+    assert.equal(abrir('t-2')?.args[0], '--settings');
+    ligado = false;
+    assert.equal(abrir('t-3'), null);
+    transcriptDe(m.raiz, 's1', 'a1', []);
+    appendFileSync(m.fila('t-2'), linhaFila('SubagentStart', m.raiz, 's1', 'a1'));
+    await esperar(() => doAgente(m, 'a1').length === 1);
+    assert.deepEqual(m.servico.estado().ativos.map((a) => a.agentId), ['a1']);
+    m.servico.aoTerminalEncerrado('t-2');
+    assert.deepEqual(doAgente(m, 'a1'), ['subagente.iniciado', 'subagente.encerrado']);
+  } finally { m.limpar(); }
+});
+
+test('opção que não pode ser lida vale ligada', () => {
+  const m = montar({ ligado: () => { throw new Error('banco'); } });
+  try { assert.equal(m.servico.extrasClaude({ terminalId: 't-1', comando: 'C:\\bin\\claude.exe', cwd: m.tmp })?.args[0], '--settings'); } finally { m.limpar(); }
+});
+
+test('fila que um hook atrasado deixou ao sair some no próximo início, também com a opção desligada ou sem node', () => {
+  for (const extra of [{}, { ligado: () => false }, { nodeDisponivel: false }, { raizProjetos: 'relativa' }] satisfies Partial<OpcoesServico>[]) {
+    const tmp = mkdtempSync(join(tmpdir(), 'servico sobra '));
+    const pasta = join(tmp, 'hooks', 'fila');
+    mkdirSync(pasta, { recursive: true });
+    writeFileSync(join(pasta, 'velha.jsonl'), '{}\n');
+    writeFileSync(join(pasta, 'anotacao.txt'), 'não é do app');
+    const m = montar({ ...extra, pastaUserData: tmp });
+    try {
+      assert.deepEqual(readdirSync(pasta), ['anotacao.txt'], JSON.stringify(Object.keys(extra)));
+    } finally { m.limpar(); rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  }
+});
+
+test('dispensar chega à central: o registro para de ser lido e o fim ainda sai', async () => {
+  const m = montar();
+  try {
+    const arq = transcriptDe(m.raiz, 's1', 'a1', LINHAS.slice(0, 2));
+    appendFileSync(m.fila('t-1'), linhaFila('SubagentStart', m.raiz, 's1', 'a1'));
+    await esperar(() => m.dados.length > 0);
+    m.servico.dispensar('t-1', 'a1');
+    const antes = m.dados.length;
+    appendFileSync(arq, LINHAS.slice(2).join('\n') + '\n');
+    await pausa(100);
+    appendFileSync(m.fila('t-1'), linhaFila('SubagentStop', m.raiz, 's1', 'a1'));
+    await esperar(() => doAgente(m, 'a1').length === 2);
+    assert.equal(m.dados.length, antes);
+    m.servico.parar();
+    m.servico.dispensar('t-1', 'a1'); // depois de parar não lança
   } finally { m.limpar(); }
 });
 

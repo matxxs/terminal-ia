@@ -239,6 +239,7 @@ module.exports = {
     assert.deepEqual([await s.paineis(), await s.onde(), await pedidos()], ['c', 'terminal t1', []]);
     await j.clicar(XP('c'));
     assert.deepEqual([await s.colunas(), (await pedidos()).length], [0, 1], 'sem painéis, o terminal volta a ter a área toda');
+    assert.deepEqual((await j.pedidos()).dispensar, [['t1', 'a'], ['t1', 'b'], ['t1', 'c']], 'o main para de ler o registro de cada um');
     await s.encerrar('a'); await s.iniciar('d');
     assert.equal(await s.paineis(), 'd');
   },
@@ -361,7 +362,7 @@ module.exports = {
     assert.equal((await s.linhas('a')).join(' ').split(' ').filter(Boolean).join(' '), Array.from({ length: 300 }, (_, i) => `n${i}`).join(' '));
   },
 
-  async 'copiar com o foco num painel: a seleção dele, com o parágrafo numa linha só; a do terminal, só com o foco no terminal'(abre) {
+  async 'copiar: a seleção de onde está o foco, com o parágrafo do painel numa linha só; sem ela, a que está à vista do outro lado'(abre) {
     const j = await abre([term(1, 'claude')]);
     const s = sub(j);
     const paragrafo = 'O teste cobre o erro de senha e a função que abre a sessão em src/main/sessao.ts quando o usuário volta.';
@@ -376,23 +377,63 @@ module.exports = {
     await noTerminal(); // "palavra" fica marcada no terminal
     await s.marcar('a', 1);
     await copiar();
-    assert.deepEqual([await s.onde(), await j.copiados()], ['a', []], 'sem seleção no painel, a do terminal não vale');
+    assert.deepEqual([await s.onde(), await j.copiados()], ['a', [['copy', 'palavra']]], 'sem seleção no painel, vale a do terminal');
     await s.marcar('a', 3);
     assert.deepEqual(await s.copiarDoNavegador(), [true, paragrafo]);
     assert.equal(await copiar(), true);
-    assert.deepEqual([await j.copiados(), await s.onde()], [[['copy', paragrafo]], 'a']);
+    assert.deepEqual([(await j.copiados())[1], await s.onde()], [['copy', paragrafo], 'a']);
     await copiar();
-    assert.equal((await j.copiados()).length, 1, 'copiar desfaz a seleção');
+    assert.equal((await j.copiados()).length, 2, 'copiar desfaz a seleção');
     const linhas = (await s.linhas('a')).length;
     await s.marcar('a', 2, linhas - 2); // no vazio: uma seleção em branco não troca o que o usuário tinha copiado
-    assert.deepEqual([await s.copiarDoNavegador(), await copiar(), (await j.copiados()).length], [[false, ''], false, 1]);
+    assert.deepEqual([await s.copiarDoNavegador(), await copiar(), (await j.copiados()).length], [[false, ''], false, 2]);
     await s.marcar('a', 3); await j.focar(XP('a'));
     await copiar();
-    assert.equal((await j.copiados()).length, 1, 'no X do painel não há o que copiar');
+    assert.equal((await j.copiados()).length, 2, 'no X do painel não há o que copiar');
     // Quem mais ouve o copiar dentro do terminal (o próprio xterm) não troca o texto que o app escolheu.
     await j.js(`document.querySelector('#ct-t1-corpo .ct-xterm-caixa .xterm').addEventListener('copy', (e) => { e.clipboardData.setData('text/plain', 'trocado'); }); 0`);
     await noTerminal(); await copiar();
-    assert.deepEqual([(await j.copiados())[1], (await j.pedidos()).escrever], [['copy', 'palavra'], []]);
+    assert.deepEqual((await j.copiados())[2], ['copy', 'palavra'], 'com seleção dos dois lados, vale a de quem tem o foco');
+    await copiar();
+    assert.equal((await j.copiados()).length, 3, 'copiar desfaz as duas: apertar de novo não troca o texto pelo do outro lado');
+    await s.marcar('a', 3); await j.tecla('F6', ['shift']);
+    assert.deepEqual([await s.onde(), await copiar(), (await j.copiados())[3]], ['terminal t1', true, ['copy', paragrafo]], 'a do painel, com o foco no terminal');
+    assert.deepEqual((await j.pedidos()).escrever, []);
+  },
+
+  async 'Ctrl+C no terminal do Claude, sem seleção nele: interrompe, mesmo com texto marcado num painel e com essa tecla para copiar'(abre) {
+    for (const config of [{}, { atalhos: { 'terminal.copiar': 'Ctrl+C' } }]) {
+      const j = await abre([term(1, 'claude')], { config });
+      const s = sub(j);
+      await j.clicar(aba('t1')); await s.iniciar('a'); await j.assentar(); await s.escrever('a', 'uma frase\r\n'); await s.ateTexto('a', 'uma frase');
+      await s.marcar('a', 3); await j.tecla('F6', ['shift']);
+      assert.equal(await s.onde(), 'terminal t1');
+      await j.sintetica('C');
+      assert.deepEqual([(await j.pedidos()).escrever, await j.copiados()], [[['t1', '\x03']], []], JSON.stringify(config));
+    }
+  },
+
+  async 'Configurações: "Abrir painéis dos subagentes do Claude" vem ligada, grava na hora e, se não gravar, volta ao que vale'(abre) {
+    const CAIXA = '#cf-paineis';
+    const j = await abre([term(1, 'claude')]);
+    const marcada = () => j.js(`document.querySelector('${CAIXA}').checked`);
+    const gravadas = async () => (await j.pedidos()).salvar.filter(([c]) => c === 'subagentes.paineis').map(([, v]) => v);
+    const abrirConfig = async () => { await j.clicar('[data-foco="nav-configuracoes"]'); await j.assentar(); };
+    await abrirConfig();
+    assert.deepEqual(await j.js(`(() => { const c = document.querySelector('${CAIXA}');
+      return [c.checked, c.labels[0].textContent, document.getElementById(c.getAttribute('aria-describedby')).textContent]; })()`),
+    [true, 'Abrir painéis dos subagentes do Claude', 'Vale para os próximos terminais do Claude que você abrir.']);
+    const [cpu, paineis] = [await j.caixa('label:has(#cf-cpu)'), await j.caixa(`label:has(${CAIXA})`)];
+    assert.ok(paineis.y > cpu.baixo && paineis.x === cpu.x && paineis.altura >= 32, JSON.stringify([cpu, paineis]));
+    await j.clicar(`label:has(${CAIXA})`);
+    assert.deepEqual([await marcada(), await gravadas()], [false, [false]]);
+    await j.clicar('[data-foco="nav-inicio"]'); await abrirConfig();
+    assert.equal(await marcada(), false);
+    await j.falhar('salvar'); await j.focar(CAIXA); await j.tecla('Space');
+    assert.deepEqual([await marcada(), await j.avisos()], [false, ['Não foi possível salvar a opção dos painéis de subagente.']]);
+    const k = await abre([term(1, 'claude')], { config: { 'subagentes.paineis': false } });
+    await k.clicar('[data-foco="nav-configuracoes"]'); await k.assentar();
+    assert.equal(await k.js(`document.querySelector('${CAIXA}').checked`), false, 'a opção gravada, ao abrir o app');
   },
 
   async 'Ctrl+C com o foco num painel: copia a seleção dele; sem ela não faz nada, e nunca chega ao Claude'(abre) {

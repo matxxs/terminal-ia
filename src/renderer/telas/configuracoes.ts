@@ -2,6 +2,7 @@ import { validarNome } from '../../shared/nome.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
+import { opcaoPaineis } from '../opcao-paineis.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
 
 export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'>;
@@ -19,26 +20,39 @@ export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoe
   raiz.replaceChildren(secao);
 }
 
+function opcao(id: string, rotulo: string, descricao: string, ligada: boolean, aoMudar: (caixa: HTMLInputElement) => void): HTMLElement {
+  const caixa = el('input');
+  caixa.id = id;
+  caixa.type = 'checkbox';
+  caixa.checked = ligada;
+  caixa.setAttribute('aria-describedby', `${id}-d`);
+  caixa.addEventListener('change', () => { aoMudar(caixa); });
+  const linha = el('label', 'cf-opcao');
+  linha.append(caixa, rotulo);
+  const d = el('p', 'cf-opcao-d', descricao);
+  d.id = `${id}-d`;
+  const grupo = el('div');
+  grupo.append(linha, d);
+  return grupo;
+}
+
 function blocoTerminais(): HTMLElement {
   const bloco = el('section', 'ap-cartao cf-bloco');
   bloco.setAttribute('aria-labelledby', 'cf-terminais-t');
   const h2 = el('h2', 'cf-bloco-t', 'Terminais');
   h2.id = 'cf-terminais-t';
-  const caixa = el('input');
-  caixa.id = 'cf-cpu';
-  caixa.type = 'checkbox';
-  caixa.checked = cpu.estado().ligada;
-  caixa.setAttribute('aria-describedby', 'cf-cpu-d');
-  caixa.addEventListener('change', () => {
-    void cpu.definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
-  });
-  const opcao = el('label', 'cf-opcao');
-  opcao.append(caixa, 'Mostrar consumo de CPU dos terminais');
-  const descricao = el('p', 'cf-opcao-d', 'Aparece na barra de baixo da tela de terminais.');
-  descricao.id = 'cf-cpu-d';
-  const grupo = el('div');
-  grupo.append(opcao, descricao);
-  bloco.append(h2, grupo);
+  bloco.append(
+    h2,
+    opcao('cf-cpu', 'Mostrar consumo de CPU dos terminais', 'Aparece na barra de baixo da tela de terminais.', cpu.estado().ligada, (caixa) => {
+      void cpu.definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
+    }),
+    opcao('cf-paineis', 'Abrir painéis dos subagentes do Claude', 'Vale para os próximos terminais do Claude que você abrir.', opcaoPaineis.ligada(), (caixa) => {
+      void opcaoPaineis.definir(caixa.checked).then((erro) => {
+        caixa.checked = opcaoPaineis.ligada(); // sem gravar, o próximo Claude abriria como antes
+        if (erro) avisar(erro, 'erro');
+      });
+    }),
+  );
   return bloco;
 }
 

@@ -132,6 +132,22 @@ test('sessao-fim fecha só os subagentes daquela sessão, com motivo sessao', ()
   assert.deepEqual(m.central.listarAtivos().map((a) => a.agentId), ['a2']);
 });
 
+test('painel fechado pela pessoa: o registro não é mais lido nem listado, e o fim ainda é avisado uma vez', () => {
+  const m = montar();
+  m.central.receber(inicio({ agentId: 'a1' }));
+  m.central.receber(inicio({ agentId: 'a2' }));
+  m.central.dispensar('t1', 'a1');
+  m.central.dispensar('t1', 'a1');
+  m.central.dispensar('t1', 'desconhecido');
+  m.central.dispensar('t9', 'a1');
+  assert.deepEqual(m.log.filter((l) => l === 'parar'), ['parar']);
+  assert.deepEqual(m.central.listarAtivos().map((a) => a.agentId), ['a2'], 'ao recarregar a página o painel não volta');
+  assert.equal(m.eventos.filter((e) => e.tipo === 'subagente.encerrado').length, 0, 'o subagente continua trabalhando');
+  m.central.receber(sinalFim('a1'));
+  m.central.receber(sinalFim('a1'));
+  assert.deepEqual(m.eventos.filter((e) => e.tipo === 'subagente.encerrado').map(agente), ['a1']);
+});
+
 test('encerrarTerminal para os leitores (sem ler mais), avisa motivo terminal e recusa o resto', () => {
   const m = montar();
   m.central.receber(inicio({ agentId: 'a1' }));

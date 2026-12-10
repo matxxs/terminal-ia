@@ -2,7 +2,7 @@
 import {
   dadosSubagenteValidos, eventoValido, subagenteAtivoValido, type EstadoSubagentes, type SubagenteAtivo,
 } from '../../shared/eventos.ts';
-import type { MapaAtalhos } from '../../shared/atalhos.ts';
+import { donaDaCombinacao, falaCombinacao, type MapaAtalhos } from '../../shared/atalhos.ts';
 import { limparNome } from '../../shared/nome-terminal.ts';
 import { parteNova } from '../../shared/texto-subagente.ts';
 import { fraseDaTecla, juntarFrases } from './terminais-logica.ts';
@@ -13,12 +13,14 @@ export const AVISO_SUBAGENTES_INDISPONIVEIS = 'Painéis de subagente indisponív
 
 /** Frase oculta (aria-describedby) do texto do painel, com as teclas configuradas. */
 export function dicaDoSubagente(mapa: MapaAtalhos): string {
+  // Ctrl+C também copia no painel (teclaDoPainel), se a pessoa não a deu a outra ação.
+  const copiar = [donaDaCombinacao(mapa, 'Ctrl+C') ? null : 'Ctrl+C', mapa['terminal.copiar']].filter((c) => c !== null).map(falaCombinacao);
   return juntarFrases([
     'Somente leitura: mostra o que o subagente está fazendo e fecha sozinho quando ele termina',
     ...fraseDaTecla(mapa, 'terminal.sairProximo', 'vai ao próximo painel ou, do último, à aba do Claude'),
     ...fraseDaTecla(mapa, 'terminal.sairAnterior', 'vai ao painel anterior ou, do primeiro, ao terminal do Claude'),
     'Shift mais Page Up e Shift mais Page Down rolam o texto',
-    ...fraseDaTecla(mapa, 'terminal.copiar', 'copia a seleção'),
+    copiar.length ? `${copiar.join(' ou ')} copia a seleção` : '',
   ]);
 }
 

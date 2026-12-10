@@ -21,6 +21,7 @@ interface Ativo {
   info: SubagenteAtivo;
   leitor: Leitor;
   leitorIniciado: boolean;
+  dispensado: boolean;        // a pessoa fechou o painel: ninguém lê mais o registro, e só falta avisar o fim
   fechando: boolean;          // fechar() já começou; ninguém mais fecha este agente
   encerradoEmitido: boolean;  // o "encerrado" saiu (ou nunca sairá): nada mais deste agente
 }
@@ -52,6 +53,15 @@ export class CentralSubagentes {
     }
   }
 
+  /** A pessoa fechou o painel, que não volta: para de ler o registro. O fim chega pela fila, e não por ele. */
+  dispensar(terminalId: string, agentId: string): void {
+    const a = this.terminais.get(terminalId)?.ativos.get(agentId);
+    if (!a || a.fechando || a.dispensado) return;
+    a.dispensado = true;
+    a.info.texto = '';
+    this.pararLeitor(a);
+  }
+
   encerrarTerminal(terminalId: string): void {
     if (this.parado || this.terminaisEncerrados.has(terminalId)) return;
     this.terminaisEncerrados.add(terminalId);
@@ -74,7 +84,7 @@ export class CentralSubagentes {
 
   listarAtivos(): SubagenteAtivo[] {
     const r: SubagenteAtivo[] = [];
-    for (const est of this.terminais.values()) for (const a of est.ativos.values()) if (!a.fechando) r.push({ ...a.info });
+    for (const est of this.terminais.values()) for (const a of est.ativos.values()) if (!a.fechando && !a.dispensado) r.push({ ...a.info });
     return r;
   }
 
@@ -128,14 +138,14 @@ export class CentralSubagentes {
       this.descartar(`não foi possível criar o leitor do subagente: ${mensagem(e)}`);
       return;
     }
-    a = { info, leitor, leitorIniciado: false, fechando: false, encerradoEmitido: false };
+    a = { info, leitor, leitorIniciado: false, dispensado: false, fechando: false, encerradoEmitido: false };
     est.ativos.set(s.agentId, a);
     this.seguro(() => this.o.aoEvento({
       tipo: 'subagente.iniciado', terminalId: s.terminalId, sessionId: s.sessionId, agentId: s.agentId,
       agentType: s.agentType, transcriptPath: arquivo, ts: s.ts,
     }), 'aoEvento');
     // O callback pode ter fechado este agente, o terminal ou a central inteira.
-    if (a.fechando) return;
+    if (a.fechando || a.dispensado) return;
     a.leitorIniciado = true;
     try { leitor.iniciar(); } catch (e) { this.descartar(`falha ao iniciar o leitor do subagente: ${mensagem(e)}`); this.pararLeitor(a); }
   }
@@ -151,7 +161,7 @@ export class CentralSubagentes {
   private fechar(est: EstadoTerminal, a: Ativo, motivo: MotivoFimSubagente, lerResto: boolean): void {
     a.fechando = true;
     this.lembrarFinalizado(est, a.info.agentId);
-    if (lerResto && a.leitorIniciado) {
+    if (lerResto && a.leitorIniciado && !a.dispensado) {
       try { a.leitor.finalizar(); } catch (e) { this.descartar(`falha ao finalizar o leitor do subagente: ${mensagem(e)}`); this.pararLeitor(a); }
     } else this.pararLeitor(a);
     this.emitirEncerrado(est, a, motivo);

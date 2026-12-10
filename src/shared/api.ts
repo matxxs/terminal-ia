@@ -43,7 +43,11 @@ export interface Api {
    * Claude aberto, e nenhum evento avisa: releia depois de criar um. A resposta não tem ordem em relação às mensagens
    * de aoEvento e aoDadosSubagente: assine-as antes de pedir e junte o texto com parteNova (texto-subagente.ts).
    */
-  subagentes: { estado(): Promise<Resp<EstadoSubagentes>> };
+  subagentes: {
+    estado(): Promise<Resp<EstadoSubagentes>>;
+    /** A pessoa fechou o painel: o texto deste subagente não vem mais, nem em estado(). O evento do fim ainda vem. */
+    dispensar(terminalId: string, agentId: string): Promise<Resp<null>>;
+  };
   /** Texto novo do transcript de um subagente; sempre chega antes do evento subagente.encerrado. */
   aoDadosSubagente(cb: (d: DadosSubagente) => void): () => void;
 }

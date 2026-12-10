@@ -45,7 +45,10 @@ const api: Api = {
     ipcRenderer.on('terminal:dados', h);
     return () => { ipcRenderer.removeListener('terminal:dados', h); };
   },
-  subagentes: { estado: () => ipcRenderer.invoke('subagentes:estado') },
+  subagentes: {
+    estado: () => ipcRenderer.invoke('subagentes:estado'),
+    dispensar: (terminalId, agentId) => ipcRenderer.invoke('subagentes:dispensar', terminalId, agentId),
+  },
   aoDadosSubagente: (cb) => {
     const h = (_e: unknown, d: unknown) => { if (dadosSubagenteValidos(d)) cb(d); };
     ipcRenderer.on('subagente:dados', h);

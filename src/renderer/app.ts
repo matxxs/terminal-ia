@@ -10,6 +10,7 @@ import type { Resp } from '../shared/api.ts';
 import { ligarAcoes, type ControleTerminais, type EfeitoApp, type EfeitoTerminais } from './atalhos-acoes.ts';
 import { atalhos } from './atalhos-registro.ts';
 import { cpu } from './cpu-estado.ts';
+import { opcaoPaineis } from './opcao-paineis.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
 import { montarAtalhos } from './telas/atalhos.ts';
@@ -67,6 +68,7 @@ async function iniciar(): Promise<void> {
   await recontar();
   atalhos.definir(mapaEfetivo(await window.api.config.obter<unknown>(CHAVE_ATALHOS, {})));
   await cpu.iniciar(); // só lê a opção: não espera a medição
+  await opcaoPaineis.iniciar();
   document.addEventListener('visibilitychange', () => { if (document.hidden) cpu.esquecer(); });
 
   const estado = {
@@ -103,7 +105,10 @@ async function iniciar(): Promise<void> {
   };
   ligarAcoes(
     atalhos.registrar,
-    () => ({ tela, projeto: projetos.some((p) => p.id === ativo), terminais: terminaisAbertos?.situacao() ?? null }),
+    () => ({
+      tela, projeto: projetos.some((p) => p.id === ativo), copiaComCtrlC: atalhos.mapa()['terminal.copiar'] === 'Ctrl+C',
+      terminais: terminaisAbertos?.situacao() ?? null,
+    }),
     (e) => { if (e in atalhosDoApp) atalhosDoApp[e as EfeitoApp](); else terminaisAbertos?.fazer[e as EfeitoTerminais](); },
   );
   atalhos.aoMudar(redesenhar); // as dicas da barra lateral trazem as teclas

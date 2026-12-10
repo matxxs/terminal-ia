@@ -8,6 +8,7 @@ import { Banco } from '../src/main/db.ts';
 import { formatarLinhaTranscript } from '../src/main/subagentes/transcript.ts';
 import type { Api, MedidaCpu } from '../src/shared/api.ts';
 import type { DadosSubagente, Evento } from '../src/shared/eventos.ts';
+import { CHAVE_PAINEIS } from '../src/shared/opcao-paineis.ts';
 import { parteNova } from '../src/shared/texto-subagente.ts';
 import { abrirApp, construirApp, type AppFalso, type Construido, type Pastas } from './ligacao/app-falso.ts';
 
@@ -156,6 +157,24 @@ test('CPU: mede o Claude que tem um subagente em andamento; ao sair, o auxiliar 
   app.sair();
   assert.deepEqual(paradoAoFechar, [true], 'CPU, terminais, subagentes e banco, nesta ordem');
   await ate('o auxiliar terminar', () => auxiliar.exitCode !== null || auxiliar.signalCode !== null, contexto);
+});
+
+test('opção dos painéis desligada: o próximo Claude abre como sem o recurso; um valor estranho vale ligada', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido);
+  const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
+  assert.ok(projeto.ok, JSON.stringify(projeto));
+  const abertos = (): string[] => { try { return readFileSync(app.pastas.passos, 'utf8').split('\n').filter((l) => l.includes(' argumentos ')); } catch { return []; } };
+  const abrir = async (valor: unknown): Promise<string> => {
+    assert.ok((await app.api.config.salvar(CHAVE_PAINEIS, valor)).ok);
+    const n = abertos().length;
+    const r = await app.api.terminais.criar(projeto.dados.id, 'claude');
+    assert.ok(r.ok, JSON.stringify(r));
+    await ate('o Claude começar', () => abertos().length > n, () => JSON.stringify(app.avisos));
+    return abertos()[n]!.replace(/^\d+ /, '').replace(r.dados.id, 'ID');
+  };
+  assert.equal(await abrir(false), 'argumentos [] variável null');
+  assert.deepEqual(await lerEstado(app.api), { disponivel: true, motivo: null, ativos: [] }, 'sem aviso: foi a pessoa que desligou');
+  assert.match(await abrir('talvez'), /^argumentos \["--settings",".+"\] variável "ID"$/);
 });
 
 test('segunda instância: não apaga as filas da primeira, não abre o banco e não registra canais', NO_WINDOWS, async (t) => {

@@ -55,6 +55,7 @@ export interface CorpoTerminal {
   temSelecao(): boolean;
   /** Copia a seleção e a desfaz: apertada de novo, a tecla já chega à CLI. */
   copiar(): void;
+  limparSelecao(): void;
   renomear(): Promise<void>;
   pedirFechar(): Promise<void>;
   destruir(): void;
@@ -326,6 +327,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     },
     temSelecao,
     copiar() { if (term && copiarTexto(term.getSelection())) term.clearSelection(); },
+    limparSelecao() { term?.clearSelection(); },
     renomear,
     pedirFechar,
     destruir() {

@@ -79,9 +79,12 @@ test('dica do painel: as teclas configuradas, para onde cada uma leva, e nada so
   const inicio = 'Somente leitura: mostra o que o subagente está fazendo e fecha sozinho quando ele termina.';
   const rolar = 'Shift mais Page Up e Shift mais Page Down rolam o texto.';
   assert.equal(dicaDoSubagente(mapaEfetivo({})),
-    `${inicio} F6 vai ao próximo painel ou, do último, à aba do Claude. Shift mais F6 vai ao painel anterior ou, do primeiro, ao terminal do Claude. ${rolar} Control mais Shift mais C copia a seleção.`);
+    `${inicio} F6 vai ao próximo painel ou, do último, à aba do Claude. Shift mais F6 vai ao painel anterior ou, do primeiro, ao terminal do Claude. ${rolar} Control mais C ou Control mais Shift mais C copia a seleção.`);
   assert.equal(dicaDoSubagente(mapaEfetivo({ 'terminal.sairProximo': 'F8', 'terminal.sairAnterior': 'F9', 'terminal.copiar': null })), // as de sair nunca ficam sem tecla
-    `${inicio} F8 vai ao próximo painel ou, do último, à aba do Claude. F9 vai ao painel anterior ou, do primeiro, ao terminal do Claude. ${rolar}`);
+    `${inicio} F8 vai ao próximo painel ou, do último, à aba do Claude. F9 vai ao painel anterior ou, do primeiro, ao terminal do Claude. ${rolar} Control mais C copia a seleção.`);
+  assert.match(dicaDoSubagente(mapaEfetivo({ 'terminal.copiar': 'Ctrl+C' })), /rolam o texto\. Control mais C copia a seleção\.$/, 'uma vez só');
+  const outraAcao = { ...mapaEfetivo({}), 'terminal.novo': 'Ctrl+C' as const };
+  assert.match(dicaDoSubagente(outraAcao), /rolam o texto\. Control mais Shift mais C copia a seleção\.$/, 'Ctrl+C dada a outra ação não copia');
 });
 
 test('teclas no painel: rolar e Ctrl+C, que só copia; o resto não fica com o xterm', () => {

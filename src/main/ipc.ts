@@ -15,14 +15,14 @@ import { tituloNovoTerminal } from './titulo-terminal.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
 import { ROTULO_CLI } from '../shared/nome-terminal.ts';
 import { tratarRenomear } from './renomear-terminal.ts';
-import { responderEstadoSubagentes, type FonteEstado } from './subagentes/resposta.ts';
+import { dispensarSubagente, responderEstadoSubagentes, type FonteDispensar, type FonteEstado } from './subagentes/resposta.ts';
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 
 export function registrarIpc(
   banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: () => BrowserWindow | null,
-  subagentes: FonteEstado | null,
+  subagentes: (FonteEstado & FonteDispensar) | null,
 ): void {
   const proteger = <A extends unknown[], R>(msg: string, fn: (...a: A) => Resp<R>) => (...a: A): Resp<R> => {
     try {
@@ -135,6 +135,7 @@ export function registrarIpc(
   });
 
   ipcMain.handle('subagentes:estado', (_e, ...args: unknown[]) => responderEstadoSubagentes(subagentes, args));
+  ipcMain.handle('subagentes:dispensar', (_e, ...args: unknown[]) => dispensarSubagente(subagentes, args));
 }
 
 export function criarCallbacks(banco: Banco, janela: () => BrowserWindow | null) {

@@ -23,6 +23,7 @@ export interface SubagentesDaTela {
   aviso(terminalId: string | null): string;
   /** O painel com o foco no texto; o X dele e o "+N subagentes" não contam. */
   painelComFoco(): PainelSubagente | undefined;
+  paineisAVista(corpo: CorpoTerminal): PainelSubagente[];
   /** "Sair do terminal" (F6) com esse terminal à vista. Se o destino é um painel, leva o foco a ele. */
   aoF6(corpo: CorpoTerminal, voltando: boolean): 'terminal' | 'aba' | 'painel';
   /** A aba vai fechar: os painéis dela também. */
@@ -80,7 +81,10 @@ export function montarSubagentes(api: Api, corpo: (terminalId: string) => CorpoT
     abrir(id, a, aoVivo) {
       const s: Sub = {
         id, terminalId: a.terminalId, iniciadoEm: a.iniciadoEm, agentType: a.agentType,
-        painel: montarPainelSubagente(id, () => { receptor.dispensar(id); }),
+        painel: montarPainelSubagente(id, () => {
+          receptor.dispensar(id);
+          api.subagentes.dispensar(a.terminalId, a.agentId).catch(() => {}); // sem resposta, o main só continua lendo à toa
+        }),
       };
       subs.set(id, s);
       pintarTitulo(s);
@@ -109,6 +113,7 @@ export function montarSubagentes(api: Api, corpo: (terminalId: string) => CorpoT
       return r.ok ? r.dados : null;
     } catch { return null; }
   };
+  const paineisAVista = (t: CorpoTerminal): PainelSubagente[] => colunas.get(t.reg().id)?.aVista() ?? [];
   const aoLerEstado = (estado: EstadoSubagentes | null): void => { if (estado?.disponivel) semPaineis.clear(); };
 
   return {
@@ -126,9 +131,10 @@ export function montarSubagentes(api: Api, corpo: (terminalId: string) => CorpoT
     },
     aviso: (id) => (id !== null && semPaineis.has(id) ? textoIndisponivel(semPaineis.get(id)!) : ''),
     painelComFoco: () => [...subs.values()].find((s) => s.painel.focoNoTexto())?.painel,
+    paineisAVista,
     aoF6(t, voltando) {
       const coluna = colunas.get(t.reg().id);
-      const paineis = coluna?.aVista() ?? [];
+      const paineis = paineisAVista(t);
       const ativo = document.activeElement;
       const noPainel = paineis.find((p) => p.el.contains(ativo));
       const atual = noPainel?.id ?? (coluna?.focoNoMais() ? 'mais' : t.el.contains(ativo) ? 'terminal' : 'aba');

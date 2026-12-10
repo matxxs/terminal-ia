@@ -27,6 +27,7 @@ export interface PainelSubagente {
   temSelecao(): boolean;
   /** Copia a seleção, com cada parágrafo numa linha só, e a desfaz. */
   copiar(): void;
+  limparSelecao(): void;
   destruir(): void;
 }
 
@@ -185,6 +186,7 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
     focoNoTexto: () => caixa.contains(document.activeElement),
     temSelecao: () => marcado().trim() !== '',
     copiar,
+    limparSelecao() { term?.clearSelection(); },
     destruir() {
       destruido = true;
       pararDicas();

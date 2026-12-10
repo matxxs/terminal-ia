@@ -4,7 +4,7 @@ const { contextBridge } = require('electron');
 
 const { projetos, terminais, instaladas, demoras, config } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [] };
 const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set() };
@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld('api', {
       await demora('subagentes');
       return ok(retrato);
     },
+    dispensar: async (terminalId, agentId) => { pedidos.dispensar.push([terminalId, agentId]); return ok(null); },
   },
   aoDados: ouvir(ouvintes.dados),
   aoEvento: ouvir(ouvintes.eventos),

@@ -312,8 +312,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (naVista()?.el.contains(ativo) && !ativo?.closest('.sa')) return 'xterm'; // a coluna dos painéis fica dentro do corpo
     return ativo === raiz || secao.contains(ativo) ? 'tela' : 'fora';
   };
-  /** De onde se copia: o painel com o foco ou, sem ele, o terminal à vista. */
-  const comTexto = (): Pick<CorpoTerminal, 'temSelecao' | 'copiar'> | undefined => subagentes.painelComFoco() ?? naVista();
+  type ComTexto = Pick<CorpoTerminal, 'temSelecao' | 'copiar' | 'limparSelecao'>;
+  /** De onde se copia: primeiro onde está o foco (um painel ou o terminal), depois o resto que está à vista. */
+  const comTexto = (): ComTexto[] => {
+    const t = naVista();
+    return t ? [...new Set<ComTexto>([subagentes.painelComFoco() ?? t, t, ...subagentes.paineisAVista(t)])] : [];
+  };
   // Em círculo: o terminal, que fica com o Tab, os painéis de subagente à vista e a aba (com o "+" e o "⋯", ao lado dela).
   const sair = (passo: 1 | -1): void => {
     const t = naVista();
@@ -325,7 +329,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   ctx.aoAbrir?.({
     situacao: () => {
       const t = naVista();
-      return { vista: t?.reg().tipo ?? null, foco: foco(), vivo: t !== undefined && aceitaEntrada(t.estado()), selecao: comTexto()?.temSelecao() ?? false };
+      const [comFoco, ...aoLado] = comTexto();
+      return {
+        vista: t?.reg().tipo ?? null, foco: foco(), vivo: t !== undefined && aceitaEntrada(t.estado()),
+        selecao: comFoco?.temSelecao() ?? false, selecaoAoLado: aoLado.some((x) => x.temSelecao()),
+      };
     },
     fazer: {
       abrirMenuNovo: () => {
@@ -341,7 +349,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       abaAnterior: () => { andar(-1); },
       sairProximo: () => { sair(1); },
       sairAnterior: () => { sair(-1); },
-      copiar: () => { comTexto()?.copiar(); },
+      copiar: () => {
+        const todos = comTexto();
+        todos.find((x) => x.temSelecao())?.copiar();
+        for (const x of todos) x.limparSelecao(); // senão, apertar de novo trocaria o texto copiado pelo do outro lado
+      },
       colar: () => {
         const falhou = (erro: string): void => { avisar(erro, 'erro'); };
         api.terminais.colar().then((r) => { if (!r.ok) falhou(r.erro); }, () => { falhou('Não foi possível colar no terminal.'); });
