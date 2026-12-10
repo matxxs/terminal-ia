@@ -291,7 +291,7 @@ class Elemento extends EventTarget {
   closest(seletor: string): Elemento | null { return seletor === '.xterm' && this.noXterm ? this : null; }
   matches(seletor: string): boolean {
     return seletor.split(',').some((parte) => {
-      const [, tag, atributo] = /^([a-z]*)(?:\[(\w+)\])?/.exec(parte.trim())!;
+      const [, tag, atributo] = /^([a-z]*)(?:\[([^\]]+)\])?/.exec(parte.trim())!;
       return (!tag || tag === this.tag) && (!atributo || this.atributos.includes(atributo));
     });
   }
@@ -328,13 +328,14 @@ test('no app: o campo escondido do xterm é terminal, e não campo de texto', (t
       lista: new Elemento('select'),
       editavel: new Elemento('div', { editavel: true }),
       botao: new Elemento('button'),
+      caixa: new Elemento('input', { atributos: ['type="checkbox"'] }), // nela não se digita
       aba: new Elemento('div', { atributos: ['tabindex'] }),
       fundo: new Elemento('div'),
       janela: new EventTarget(), // não é elemento
     };
     const onde = (key: string, code: string): string[] => Object.entries(lugares).filter(([, alvo]) => aciona(alvo, key, code)).map(([nome]) => nome);
     atalhos.definir(mapaEfetivo({ 'terminal.novo': 'N' }));
-    assert.deepEqual(onde('n', 'KeyN'), ['xterm', 'botao', 'aba', 'fundo', 'janela']);
+    assert.deepEqual(onde('n', 'KeyN'), ['xterm', 'botao', 'caixa', 'aba', 'fundo', 'janela']);
     atalhos.definir(mapaEfetivo({ 'terminal.novo': 'Enter' }));
     assert.deepEqual(onde('Enter', 'Enter'), ['xterm', 'fundo', 'janela']);
     atalhos.definir(mapaEfetivo({ 'terminal.novo': 'Tab' }));

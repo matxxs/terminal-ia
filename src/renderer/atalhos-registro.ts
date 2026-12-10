@@ -110,7 +110,8 @@ export function criarRegistro({ localDoFoco, bloqueado = () => false }: Opcoes):
 function localNaPagina(alvo: EventTarget | null): LocalDoFoco {
   if (!(alvo instanceof HTMLElement)) return 'livre';
   if (alvo.closest('.xterm')) return 'terminal';
-  if (alvo.matches('input:not([type="checkbox"], [type="radio"]), select, textarea') || alvo.isContentEditable) return 'texto';
+  if (alvo.matches('[type="checkbox"], [type="radio"]')) return 'controle';
+  if (alvo.matches('input, select, textarea') || alvo.isContentEditable) return 'texto';
   return alvo.matches(SELETOR_FOCAVEL) ? 'controle' : 'livre';
 }
 
