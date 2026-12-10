@@ -13,8 +13,6 @@ Abra o app (`npm start` na pasta do projeto), abra um Claude numa pasta com algu
   Esperado: dois painéis, um para cada subagente, cada um com o seu texto. Cada painel fecha quando o seu subagente termina.
 - [ ] Repita o primeiro pedido e aperte `Esc` no Claude enquanto o subagente trabalha em segundo plano (o normal: o Claude diz que ele roda em segundo plano e volta a aceitar mensagens).
   Esperado: o subagente continua trabalhando depois do `Esc`, e o painel dele também, até ele terminar.
-- [ ] Peça "Use um subagente em primeiro plano, sem rodar em segundo plano, para contar os arquivos" e aperte `Esc` enquanto ele trabalha.
-  Esperado: a última linha do painel diz "Interrompido", e o painel fecha em cerca de 2 segundos.
 
 ## 2. No dia a dia
 
