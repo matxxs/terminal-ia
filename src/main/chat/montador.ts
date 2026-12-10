@@ -108,7 +108,7 @@ export class Montador {
       this.texto += texto;
       return [...this.mudar(null), { tipo: 'texto', inicio, texto }];
     }
-    const t = this.trechos.find((x) => !x.confirmado && x.indice === indice) ?? this.abrir(indice, '');
+    const t = this.trechos.findLast((x) => !x.confirmado && x.indice === indice) ?? this.abrir(indice, '');
     t.texto += texto;
     return this.refazerTexto();
   }

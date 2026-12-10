@@ -143,6 +143,8 @@ test('tentativa cortada no meio e refeita pelo Claude não duplica o começo', (
   const r = rodar(inicio('m1'), abreTexto(), delta('Use git re'), inicio('m2'), abreTexto(), delta('Use git '), delta('reset'), assistente('m2', texto('Use git reset')), fecha(), fim());
   assert.equal(r.m.texto, 'Use git reset');
   assert.equal(r.tela, r.m.texto);
+  const noMeio = rodar(inicio('m1'), abreTexto(), delta('Use git re'), inicio('m2'), abreTexto(), delta('Use '));
+  assert.deepEqual([noMeio.m.texto, noMeio.tela], ['Use ', 'Use '], 'já durante a escrita: é o que fica se a pessoa parar aqui');
   const semNovoInicio = rodar(inicio('m1'), abreTexto(), delta('Use git re'), assistente('m9', texto('Use git reset')), fim());
   assert.equal(semNovoInicio.tela, 'Use git reset');
 });
