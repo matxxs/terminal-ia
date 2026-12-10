@@ -19,7 +19,7 @@ const TEXTO_TODO = readFileSync(new URL('./fixtures/subagente/transcript-agente.
 
 let construido: Construido;
 before(async () => { if (!NO_WINDOWS.skip) construido = await construirApp(); });
-after(() => { if (!NO_WINDOWS.skip) construido.apagar(); });
+after(() => construido?.apagar()); // sem build não há o que apagar
 
 async function ate(oQue: string, cond: () => boolean, contexto: () => string): Promise<void> {
   const fim = Date.now() + PRAZO_MS;

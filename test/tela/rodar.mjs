@@ -2,7 +2,8 @@
 // transferência), janela oculta e tudo numa pasta temporária. Fica fora do `npm test` porque o binário do Electron
 // não está instalado em toda cópia de trabalho; TERMINAL_IA_ELECTRON aponta para outro.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +44,6 @@ try {
   else if (fim === 0 && /^fim: \d+ de \d+ passaram$/m.test(texto)) codigo = 0;
   else console.error(`Falhou (saída do Electron: ${fim}).`);
 } finally {
-  rmSync(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await rm(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 process.exit(codigo);

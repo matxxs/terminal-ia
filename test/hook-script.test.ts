@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ID_TERMINAL } from '../src/shared/eventos.ts';
@@ -15,6 +16,7 @@ function preparar(): { dir: string; hook: string; fila: (id: string) => string }
   copyFileSync(FONTE, hook);
   return { dir, hook, fila: (id) => join(dir, 'fila', `${id}.jsonl`) };
 }
+const apagar = (dir: string) => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); // não esconde o erro do teste
 const linhas = (arquivo: string) => readFileSync(arquivo, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const rodar = (hook: string, evento: string, entrada: string, id?: string) =>
   spawnSync(process.execPath, [hook, evento], {
@@ -22,7 +24,7 @@ const rodar = (hook: string, evento: string, entrada: string, id?: string) =>
     env: { ...process.env, TERMINAL_IA_TERMINAL_ID: id ?? '' },
   });
 
-test('grava uma linha só com os campos permitidos', () => {
+test('grava uma linha só com os campos permitidos', async () => {
   const p = preparar();
   try {
     const entrada = JSON.stringify({ ...JSON.parse(fixture('hook-subagent-start.json')), segredo: 'não copiar' });
@@ -40,10 +42,10 @@ test('grava uma linha só com os campos permitidos', () => {
     assert.equal(l.transcript_path, orig.transcript_path);
     assert.equal('segredo' in l, false);
     assert.equal('prompt_id' in l, false);
-  } finally { rmSync(p.dir, { recursive: true, force: true }); }
+  } finally { await apagar(p.dir); }
 });
 
-test('sem id, id inválido, evento desconhecido ou JSON quebrado: não grava nada e sai com 0', () => {
+test('sem id, id inválido, evento desconhecido ou JSON quebrado: não grava nada e sai com 0', async () => {
   const p = preparar();
   try {
     const ok = fixture('hook-subagent-start.json');
@@ -57,10 +59,10 @@ test('sem id, id inválido, evento desconhecido ou JSON quebrado: não grava nad
     }
     assert.equal(existsSync(join(p.dir, 'fila', 't-1.jsonl')), false);
     assert.equal(existsSync(join(p.dir, 'fila', '..', 'x.jsonl')), false);
-  } finally { rmSync(p.dir, { recursive: true, force: true }); }
+  } finally { await apagar(p.dir); }
 });
 
-test('last_assistant_message acima de 4096 bytes é descartado; abaixo é mantido', () => {
+test('last_assistant_message acima de 4096 bytes é descartado; abaixo é mantido', async () => {
   const p = preparar();
   try {
     const base = JSON.parse(fixture('hook-subagent-stop.json'));
@@ -70,10 +72,10 @@ test('last_assistant_message acima de 4096 bytes é descartado; abaixo é mantid
     assert.equal('last_assistant_message' in grande, false);
     assert.equal(pequeno.last_assistant_message, 'pronto');
     assert.equal(pequeno.agent_id, base.agent_id);
-  } finally { rmSync(p.dir, { recursive: true, force: true }); }
+  } finally { await apagar(p.dir); }
 });
 
-test('pelo cmd, como o Claude chama: node "<caminho com espaço>" Evento', { skip: process.platform !== 'win32' }, () => {
+test('pelo cmd, como o Claude chama: node "<caminho com espaço>" Evento', { skip: process.platform !== 'win32' }, async () => {
   const p = preparar();
   try {
     const r = spawnSync(`node "${p.hook.replaceAll('\\', '/')}" SessionEnd`, {
@@ -82,7 +84,7 @@ test('pelo cmd, como o Claude chama: node "<caminho com espaço>" Evento', { ski
     });
     assert.equal(r.status, 0);
     assert.equal(linhas(p.fila('t-2'))[0].evento, 'SessionEnd');
-  } finally { rmSync(p.dir, { recursive: true, force: true }); }
+  } finally { await apagar(p.dir); }
 });
 
 test('stdin que nunca fecha: grava o que recebeu e sai sozinho em ~3 s', { timeout: 10000 }, async () => {
@@ -98,7 +100,7 @@ test('stdin que nunca fecha: grava o que recebeu e sai sozinho em ~3 s', { timeo
     assert.ok(Date.now() - inicio < 6000);
     assert.equal(linhas(p.fila('t-3'))[0].evento, 'SubagentStart');
     filho.stdin.destroy();
-  } finally { rmSync(p.dir, { recursive: true, force: true }); }
+  } finally { await apagar(p.dir); }
 });
 
 test('o padrão de id do hook é o ID_TERMINAL de eventos.ts', () => {
@@ -108,7 +110,7 @@ test('o padrão de id do hook é o ID_TERMINAL de eventos.ts', () => {
   assert.equal(m[1], String(ID_TERMINAL));
 });
 
-test('campos fora da lista, prompt, background_tasks e campos de tipo errado não chegam à fila', () => {
+test('campos fora da lista, prompt, background_tasks e campos de tipo errado não chegam à fila', async () => {
   const p = preparar();
   try {
     const base = JSON.parse(fixture('hook-subagent-stop.json'));
@@ -121,10 +123,10 @@ test('campos fora da lista, prompt, background_tasks e campos de tipo errado nã
     }
     assert.equal(l.agent_id, base.agent_id);
     assert.equal(l.evento, 'SubagentStop');
-  } finally { rmSync(p.dir, { recursive: true, force: true }); }
+  } finally { await apagar(p.dir); }
 });
 
-test('as 4 fixtures geram a linha esperada', () => {
+test('as 4 fixtures geram a linha esperada', async () => {
   const p = preparar();
   try {
     const casos: [string, string, string[]][] = [
@@ -143,7 +145,7 @@ test('as 4 fixtures geram a linha esperada', () => {
       assert.equal(typeof ts, 'number');
       assert.deepEqual(resto, { evento: ev, ...Object.fromEntries(campos.map((c) => [c, orig[c]])) });
     });
-  } finally { rmSync(p.dir, { recursive: true, force: true }); }
+  } finally { await apagar(p.dir); }
 });
 
 test('10 hooks em paralelo na mesma fila: 10 linhas válidas', async () => {
@@ -160,15 +162,15 @@ test('10 hooks em paralelo na mesma fila: 10 linhas válidas', async () => {
     const ls = linhas(p.fila('t-p'));
     assert.equal(ls.length, 10);
     for (const l of ls) assert.equal(l.agent_id, 'a720f47516b25d720');
-  } finally { rmSync(p.dir, { recursive: true, force: true }); }
+  } finally { await apagar(p.dir); }
 });
 
-test('fila que é uma pasta: sai com 0 e sem saída', () => {
+test('fila que é uma pasta: sai com 0 e sem saída', async () => {
   const p = preparar();
   try {
     mkdirSync(join(p.dir, 'fila', 't-d.jsonl'), { recursive: true });
     const r = rodar(p.hook, 'SubagentStart', fixture('hook-subagent-start.json'), 't-d');
     assert.equal(r.status, 0);
     assert.equal(r.stdout + r.stderr, '');
-  } finally { rmSync(p.dir, { recursive: true, force: true }); }
+  } finally { await apagar(p.dir); }
 });

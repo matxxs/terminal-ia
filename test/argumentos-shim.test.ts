@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as nodePty from '@lydell/node-pty';
@@ -32,7 +33,7 @@ test('shim .cmd repassa --settings com espaço e barras intactos', { skip: !WIN,
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'argv.json'), 'utf8')), ESPERADO);
   } finally {
     for (const p of vivos) { try { p.kill(); } catch { /* já saiu */ } }
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); // não esconde o erro do teste
   }
 });
 
@@ -45,6 +46,6 @@ test('executável nativo (.exe) recebe --settings com espaço e barras intactos'
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'argv.json'), 'utf8')), ESPERADO);
   } finally {
     for (const p of vivos) { try { p.kill(); } catch { /* já saiu */ } }
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); // não esconde o erro do teste
   }
 });

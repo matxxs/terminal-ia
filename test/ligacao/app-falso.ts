@@ -6,7 +6,8 @@
 // o passo dele no will-quit deveria ter feito.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import Module, { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -21,11 +22,17 @@ const TEMPORARIAS = tmpdir(); // lida antes de trocar o ambiente
 type Carregar = (pedido: string, pai: { filename?: string } | undefined, ...resto: unknown[]) => unknown;
 const modulo = Module as unknown as { _load: Carregar };
 
-export interface Construido { pasta: string; apagar(): void }
+export interface Construido { pasta: string; apagar(): Promise<void> }
 export async function construirApp(): Promise<Construido> {
   const pasta = realpathSync(mkdtempSync(path.join(TEMPORARIAS, 'ligacao build '))); // o require usa o caminho real
-  await construirMain(pasta);
-  return { pasta, apagar: () => rmSync(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) };
+  const apagar = (): Promise<void> => rm(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  try {
+    await construirMain(pasta);
+  } catch (e) {
+    await apagar().catch(() => {}); // não esconde o erro do build
+    throw e;
+  }
+  return { pasta, apagar };
 }
 
 export interface OpcoesApp {
@@ -154,7 +161,8 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
       modulo._load = carregarAntes;
       console.warn = warnAntes;
       trocarEnv(envAntes);
-      rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+      // Um processo do terminal que ainda termina prende a pasta. Não use rmSync: com EPERM ele não repete (Node 24.18).
+      await rm(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
     }
   });
   o.antes?.(pastas);
