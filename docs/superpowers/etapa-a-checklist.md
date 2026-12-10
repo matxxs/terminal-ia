@@ -299,6 +299,8 @@ Precisa do Codex 0.175.0 ou mais novo, já entrado na sua conta (`codex login`).
 
 Sabido: se você voltar para uma versão anterior do app e usar "Tentar de novo" numa resposta do Codex, a resposta refeita (pelo Claude) continua com "Codex" em cima quando você voltar para esta versão.
 
+Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede do Windows (uma piscada do Wi-Fi), isso conta como "sem conexão". Se ele refizer a resposta calado e ela levar mais de 60 s, aparece "O Codex não conseguiu se conectar…" mesmo assim. Use "Tentar de novo".
+
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## Se algo estiver errado
