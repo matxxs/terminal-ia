@@ -24,22 +24,35 @@ function blocoTerminais(): HTMLElement {
   bloco.setAttribute('aria-labelledby', 'cf-terminais-t');
   const h2 = el('h2', 'cf-bloco-t', 'Terminais');
   h2.id = 'cf-terminais-t';
+  // Duas caixas independentes; com as duas desmarcadas nada é medido.
+  bloco.append(
+    h2,
+    caixaConsumo('cf-cpu-pastas', 'Mostrar consumo nas pastas do menu',
+      'Uma faixa com a CPU no lugar do ícone da pasta; a RAM e cada terminal aparecem passando o mouse.',
+      cpu.consumo().ligada, (v) => cpu.definirPastas(v)),
+    caixaConsumo('cf-cpu', 'Mostrar consumo na barra de baixo',
+      'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.',
+      cpu.estado().ligada, (v) => cpu.definir(v)),
+  );
+  return bloco;
+}
+
+function caixaConsumo(id: string, rotulo: string, texto: string, marcada: boolean, definir: (v: boolean) => Promise<string | null>): HTMLElement {
   const caixa = el('input');
-  caixa.id = 'cf-cpu';
+  caixa.id = id;
   caixa.type = 'checkbox';
-  caixa.checked = cpu.estado().ligada;
-  caixa.setAttribute('aria-describedby', 'cf-cpu-d');
+  caixa.checked = marcada;
+  caixa.setAttribute('aria-describedby', `${id}-d`);
   caixa.addEventListener('change', () => {
-    void cpu.definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
+    void definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
   });
   const opcao = el('label', 'cf-opcao');
-  opcao.append(caixa, 'Mostrar consumo de CPU e RAM');
-  const descricao = el('p', 'cf-opcao-d', 'Aparece na barra de baixo e em cada pasta do menu.');
-  descricao.id = 'cf-cpu-d';
+  opcao.append(caixa, rotulo);
+  const descricao = el('p', 'cf-opcao-d', texto);
+  descricao.id = `${id}-d`;
   const grupo = el('div');
   grupo.append(opcao, descricao);
-  bloco.append(h2, grupo);
-  return bloco;
+  return grupo;
 }
 
 // Mesma regra e mesmo callback da tela de boas-vindas.

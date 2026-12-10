@@ -5,7 +5,10 @@ import type { ConsumoMedido } from './componentes/medidor-logica.ts';
 import type { EstadoCpu } from './telas/cpu-logica.ts';
 import { aceitaEntrada } from './telas/terminais-logica.ts';
 
+/** A caixa da barra de baixo (a única que existia antes). */
 export const CHAVE_CPU = 'cpu.mostrar';
+/** A caixa das pastas do menu; sem valor gravado, vale a de cima. */
+export const CHAVE_PASTAS = 'cpu.pastas';
 /** Sem medida nova por este tempo (nada avisa que elas pararam), a última não vale mais. Elas vêm a cada 3 s, e uma leitura leva até 5 s. */
 export const VALIDADE_MS = 10_000;
 const FALHA_SALVAR = 'Não foi possível salvar a opção do consumo de CPU. Ela vale só até fechar o app.';
@@ -18,15 +21,17 @@ interface Opcoes {
 }
 
 export interface Cpu {
-  /** O que o rodapé usa. */
+  /** O que a barra de baixo usa (`ligada`: a caixa dela). */
   estado(): EstadoCpu;
-  /** O que o menu usa: o mesmo, mais a RAM, a pasta de cada terminal vivo e o computador. */
+  /** O que o menu usa (`ligada`: a caixa das pastas): o mesmo, mais a RAM, a pasta de cada terminal vivo e o computador. */
   consumo(): ConsumoMedido;
   aoMudar(cb: () => void): () => void;
   /** Uma vez a cada carga da página: recarregar desliga a medição no main. */
   iniciar(): Promise<void>;
-  /** Liga ou desliga e grava; devolve o aviso se não gravou. */
+  /** A caixa da barra de baixo (a de antes): marca ou desmarca e grava; devolve o aviso se não gravou. */
   definir(ligada: boolean): Promise<string | null>;
+  /** A caixa das pastas do menu, do mesmo jeito. */
+  definirPastas(ligada: boolean): Promise<string | null>;
   /** Os valores ficaram velhos (a janela foi escondida). */
   esquecer(): void;
 }
@@ -47,6 +52,10 @@ function extrasDe(m: Extract<MedidaCpu, { disponivel: true }>): Extras {
 }
 
 export function criarCpu({ api, agendar }: Opcoes): Cpu {
+  /** As duas caixas. `estado.ligada` é a da barra de baixo; mede-se com qualquer uma marcada. */
+  let opcoes = { pastas: false, rodape: false };
+  /** false: a das pastas veio da caixa de antes e ainda não foi gravada (grava ao mexer em qualquer uma). */
+  let pastasGravada = true;
   let estado: EstadoCpu = { ligada: false, indisponivel: false, porTerminal: {} };
   let extras: Extras = SEM_EXTRAS;
   /** Pasta de cada terminal vivo, pela última medida: fica quando os números envelhecem e sai ao desligar. */
@@ -56,6 +65,7 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
   let cancelar = (): void => {};
   let pedido = 0;
   const ouvintes = new Set<() => void>();
+  const medindo = (): boolean => opcoes.pastas || opcoes.rodape;
 
   const avisar = (): void => { for (const cb of [...ouvintes]) { try { cb(); } catch (e) { reportError(e); } } };
   const mudar = (novo: Partial<EstadoCpu>, novosExtras: Extras = SEM_EXTRAS): void => {
@@ -65,23 +75,41 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
     extras = novosExtras;
     avisar();
   };
-  const ligar = async (ligada: boolean): Promise<void> => {
+  /** Pede ao main para medir ou parar, conforme as caixas, e começa do zero. */
+  const ligar = async (): Promise<void> => {
+    const ligada = medindo();
     const este = ++pedido;
     projetoDe = {};
-    mudar({ ligada, indisponivel: false });
+    mudar({ ligada: opcoes.rodape, indisponivel: false });
     let ok = false;
     try { ok = (await api().cpu.ligar(ligada)).ok; } catch { /* o main não respondeu */ }
     if (!ok && ligada && este === pedido) mudar({ indisponivel: true });
   };
+  /**
+   * Uma caixa mudou: a medição recomeça (ou para, sem nenhuma marcada). Com a outra marcada, continua medindo; recomeçar é
+   * também o "desmarque e marque para tentar de novo" de quando ela fica indisponível.
+   */
+  const trocar = (qual: 'pastas' | 'rodape', marcada: boolean): void => {
+    opcoes = { ...opcoes, [qual]: marcada };
+    void ligar();
+  };
+  const salvar = async (chave: string, valor: boolean): Promise<boolean> => {
+    try { return (await api().config.salvar(chave, valor)).ok; } catch { return false; }
+  };
+  const gravar = async (chave: string, valor: boolean): Promise<string | null> => {
+    let ok = await salvar(chave, valor);
+    if (!pastasGravada) { pastasGravada = true; ok = (await salvar(CHAVE_PASTAS, opcoes.pastas)) && ok; }
+    return ok ? null : FALHA_SALVAR;
+  };
 
   return {
     estado: () => estado,
-    consumo: () => ({ ligada: estado.ligada, indisponivel: estado.indisponivel, cpu: estado.porTerminal, ram: extras.ram, projetoDe, computador: extras.computador }),
+    consumo: () => ({ ligada: opcoes.pastas, indisponivel: estado.indisponivel, cpu: estado.porTerminal, ram: extras.ram, projetoDe, computador: extras.computador }),
     aoMudar(cb) { ouvintes.add(cb); return () => { ouvintes.delete(cb); }; },
     async iniciar() {
       try {
         api().cpu.aoMedir((m) => {
-          if (!estado.ligada) return; // já estava a caminho quando desligou
+          if (!medindo()) return; // já estava a caminho quando desligou
           if (!m.disponivel) { projetoDe = {}; mudar({ indisponivel: true }); return; }
           projetoDe = filtrar(m.projetoPorTerminal, Number.isInteger);
           for (const id of encerrados) delete projetoDe[id];
@@ -96,14 +124,24 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
           projetoDe = resto;
           avisar();
         });
-        if ((await api().config.obter<unknown>(CHAVE_CPU, false)) === true) void ligar(true);
+        const rodape = (await api().config.obter<unknown>(CHAVE_CPU, false)) === true;
+        // Antes havia uma caixa só: quem a tinha marcada começa com as duas marcadas.
+        const pastas = await api().config.obter<unknown>(CHAVE_PASTAS, null);
+        pastasGravada = typeof pastas === 'boolean';
+        opcoes = { rodape, pastas: typeof pastas === 'boolean' ? pastas : rodape };
+        if (medindo()) void ligar();
       } catch (e) { reportError(e); }
     },
     async definir(ligada) {
-      void ligar(ligada);
-      try { return (await api().config.salvar(CHAVE_CPU, ligada)).ok ? null : FALHA_SALVAR; } catch { return FALHA_SALVAR; }
+      trocar('rodape', ligada);
+      return gravar(CHAVE_CPU, ligada);
     },
-    esquecer() { if (estado.ligada) mudar({}); },
+    async definirPastas(ligada) {
+      trocar('pastas', ligada);
+      pastasGravada = true;
+      return gravar(CHAVE_PASTAS, ligada);
+    },
+    esquecer() { if (medindo()) mudar({}); },
   };
 }
 

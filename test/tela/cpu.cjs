@@ -5,6 +5,8 @@ const { esperar, projeto, term } = require('./apoio.cjs');
 const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro')];
 const LIGADA = { config: { 'cpu.mostrar': true } };
 const CAIXA = '#cf-cpu';
+/** A caixa da barra de baixo (a de antes; a das pastas do menu vem antes dela). */
+const OPCAO = '.cf-opcao:has(#cf-cpu)';
 const COMPLETA = '.tt-cpu-completa';
 const ir = (j, tela) => j.clicar(`[data-foco="nav-${tela}"]`);
 /** O texto à vista no rodapé, sem o 0 oculto que guarda o lugar de um algarismo; null se não há. */
@@ -31,9 +33,9 @@ module.exports = {
     await ir(j, 'configuracoes');
     assert.deepEqual(await j.js(`(() => { const c = document.querySelector('${CAIXA}');
       return [c.checked, c.labels[0].textContent, document.getElementById(c.getAttribute('aria-describedby')).textContent]; })()`),
-    [false, 'Mostrar consumo de CPU e RAM', 'Aparece na barra de baixo e em cada pasta do menu.']);
-    assert.ok((await j.caixa('.cf-opcao')).altura >= 32);
-    await j.clicar('.cf-opcao');
+    [false, 'Mostrar consumo na barra de baixo', 'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.']);
+    assert.ok((await j.caixa(OPCAO)).altura >= 32);
+    await j.clicar(OPCAO);
     assert.deepEqual([(await j.pedidos()).cpu, await gravadas(j)], [[[true, 1]], [true]]);
     await ir(j, 'terminais');
     assert.equal(await visto(j), 'CPU: medindo…');
@@ -84,13 +86,13 @@ module.exports = {
     await j.clicar('[data-foco="projeto-2"]');
     assert.equal(await visto(j), 'CPU indisponível');
     assert.match(await j.dica('.tt-cpu'), /Configurações/);
-    await ir(j, 'configuracoes'); await j.clicar('.cf-opcao'); await j.clicar('.cf-opcao'); await ir(j, 'terminais');
+    await ir(j, 'configuracoes'); await j.clicar(OPCAO); await j.clicar(OPCAO); await ir(j, 'terminais');
     assert.equal(await visto(j), 'CPU: medindo…');
     await j.cpu({ t1: 8, t2: 3 });
     assert.equal(await visto(j), 'CPU: Codex 3%', 'só os terminais do projeto aberto');
     // O main recusou: o mesmo aviso, e os terminais seguem.
     await j.falhar('cpu');
-    await ir(j, 'configuracoes'); await j.clicar('.cf-opcao'); await j.clicar('.cf-opcao'); await ir(j, 'terminais');
+    await ir(j, 'configuracoes'); await j.clicar(OPCAO); await j.clicar(OPCAO); await ir(j, 'terminais');
     assert.equal(await visto(j), 'CPU indisponível');
     await j.clicar('.ct-corpo .xterm-screen'); await j.tecla('a');
     assert.deepEqual((await j.pedidos()).escrever, [['t2', 'a']]);

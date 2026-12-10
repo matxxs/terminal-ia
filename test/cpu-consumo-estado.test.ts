@@ -61,12 +61,14 @@ test('valor velho ou janela escondida: os números saem, as pastas com terminal 
   assert.deepEqual(c.cpu.consumo().cpu, {});
 });
 
-test('desligar, ou a medição indisponível, esquece tudo', async () => {
+test('desligar as duas caixas, ou a medição indisponível, esquece tudo', async () => {
   const c = montar();
   await c.cpu.iniciar();
   c.medir(MEDIDA);
   await c.cpu.definir(false);
+  await c.cpu.definirPastas(false);
   assert.deepEqual(c.cpu.consumo(), { ligada: false, indisponivel: false, cpu: {}, ram: {}, projetoDe: {}, computador: null });
+  await c.cpu.definirPastas(true);
   await c.cpu.definir(true);
   c.medir(MEDIDA);
   c.medir({ disponivel: false });
