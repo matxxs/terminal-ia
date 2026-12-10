@@ -49,7 +49,7 @@ function rotular(b: HTMLButtonElement, rotulo: string): void {
   b.title = rotulo;
 }
 
-function botaoIcone(rotulo: string, d: string, aoClicar: () => void): HTMLButtonElement {
+function botaoIcone(rotulo: string, d: string, aoClicar: (e: MouseEvent) => void): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'ct-btn';
@@ -117,7 +117,9 @@ export function montarPainel(tipo: TipoCli, ganchos: GanchosPainel): PainelCli {
   btnRecolher.setAttribute('aria-controls', `ct-${tipo}-pilha`);
   const btnMax = botaoIcone(`Maximizar ${rotulo}`, ICONES.maximizar, () => ganchos.aoPedirMaximizar(!maximizado));
   btnMax.setAttribute('aria-pressed', 'false');
-  const btnFechar = botaoIcone('', ICONES.fechar, () => { void naVista()?.pedirFechar(); });
+  // Ao fechar, o X continua debaixo do mouse, já valendo para outro terminal (deste painel ou do vizinho): o
+  // segundo clique de um clique duplo não conta. Pelo teclado, detail é 0.
+  const btnFechar = botaoIcone('', ICONES.fechar, (e) => { if (e.detail < 2) void naVista()?.pedirFechar(); });
   botoes.append(btnRenomear, btnRecolher, btnMax, btnFechar);
   cab.append(logoCli(tipo, 'ct-logo'), cli, info, botoes);
 
