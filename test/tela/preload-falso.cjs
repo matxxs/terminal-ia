@@ -5,9 +5,11 @@ const { contextBridge } = require('electron');
 const { projetos, terminais, instaladas, tema, demoras } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
 const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [] };
-const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, ...demoras };
+const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
-const ouvintes = { dados: new Set(), eventos: new Set() };
+const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set() };
+const subagentes = []; // em andamento, como os guarda src/main/subagentes/central.ts
+let motivoSemPaineis = null;
 const ouvir = (conjunto) => (cb) => { conjunto.add(cb); return () => { conjunto.delete(cb); }; };
 const registro = ({ estado, ...r }) => r;
 const demora = (qual) => new Promise((r) => { setTimeout(r, esperas[qual]); });
@@ -59,17 +61,31 @@ contextBridge.exposeInMainWorld('api', {
       pedidos.fechar.push(id);
       await demora('fechar');
       terminais.splice(terminais.findIndex((t) => t.id === id), 1);
+      for (const s of subagentes.filter((x) => x.terminalId === id)) encerrarSub(id, s.agentId, 'terminal');
       return ok(null);
     },
     reproduzir: async (id) => ({ dados: '', estado: terminais.find((t) => t.id === id)?.estado ?? 'encerrado' }),
   },
+  subagentes: {
+    estado: async () => {
+      const retrato = structuredClone({ disponivel: motivoSemPaineis === null, motivo: motivoSemPaineis, ativos: subagentes }); // o da hora do pedido
+      await demora('subagentes');
+      return ok(retrato);
+    },
+  },
   aoDados: ouvir(ouvintes.dados),
   aoEvento: ouvir(ouvintes.eventos),
+  aoDadosSubagente: ouvir(ouvintes.subagentes),
 });
 const evento = (e) => { for (const cb of ouvintes.eventos) cb({ ...e, ts: Date.now() }); };
+const acharSub = (terminalId, agentId) => subagentes.findIndex((s) => s.terminalId === terminalId && s.agentId === agentId);
+function encerrarSub(terminalId, agentId, motivo = 'fim') {
+  subagentes.splice(acharSub(terminalId, agentId), 1);
+  evento({ tipo: 'subagente.encerrado', terminalId, agentId, motivo });
+}
 contextBridge.exposeInMainWorld('falso', {
   pedidos: () => structuredClone(pedidos),
-  assinaturas: () => ouvintes.dados.size + ouvintes.eventos.size,
+  assinaturas: () => ouvintes.dados.size + ouvintes.eventos.size + ouvintes.subagentes.size,
   demorar: (qual, ms) => { esperas[qual] = ms; },
   dados: (id, texto) => { for (const cb of ouvintes.dados) cb(id, texto); },
   estado: (terminalId, estado) => {
@@ -82,4 +98,18 @@ contextBridge.exposeInMainWorld('falso', {
     if (t) t.nome = nome;
     evento({ tipo: 'terminal.nome', terminalId, nome });
   },
+  iniciarSub: (terminalId, agentId, agentType = 'Explore') => {
+    subagentes.push({ terminalId, sessionId: 's', agentId, agentType, texto: '', entregues: 0, iniciadoEm: Date.now() });
+    evento({ tipo: 'subagente.iniciado', terminalId, sessionId: 's', agentId, agentType, transcriptPath: 'x' });
+  },
+  textoSub: (terminalId, agentId, texto) => {
+    const s = subagentes[acharSub(terminalId, agentId)];
+    const inicio = s.entregues;
+    s.texto += texto;
+    s.entregues += texto.length;
+    for (const cb of ouvintes.subagentes) cb({ terminalId, agentId, texto, inicio });
+  },
+  encerrarSub: (terminalId, agentId) => { encerrarSub(terminalId, agentId); },
+  /** Por que os próximos Claudes abrem sem painéis; null: abrem com eles. */
+  semPaineis: (motivo) => { motivoSemPaineis = motivo; },
 });
