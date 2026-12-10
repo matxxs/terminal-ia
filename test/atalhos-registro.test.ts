@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { criarRegistro } from '../src/renderer/atalhos-registro.ts';
+import { atalhos, criarRegistro } from '../src/renderer/atalhos-registro.ts';
 import { mapaEfetivo, type LocalDoFoco } from '../src/shared/atalhos.ts';
 
 class Tecla extends Event {
@@ -64,6 +64,22 @@ for (const instalar of [true, false]) {
     assert.equal(vezes, 2);
   });
 }
+
+test('a tecla do app para na janela, do apertar ao soltar; a que não é do app segue sem ser tocada', () => {
+  const { reg, evento } = montar();
+  reg.registrar('terminal.novo', () => {});
+  for (const [tipo, repeat] of [['keydown', false], ['keypress', false], ['keydown', true], ['keyup', false]] as const) {
+    const e = evento(tipo, 'N', 'KeyN', 'cs', repeat);
+    assert.deepEqual([e.parou, e.defaultPrevented], [true, true], `${tipo} ${repeat}`);
+  }
+  for (const tipo of ['keydown', 'keypress', 'keyup']) {
+    const e = evento(tipo, 'a', 'KeyA');
+    assert.deepEqual([e.parou, e.defaultPrevented], [false, false], tipo);
+  }
+  const usada = new Tecla('keydown', 'Enter', 'Enter', '', false);
+  reg.prender(usada as unknown as KeyboardEvent);
+  assert.deepEqual([usada.parou, usada.defaultPrevented], [true, true]);
+});
 
 test('o mesmo evento visto pela janela e pelo filtro roda a ação uma vez só', () => {
   const { reg } = montar({ instalar: false });
@@ -213,4 +229,83 @@ test('ação que falha não trava o teclado', () => {
   assert.equal(baixo.defaultPrevented, true);
   assert.equal(reg.filtroXterm(new Tecla('keyup', 'N', 'KeyN', 'cs', false) as unknown as KeyboardEvent), false);
   assert.equal(reg.filtroXterm(new Tecla('keydown', 'a', 'KeyA', '', false) as unknown as KeyboardEvent), true);
+});
+
+// O despachante do app, com o mínimo de página que ele consulta: onde está o foco e se há modal aberto.
+class Elemento extends EventTarget {
+  readonly tag: string;
+  readonly atributos: string[];
+  readonly noXterm: boolean;
+  readonly isContentEditable: boolean;
+  constructor(tag: string, { atributos = [], noXterm = false, editavel = false }: { atributos?: string[]; noXterm?: boolean; editavel?: boolean } = {}) {
+    super();
+    this.tag = tag;
+    this.atributos = atributos;
+    this.noXterm = noXterm;
+    this.isContentEditable = editavel;
+  }
+  closest(seletor: string): Elemento | null { return seletor === '.xterm' && this.noXterm ? this : null; }
+  matches(seletor: string): boolean {
+    return seletor.split(',').some((parte) => {
+      const [, tag, atributo] = /^([a-z]*)(?:\[(\w+)\])?/.exec(parte.trim())!;
+      return (!tag || tag === this.tag) && (!atributo || this.atributos.includes(atributo));
+    });
+  }
+}
+
+function naPagina(t: TestContext, corpo: (pagina: { modal: { hidden: boolean }; aciona: (alvo: EventTarget, key: string, code: string, mods?: string) => boolean }) => void): void {
+  const modal = { hidden: true };
+  const g = globalThis as unknown as Record<string, unknown>;
+  const antes = { HTMLElement: g.HTMLElement, document: g.document };
+  g.HTMLElement = Elemento;
+  g.document = { getElementById: (id: string) => (id === 'modal-fundo' ? modal : null) };
+  let vezes = 0;
+  const tirar = atalhos.registrar('terminal.novo', () => { vezes++; });
+  t.after(() => { tirar(); atalhos.definir(mapaEfetivo({})); Object.assign(g, antes); });
+  corpo({
+    modal,
+    aciona(alvo, key, code, mods = '') {
+      const antesDaTecla = vezes;
+      for (const tipo of ['keydown', 'keyup']) {
+        alvo.addEventListener(tipo, (e) => { atalhos.filtroXterm(e as KeyboardEvent); }, { once: true });
+        alvo.dispatchEvent(new Tecla(tipo, key, code, mods, false));
+      }
+      return vezes > antesDaTecla;
+    },
+  });
+}
+
+test('no app: o campo escondido do xterm é terminal, e não campo de texto', (t) => {
+  naPagina(t, ({ aciona }) => {
+    const lugares = {
+      xterm: new Elemento('textarea', { noXterm: true }),
+      textarea: new Elemento('textarea'),
+      campo: new Elemento('input'),
+      lista: new Elemento('select'),
+      editavel: new Elemento('div', { editavel: true }),
+      botao: new Elemento('button'),
+      aba: new Elemento('div', { atributos: ['tabindex'] }),
+      fundo: new Elemento('div'),
+      janela: new EventTarget(), // não é elemento
+    };
+    const onde = (key: string, code: string): string[] => Object.entries(lugares).filter(([, alvo]) => aciona(alvo, key, code)).map(([nome]) => nome);
+    atalhos.definir(mapaEfetivo({ 'terminal.novo': 'N' }));
+    assert.deepEqual(onde('n', 'KeyN'), ['xterm', 'botao', 'aba', 'fundo', 'janela']);
+    atalhos.definir(mapaEfetivo({ 'terminal.novo': 'Enter' }));
+    assert.deepEqual(onde('Enter', 'Enter'), ['xterm', 'fundo', 'janela']);
+    atalhos.definir(mapaEfetivo({ 'terminal.novo': 'Tab' }));
+    assert.deepEqual(onde('Tab', 'Tab'), ['xterm']);
+    atalhos.definir(mapaEfetivo({ 'terminal.novo': 'F9' }));
+    assert.deepEqual(onde('F9', 'F9'), Object.keys(lugares));
+  });
+});
+
+test('no app: com o modal aberto nenhum atalho age, nem no terminal; fechado, voltam', (t) => {
+  naPagina(t, ({ modal, aciona }) => {
+    const alvos = [new Elemento('textarea', { noXterm: true }), new Elemento('button')];
+    for (const [hidden, age] of [[true, true], [false, false], [true, true]] as const) {
+      modal.hidden = hidden;
+      for (const alvo of alvos) assert.equal(aciona(alvo, 'N', 'KeyN', 'cs'), age, `${alvo.tag}, modal ${hidden ? 'fechado' : 'aberto'}`);
+    }
+  });
 });

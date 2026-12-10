@@ -32,6 +32,8 @@ export interface Acao {
   readonly padrao: Combinacao;
   /** Nunca fica sem tecla. */
   readonly obrigatoria?: true;
+  /** Só age com o foco no terminal: fora dele, a tecla continua como antes. */
+  readonly soNoTerminal?: true;
 }
 
 export const ACOES: readonly Acao[] = [
@@ -45,8 +47,8 @@ export const ACOES: readonly Acao[] = [
   { id: 'painel.recolher', grupo: 'Painel', rotulo: 'Recolher ou expandir o painel', padrao: 'Ctrl+Shift+M' },
   { id: 'terminal.sairProximo', grupo: 'Dentro do terminal', rotulo: 'Sair do terminal para o próximo', padrao: 'F6', obrigatoria: true },
   { id: 'terminal.sairAnterior', grupo: 'Dentro do terminal', rotulo: 'Sair do terminal para o anterior', padrao: 'Shift+F6', obrigatoria: true },
-  { id: 'terminal.copiar', grupo: 'Dentro do terminal', rotulo: 'Copiar no terminal', padrao: 'Ctrl+Shift+C' },
-  { id: 'terminal.colar', grupo: 'Dentro do terminal', rotulo: 'Colar no terminal', padrao: 'Ctrl+Shift+V' },
+  { id: 'terminal.copiar', grupo: 'Dentro do terminal', rotulo: 'Copiar no terminal', padrao: 'Ctrl+Shift+C', soNoTerminal: true },
+  { id: 'terminal.colar', grupo: 'Dentro do terminal', rotulo: 'Colar no terminal', padrao: 'Ctrl+Shift+V', soNoTerminal: true },
   { id: 'app.abrirPasta', grupo: 'Aplicativo', rotulo: 'Abrir pasta', padrao: 'Ctrl+Shift+O' },
   { id: 'app.lateral', grupo: 'Aplicativo', rotulo: 'Recolher ou expandir o menu lateral', padrao: 'Ctrl+Shift+B' },
   { id: 'app.configuracoes', grupo: 'Aplicativo', rotulo: 'Abrir Configurações', padrao: 'Ctrl+,' },
@@ -226,7 +228,7 @@ const USO_CAMPOS: Readonly<Record<string, string>> = { A: 'selecionar tudo', C: 
 
 function usoNavegacao({ ctrl, alt, shift, tecla }: Partes): string | null {
   switch (tecla) {
-    case 'Enter': return ctrl || alt || shift ? 'quebrar a linha sem enviar' : 'enviar o que você digitou';
+    case 'Enter': return alt ? 'quebrar a linha sem enviar' : 'enviar o que você digitou'; // com Shift ou Ctrl, o xterm manda o mesmo Enter
     case 'Tab': return shift ? 'trocar o modo da CLI' : 'completar comandos e nomes';
     case 'Escape': return 'interromper ou voltar';
     case 'Backspace': case 'Delete': return 'apagar texto';
@@ -239,34 +241,48 @@ function usoNavegacao({ ctrl, alt, shift, tecla }: Partes): string | null {
 }
 
 const ehTeclaF = (tecla: string): boolean => /^F\d+$/.test(tecla);
+/** Teclas que acionam ou percorrem botões e listas. */
+const ehTeclaDeControle = (tecla: string): boolean => /^(Enter|Space|Arrow.+|Home|End|PageUp|PageDown)$/.test(tecla);
+
+/** O que muda fora dos terminais. Acompanha `cedeParaInterface`. */
+function efeitoNoApp({ ctrl, alt, shift, tecla }: Partes): string {
+  if (ctrl || alt) {
+    const campo = ctrl && !alt && !shift ? USO_CAMPOS[tecla] : undefined;
+    return campo ? ` Nos campos do app, também deixa de ${campo}.` : '';
+  }
+  if (tecla === 'Tab') return ' Fora dos terminais, continua passando de um controle para outro.';
+  return ehTeclaDeControle(tecla)
+    ? ' Nos botões e campos do app, continua funcionando como antes. Fora deles, ela aciona o atalho.'
+    : ' Nos campos do app, continua funcionando como antes. Fora dos campos, ela aciona o atalho.';
+}
 
 // Segue o que o xterm manda para a CLI: combinação que ele não traduz em nada (Ctrl+Shift+letra, Ctrl+Alt+letra…) é livre.
 function perdaNaCli(c: Combinacao, p: Partes): string | null {
   const { ctrl, alt, shift, tecla } = p;
   if (ehTeclaF(tecla) || tecla === 'Pause' || tecla === 'ContextMenu') return null;
   const texto = textoCombinacao(c);
-  const usada = (uso: string, resto = ''): string => `Nas CLIs, ${texto} costuma ${uso}. Como atalho, deixa de chegar aos terminais.${resto}`;
-  const naInterface = ctrl || alt ? '' : ' Nos botões e campos do app, continua funcionando como antes.';
+  const usada = (uso: string): string => `Nas CLIs, ${texto} costuma ${uso}. Como atalho, deixa de chegar aos terminais.`;
 
   const navegacao = usoNavegacao(p);
-  if (navegacao) return usada(navegacao, naInterface);
-  if (!ctrl && !alt) return `Você deixa de digitar com a tecla ${texto} nos terminais. Nos campos do app, ela continua funcionando como antes.`;
+  if (navegacao) return usada(navegacao);
+  if (!ctrl && !alt) return `Você deixa de digitar com a tecla ${texto} nos terminais.`;
   if (tecla === 'Space') return usada('abrir sugestões ou marcar texto');
   if (tecla.startsWith('Num') || (ctrl && alt)) return null;
   if (alt) return usada('acionar um comando da própria CLI');
   if (shift) return tecla === '-' ? usada('desfazer') : tecla === '2' ? usada('marcar texto') : null;
   const uso = USO_CTRL[tecla];
-  const campo = USO_CAMPOS[tecla];
-  if (uso) return usada(uso, campo ? ` Nos campos do app, também deixa de ${campo}.` : '');
+  if (uso) return usada(uso);
   return /^[3-8[\]\\]$/.test(tecla) ? usada('enviar um comando de controle') : null;
 }
 
-export function classificar(c: Combinacao): Classe {
+/** `id` é a ação que vai usar a tecla: o que se perde fora dos terminais depende dela. */
+export function classificar(c: Combinacao, id?: IdAcao): Classe {
   const p = decompor(c);
   const motivo = motivoRecusa(p);
   if (motivo) return { classe: 'recusada', motivo };
   const perda = PADROES.has(c) ? null : perdaNaCli(c, p); // os padrões foram escolhidos por não fazerem falta
-  return perda ? { classe: 'confirmar', perda } : { classe: 'livre' };
+  if (!perda) return { classe: 'livre' };
+  return { classe: 'confirmar', perda: id && acaoDe(id).soNoTerminal ? perda : perda + efeitoNoApp(p) };
 }
 
 /** Onde está o foco quando a tecla chega: no xterm, em campo de texto ou lista, em outro controle, ou em nada disso. */
@@ -280,7 +296,7 @@ export function cedeParaInterface(c: Combinacao, local: LocalDoFoco): boolean {
   const { ctrl, alt, win, tecla } = decompor(c);
   if (local === 'terminal' || ctrl || alt || win || ehTeclaF(tecla)) return false;
   if (tecla === 'Tab' || local === 'texto') return true;
-  return local === 'controle' && /^(Enter|Space|Arrow.+|Home|End|PageUp|PageDown)$/.test(tecla);
+  return local === 'controle' && ehTeclaDeControle(tecla);
 }
 
 // ---------- mapa de atalhos ----------
@@ -328,9 +344,15 @@ export function mapaEfetivo(salvo: unknown): MapaAtalhos {
 
 export const MAPA_PADRAO: MapaAtalhos = mapaEfetivo({});
 
-/** O que é gravado: só o que difere do padrão. */
+/** Só o que difere do padrão. */
 export function diferencas(mapa: MapaAtalhos): Partial<Record<IdAcao, Combinacao | null>> {
   return Object.fromEntries(ACOES.filter((a) => mapa[a.id] !== a.padrao).map((a) => [a.id, mapa[a.id]]));
+}
+
+/** O que é gravado: as diferenças e, sem mexer, o que `salvo` tem de ações que só uma versão mais nova conhece. */
+export function valorParaGravar(mapa: MapaAtalhos, salvo: unknown): Record<string, unknown> {
+  const antes = typeof salvo === 'object' && salvo !== null && !Array.isArray(salvo) ? Object.entries(salvo) : [];
+  return { ...Object.fromEntries(antes.filter(([id]) => !POR_ID.has(id as IdAcao))), ...diferencas(mapa) };
 }
 
 export function donaDaCombinacao(mapa: MapaAtalhos, c: Combinacao): IdAcao | null {
@@ -351,7 +373,7 @@ export type Proposta =
 export function propor(mapa: MapaAtalhos, id: IdAcao, c: Combinacao): Proposta {
   const atual = mapa[id];
   if (mesmaCombinacao(atual, c)) return { tipo: 'igual' };
-  const classe = classificar(c);
+  const classe = classificar(c, id);
   if (classe.classe === 'recusada') return { tipo: 'recusada', motivo: classe.motivo };
   const novo = { ...mapa, [id]: c };
   const outra = donaDaCombinacao(mapa, c);

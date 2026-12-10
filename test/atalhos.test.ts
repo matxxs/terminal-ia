@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ACOES, MAPA_PADRAO, acaoDe, cedeParaInterface, classificar, diferencas, donaDaCombinacao, falaCombinacao, filtrarAcoes,
-  lerTecla, mapaEfetivo, mesmaCombinacao, partesCombinacao, propor, remover, textoCombinacao, validarCombinacao,
+  lerTecla, mapaEfetivo, mesmaCombinacao, partesCombinacao, propor, remover, textoCombinacao, validarCombinacao, valorParaGravar,
   type IdAcao, type MapaAtalhos, type TeclaEvento,
 } from '../src/shared/atalhos.ts';
 
@@ -191,6 +191,13 @@ test('só as diferenças são gravadas, e o que foi gravado volta igual', () => 
   assert.deepEqual(mapaEfetivo(JSON.parse(JSON.stringify(diferencas(mapa)))), mapa);
 });
 
+test('gravar mantém os atalhos de ações que esta versão não conhece', () => {
+  const antes = { 'app.futura': 'F9', 'app.outra': null, 'terminal.novo': 'F10', 'terminal.fechar': 'F11' };
+  assert.deepEqual(valorParaGravar(com({ 'terminal.fechar': 'F12' }), antes), { 'app.futura': 'F9', 'app.outra': null, 'terminal.fechar': 'F12' });
+  assert.deepEqual(valorParaGravar(PADRAO, antes), { 'app.futura': 'F9', 'app.outra': null }); // Restaurar todos
+  for (const v of [null, undefined, 'x', ['F9'], 3]) assert.deepEqual(valorParaGravar(com({ 'terminal.novo': null }), v), { 'terminal.novo': null });
+});
+
 test('duas ações que trocaram de tecla entre si continuam trocadas', () => {
   const troca = { 'terminal.novo': 'Ctrl+Shift+T', 'terminal.novoMesmaCli': 'Ctrl+Shift+N' } as const;
   assert.deepEqual(mapaEfetivo(troca), com(troca));
@@ -220,20 +227,37 @@ test('"Sair do terminal" sempre tem tecla, mesmo com o valor gravado estragado',
   );
 });
 
-// Gerador simples e repetível: milhares de configurações estragadas de propósito.
+// Gerador simples e repetível. Cada teste que sorteia confere também que os casos interessantes apareceram.
+function sorteador(semente: number): (n: number) => number {
+  return (n) => {
+    semente = (Math.imul(semente, 1103515245) + 12345) >>> 0;
+    return Math.floor((semente / 4294967296) * n);
+  };
+}
+
 test('nenhum valor gravado deixa duas ações na mesma tecla nem "Sair do terminal" sem tecla', () => {
-  let semente = 7;
-  const sorteio = (n: number): number => { semente = (semente * 1103515245 + 12345) % 2147483648; return semente % n; };
-  const valores = [...ACOES.map((a) => a.padrao), 'F9', 'Ctrl+C', null, 'lixo', 'Alt+F4'];
+  const sorteio = sorteador(7);
+  const padroes = ACOES.map((a) => a.padrao);
+  const valores = [...padroes, 'F9', 'Ctrl+C', null, 'lixo', 'Alt+F4'];
+  const visto = { diferentes: new Set<string>(), repetidas: 0, trocas: 0, invalidos: 0, nulos: 0, saidaSemTecla: 0 };
   for (let i = 0; i < 4000; i++) {
     const salvo: Record<string, unknown> = {};
     for (const a of ACOES) if (sorteio(2)) salvo[a.id] = valores[sorteio(valores.length)];
+    const teclas = Object.values(salvo).filter((v) => v !== null && v !== 'lixo' && v !== 'Alt+F4');
+    visto.diferentes.add(JSON.stringify(salvo));
+    if (new Set(teclas).size < teclas.length) visto.repetidas++;
+    if (ACOES.some((a) => ACOES.some((b) => a !== b && salvo[a.id] === b.padrao && salvo[b.id] === a.padrao))) visto.trocas++;
+    if (Object.values(salvo).some((v) => v === 'lixo' || v === 'Alt+F4')) visto.invalidos++;
+    if (Object.values(salvo).includes(null)) visto.nulos++;
+    if (salvo['terminal.sairProximo'] === null || salvo['terminal.sairAnterior'] === null) visto.saidaSemTecla++;
     const mapa = mapaEfetivo(salvo);
     const usadas = Object.values(mapa).filter((c) => c !== null);
     assert.equal(new Set(usadas).size, usadas.length, JSON.stringify(salvo));
     assert.ok(mapa['terminal.sairProximo'] && mapa['terminal.sairAnterior'], JSON.stringify(salvo));
     assert.deepEqual(mapaEfetivo(diferencas(mapa)), mapa, JSON.stringify(salvo));
   }
+  assert.ok(visto.diferentes.size > 3900, `${visto.diferentes.size} configurações diferentes`);
+  for (const k of ['repetidas', 'trocas', 'invalidos', 'nulos', 'saidaSemTecla'] as const) assert.ok(visto[k] > 100, `${k}: ${visto[k]}`);
 });
 
 // ---------- classes ----------
@@ -246,7 +270,8 @@ test('teclas livres: não fazem falta em nenhuma CLI', () => {
 
 test('teclas que as CLIs usam pedem confirmação e dizem o que se perde', () => {
   const casos: [string, RegExp][] = [
-    ['Ctrl+C', /interromper/], ['Ctrl+R', /buscar no histórico/], ['Enter', /enviar/], ['Shift+Enter', /quebrar a linha/], ['Alt+Enter', /quebrar a linha/],
+    ['Ctrl+C', /interromper/], ['Ctrl+R', /buscar no histórico/], ['Enter', /enviar/], ['Alt+Enter', /quebrar a linha/],
+    ['Shift+Enter', /enviar/], ['Ctrl+Enter', /enviar/], // o xterm manda o mesmo que Enter
     ['Tab', /completar/], ['Shift+Tab', /modo/], ['ArrowUp', /histórico/], ['Ctrl+ArrowLeft', /texto/], ['Backspace', /apagar/],
     ['Space', /digitar/], ['N', /digitar/], ['Shift+N', /digitar/], ['1', /digitar/], [',', /digitar/], ['Num5', /digitar/], ['Ç', /digitar/],
     ['Alt+P', /Alt\+P/], ['Ctrl+[', /Ctrl\+abre colchete/], ['Ctrl+Shift+-', /desfazer/], ['Ctrl+Shift+ArrowUp', /Seta para cima/], ['Shift+Insert', /colar/],
@@ -260,6 +285,31 @@ test('teclas que as CLIs usam pedem confirmação e dizem o que se perde', () =>
   const v = classificar('Ctrl+V');
   assert.ok(v.classe === 'confirmar');
   assert.match(v.perda, /campos/);
+});
+
+test('tecla sem Ctrl nem Alt: o aviso diz onde ela continua como antes e onde aciona o atalho', () => {
+  const perda = (c: string, id?: IdAcao): string => { const r = classificar(c, id); assert.ok(r.classe === 'confirmar', c); return r.perda; };
+  for (const c of ['N', 'Shift+1', ',', 'Backspace']) assert.match(perda(c), /Nos campos do app,.* Fora dos campos, ela aciona o atalho\.$/, c);
+  for (const c of ['Enter', 'Space', 'ArrowUp', 'Home']) assert.match(perda(c), /Nos botões e campos do app,.* Fora deles, ela aciona o atalho\.$/, c);
+  for (const c of ['Tab', 'Shift+Tab']) { // fora do terminal nunca aciona: é a navegação por teclado
+    assert.match(perda(c), /Fora dos terminais, continua passando de um controle para outro\.$/, c);
+    assert.doesNotMatch(perda(c), /aciona/, c);
+  }
+  for (const c of ['Ctrl+R', 'Alt+P']) assert.doesNotMatch(perda(c), /aciona o atalho|campos/, c);
+});
+
+test('Copiar e Colar só agem no terminal: o aviso não fala dos campos do app', () => {
+  for (const id of ['terminal.copiar', 'terminal.colar'] as const) {
+    for (const c of ['Ctrl+C', 'Ctrl+V', 'N', 'Enter', 'Tab']) {
+      const r = propor(PADRAO, id, c);
+      assert.ok(r.tipo === 'confirmar', c);
+      assert.match(r.perda, /termina(l|is)/, c);
+      assert.doesNotMatch(r.perda, /camp|bot|aciona|controle/, `${id} ${c}`);
+    }
+  }
+  const outra = propor(PADRAO, 'app.lateral', 'Ctrl+C');
+  assert.ok(outra.tipo === 'confirmar');
+  assert.match(outra.perda, /campos/);
 });
 
 test('teclas que o Windows não entrega ao app são recusadas com o motivo', () => {
@@ -330,23 +380,29 @@ test('remover: fica sem atalho; "Sair do terminal" não pode', () => {
 });
 
 test('qualquer sequência de mudanças mantém uma ação por tecla e a saída do terminal com tecla', () => {
-  let semente = 11;
-  const sorteio = (n: number): number => { semente = (semente * 1103515245 + 12345) % 2147483648; return semente % n; };
+  const sorteio = sorteador(11);
+  const visto: Record<string, number> = {};
+  const contar = (k: string): void => { visto[k] = (visto[k] ?? 0) + 1; };
   const teclas = [...ACOES.map((a) => a.padrao), 'F9', 'F10', 'Ctrl+C', 'Enter'];
   let mapa: MapaAtalhos = PADRAO;
   for (let i = 0; i < 4000; i++) {
     const id = ACOES[sorteio(ACOES.length)]!.id;
     if (sorteio(4) === 0) {
       const r = remover(mapa, id);
+      contar(r.ok ? 'removida' : 'remoção negada');
       if (r.ok) mapa = r.mapa;
     } else {
       const r = propor(mapa, id, teclas[sorteio(teclas.length)]!);
+      contar(r.tipo !== 'conflito' ? r.tipo : r.outraFica === null ? 'troca que deixa a outra sem atalho' : 'troca');
       if ('mapa' in r) mapa = r.mapa;
     }
     const usadas = Object.values(mapa).filter((c) => c !== null);
     assert.equal(new Set(usadas).size, usadas.length);
     assert.ok(mapa['terminal.sairProximo'] && mapa['terminal.sairAnterior']);
     assert.deepEqual(mapaEfetivo(diferencas(mapa)), mapa);
+  }
+  for (const k of ['livre', 'confirmar', 'igual', 'troca', 'troca que deixa a outra sem atalho', 'bloqueada', 'removida', 'remoção negada']) {
+    assert.ok((visto[k] ?? 0) > 20, `${k}: ${visto[k] ?? 0}`);
   }
 });
 
