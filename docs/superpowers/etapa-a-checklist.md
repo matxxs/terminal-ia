@@ -11,10 +11,10 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 1. Primeiro uso, identidade e saudação
 
 - [ ] Na primeira abertura, a tela de boas-vindas pede o seu nome.
-  Esperado: título "Bem-vindo ao Terminal IA", campo "Seu nome" (até 40 caracteres) com o botão "Continuar"; nome vazio ou só com espaços mostra o erro junto ao campo.
+  Esperado: título "Bem-vindo ao Terminal IA", campo "Seu nome" (até 40 caracteres) com o botão "Continuar"; nome vazio, só com espaços ou só com caracteres invisíveis mostra o erro junto ao campo.
 - [ ] Salve um nome (ex.: "Ana Souza"). Aperte `Enter` duas vezes seguidas.
   Esperado: um único aviso "Nome salvo."; o título muda para a saudação pela hora local ("Bom dia, Ana" das 5h às 11h, "Boa tarde, Ana" das 12h às 17h, "Boa noite, Ana" no resto); o avatar da lateral e o rodapé dela mostram "AS" e "Ana Souza"; o botão passa a ser "Salvar".
-- [ ] Em "Configurações" (menu lateral, "MINHA CONTA", ícone de engrenagem), troque o nome no campo "Nome" (botão "Salvar nome") e volte ao Início.
+- [ ] Clique no seu nome, no pé da barra lateral: abre "Configurações" (o mesmo que o item com a engrenagem em "MINHA CONTA"). Troque o nome no campo "Nome" (botão "Salvar nome") e volte ao Início.
   Esperado: a saudação e a lateral usam o nome novo. O campo não está mais em "Aparência e temas".
 
 ## 2. Teclado e foco
@@ -113,7 +113,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Na aba "Explorar biblioteca", clique em "Baixar" no Dracula e depois em "Aplicar".
   Esperado: "Baixar" não usa internet; o botão vira "Aplicar" e o número de "Instalados" sobe. Ao aplicar, o cartão mostra "Em uso ✓" e o botão "Em uso". Só com o teclado, o foco fica no mesmo botão.
 - [ ] Baixe e aplique cada um dos 12 temas: Grafite, Claro, Dracula, Nord, Tokyo Night, Catppuccin Mocha, One Dark, Gruvbox Dark, Solarized Dark, Solarized Light, GitHub Light, Catppuccin Latte.
-  Esperado: tudo legível em todos (lateral, painéis, cartões, botões, avisos, a zona "Arraste uma pasta aqui"); nos temas claros (Claro, Solarized Light, GitHub Light, Catppuccin Latte) o texto do terminal também é legível (nada branco sobre claro). A prévia de cada cartão mantém as cores do próprio tema.
+  Esperado: tudo legível em todos (lateral, painéis, cartões, botões, avisos, a zona "Arraste uma pasta aqui"); nos temas claros (Claro, Solarized Light, GitHub Light, Catppuccin Latte) o texto do terminal também é legível (nada branco sobre claro). A prévia de cada cartão mantém as cores do próprio tema. O item aberto na barra lateral se destaca do resto em todos.
 - [ ] Busque por nome e por autor no campo "Buscar tema ou autor…" (ex.: "ethan") e use Todos, Escuros e Claros, em "Explorar biblioteca" e em "Instalados".
   Esperado: a lista filtra enquanto você digita, sem diferenciar acento nem maiúscula, e a quantidade é anunciada pelo leitor de tela. Sem resultado, aparece "Nenhum tema encontrado. Mude a busca ou o filtro."
 - [ ] Em "Instalados", remova um tema da biblioteca que não está em uso e, depois, o que está em uso.
@@ -148,10 +148,12 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Remover o tema importado ("Remover" > confirmar "Remover tema").
   Esperado: some da lista; se estava em uso, o app volta ao tema Grafite.
 - [ ] Na aba "Criar o meu", escolha um tema em "Começar de", dê um nome e mude algumas cores, pela amostra e pelo campo `#rrggbb`.
-  Esperado: a prévia muda na hora e o tema do app não. "Salvar tema" e o que falta para salvar ficam sempre à vista, embaixo.
+  Esperado: a prévia muda na hora e o tema do app não. "Salvar tema" e o que falta para salvar ficam sempre à vista, embaixo. Na janela mínima, com a barra lateral aberta, a prévia fica presa no alto enquanto as cores rolam.
+- [ ] Clique em "Salvar tema" sem dar um nome. Depois troque o "Tipo" de um tema escuro para "Claro".
+  Esperado: o campo do nome fica marcado e recebe o foco. Com o tipo trocado aparece "O fundo da tela é escuro. Confira se o tipo é mesmo Claro.", e mesmo assim dá para salvar.
 - [ ] Ponha em "Texto" uma cor parecida com a do fundo (ex.: `#555555` a partir do Grafite).
   Esperado: "Contraste mínimo" lista a cor, com os valores em português; clicar nela leva ao campo. Enquanto houver cor na lista, o tema não é salvo.
-- [ ] Com mudanças não salvas, clique em outra aba, em um item da barra lateral e em "Cancelar".
+- [ ] Com mudanças não salvas, clique em outra aba, em um item da barra lateral, em outro projeto e em "Cancelar".
   Esperado: cada um pergunta "Sair sem salvar?"; `Esc` ou "Continuar editando" mantém tudo como estava.
 - [ ] Corrija a cor e salve. Depois use "Editar" e "Remover" no tema criado.
   Esperado: ele entra em "Instalados" como "Criado por você", com o seu nome como autor. Salvar a edição do tema em uso atualiza o app na hora.
@@ -167,8 +169,10 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 
 ## 10. Barra lateral recolhível
 
+- [ ] Com a barra aberta, pare o mouse em "Orquestrar" e depois chegue nele com `Tab`.
+  Esperado: um relógio pequeno à direita do nome; a dica diz "Em breve" nos dois casos. Todos os nomes aparecem inteiros ("Memória e conhecimento" em duas linhas).
 - [ ] Clique no botão do topo da barra lateral, ao lado de "Terminal IA" (ícone de painel, dica "Recolher barra lateral").
-  Esperado: a barra fica estreita (cerca de 56px) e mostra só ícones; o botão vai para o topo e passa a se chamar "Expandir barra lateral"; os terminais ganham a largura e o texto deles se reajusta. Cada projeto aparece pelas iniciais (ex.: "AP" para api-pedidos), com o contador de terminais num selo pequeno; os itens "em breve" ganham borda tracejada; o rodapé mostra só as iniciais do seu nome; os títulos das seções ("PROJETOS (PASTAS)", "EM <projeto>", "MINHA CONTA") viram divisórias finas. Parando o mouse em cada ícone aparece o nome inteiro (ex.: "api-pedidos, 3 terminais", "Orquestrar (em breve)", "Abrir pasta…"). Nenhum texto aparece cortado pela metade, nem durante a animação.
+  Esperado: a barra fica estreita (cerca de 56px) e mostra só ícones; o botão vai para o topo e passa a se chamar "Expandir barra lateral"; os terminais ganham a largura e o texto deles se reajusta. Cada projeto aparece pelas iniciais (ex.: "AP" para api-pedidos), com o contador de terminais num selo pequeno; os itens "em breve" ganham borda tracejada; o pé da barra mostra só as iniciais do seu nome e continua abrindo "Configurações"; os títulos das seções ("PROJETOS (PASTAS)", "EM <projeto>", "MINHA CONTA") viram divisórias finas. Parando o mouse em cada ícone aparece o nome inteiro (ex.: "api-pedidos, 3 terminais", "Orquestrar (em breve)", "Abrir pasta…"). Nenhum texto aparece cortado pela metade, nem durante a animação.
 - [ ] Repita só com o teclado: `Tab` a partir do link "pular" leva ao botão de recolher (primeira parada da barra); `Enter` ou `Espaço` alterna.
   Esperado: o foco continua no botão depois de alternar, com o contorno de foco visível nos dois estados. Com a barra recolhida, andando com `Tab` pelos ícones, o nome de cada um aparece numa dica ao lado (`Esc` fecha a dica). Com o Narrador, ele fala "Recolher barra lateral, botão, expandido" ou "Expandir barra lateral, botão, recolhido", e cada ícone da barra recolhida tem nome falado (projeto com a quantidade de terminais; "em breve" quando ainda não existe).
 - [ ] Persistência: deixe a barra recolhida, saia por completo (bandeja > "Sair") e abra de novo com `npm start`.
