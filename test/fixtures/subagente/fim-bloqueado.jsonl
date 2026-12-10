@@ -1,0 +1,21 @@
+{"parentUuid":null,"isSidechain":true,"agentId":"a0000000000000001","type":"user","message":{"role":"user","content":"SUB:bl faça a tarefa"},"rowSource":"recorded","uuid":"00000000-0000-4000-8000-000000000001","timestamp":"2026-01-01T00:00:00.000Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"api-request-shape"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request"}
+{"parentUuid":"00000000-0000-4000-8000-000000000003","isSidechain":true,"agentId":"a0000000000000001","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Sub falou 1."}],"model":"claude-opus-5-5","stop_reason":"end_turn"},"uuid":"00000000-0000-4000-8000-000000000004","timestamp":"2026-01-01T00:00:00.999Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}
+{"type":"attachment"}
+{"parentUuid":"00000000-0000-4000-8000-000000000005","isSidechain":true,"agentId":"a0000000000000001","type":"user","isMeta":true,"message":{"role":"user","content":"Stop hook feedback:\nfalta revisar"},"rowSource":"hook","uuid":"00000000-0000-4000-8000-000000000006","timestamp":"2026-01-01T00:00:01.178Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}
+{"type":"attachment"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request"}
+{"parentUuid":"00000000-0000-4000-8000-000000000007","isSidechain":true,"agentId":"a0000000000000001","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Sub falou 2."}],"model":"claude-opus-5-5","stop_reason":"end_turn"},"uuid":"00000000-0000-4000-8000-000000000008","timestamp":"2026-01-01T00:00:04.194Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}

@@ -1,0 +1,12 @@
+{
+  "agentType": "general-purpose",
+  "isBuiltIn": true,
+  "description": "tarefa tool",
+  "toolUseId": "toolu_falso6",
+  "spawnDepth": 1,
+  "requestShape": "foreground",
+  "requestNonInteractive": false,
+  "model": "claude-opus-5-5",
+  "modelNotNamed": true,
+  "pickedEffortModel": "claude-opus-5-5"
+}

@@ -4,7 +4,8 @@ import fs, { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, r
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AVISO_ABANDONADO, AVISO_SEM_TRANSCRIPT, AVISO_TRUNCADO, LeitorTranscript, caminhoRealDentroDaRaiz } from '../src/main/subagentes/leitor-transcript.ts';
+import { AVISO_ABANDONADO, AVISO_SEM_TRANSCRIPT, AVISO_TRUNCADO, LeitorTranscript } from '../src/main/subagentes/leitor-transcript.ts';
+import { caminhoRealDentroDaRaiz } from '../src/main/subagentes/raiz.ts';
 import { criarFormatadorTranscript } from '../src/main/subagentes/transcript.ts';
 
 const linhasFx = readFileSync(new URL('./fixtures/subagente/transcript-agente.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);

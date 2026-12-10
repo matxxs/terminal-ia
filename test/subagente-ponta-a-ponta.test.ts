@@ -25,7 +25,7 @@ const esperar = async (cond: () => boolean, ms: number, contexto: () => string) 
   }
 };
 
-test('subagente do Claude abre, mostra o transcript e fecha sozinho', { skip: process.platform !== 'win32', timeout: PRAZO_TESTE_MS }, async () => {
+for (const semFim of [false, true]) test(semFim ? 'o Claude sai sem SubagentStop nem SessionEnd: o fim do terminal fecha o painel' : 'subagente do Claude abre, mostra o transcript e fecha sozinho', { skip: process.platform !== 'win32', timeout: PRAZO_TESTE_MS }, async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'ponta a ponta '));
   const raiz = join(tmp, 'claude', 'projects');
   const bin = join(tmp, 'bin com espaco');
@@ -56,6 +56,7 @@ test('subagente do Claude abre, mostra o transcript e fecha sozinho', { skip: pr
   const antes = process.env.FAKE_RAIZ_PROJETOS;
   process.env.FAKE_RAIZ_PROJETOS = raiz;
   process.env.FAKE_PAINEL_ABERTO = painelAberto;
+  if (semFim) process.env.FAKE_SEM_FIM = '1';
   const contexto = () => `saída=${JSON.stringify(saida.join(''))} estado=${JSON.stringify(servico.estado())} log=${JSON.stringify(logs)}`;
   try {
     g.criar({ id: 't-e2e', tipo: 'claude', cwd: tmp, cols: 120, rows: 30 });
@@ -64,14 +65,14 @@ test('subagente do Claude abre, mostra o transcript e fecha sozinho', { skip: pr
     const sub = eventos.filter((e) => e.tipo === 'subagente.iniciado' || e.tipo === 'subagente.encerrado');
     assert.deepEqual(sub.map((e) => e.tipo), ['subagente.iniciado', 'subagente.encerrado'], contexto());
     const fim = sub[1]!;
-    assert.equal(fim.tipo === 'subagente.encerrado' && fim.motivo, 'fim');
+    assert.equal(fim.tipo === 'subagente.encerrado' && fim.motivo, semFim ? 'terminal' : 'fim');
     assert.equal(ordem[0], 'subagente.iniciado');
     assert.equal(ordem.at(-2), 'subagente.encerrado');
     assert.equal(ordem.at(-1), 'terminal.encerrado', 'o aviso de fim do terminal vem antes do estado "encerrado"');
     const esperado = readFileSync(join(FX, 'transcript-agente.jsonl'), 'utf8').split('\n').map(formatarLinhaTranscript).join('');
     // O painel abre enquanto o Claude ainda trabalha (o leitor só relê a cada 60 s: o resto vem da leitura final).
     assert.match(saida.join(''), /painel aberto antes do fim: sim/, 'o painel abriu tarde');
-    assert.equal(texto, esperado);
+    if (!semFim) assert.equal(texto, esperado);
     assert.doesNotMatch(texto, /system-reminder/);
     assert.match(saida.join(''), /hook SubagentStart: 0/);
     assert.deepEqual(servico.estado().ativos, []);
@@ -80,6 +81,7 @@ test('subagente do Claude abre, mostra o transcript e fecha sozinho', { skip: pr
     servico.parar();
     if (antes === undefined) delete process.env.FAKE_RAIZ_PROJETOS; else process.env.FAKE_RAIZ_PROJETOS = antes;
     delete process.env.FAKE_PAINEL_ABERTO;
+    delete process.env.FAKE_SEM_FIM;
     await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); // não esconde o erro do teste
   }
 });

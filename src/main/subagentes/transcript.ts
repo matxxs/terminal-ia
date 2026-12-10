@@ -103,6 +103,38 @@ function textoDoResultado(c: unknown): string {
   return '';
 }
 
+/** Uma linha do registro já convertida de JSON. */
+export type ObjetoLinha = Record<string, unknown>;
+
+export function objetoDaLinha(linha: string): ObjetoLinha | null {
+  if (!linha.trim()) return null;
+  let o: unknown;
+  try { o = JSON.parse(linha); } catch { return null; }
+  return o && typeof o === 'object' ? o as ObjetoLinha : null;
+}
+
+const INTERRUPCOES: readonly unknown[] = ['[Request interrupted by user]', '[Request interrupted by user for tool use]'];
+
+/**
+ * Linha que o próprio Claude escreve ao interromper o subagente. Vale pela forma, nunca por procurar o texto: um pedido, um
+ * arquivo lido, um resultado ou uma resposta podem ter as mesmas palavras.
+ */
+export function linhaDeInterrupcao(o: ObjetoLinha): boolean {
+  if (o.type !== 'user' || o.rowSource !== 'harness' || o.isMeta === true || o.origin) return false;
+  const c = (o.message as { content?: unknown } | null | undefined)?.content;
+  if (!Array.isArray(c) || c.length !== 1) return false;
+  const b = c[0] as { type?: unknown; text?: unknown } | null;
+  return b?.type === 'text' && INTERRUPCOES.includes(b.text);
+}
+
+/** Erro da API depois da última tentativa: o subagente parou. */
+const linhaDeErro = (o: ObjetoLinha): boolean => o.type === 'assistant' && o.isApiErrorMessage === true;
+
+/** Mensagem que mostra o subagente trabalhando: pedido, resultado, resposta. As linhas internas do Claude não contam. */
+export function linhaDeTrabalho(o: ObjetoLinha): boolean {
+  return (o.type === 'user' || o.type === 'assistant') && !linhaDeInterrupcao(o) && !linhaDeErro(o);
+}
+
 /** Estado de um transcript em leitura: só o primeiro pedido do usuário é a "Tarefa". */
 export interface EstadoFormato { tarefaVista: boolean }
 
@@ -117,13 +149,11 @@ function formatarAnexo(a: unknown): string {
   return texto ? `${titulo('Mensagem do Claude principal')}${textoSeguro(texto)}\r\n\r\n` : '';
 }
 
-function formatar(linha: string, estado: EstadoFormato | null): string {
-  if (!linha.trim()) return '';
-  let o: unknown;
-  try { o = JSON.parse(linha); } catch { return ''; }
-  if (!o || typeof o !== 'object') return '';
+function formatar(o: ObjetoLinha | null, estado: EstadoFormato | null): string {
+  if (!o) return '';
+  if (linhaDeInterrupcao(o)) return `${SGR.vermelho}Interrompido${SGR.fimCor}\r\n`;
   const r = o as { type?: unknown; isMeta?: unknown; origin?: { kind?: unknown } | null; message?: { content?: unknown } | null };
-  if (r.type === 'attachment') return formatarAnexo((o as { attachment?: unknown }).attachment);
+  if (r.type === 'attachment') return formatarAnexo(o.attachment);
   if (r.type !== 'user' && r.type !== 'assistant') return '';
   // Mensagens internas do Claude (isMeta) não são do usuário: só as do Claude principal aparecem, com título próprio.
   let tituloUsuario: string | null = null;
@@ -136,6 +166,10 @@ function formatar(linha: string, estado: EstadoFormato | null): string {
     else { tituloUsuario = 'Tarefa'; consomeTarefa = true; }
   }
   const conteudo = r.message?.content;
+  if (linhaDeErro(o)) {
+    const texto = umaLinha(textoDoResultado(conteudo), MAX_RESULTADO);
+    return `${SGR.vermelho}Terminou com erro${texto ? `: ${texto}` : ''}${SGR.fimCor}\r\n`;
+  }
   let saida = '';
   let tituloDado = false;
   const textoDoUsuario = (texto: string) => {
@@ -176,10 +210,10 @@ function formatar(linha: string, estado: EstadoFormato | null): string {
 }
 
 /** Uma linha isolada: sem memória, todo texto do usuário é tratado como a primeira (Tarefa). */
-export function formatarLinhaTranscript(linha: string): string { return formatar(linha, null); }
+export function formatarLinhaTranscript(linha: string): string { return formatar(objetoDaLinha(linha), null); }
 
-/** Formatador de um transcript inteiro: lembra se a Tarefa já foi mostrada. Um por leitor. */
-export function criarFormatadorTranscript(): (linha: string) => string {
-  const estado: EstadoFormato = { tarefaVista: false };
-  return (linha) => formatar(linha, estado);
+/** Formatador de um transcript inteiro: lembra se a Tarefa já foi mostrada (`tarefaVista`: num painel anterior). Um por leitor. */
+export function criarFormatadorTranscript(tarefaVista = false): (linha: string | ObjetoLinha) => string {
+  const estado: EstadoFormato = { tarefaVista };
+  return (linha) => formatar(typeof linha === 'string' ? objetoDaLinha(linha) : linha, estado);
 }

@@ -128,6 +128,29 @@ test('receptor: abre, escreve e fecha na ordem em que chega, com o último texto
   assert.deepEqual(historia, ['abrir a ao vivo', 'escrever olá ', 'escrever fim', 'fechar a']);
 });
 
+test('receptor: subagente continuado, com o mesmo id, abre outro painel só com o texto novo, também depois de fechado com X', () => {
+  for (const comX of [false, true]) {
+    const { r, abertos, dispensados } = tela();
+    r.repor(retrato());
+    r.evento(iniciado('a')); r.dados(dados('a', 0, 'primeira'));
+    if (comX) r.dispensar(P('a'));
+    r.evento(iniciado('a', 't1', 2));
+    assert.equal(abertos.size, comX ? 0 : 1, 'início repetido na mesma execução não muda nada');
+    r.evento(encerrado('a'));
+    r.evento(iniciado('a', 't1', 3)); r.dados(dados('a', 0, 'segunda'));
+    assert.deepEqual([...abertos], [[P('a'), 'segunda']]);
+    assert.equal(dispensados.size, 0);
+  }
+});
+
+test('receptor: fim e recomeço que chegaram antes do retrato: fica só o texto da execução nova, uma vez', () => {
+  const { r, abertos } = tela();
+  r.dados(dados('a', 4, 'resto')); r.evento(encerrado('a')); r.evento(iniciado('a', 't1', 3)); r.dados(dados('a', 0, 'novo '));
+  r.repor(retrato(ativo('a', 'novo ')));
+  r.dados(dados('a', 5, 'texto'));
+  assert.deepEqual([...abertos], [[P('a'), 'novo texto']]);
+});
+
 test('receptor: até o retrato chegar nada aparece; depois, o texto sai uma vez só, seja qual for a ordem', () => {
   const trechos = [dados('a', 0, 'um '), dados('a', 3, 'dois '), dados('a', 8, 'três')];
   for (let noRetrato = 0; noRetrato <= 3; noRetrato++) {

@@ -62,9 +62,12 @@ export function apagarFilasVelhas(pasta: string): void {
   for (const n of nomes) if (n.endsWith('.jsonl')) try { rmSync(path.join(pasta, n), { force: true }); } catch { /* presa: fica para o próximo início */ }
 }
 
-/** Sinal que só vale uma vez. O fim da sessão não tem chave: uma sessão retomada termina de novo. */
+/**
+ * Linha que só vale uma vez, mesmo que a fila seja lida de novo. A hora entra na chave: um subagente continuado começa e termina
+ * outra vez com o mesmo id. O fim da sessão não tem chave: uma sessão retomada termina de novo.
+ */
 function chaveDe(s: SinalSubagente): string | null {
-  return s.tipo === 'sessao-fim' ? null : `${s.terminalId}|${s.agentId}|${s.tipo}`;
+  return s.tipo === 'sessao-fim' ? null : `${s.terminalId}|${s.agentId}|${s.tipo}|${s.ts}`;
 }
 
 export class ObservadorFila {

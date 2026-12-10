@@ -82,6 +82,24 @@ test('lê linhas novas, guarda linha parcial até o \\n e não repete sinal', as
   } finally { m.limpar(); }
 });
 
+test('subagente continuado: o mesmo id começa e termina de novo, e cada linha vale uma vez mesmo que a fila seja relida', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    const l = (evento: string, ts: number) => linhaDe(evento, evento === 'SubagentStart' ? 'hook-subagent-start.json' : 'hook-subagent-stop.json', { ts }) + '\n';
+    const tudo = l('SubagentStart', 1) + l('SubagentStop', 2) + l('SubagentStart', 3) + l('SubagentStop', 4);
+    writeFileSync(arq, tudo);
+    m.obs.varrerAgora();
+    const esperado = [['inicio', 1], ['fim', 2], ['inicio', 3], ['fim', 4]];
+    assert.deepEqual(m.sinais.map((s) => [s.tipo, s.ts]), esperado);
+    rmSync(arq);
+    writeFileSync(arq, tudo); // outro arquivo com o mesmo conteúdo: lido do começo
+    m.obs.varrerAgora();
+    assert.deepEqual(m.sinais.map((s) => [s.tipo, s.ts]), esperado);
+  } finally { m.limpar(); }
+});
+
 test('a mesma sessão pode terminar mais de uma vez (retomada com /resume): cada SessionEnd vira sinal', () => {
   const m = montar();
   try {

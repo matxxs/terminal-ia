@@ -1,0 +1,14 @@
+{"parentUuid":null,"isSidechain":true,"agentId":"a0000000000000001","type":"user","message":{"role":"user","content":"SUB:api faça a tarefa"},"rowSource":"recorded","uuid":"00000000-0000-4000-8000-000000000001","timestamp":"2026-01-01T00:00:00.000Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"attachment"}
+{"type":"api-request-shape"}
+{"type":"api-request-blob"}
+{"type":"api-request-blob"}
+{"type":"api-request"}
+{"parentUuid":"00000000-0000-4000-8000-000000000003","isSidechain":true,"agentId":"a0000000000000001","type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]},"rowSource":"harness","uuid":"00000000-0000-4000-8000-000000000004","timestamp":"2026-01-01T00:00:02.033Z","cwd":"C:\\dev\\projeto-demo","sessionId":"00000000-0000-4000-8000-000000000002","version":"2.1.345"}
