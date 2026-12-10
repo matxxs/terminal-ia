@@ -118,6 +118,21 @@ test('abrir no meio de uma resposta: junta o que veio do banco com os pedaços, 
   assert.equal(await aberta([], { texto: 'ab' }, [p3]), 'claude:ab:escrevendo', 'com um buraco, espera o texto inteiro');
 });
 
+test('"Pensando" de novo depois do texto (sobrecarga): o texto fica, dá para parar, e a resposta inteira toma o lugar dele', async () => {
+  const { e, evento, vezes } = await comConversa('a', [msg('a', 'r', { estado: 'escrevendo' })]);
+  const pensando = { tipo: 'atividade', conversaId: 'a', mensagemId: 'r', atividade: { tipo: 'pensando' } } as const;
+  const tela = (): unknown[] => { const m = e.aberta().mensagens![0]!; return [m.texto, m.atividade?.tipo ?? null, m.estado]; };
+  evento(pensando);
+  evento(texto('a', 'r', 0, 'Antes da sobre'));
+  assert.deepEqual(tela(), ['Antes da sobre', null, 'escrevendo']);
+  evento(pensando); evento(pensando);
+  assert.deepEqual([tela(), e.ocupada()], [['Antes da sobre', 'pensando', 'escrevendo'], true]);
+  e.parar();
+  assert.equal(vezes('parar'), 1);
+  evento(texto('a', 'r', 0, 'Resposta inteira.'));
+  assert.deepEqual(tela(), ['Resposta inteira.', null, 'escrevendo']);
+});
+
 test('trecho refeito pelo Claude: o pedaço que começa dentro do texto corta o que havia dali em diante', async () => {
   const { e, evento } = await comConversa('a', [msg('a', 'r', { estado: 'escrevendo' })]);
   evento(texto('a', 'r', 0, 'Olá mundo')); evento(texto('a', 'r', 9, ', tudo bem?'));

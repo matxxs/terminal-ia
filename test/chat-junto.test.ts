@@ -47,7 +47,7 @@ function montar(t: TestContext, demoras: Demoras, { tempos = {}, env = {} } = {}
     const falhas: string[] = []; // o que a tela diria que não deu certo, fora das respostas
     const fins: string[] = [];
     const vistos: string[] = []; // os textos por que a última resposta passou na tela
-    const atividades = new Set<string>();
+    const atividades = new Set<string>(); // "texto|atividade depois dele"
     const e = criarEstadoChat(api, (x) => { falhas.push(x); });
     const ultima = () => e.aberta().mensagens!.at(-1)!;
     e.ouvir({
@@ -56,7 +56,7 @@ function montar(t: TestContext, demoras: Demoras, { tempos = {}, env = {} } = {}
         const m = e.aberta().mensagens?.at(-1);
         if (m?.papel !== 'claude') return;
         if (m.texto !== vistos.at(-1)) vistos.push(m.texto);
-        if (m.atividade) atividades.add(m.atividade.tipo === 'pesquisando' ? `pesquisando ${m.atividade.termo}` : m.atividade.tipo);
+        if (m.atividade) atividades.add(`${m.texto}|${m.atividade.tipo === 'pesquisando' ? `pesquisando ${m.atividade.termo}` : m.atividade.tipo}`);
       },
       aoTerminar: (m) => { fins.push(m.estado); },
     });
@@ -76,6 +76,23 @@ function montar(t: TestContext, demoras: Demoras, { tempos = {}, env = {} } = {}
 
 const ORDENS: [string, Demoras][] = [['eventos antes das respostas', { chamada: 120, evento: 0 }], ['respostas antes dos eventos', { chamada: 0, evento: 120 }]];
 for (const [ordem, demoras] of ORDENS) {
+  test(`tela e main juntos, ${ordem}: sobrecarga no meio da resposta, com "Pensando" depois do texto que já veio`, async (t) => {
+    const c = montar(t, demoras);
+    const a = c.abrirApp();
+    const esperando = () => ate(() => a.ultima().texto === 'Antes da sobre' && a.ultima().atividade?.tipo === 'pensando', 'pensando depois do texto');
+    a.perguntar('SOBRECARGA');
+    await esperando();
+    assert.ok(a.e.ocupada());
+    await a.fim('a resposta inteira');
+    assert.deepEqual([a.ultima().texto, a.ultima().estado, a.ultima().atividade, a.vistos], ['Resposta inteira.', 'completa', null, ['', 'Antes da sobre', 'Resposta inteira.']]);
+    a.perguntar('SOBRECARGA');
+    await esperando();
+    a.e.parar();
+    await a.fim('parar');
+    assert.deepEqual([a.ultima().texto, a.ultima().estado, a.ultima().atividade], ['Antes da sobre', 'parada', null]);
+    assert.deepEqual([a.tela(), a.falhas], [c.doBanco(a.e.aberta().id!), []]);
+  });
+
   test(`tela e main juntos, ${ordem}: perguntar, pesquisar, parar, tentar de novo, trecho refeito, fechar e reabrir`, async (t) => {
     const c = montar(t, demoras);
     const a = c.abrirApp();
@@ -87,7 +104,7 @@ for (const [ordem, demoras] of ORDENS) {
     const id = a.e.aberta().id!;
     assert.equal(a.e.titulo(), 'olá "ação" 👩‍💻');
     assert.equal(await a.responder('PESQUISA preço do café'), 'Achei: preço do café');
-    if (aosPoucos) assert.deepEqual([...a.atividades], ['pensando', 'pesquisando null', 'pesquisando preço do café']);
+    if (aosPoucos) assert.deepEqual([...a.atividades], ['|pensando', '|pesquisando null', '|pesquisando preço do café']);
 
     // O trecho que o Claude refez troca o de antes: a tela nunca mistura os dois.
     assert.equal(await a.responder('QUEDA'), 'Versão nova.');

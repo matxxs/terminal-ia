@@ -278,6 +278,25 @@ module.exports = {
     assert.ok(campo.altura >= 190 && campo.altura <= 206, `umas 8 linhas: ${campo.altura}`);
   },
 
+  async 'Chat: "Pensando" de novo depois do texto (sobrecarga): o texto fica no lugar, e Parar funciona'(abre) {
+    const { c, ...j } = await abrirChat(abre);
+    await c.perguntar('x');
+    const id = await c.aberta();
+    const medir = async () => { await j.assentar(); return [await j.caixa('.ch-ultima .md'), (await j.caixa('.ch-ultima .ch-pe')).altura]; };
+    await c.texto(id, '## Passos\n\nAntes da sobre'); await esperar(120);
+    const antes = await medir();
+    assert.deepEqual(await c.pe(), []);
+    await j.js(`falso.chat.atividade('${id}', { tipo: 'pensando' })`); await esperar(120);
+    assert.deepEqual([await c.pe(), (await c.mensagens()).at(-1), await medir()], [['Pensando…'], 'Claude: PassosAntes da sobre', antes]);
+    const [texto, atividade] = [await j.caixa('.ch-ultima .md'), await j.caixa('.ch-atividade')];
+    assert.ok(atividade.y >= texto.baixo && atividade.altura > 0, 'logo abaixo do texto');
+    await c.texto(id, 'Resposta inteira', 0); await esperar(120);
+    assert.deepEqual([await c.pe(), (await c.mensagens()).at(-1)], [[], 'Claude: Resposta inteira']);
+    await j.js(`falso.chat.atividade('${id}', { tipo: 'pensando' })`); await esperar(120);
+    await j.clicar('.ch-parar'); await esperar(150);
+    assert.deepEqual([(await c.pedidos('parar')).length, await c.pe(), (await c.mensagens()).at(-1)], [1, ['Resposta interrompida', 'Copiar resposta', 'Tentar de novo'], 'Claude: Resposta inteira']);
+  },
+
   async 'Chat: com um trecho das mensagens selecionado, o texto que chega não puxa a tela'(abre) {
     const { c, ...j } = await abrirChat(abre);
     /** Como o mouse faria: o foco sai do campo. */
