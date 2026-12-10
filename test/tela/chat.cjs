@@ -637,18 +637,32 @@ module.exports = {
 
   async 'Chat: resposta longa e texto hostil não travam a tela: o tempo cresce com o tamanho, e não com o quadrado dele'(abre) {
     const { c, ...j } = await abrirChat(abre, { desenhar: true });
-    /** Manda o texto em pedaços, como o Claude, e devolve a maior parada da página e o tempo total. */
-    const medir = async (texto, pedacos) => {
-      await c.perguntar('x');
+    /**
+     * Manda o texto em 40 partes e devolve a maior parada da página e o tempo total. Cada parte é desenhada antes da seguinte:
+     * com o texto chegando sozinho, numa página lenta ele se acumularia, e a parada seria a do que se juntou.
+     */
+    const medir = async (texto) => {
+      // Cada passo espera o anterior aparecer, e não um tempo fixo: num computador ocupado, ele não bastaria.
+      await j.clicar('.ch-nova');
+      await j.ate(`!document.querySelector('.ch-abrir[aria-current]') && document.querySelector('${CAMPO}').value === ''`, 'conversa nova');
+      await c.escrever('x');
+      await j.ate(`document.querySelector('${CAMPO}').value === 'x'`, 'pergunta escrita');
+      await j.tecla('Enter');
+      await j.ate(`!!document.querySelector('.ch-abrir.ch-respondendo[aria-current]')`, 'resposta começada');
       const id = await c.aberta();
       const r = await j.js(`(async () => {
-        const texto = ${JSON.stringify(texto)}, passo = Math.ceil(texto.length / ${pedacos});
+        const texto = ${JSON.stringify(texto)}, passo = Math.ceil(texto.length / 40);
         let ultimo = performance.now(), maior = 0;
         const t = setInterval(() => { const a = performance.now(); maior = Math.max(maior, a - ultimo); ultimo = a; }, 4);
         const inicio = performance.now();
-        for (let i = 0; i < texto.length; i += passo) { falso.chat.texto('${id}', texto.slice(i, i + passo)); await new Promise((r) => setTimeout(r, 8)); }
+        const desenhou = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 8)));
+        for (let i = 0; i < texto.length; i += passo) {
+          falso.chat.texto('${id}', texto.slice(i, i + passo));
+          dispatchEvent(new Event('focus')); // de volta ao app, a tela se desenha na hora
+          await desenhou();
+        }
         falso.chat.fim('${id}');
-        await new Promise((r) => setTimeout(r, 60));
+        await desenhou();
         clearInterval(t);
         return { maior: Math.round(maior), total: Math.round(performance.now() - inicio) };
       })()`);
@@ -663,9 +677,8 @@ module.exports = {
       'lista funda': (p) => Array.from({ length: 4000 / p }, (_v, i) => ' '.repeat((i % 50) * 2) + '- x').join('\n'),
     };
     const parada = async (nome, texto) => {
-      const { maior, total } = await medir(texto, 250);
+      const { maior, total } = await medir(texto);
       escrever(`       ${nome}: ${texto.length} letras, maior parada ${maior} ms, ${total} ms no total`);
-      await j.clicar('.ch-nova');
       return maior;
     };
     for (const [nome, fazer] of Object.entries(casos)) {
