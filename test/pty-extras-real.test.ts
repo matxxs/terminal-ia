@@ -25,7 +25,8 @@ function rodar(dir: string, comando: string, argsAntes: string[], lista: string[
         } catch (e) { reject(e); } finally { g.encerrarTodos(); }
       },
     });
-    const t = setTimeout(() => { g.encerrarTodos(); reject(new Error('timeout')); }, 15000);
+    // Rejeita ANTES de encerrar: encerrarTodos() dispara aoTerminalEncerrado, que resolveria a promessa e esconderia o prazo estourado.
+    const t = setTimeout(() => { reject(new Error('timeout')); g.encerrarTodos(); }, 15000);
     g.criar({ id: 'real1', tipo: 'claude', cwd: dir, cols: 120, rows: 10 });
   });
 }
@@ -38,7 +39,7 @@ test('PTY real: .exe nativo recebe os argumentos intactos', { skip: !WIN, timeou
     assert.deepEqual(r.argv, ARGS);
     assert.equal(r.ia, 'real1');
     assert.equal(r.ia2, CAMINHO);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 function shim(): string {
@@ -54,7 +55,7 @@ test('PTY real: shim .cmd do npm recebe argumentos com metacaracteres do cmd int
     assert.deepEqual(r.argv, SEGUROS);
     assert.equal(r.ia, 'real1');
     assert.equal(r.ia2, CAMINHO);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('PTY real: shim .cmd com aspas ou % no argumento abre sem extras e nada é executado pelo cmd', { skip: !WIN, timeout: 20000 }, async () => {
@@ -66,5 +67,5 @@ test('PTY real: shim .cmd com aspas ou % no argumento abre sem extras e nada é 
     assert.deepEqual(r.argv, []);
     assert.equal(r.ia, undefined);
     assert.equal(existsSync(join(dir, 'canario.txt')), false);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });

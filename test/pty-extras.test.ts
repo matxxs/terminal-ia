@@ -184,6 +184,10 @@ test('prepararArgumentos: shim .cmd no Windows', async () => {
   assert.equal(prepararArgumentos('c.cmd', ['a%b'], 'win32'), null);
   assert.equal(prepararArgumentos('c.bat', ['a"b'], 'win32'), null);
   assert.equal(prepararArgumentos('c.cmd', ['a!b'], 'win32'), null);
+  assert.equal(prepararArgumentos('c.cmd', ['a\nb'], 'win32'), null);
+  assert.equal(prepararArgumentos('c.bat', ['a\r\nb'], 'win32'), null);
+  assert.equal(prepararArgumentos('c.cmd', ['a\rb'], 'win32'), null);
+  assert.deepEqual(prepararArgumentos('c.exe', ['a\nb'], 'win32'), ['a\nb']);
   assert.equal(prepararArgumentos('c.exe', ['"a b"'], 'win32'), null);
 });
 
@@ -195,4 +199,26 @@ test('extras que não dá para entregar intactos: o Claude abre sem argumentos e
     assert.deepEqual(m.chamadas.map((c) => c.args), [[]]);
     assert.equal(m.chamadas[0]!.env.TERMINAL_IA_X, undefined);
   } finally { m.g.encerrarTodos(); }
+});
+
+test('saída natural: a última saída, depois aoTerminalEncerrado, depois o estado "encerrado"', () => {
+  const ordem: string[] = [];
+  let aoDados: ((d: string) => void) | null = null;
+  let aoSair: (() => void) | null = null;
+  const pty = {
+    onData(cb: (d: string) => void) { aoDados = cb; return { dispose() {} }; },
+    onExit(cb: () => void) { aoSair = cb; return { dispose() {} }; },
+    write() {}, resize() {}, kill() {},
+  } as unknown as IPty;
+  const g = new GerenciadorPty(
+    (e) => { if (e.tipo === 'terminal.estado' && e.estado === 'encerrado') ordem.push('estado:encerrado'); },
+    (_id, d) => { ordem.push(`saida:${d}`); },
+    { resolverComando: () => 'cmd.exe', spawn: (() => pty) as never, aoTerminalEncerrado: (id) => { ordem.push(`fim:${id}`); } },
+  );
+  try {
+    criar(g, 'n1', 'comum');
+    aoDados!('ultima');
+    aoSair!();
+    assert.deepEqual(ordem, ['saida:ultima', 'fim:n1', 'estado:encerrado']);
+  } finally { g.encerrarTodos(); }
 });
