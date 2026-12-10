@@ -1,17 +1,41 @@
 export type TipoCli = 'claude' | 'codex' | 'gemini' | 'opencode' | 'comum';
 export type EstadoTerminal = 'ocupado' | 'ocioso' | 'pergunta' | 'encerrado' | 'indisponivel';
+/** Por que o painel de um subagente fechou: fim do subagente, fim da sessão do Claude ou terminal encerrado. */
+export type MotivoFimSubagente = 'fim' | 'sessao' | 'terminal';
 export type Evento =
   | { tipo: 'terminal.estado'; terminalId: string; estado: EstadoTerminal; ts: number }
   | { tipo: 'agente.iniciou'; terminalId: string; agenteId: string; descricao: string; ts: number }
   | { tipo: 'agente.terminou'; terminalId: string; agenteId: string; ts: number }
   | { tipo: 'agente.tokens'; terminalId: string; entrada: number; saida: number; ts: number }
-  | { tipo: 'arquivo.alterado'; terminalId: string; caminho: string; ts: number };
+  | { tipo: 'arquivo.alterado'; terminalId: string; caminho: string; ts: number }
+  | { tipo: 'subagente.iniciado'; terminalId: string; sessionId: string; agentId: string; agentType: string; transcriptPath: string; ts: number }
+  | { tipo: 'subagente.encerrado'; terminalId: string; agentId: string; motivo: MotivoFimSubagente; ts: number };
+
+/** Texto já formatado (ANSI simples) do transcript de um subagente. Não é Evento: não vai para o banco. */
+export interface DadosSubagente { terminalId: string; agentId: string; texto: string }
+/** Subagente em andamento com o texto entregue até agora (reidrata o painel depois de recarregar a tela). */
+export interface SubagenteAtivo { terminalId: string; sessionId: string; agentId: string; agentType: string; texto: string; iniciadoEm: number }
+/** Estado dos painéis no main; `motivo` diz por que estão indisponíveis (null quando disponíveis). */
+export interface EstadoSubagentes { disponivel: boolean; motivo: string | null; ativos: SubagenteAtivo[] }
 
 export const TIPOS_CLI: TipoCli[] = ['claude', 'codex', 'gemini', 'opencode', 'comum'];
 
+/** Id de terminal (randomUUID). O mesmo padrão está repetido em src/main/subagentes/hook.cjs. */
+export const ID_TERMINAL = /^[A-Za-z0-9-]{1,64}$/;
+export const ID_SESSAO = /^[A-Za-z0-9-]{1,64}$/;
+/** Vira parte de um nome de arquivo (agent-<id>.jsonl): sem barra, ponto ou espaço. */
+export const ID_AGENTE = /^[A-Za-z0-9_-]{1,128}$/;
+
 const ESTADOS = ['ocupado', 'ocioso', 'pergunta', 'encerrado', 'indisponivel'];
+const MOTIVOS = ['fim', 'sessao', 'terminal'];
+const CONTROLE = /[\u0000-\u001f\u007f-\u009f]/;
 const str = (v: unknown) => typeof v === 'string' && v.length > 0;
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+const casa = (re: RegExp, v: unknown): boolean => typeof v === 'string' && re.test(v);
+
+export function tipoDeAgenteValido(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0 && v.length <= 100 && !CONTROLE.test(v);
+}
 
 export function eventoValido(x: unknown): x is Evento {
   if (typeof x !== 'object' || x === null) return false;
@@ -23,6 +47,24 @@ export function eventoValido(x: unknown): x is Evento {
     case 'agente.terminou': return str(e.agenteId);
     case 'agente.tokens': return num(e.entrada) && num(e.saida);
     case 'arquivo.alterado': return str(e.caminho);
+    case 'subagente.iniciado':
+      return casa(ID_TERMINAL, e.terminalId) && casa(ID_SESSAO, e.sessionId) && casa(ID_AGENTE, e.agentId)
+        && tipoDeAgenteValido(e.agentType) && str(e.transcriptPath);
+    case 'subagente.encerrado':
+      return casa(ID_TERMINAL, e.terminalId) && casa(ID_AGENTE, e.agentId) && typeof e.motivo === 'string' && MOTIVOS.includes(e.motivo);
     default: return false;
   }
+}
+
+export function dadosSubagenteValidos(x: unknown): x is DadosSubagente {
+  if (typeof x !== 'object' || x === null) return false;
+  const d = x as Record<string, unknown>;
+  return casa(ID_TERMINAL, d.terminalId) && casa(ID_AGENTE, d.agentId) && typeof d.texto === 'string' && d.texto.length > 0;
+}
+
+export function subagenteAtivoValido(x: unknown): x is SubagenteAtivo {
+  if (typeof x !== 'object' || x === null) return false;
+  const a = x as Record<string, unknown>;
+  return casa(ID_TERMINAL, a.terminalId) && casa(ID_SESSAO, a.sessionId) && casa(ID_AGENTE, a.agentId)
+    && tipoDeAgenteValido(a.agentType) && typeof a.texto === 'string' && num(a.iniciadoEm);
 }
