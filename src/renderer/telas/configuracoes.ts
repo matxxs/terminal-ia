@@ -4,6 +4,7 @@ import { el } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
 import { opcaoPaineis } from '../opcao-paineis.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
+import { blocoIaDoChat } from './ia-do-chat.ts';
 
 export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'>;
 
@@ -16,7 +17,7 @@ export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoe
   textos.append(h1, el('p', 'tela-sub', 'Ajuste o app do seu jeito. Tudo fica guardado neste computador.'));
   const cabeca = el('header', 'tela-cabeca');
   cabeca.append(textos);
-  secao.append(cabeca, blocoNome(ctx), blocoTerminais());
+  secao.append(cabeca, blocoNome(ctx), blocoTerminais(), blocoIaDoChat());
   raiz.replaceChildren(secao);
 }
 
