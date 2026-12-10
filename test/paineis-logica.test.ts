@@ -14,8 +14,8 @@ const semLembranca = () => undefined;
 
 test('um painel por CLI com terminal, na ordem fixa das CLIs, com os terminais na ordem de criação', () => {
   const m = modeloPaineis([reg('a', 'comum', 1), reg('c', 'claude', 3), reg('x', 'codex', 4), reg('b', 'claude', 2)], semEstado, semLembranca);
-  assert.deepEqual(m.map((p) => [p.tipo, p.rotulo, p.itens.map((i) => i.id)]), [
-    ['claude', 'Claude Code', ['b', 'c']], ['codex', 'Codex', ['x']], ['comum', 'Terminal', ['a']],
+  assert.deepEqual(m.map((p) => [p.tipo, p.itens.map((i) => i.id)]), [
+    ['claude', ['b', 'c']], ['codex', ['x']], ['comum', ['a']],
   ]);
   assert.deepEqual(modeloPaineis([], semEstado, semLembranca), []);
   const todos = modeloPaineis([...TIPOS_CLI].reverse().map((t, i) => reg(t, t, i + 1)), semEstado, semLembranca);

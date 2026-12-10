@@ -49,7 +49,7 @@ function rotular(b: HTMLButtonElement, rotulo: string): void {
   b.title = rotulo;
 }
 
-function botaoIcone(rotulo: string, d: string, aoClicar: () => void): HTMLButtonElement {
+function botaoIcone(rotulo: string, d: string, aoClicar: (e: MouseEvent) => void): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'ct-btn';
@@ -94,6 +94,13 @@ export function montarPainel(tipo: TipoCli, ganchos: GanchosPainel): PainelCli {
   const marca = span('ct-marca', '!');
   btnTitulo.append(span('ct-cli-nome', rotulo), quantidade, marca, icone(ICONES.seta));
   btnTitulo.addEventListener('click', () => ganchos.aoPedirFila(!filaAberta));
+  // Esc fecha primeiro a fila, como dentro dela; com a fila fechada, segue para a tela (restaurar o maximizado).
+  btnTitulo.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !filaAberta) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ganchos.aoPedirFila(false);
+  });
   cli.append(unico.el, btnTitulo);
 
   const info = document.createElement('div');
@@ -120,7 +127,9 @@ export function montarPainel(tipo: TipoCli, ganchos: GanchosPainel): PainelCli {
   btnRecolher.setAttribute('aria-controls', `ct-${tipo}-pilha`);
   const btnMax = botaoIcone(`Maximizar ${rotulo}`, ICONES.maximizar, () => ganchos.aoPedirMaximizar(!maximizado));
   btnMax.setAttribute('aria-pressed', 'false');
-  const btnFechar = botaoIcone('', ICONES.fechar, () => { void naVista()?.pedirFechar(); });
+  // Ao fechar, o X continua debaixo do mouse, já valendo para outro terminal (deste painel ou do vizinho): o
+  // segundo clique de um clique duplo não conta. Pelo teclado, detail é 0.
+  const btnFechar = botaoIcone('', ICONES.fechar, (e) => { if (e.detail < 2) void naVista()?.pedirFechar(); });
   if (renomeia) botoes.append(btnRenomear);
   botoes.append(btnRecolher, btnMax, btnFechar);
   cab.append(logoCli(tipo, 'ct-logo'), cli, info, botoes);

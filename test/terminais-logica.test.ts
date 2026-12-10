@@ -4,7 +4,7 @@ import {
   aceitaEntrada, anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
   ehRespostaAutomatica, estadoAoMontar, layoutGrade, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao,
   precisaConfirmarFechar, proximoFoco, rotuloRecolher, textoRamo, textoRodape, atalhoAreaTransferencia, dicaDoTerminal,
-  DICA_F6_RODAPE,
+  DICA_F6_RODAPE, avisoDeEncerrados,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -51,20 +51,33 @@ test('contarEmExecucao conta trabalhando e precisando de resposta', () => {
 });
 
 test('textoRodape com plural e singular, sem o nome do projeto (o h1 já mostra)', () => {
-  assert.equal(textoRodape({ total: 3, emExecucao: 2, recolhidos: 1 }), '3 terminais · 2 em execução · 1 painel recolhido');
-  assert.equal(textoRodape({ total: 1, emExecucao: 0, recolhidos: 0 }), '1 terminal · 0 em execução · 0 painéis recolhidos');
-  assert.equal(textoRodape({ total: 4, emExecucao: 4, recolhidos: 2 }), '4 terminais · 4 em execução · 2 painéis recolhidos');
-  assert.equal(textoRodape({ total: 0, emExecucao: 0, recolhidos: 0 }), 'Nenhum terminal');
+  assert.equal(textoRodape({ total: 3, emExecucao: 2, pedindo: 0, recolhidos: 1 }), '3 terminais · 2 em execução · 1 painel recolhido');
+  assert.equal(textoRodape({ total: 1, emExecucao: 0, pedindo: 0, recolhidos: 0 }), '1 terminal · 0 em execução · 0 painéis recolhidos');
+  assert.equal(textoRodape({ total: 4, emExecucao: 4, pedindo: 0, recolhidos: 2 }), '4 terminais · 4 em execução · 2 painéis recolhidos');
+  assert.equal(textoRodape({ total: 0, emExecucao: 0, pedindo: 0, recolhidos: 0 }), 'Nenhum terminal');
+});
+
+test('textoRodape diz quantos precisam de resposta logo depois do total (o fim é o que ganha reticências)', () => {
+  assert.equal(textoRodape({ total: 3, emExecucao: 2, pedindo: 1, recolhidos: 0 }), '3 terminais · 1 precisa da sua resposta · 2 em execução · 0 painéis recolhidos');
+  assert.equal(textoRodape({ total: 3, emExecucao: 2, pedindo: 2, recolhidos: 0 }), '3 terminais · 2 precisam da sua resposta · 2 em execução · 0 painéis recolhidos');
+});
+
+test('avisoDeEncerrados: um aviso só, com os nomes ou, se forem muitos, a quantidade', () => {
+  assert.equal(avisoDeEncerrados([]), null);
+  assert.equal(avisoDeEncerrados(['Claude Code - Corrigir login do app']), 'Claude Code - Corrigir login do app foi encerrado');
+  assert.equal(avisoDeEncerrados(['Claude Code #1', 'Codex - testes']), 'Claude Code #1 e Codex - testes foram encerrados');
+  assert.equal(avisoDeEncerrados(['Codex #1', 'Codex #2', 'Codex #3']), 'Codex #1, Codex #2 e Codex #3 foram encerrados');
+  assert.equal(avisoDeEncerrados(['Codex #1', 'Codex #2', 'Codex #3', 'Codex #4']), '4 terminais foram encerrados');
 });
 
 test('DICA_F6_RODAPE diz para onde o F6 leva', () => {
-  assert.equal(DICA_F6_RODAPE, 'F6 sai do terminal para o próximo cartão ou Novo terminal');
+  assert.equal(DICA_F6_RODAPE, 'F6 sai do terminal para o próximo painel ou Novo terminal');
 });
 
 test('dicaDoTerminal: vivo explica a digitação; encerrado ou indisponível avisa que é só leitura', () => {
   const vivo = dicaDoTerminal(true);
   assert.match(vivo, /^Digite direto no terminal\./);
-  assert.match(vivo, /F6 sai do terminal para o cabeçalho do próximo cartão ou para Novo terminal/);
+  assert.match(vivo, /F6 sai do terminal para o cabeçalho do próximo painel ou para Novo terminal/);
   assert.match(vivo, /Shift\+F6/);
   assert.match(vivo, /Ctrl\+Shift\+V cola/);
   const morto = dicaDoTerminal(false);

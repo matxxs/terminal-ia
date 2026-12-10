@@ -165,3 +165,22 @@ test('fila de terminais: itens com pelo menos o alvo mínimo, na largura e na al
   assert.match(abas[0]!.corpo, /min-width:\s*calc-size\(max-content, max\(var\(--alvo-min\),/);
   for (const r of abas.slice(1)) assert.doesNotMatch(r.corpo, /width|height/, String(r.ate));
 });
+
+test('ponto do status: uma forma por status, não só uma cor, no mesmo espaço', () => {
+  const regras = regrasDoPainel();
+  const regra = (s: string): string => regras.find((r) => r.ate === null && r.seletor === s)?.corpo ?? '';
+  const formas = ['ocupado', 'ocioso', 'pergunta', 'encerrado', 'indisponivel', 'nenhum']
+    .map((e) => /--forma:\s*([^;]+);/.exec(regra(`.ct-estado-${e}`))?.[1]);
+  assert.ok(formas.every(Boolean), JSON.stringify(formas));
+  assert.equal(new Set(formas).size, formas.length);
+  assert.match(regra('.ct-ponto'), /clip-path:\s*var\(--forma\)/);
+  assert.match(regra('.ct-ponto'), /width:\s*8px;\s*height:\s*8px/);
+  // na fila, o "!" toma o lugar do ponto: as margens negativas deixam os mesmos 8px
+  const [, largura, direita, esquerda] = /width:\s*(\d+)px;\s*margin:\s*0 -(\d+)px 0 -(\d+)px/.exec(regra('.ct-aba > .ct-marca')) ?? [];
+  assert.equal(Number(largura) - Number(direita) - Number(esquerda), 8);
+});
+
+test('fila aberta: a largura do status é fixa, para os itens não andarem quando ele muda', () => {
+  const regras = regrasDoPainel().filter((r) => /\.ct-fila-aberta \.ct-estado$/.test(r.seletor));
+  assert.deepEqual(regras.map((r) => [r.ate, /(?:^|[ ;])width:\s*([^;]+)/.exec(r.corpo)?.[1]?.trim()]), [[null, '142px'], [639, '86px'], [307, 'auto']]);
+});
