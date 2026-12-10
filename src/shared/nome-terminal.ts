@@ -71,7 +71,7 @@ export function nomeExibicao(t: ComNome): string {
 }
 
 /** Entre a CLI e o nome próprio, em toda a tela. */
-export const SEPARADOR_NOME = ' - ';
+const SEPARADOR_NOME = ' - ';
 
 /** Número do título gravado ("3 · Claude Code") e o nome próprio; sem número, o título inteiro é o nome. */
 export function partesTitulo(t: ComNome & { titulo: string }): { numero: string | null; nome: string | null } {

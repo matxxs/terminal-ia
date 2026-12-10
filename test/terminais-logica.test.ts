@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aceitaEntrada, anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
-  ehRespostaAutomatica, estadoAoMontar, layoutGrade, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao,
-  precisaConfirmarFechar, proximoFoco, rotuloRecolher, textoRamo, textoRodape, atalhoAreaTransferencia, dicaDoTerminal,
-  DICA_F6_RODAPE, avisoDeEncerrados,
+  aceitaEntrada, anuncioDeTransicao, aposReproducao, atalhoAreaTransferencia, avisoDeEncerrados, criarRegistroEstados,
+  deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica, estadoAoMontar, notaDoEstado, opcoesNovoTerminal,
+  precisaConfirmarFechar, textoRamo,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -45,23 +44,6 @@ test('aposReproducao mantém, em ordem, os pedaços que a reprodução não cont
   assert.deepEqual(aposReproducao('abc', []), []);
 });
 
-test('contarEmExecucao conta trabalhando e precisando de resposta', () => {
-  assert.equal(contarEmExecucao(['ocupado', 'pergunta', 'ocioso', 'encerrado', 'indisponivel', null]), 2);
-  assert.equal(contarEmExecucao([]), 0);
-});
-
-test('textoRodape com plural e singular, sem o nome do projeto (o h1 já mostra)', () => {
-  assert.equal(textoRodape({ total: 3, emExecucao: 2, pedindo: 0, recolhidos: 1 }), '3 terminais · 2 em execução · 1 painel recolhido');
-  assert.equal(textoRodape({ total: 1, emExecucao: 0, pedindo: 0, recolhidos: 0 }), '1 terminal · 0 em execução · 0 painéis recolhidos');
-  assert.equal(textoRodape({ total: 4, emExecucao: 4, pedindo: 0, recolhidos: 2 }), '4 terminais · 4 em execução · 2 painéis recolhidos');
-  assert.equal(textoRodape({ total: 0, emExecucao: 0, pedindo: 0, recolhidos: 0 }), 'Nenhum terminal');
-});
-
-test('textoRodape diz quantos precisam de resposta logo depois do total (o fim é o que ganha reticências)', () => {
-  assert.equal(textoRodape({ total: 3, emExecucao: 2, pedindo: 1, recolhidos: 0 }), '3 terminais · 1 precisa da sua resposta · 2 em execução · 0 painéis recolhidos');
-  assert.equal(textoRodape({ total: 3, emExecucao: 2, pedindo: 2, recolhidos: 0 }), '3 terminais · 2 precisam da sua resposta · 2 em execução · 0 painéis recolhidos');
-});
-
 test('avisoDeEncerrados: um aviso só, com os nomes ou, se forem muitos, a quantidade', () => {
   assert.equal(avisoDeEncerrados([]), null);
   assert.equal(avisoDeEncerrados(['Claude Code - Corrigir login do app']), 'Claude Code - Corrigir login do app foi encerrado');
@@ -70,15 +52,10 @@ test('avisoDeEncerrados: um aviso só, com os nomes ou, se forem muitos, a quant
   assert.equal(avisoDeEncerrados(['Codex #1', 'Codex #2', 'Codex #3', 'Codex #4']), '4 terminais foram encerrados');
 });
 
-test('DICA_F6_RODAPE diz para onde o F6 leva', () => {
-  assert.equal(DICA_F6_RODAPE, 'F6 sai do terminal para o próximo painel ou Novo terminal');
-});
-
 test('dicaDoTerminal: vivo explica a digitação; encerrado ou indisponível avisa que é só leitura', () => {
   const vivo = dicaDoTerminal(true);
   assert.match(vivo, /^Digite direto no terminal\./);
-  assert.match(vivo, /F6 sai do terminal para o cabeçalho do próximo painel ou para Novo terminal/);
-  assert.match(vivo, /Shift\+F6/);
+  assert.match(vivo, /F6 sai do terminal para a aba dele/); // a única saída pelo teclado, e só é dita aqui
   assert.match(vivo, /Ctrl\+Shift\+V cola/);
   const morto = dicaDoTerminal(false);
   assert.match(morto, /^Terminal somente leitura: a digitação é ignorada\./);
@@ -89,12 +66,19 @@ test('dicaDoTerminal: vivo explica a digitação; encerrado ou indisponível avi
 });
 
 test('anuncioDeTransicao só fala de pergunta e indisponível, e só na transição', () => {
-  assert.equal(anuncioDeTransicao('1 · Codex', 'ocupado', 'pergunta'), '1 · Codex precisa da sua resposta');
-  assert.equal(anuncioDeTransicao('1 · Codex', null, 'pergunta'), '1 · Codex precisa da sua resposta');
-  assert.equal(anuncioDeTransicao('1 · Codex', 'pergunta', 'pergunta'), null);
-  assert.equal(anuncioDeTransicao('2 · Gemini', null, 'indisponivel'), 'Não foi possível iniciar 2 · Gemini.');
-  assert.equal(anuncioDeTransicao('1 · Codex', 'ocioso', 'ocupado'), null);
-  assert.equal(anuncioDeTransicao('1 · Codex', 'ocupado', 'encerrado'), null);
+  const codex = { tipo: 'codex', titulo: 'Codex #1' } as const;
+  assert.equal(anuncioDeTransicao(codex, 'ocupado', 'pergunta'), 'Codex #1 precisa da sua resposta');
+  assert.equal(anuncioDeTransicao(codex, null, 'pergunta'), 'Codex #1 precisa da sua resposta');
+  assert.equal(anuncioDeTransicao(codex, 'pergunta', 'pergunta'), null);
+  assert.equal(anuncioDeTransicao(codex, null, 'indisponivel'), 'Não foi possível iniciar Codex #1.');
+  assert.equal(anuncioDeTransicao(codex, 'ocioso', 'ocupado'), null);
+  assert.equal(anuncioDeTransicao(codex, 'ocupado', 'encerrado'), null);
+});
+
+test('anuncioDeTransicao: o terminal comum não pede resposta; a falha ao iniciar é erro, não status', () => {
+  const comum = { tipo: 'comum', titulo: 'Terminal' } as const;
+  assert.equal(anuncioDeTransicao(comum, 'ocupado', 'pergunta'), null);
+  assert.equal(anuncioDeTransicao(comum, null, 'indisponivel'), 'Não foi possível iniciar Terminal.');
 });
 
 test('confirmar ao fechar só quando o terminal pode estar vivo', () => {
@@ -123,7 +107,12 @@ test('opcoesNovoTerminal: quatro CLIs na ordem fixa, ausentes indisponíveis, te
   assert.equal(o[1]!.situacao, 'não encontrada');
   assert.equal(o[0]!.situacao, null);
   assert.equal(o[4]!.nome, 'Terminal');
-  assert.equal(o[4]!.logo, null);
+});
+
+test('opcoesNovoTerminal antes de a procura pelas CLIs terminar: todas podem ser escolhidas', () => {
+  const o = opcoesNovoTerminal(null);
+  assert.deepEqual(o.map((x) => x.tipo), ['claude', 'codex', 'gemini', 'opencode', 'comum']);
+  assert.ok(o.every((x) => x.disponivel && x.situacao === null));
 });
 
 test('deveRedimensionar nunca manda tamanho zero, inválido ou repetido', () => {
@@ -133,22 +122,6 @@ test('deveRedimensionar nunca manda tamanho zero, inválido ou repetido', () => 
   assert.equal(deveRedimensionar(null, { cols: 0, rows: 24 }), false);
   assert.equal(deveRedimensionar(null, { cols: 80, rows: 0 }), false);
   assert.equal(deveRedimensionar(null, { cols: Number.NaN, rows: 24 }), false);
-});
-
-test('posicaoDeInsercao mantém a ordem ao mover painéis entre a grade e a faixa', () => {
-  assert.equal(posicaoDeInsercao([], 5), 0);
-  assert.equal(posicaoDeInsercao([1, 3, 7], 0), 0);
-  assert.equal(posicaoDeInsercao([1, 3, 7], 4), 2);
-  assert.equal(posicaoDeInsercao([1, 3, 7], 9), 3);
-  // filho da grade que não é painel de CLI (-1) continua ao lado do painel de antes
-  assert.equal(posicaoDeInsercao([0, -1, 2], 1), 2);
-});
-
-test('proximoFoco após fechar: o seguinte, senão o anterior, senão nenhum', () => {
-  assert.equal(proximoFoco(['a', 'b', 'c'], 'b'), 'c');
-  assert.equal(proximoFoco(['a', 'b', 'c'], 'c'), 'b');
-  assert.equal(proximoFoco(['a'], 'a'), null);
-  assert.equal(proximoFoco(['a', 'b'], 'z'), null);
 });
 
 test('temaXterm usa os tokens do tema e corrige branco/preto em tema claro', () => {
@@ -216,11 +189,6 @@ test('textoRamo: ramo lido, sem git e qualquer falha silenciosa como "sem git"',
   assert.equal(textoRamo(null), 'sem git');
 });
 
-test('rotuloRecolher acompanha o estado do painel', () => {
-  assert.equal(rotuloRecolher('Codex', false), 'Recolher Codex');
-  assert.equal(rotuloRecolher('Codex', true), 'Expandir Codex');
-});
-
 test('ehRespostaAutomatica reconhece só respostas do terminal, não digitação', () => {
   for (const r of ['\x1b[24;1R', '\x1b[?1;2c', '\x1b[>0;276;0c', '\x1b[0n', '\x1b[?2004;2$y', '\x1b[?0u',
     '\x1b]11;rgb:1e1e/1f1f/2323\x1b\\', '\x1b]10;rgb:ffff/ffff/ffff\x07', '\x1b[24;1R\x1b[?1;2c']) {
@@ -228,104 +196,6 @@ test('ehRespostaAutomatica reconhece só respostas do terminal, não digitação
   }
   for (const d of ['', 'a', '\r', 'ls\r', '\x1b', '\x1b[A', '\x1b[15~', '\x1b[24;1Rx', '\x1b[200~colado\x1b[201~']) {
     assert.equal(ehRespostaAutomatica(d), false, JSON.stringify(d));
-  }
-});
-
-const abertos = (...ids: string[]) => ids.map((id) => ({ id, recolhido: false }));
-
-test('destinoF6 com 3 painéis: cabeçalho -> terminal -> cabeçalho do próximo, com volta ao cabeçalho da página', () => {
-  const c = abertos('a', 'b', 'c');
-  assert.deepEqual(destinoF6(c, { tipo: 'pagina' }, false), { tipo: 'cab', id: 'a' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'a' }, false), { tipo: 'xterm', id: 'a' });
-  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'a' }, false), { tipo: 'cab', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, false), { tipo: 'xterm', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'b' }, false), { tipo: 'cab', id: 'c' });
-  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'c' }, false), { tipo: 'pagina' }); // último: volta ao topo
-});
-
-test('destinoF6 com Shift: caminho inverso, também circular', () => {
-  const c = abertos('a', 'b', 'c');
-  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'b' }, true), { tipo: 'cab', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, true), { tipo: 'xterm', id: 'a' });
-  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'a' }, true), { tipo: 'cab', id: 'a' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'a' }, true), { tipo: 'pagina' });
-  assert.deepEqual(destinoF6(c, { tipo: 'pagina' }, true), { tipo: 'xterm', id: 'c' }); // volta ao último
-});
-
-test('destinoF6: painel recolhido continua parada pelo cabeçalho, sem parada no terminal', () => {
-  const c = [{ id: 'a', recolhido: false }, { id: 'b', recolhido: true }, { id: 'c', recolhido: false }];
-  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'a' }, false), { tipo: 'cab', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, false), { tipo: 'cab', id: 'c' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'c' }, true), { tipo: 'cab', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, true), { tipo: 'xterm', id: 'a' });
-  // todos recolhidos: só cabeçalhos e a página
-  const r = [{ id: 'a', recolhido: true }, { id: 'b', recolhido: true }];
-  assert.deepEqual(destinoF6(r, { tipo: 'cab', id: 'b' }, false), { tipo: 'pagina' });
-});
-
-test('destinoF6 com painel maximizado (só ele visível) e com um painel só', () => {
-  const max = abertos('b');
-  assert.deepEqual(destinoF6(max, { tipo: 'xterm', id: 'b' }, false), { tipo: 'pagina' });
-  assert.deepEqual(destinoF6(max, { tipo: 'pagina' }, false), { tipo: 'cab', id: 'b' });
-  // foco num painel escondido pela maximização conta como fora da lista
-  assert.deepEqual(destinoF6(max, { tipo: 'cab', id: 'a' }, false), { tipo: 'cab', id: 'b' });
-  assert.deepEqual(destinoF6(max, { tipo: 'xterm', id: 'a' }, true), { tipo: 'xterm', id: 'b' });
-  const um = abertos('a');
-  assert.deepEqual(destinoF6(um, { tipo: 'cab', id: 'a' }, false), { tipo: 'xterm', id: 'a' });
-  assert.deepEqual(destinoF6(um, { tipo: 'xterm', id: 'a' }, false), { tipo: 'pagina' });
-  assert.deepEqual(destinoF6(um, { tipo: 'xterm', id: 'a' }, true), { tipo: 'cab', id: 'a' });
-  assert.deepEqual(destinoF6(um, { tipo: 'pagina' }, true), { tipo: 'xterm', id: 'a' });
-});
-
-test('destinoF6 sem painéis e com foco fora das paradas', () => {
-  assert.deepEqual(destinoF6([], { tipo: 'pagina' }, false), { tipo: 'pagina' });
-  assert.deepEqual(destinoF6([], { tipo: 'fora' }, true), { tipo: 'pagina' });
-  assert.deepEqual(destinoF6(abertos('a', 'b'), { tipo: 'fora' }, false), { tipo: 'cab', id: 'a' });
-  assert.deepEqual(destinoF6(abertos('a', 'b'), { tipo: 'fora' }, true), { tipo: 'xterm', id: 'b' });
-});
-
-test('layoutGrade: 1 ocupa tudo, 2 lado a lado, 3 com um alto à esquerda e dois empilhados, 4 em 2x2', () => {
-  const um = layoutGrade(1);
-  assert.equal(um.colunas, 'minmax(0, 1fr)');
-  assert.equal(um.linhas, 'minmax(0, 1fr)');
-  assert.equal(um.areas, '"a"');
-  assert.deepEqual(um.nomes, ['a']);
-  const dois = layoutGrade(2);
-  assert.equal(dois.colunas, 'repeat(2, minmax(0, 1fr))');
-  assert.equal(dois.linhas, 'minmax(0, 1fr)');
-  assert.equal(dois.areas, '"a b"');
-  assert.deepEqual(dois.nomes, ['a', 'b']);
-  const tres = layoutGrade(3);
-  assert.equal(tres.colunas, 'repeat(2, minmax(0, 1fr))');
-  assert.equal(tres.linhas, 'repeat(2, minmax(0, 1fr))');
-  assert.equal(tres.areas, '"a b" "a c"'); // o primeiro ocupa a coluna esquerda inteira
-  assert.deepEqual(tres.nomes, ['a', 'b', 'c']);
-  const quatro = layoutGrade(4);
-  assert.equal(quatro.colunas, 'repeat(2, minmax(0, 1fr))');
-  assert.equal(quatro.linhas, 'repeat(2, minmax(0, 1fr))');
-  assert.equal(quatro.areas, '"a b" "c d"');
-  assert.deepEqual(quatro.nomes, ['a', 'b', 'c', 'd']);
-});
-
-test('layoutGrade: 5 ou mais em colunas automáticas de no mínimo 360px e linhas iguais', () => {
-  for (const n of [5, 6, 9, 20]) {
-    const l = layoutGrade(n);
-    assert.equal(l.colunas, 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', String(n));
-    assert.equal(l.linhas, 'none');
-    assert.equal(l.areas, 'none');
-    assert.deepEqual(l.nomes, []); // posição automática, na ordem do DOM
-    assert.equal(l.linhasAuto, 'minmax(160px, 1fr)'); // linhas iguais; abaixo de 160px a lista rola
-  }
-});
-
-test('layoutGrade: zero ou valor inválido cai no layout de um painel; até 4 as linhas automáticas não criam sobra', () => {
-  for (const n of [0, -1, Number.NaN, 1.5]) assert.deepEqual(layoutGrade(n), layoutGrade(1), String(n));
-  for (const n of [1, 2, 3, 4]) assert.equal(layoutGrade(n).linhasAuto, 'minmax(0, 1fr)', String(n));
-  // toda área nomeada é usada exatamente por um painel
-  for (const n of [1, 2, 3, 4]) {
-    const l = layoutGrade(n);
-    const usadas = new Set(l.areas.replace(/"/g, '').split(/\s+/));
-    assert.deepEqual([...usadas].sort(), [...l.nomes].sort(), String(n));
   }
 });
 

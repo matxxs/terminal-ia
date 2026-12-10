@@ -90,97 +90,44 @@ test('tema.ts cobre toda chave de cor de Tema', () => {
   for (const k of CHAVES_COR) assert.ok(fonte.includes(`['${k}', '--${kebab(k)}']`), k);
 });
 
-interface Regra { seletor: string; corpo: string; ate: number | null }
-
-/** Regras de app.css; `ate`: largura máxima do painel (@container ct) em que valem, ou null se valem sempre. */
-function regrasDoPainel(): Regra[] {
-  const css = ler('app.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  const simples = (texto: string, ate: number | null): Regra[] =>
-    [...texto.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ seletor: m[1]!.trim(), corpo: m[2]!, ate }));
-  const blocos = [...css.matchAll(/@container ct \(max-width: (\d+)px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)];
-  assert.ok(blocos.length >= 2, 'faixas de largura do painel');
-  let resto = css;
-  for (const b of blocos) resto = resto.replace(b[0], '');
-  return [...simples(resto, null), ...blocos.flatMap((b) => simples(b[2]!, Number(b[1])))];
+/** Corpo da regra com exatamente esse seletor, fora de @container e @media. */
+function regra(seletor: string): string {
+  const css = ler('app.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@(?:container|media)[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, '');
+  const achada = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1]!.trim() === seletor);
+  assert.ok(achada, seletor);
+  return achada[2]!;
 }
 
-test('cabeçalho do painel: número e status nunca são cortados; só o nome próprio ganha reticências', () => {
-  const regras = regrasDoPainel();
-  for (const r of regras.filter((x) => /\.ct-(num|estado|estado-texto|qtd|cli|cli-nome)$/.test(x.seletor))) {
-    assert.doesNotMatch(r.corpo, /text-overflow|overflow:\s*hidden|display:\s*none|visibility:\s*hidden/, r.seletor);
-  }
-  const base = (s: string): string => regras.find((r) => r.ate === null && r.seletor === s)?.corpo ?? '';
-  for (const x of ['.ct-num', '.ct-cli-nome', '.ct-sep']) assert.match(base(x), /flex:\s*none/, x);
-  assert.match(base('.ct-nome'), /text-overflow:\s*ellipsis/);
-  // um terminal só: o nome fica no título, e a coluna do status guarda a largura inteira dele
-  assert.match(base('.ct-cab'), /--info-min:\s*max-content;.*minmax\(0, max-content\) minmax\(var\(--info-min\), 1fr\)/);
-  assert.doesNotMatch(base('.ct-estado'), /nowrap/); // sem espaço, quebra em duas linhas
+// Se a altura mudasse com um status, cada troca redimensionaria o PTY (e a CLI repintaria).
+test('barra de abas e rodapé: altura fixa, e a rolagem das abas não ocupa espaço', () => {
+  assert.match(regra('.tt-barra'), /flex:\s*none;.*[ ;]height:\s*40px/);
+  assert.match(regra('.tt-rodape'), /flex:\s*none;.*[ ;]height:\s*28px;\s*overflow:\s*hidden/);
+  assert.match(regra('.ab-trilho'), /overflow:\s*auto hidden;.*scrollbar-width:\s*none/);
 });
 
-// Se o cabeçalho crescesse com o status, cada troca redimensionaria o PTY (e a CLI repintaria).
-test('cabeçalho do painel: altura fixa em cada faixa de largura, igual à soma das linhas', () => {
-  const cabs = regrasDoPainel().filter((r) => /--cab:/.test(r.corpo));
-  assert.deepEqual(cabs.map((r) => r.seletor), ['.ct-cab', '.ct-cab', '.ct-varios .ct-cab', '.ct-cab']);
-  for (const r of cabs) {
-    const altura = Number(/--cab:\s*(\d+)px/.exec(r.corpo)?.[1]);
-    const linhas = /grid-template(?:-rows)?:\s*([^/;]+)/.exec(r.corpo)?.[1]?.trim().split(/\s+/).map(parseFloat) ?? [];
-    assert.equal(linhas.reduce((a, b) => a + b, 0), altura, `${r.seletor} ${r.ate}`);
-  }
-  // só o cabeçalho define altura, e sempre por --cab
-  const alturas = regrasDoPainel().filter((r) => /\.ct-cab$/.test(r.seletor)).flatMap((r) => [...r.corpo.matchAll(/(?:^|[ ;])((?:min-|max-)?height:[^;]+)/g)].map((m) => m[1]));
-  assert.deepEqual(alturas, ['height: calc(var(--cab) + 1px)', 'height: var(--cab)']);
+test('abas: a largura não depende do texto; faltando espaço, só o nome é cortado', () => {
+  assert.match(regra('.ab-item'), /[ ;]width:\s*240px;\s*min-width:\s*128px/);
+  assert.match(regra('.ab-inicio, .ab-numero'), /flex:\s*none/);
+  assert.match(regra('.ab-nome'), /text-overflow:\s*ellipsis/);
 });
 
-test('cabeçalho do painel: nome e status em duas linhas, ou o status em duas, cabem na altura de uma', () => {
-  const regras = regrasDoPainel();
-  const tokens = ler('tokens.css');
-  const regra = (s: string): string => regras.find((r) => r.ate === null && r.seletor === s)?.corpo ?? '';
-  const linha = (s: string): number => {
-    const fonte = /font-size:\s*var\((--fs-[a-z]+)\)/.exec(regra(s))?.[1];
-    const px = new RegExp(`${fonte}:\\s*(\\d+)px`).exec(tokens)?.[1];
-    return Number(px) * Number(/line-height:\s*([\d.]+)/.exec(regra(s))?.[1]);
-  };
-  assert.ok(linha('.ct-titulo') + linha('.ct-estado') <= 32, `${linha('.ct-titulo')} + ${linha('.ct-estado')}`);
-  assert.ok(2 * linha('.ct-estado') <= 32, String(2 * linha('.ct-estado')));
-  assert.doesNotMatch(regra('.ct-info'), /padding|row-gap/);
-  assert.match(regra('.ct-info'), /gap:\s*0 /);
+test('status da aba: uma forma por status, não só uma cor, sempre na mesma caixa', () => {
+  assert.match(regra('.ab-status'), /flex:\s*none;.*[ ;]width:\s*14px;\s*height:\s*14px/);
+  assert.match(regra('.ab-status::before'), /clip-path:\s*var\(--forma\)/);
+  const formas = ['ocupado', 'ocioso', 'encerrado', 'indisponivel', 'nenhum']
+    .map((e) => /--forma:\s*([^;]+);/.exec(regra(`.ab-status[data-estado="${e}"]`))?.[1]);
+  assert.ok(formas.every(Boolean), JSON.stringify(formas));
+  assert.equal(new Set(formas).size, formas.length);
+  assert.match(regra('.ab-status[data-estado="pergunta"]::before'), /content:\s*"!"/);
 });
 
-test('faixa de recolhidos: colunas em que o cabeçalho cabe numa linha, sem depender do conteúdo', () => {
-  const regras = regrasDoPainel();
-  const corte = Math.max(...regras.filter((r) => /--cab:/.test(r.corpo)).map((r) => r.ate ?? 0));
-  const faixa = regras.find((r) => r.seletor === '.tt-recolhidos')!.corpo;
-  assert.equal(Number(/minmax\(min\((\d+)px, 100%\), 1fr\)/.exec(faixa)?.[1]), corte + 1);
+test('alvos da barra e dos menus com pelo menos 32px', () => {
+  for (const s of ['.ab-x', '.btn-icone']) assert.match(regra(s), /[ ;]width:\s*var\(--alvo-min\);\s*height:\s*var\(--alvo-min\)/, s);
+  assert.ok(Number(/min-height:\s*(\d+)px/.exec(regra('.menu-item, .op'))?.[1]) >= 32);
+  assert.match(ler('tokens.css'), /--alvo-min:\s*32px/);
 });
 
 test('terminal fora da vista: invisível, nunca display: none (o PTY mantém o tamanho)', () => {
-  const corpo = regrasDoPainel().filter((r) => /\.ct-corpo\b/.test(r.seletor));
-  assert.match(corpo.find((r) => r.seletor === '.ct-corpo[inert]')?.corpo ?? '', /visibility:\s*hidden/);
-  for (const r of corpo) assert.doesNotMatch(r.corpo, /display:\s*none/, r.seletor);
-});
-
-test('fila de terminais: itens com pelo menos o alvo mínimo, na largura e na altura', () => {
-  const abas = regrasDoPainel().filter((r) => r.seletor === '.ct-aba');
-  assert.match(abas[0]!.corpo, /(?:^|[ ;])height:\s*var\(--alvo-min\)/);
-  assert.match(abas[0]!.corpo, /min-width:\s*calc-size\(max-content, max\(var\(--alvo-min\),/);
-  for (const r of abas.slice(1)) assert.doesNotMatch(r.corpo, /width|height/, String(r.ate));
-});
-
-test('ponto do status: uma forma por status, não só uma cor, no mesmo espaço', () => {
-  const regras = regrasDoPainel();
-  const regra = (s: string): string => regras.find((r) => r.ate === null && r.seletor === s)?.corpo ?? '';
-  const formas = ['ocupado', 'ocioso', 'pergunta', 'encerrado', 'indisponivel', 'nenhum']
-    .map((e) => /--forma:\s*([^;]+);/.exec(regra(`.ct-estado-${e}`))?.[1]);
-  assert.ok(formas.every(Boolean), JSON.stringify(formas));
-  assert.equal(new Set(formas).size, formas.length);
-  assert.match(regra('.ct-ponto'), /clip-path:\s*var\(--forma\)/);
-  assert.match(regra('.ct-ponto'), /width:\s*8px;\s*height:\s*8px/);
-  // na fila, o "!" toma o lugar do ponto: as margens negativas deixam os mesmos 8px
-  const [, largura, direita, esquerda] = /width:\s*(\d+)px;\s*margin:\s*0 -(\d+)px 0 -(\d+)px/.exec(regra('.ct-aba > .ct-marca')) ?? [];
-  assert.equal(Number(largura) - Number(direita) - Number(esquerda), 8);
-});
-
-test('fila aberta: a largura do status é fixa, para os itens não andarem quando ele muda', () => {
-  const regras = regrasDoPainel().filter((r) => /\.ct-fila-aberta \.ct-estado$/.test(r.seletor));
-  assert.deepEqual(regras.map((r) => [r.ate, /(?:^|[ ;])width:\s*([^;]+)/.exec(r.corpo)?.[1]?.trim()]), [[null, '142px'], [639, '86px'], [307, 'auto']]);
+  assert.match(regra('.ct-corpo[inert]'), /visibility:\s*hidden/);
+  for (const m of ler('app.css').matchAll(/([^{}]*\.ct-corpo[^{}]*)\{([^{}]*)\}/g)) assert.doesNotMatch(m[2]!, /display:\s*none/, m[1]);
 });

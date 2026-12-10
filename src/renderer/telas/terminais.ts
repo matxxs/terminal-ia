@@ -1,20 +1,21 @@
-// Tela de terminais do projeto: cabeçalho de uma linha, faixa de recolhidos, grade que ocupa a área toda (um
-// painel por CLI, cada um com um dos seus terminais à vista) e barra de status fina.
+// Tela de terminais do projeto: uma barra com uma aba por terminal, o terminal à vista na área toda e um rodapé fino.
 // Os PTYs vivem no main: sair da tela só desmonta os xterm, nunca mata terminais.
 import type { Projeto, TerminalReg } from '../../main/db.ts';
+import type { CliInfo, Resp } from '../../shared/api.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
 import { eventoValido } from '../../shared/eventos.ts';
+import { nomeAutomatico } from '../../shared/nome-terminal.ts';
 import { avisar } from '../componentes/avisos.ts';
+import { montarBarra } from '../componentes/barra-abas.ts';
 import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
-import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
-import { montarPainel, type PainelCli } from '../componentes/painel-cli.ts';
+import { montarMenu } from '../componentes/menu.ts';
+import { montarOpcoes } from '../componentes/opcoes-terminal.ts';
+import { botao, el, ICONES, rotular } from '../componentes/pecas.ts';
 import { irPara } from '../roteador.ts';
-import { chavePainel, modeloPaineis, ordemDoPainel, vistaAposFechar, type ModeloPainel } from './paineis-logica.ts';
+import { contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
 import {
-  anuncioDeTransicao, avisoDeEncerrados, contarEmExecucao, criarRegistroEstados, destinoF6, DICA_F6_RODAPE, layoutGrade,
-  posicaoDeInsercao, proximoFoco, textoRamo, textoRodape, type LocalFoco, type RegistroEstados,
+  anuncioDeTransicao, avisoDeEncerrados, criarRegistroEstados, opcoesNovoTerminal, textoRamo, type RegistroEstados,
 } from './terminais-logica.ts';
-import type { Resp } from '../../shared/api.ts';
 
 export interface ContextoTerminais {
   /** Quantidade de terminais do projeto mudou (contador da barra lateral). */
@@ -34,66 +35,21 @@ function registroGlobal(): RegistroEstados {
   return registro;
 }
 
-// Por projeto e CLI (chavePainel), até fechar o app: o terminal à vista e as filas de terminais abertas.
-const vistos = new Map<string, string>();
-const filasAbertas = new Set<string>();
+/** Terminal à vista em cada projeto, até fechar o app. */
+const vistos = new Map<number, string>();
+/** CLIs achadas na última procura: o menu abre na hora com elas. */
+let detectadas: CliInfo[] | null = null;
 
 const ESPERA_ENCERRADOS_MS = 1000;
-
-const NS = 'http://www.w3.org/2000/svg';
-function icone(d: string, classe = 'icone'): SVGElement {
-  const s = document.createElementNS(NS, 'svg');
-  s.setAttribute('viewBox', '0 0 24 24');
-  s.setAttribute('aria-hidden', 'true');
-  s.setAttribute('class', classe);
-  const p = document.createElementNS(NS, 'path');
-  p.setAttribute('d', d);
-  s.append(p);
-  return s;
-}
-const ICONE_PASTA = 'M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z';
-const ICONE_MAIS = 'M12 5v14M5 12h14';
-const ICONE_FECHAR_PROJETO = ICONE_PASTA + 'M9 13h6';
-const ICONE_RECOLHER_TODOS = 'M7 4l5 5 5-5M7 20l5-5 5 5';
-const ICONE_EXPANDIR_TODOS = 'M7 9l5-5 5 5M7 15l5 5 5-5';
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, classe?: string, texto?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (classe) e.className = classe;
-  if (texto !== undefined) e.textContent = texto;
-  return e;
-}
-
-function botao(texto: string, classe = 'btn', d?: string): HTMLButtonElement {
-  const b = el('button', classe);
-  b.type = 'button';
-  if (d) b.append(icone(d));
-  b.append(document.createTextNode(texto));
-  return b;
-}
-
-/** Botão só com ícone: o nome vai em aria-label e, para quem usa o mouse, na dica (title). */
-function botaoIcone(rotulo: string, d: string): HTMLButtonElement {
-  const b = el('button', 'btn-icone');
-  b.type = 'button';
-  b.append(icone(d));
-  rotularIcone(b, rotulo, d);
-  return b;
-}
-function rotularIcone(b: HTMLButtonElement, rotulo: string, d: string): void {
-  b.setAttribute('aria-label', rotulo);
-  b.title = rotulo;
-  b.querySelector('path')?.setAttribute('d', d);
-}
 
 /** Sem projeto ativo: explica e oferece abrir uma pasta. */
 export function montarSemProjeto(raiz: HTMLElement, aoAbrirPasta: () => void): () => void {
   const s = el('section', 'tt-sem-projeto');
   s.setAttribute('aria-labelledby', 'tt-sem-titulo');
-  const h = el('h1', undefined, 'Terminais');
+  const h = el('h1', '', 'Terminais');
   h.id = 'tt-sem-titulo';
   const p = el('p', 'tt-vazio-texto', 'Nenhum projeto aberto. Escolha um projeto na barra lateral ou abra uma pasta.');
-  const b = botao('Abrir pasta…', 'btn btn-primario', ICONE_PASTA);
+  const b = botao('btn btn-primario', 'Abrir pasta…', ICONES.pasta);
   b.addEventListener('click', aoAbrirPasta);
   s.append(h, p, b);
   raiz.replaceChildren(s);
@@ -104,209 +60,143 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const api = window.api;
   const estados = registroGlobal();
   const terminais = new Map<string, CorpoTerminal>();
-  const paineis = new Map<string, PainelCli>(); // por CLI (data-painel)
   let montada = true;
   let carregado = false;
-  let maximizado: string | null = null;
+  let criando = false;
   let quantidadeAvisada = -1;
+
+  const modelo = (): Aba[] => modeloAbas([...terminais.values()].map((t) => t.reg()), (id) => terminais.get(id)!.estado());
+  const abaDe = (id: string): Aba => modelo().find((a) => a.id === id)!;
+  const vista = (): string | null => vistaLembrada(modelo().map((a) => a.id), vistos.get(projeto.id));
+  const naVista = (): CorpoTerminal | undefined => terminais.get(vista() ?? '');
 
   const secao = el('section', 'tt');
   secao.setAttribute('aria-labelledby', 'tt-titulo');
+  const titulo = el('h1', 'so-leitor', `Terminais de ${projeto.nome}`); // à vista, o nome do projeto fica no rodapé
+  titulo.id = 'tt-titulo';
 
-  // Cabeçalho do projeto numa linha só: nome (h1), caminho, ramo e as ações.
-  const cabeca = el('header', 'tt-cabeca');
-  const h1 = el('h1', 'tt-nome', projeto.nome);
-  h1.id = 'tt-titulo';
-  h1.title = projeto.nome;
-  const caminho = el('p', 'tt-caminho', projeto.caminho);
-  caminho.title = projeto.caminho; // inteiro quando o CSS corta com reticências
-  const ramo = el('p', 'tt-ramo'); // preenchido quando o main responder
-  const espaco = el('span', 'tt-espaco');
-  const btnNovo = botao('Novo terminal', 'btn btn-primario btn-compacto', ICONE_MAIS);
-  btnNovo.dataset.foco = 'tt-novo';
-  const btnRecolherTodos = botaoIcone('Recolher todos', ICONE_RECOLHER_TODOS);
-  const btnFecharProjeto = botaoIcone('Fechar projeto', ICONE_FECHAR_PROJETO);
-  cabeca.append(icone(ICONE_PASTA, 'icone tt-pasta'), h1, caminho, ramo, espaco, btnNovo, btnRecolherTodos, btnFecharProjeto);
+  // Barra: as abas, o "+" logo depois da última e, na ponta direita, o "⋯" do projeto.
+  const barra = montarBarra(titulo.id, {
+    aoMostrar: mostrar,
+    aoFechar: (id) => { void terminais.get(id)?.pedirFechar(); },
+    aoRenomear: renomear,
+  });
+  const opcoesMenu = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
+  const btnNovo = botao('btn-icone', '', ICONES.mais);
+  rotular(btnNovo, 'Novo terminal');
+  const menuNovo = montarMenu(btnNovo, opcoesMenu.botoes, { id: 'tt-menu-novo', aoAbrir: () => { void detectar(); } });
 
-  // Lista de painéis: faixa de recolhidos (só o cabeçalho) e grade dos abertos.
-  const lista = el('div', 'tt-lista');
-  lista.setAttribute('role', 'list');
-  lista.setAttribute('aria-label', `Terminais de ${projeto.nome}`);
-  lista.setAttribute('aria-busy', 'true');
-  const faixa = el('div', 'tt-recolhidos');
-  const grade = el('div', 'tt-grade');
-  lista.append(faixa, grade);
+  const itemRenomear = botao('menu-item', 'Renomear terminal');
+  itemRenomear.addEventListener('click', () => { renomear(vista()); });
+  const itemFechar = botao('menu-item', 'Fechar projeto');
+  itemFechar.addEventListener('click', () => { if (ctx.aoFecharProjeto) ctx.aoFecharProjeto(); else irPara('inicio'); });
+  const btnProjeto = botao('btn-icone tt-projeto', '', ICONES.opcoes);
+  rotular(btnProjeto, 'Opções do projeto');
+  const menuProjeto = montarMenu(btnProjeto, [itemRenomear, itemFechar], {
+    id: 'tt-menu-projeto', texto: projeto.caminho, aoAbrir: () => { itemRenomear.hidden = !podeRenomear(vista()); },
+  });
+  const faixa = el('div', 'tt-barra');
+  faixa.append(barra.el, btnNovo, menuNovo, btnProjeto, menuProjeto);
 
-  // Estado vazio
+  // Área em linha: hoje só a pilha de terminais; um painel ao lado dela divide a largura.
+  const area = el('div', 'tt-area');
+  const pilha = el('div', 'tt-pilha');
   const vazio = el('div', 'tt-vazio-area');
-  const cartaoVazio = el('section', 'cartao tt-vazio');
-  cartaoVazio.setAttribute('aria-labelledby', 'tt-vazio-titulo');
-  const hVazio = el('h2', undefined, 'Nenhum terminal neste projeto');
-  hVazio.id = 'tt-vazio-titulo';
-  const pVazio = el('p', 'tt-vazio-texto',
-    'Crie um terminal com uma CLI de IA ou um terminal comum. Ele abre na pasta do projeto e continua rodando mesmo se você fechar a janela.');
-  const btnNovoVazio = botao('Novo terminal', 'btn btn-primario', ICONE_MAIS);
-  btnNovoVazio.dataset.foco = 'tt-novo-vazio';
-  cartaoVazio.append(hVazio, pVazio, btnNovoVazio);
-  vazio.append(cartaoVazio);
   vazio.hidden = true;
+  const cartao = el('section', 'tt-vazio');
+  cartao.setAttribute('aria-labelledby', 'tt-vazio-titulo');
+  const h2 = el('h2', '', 'Nenhum terminal neste projeto');
+  h2.id = 'tt-vazio-titulo';
+  const opcoesVazio = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
+  cartao.append(h2, el('p', 'tt-vazio-texto', 'Escolha o que abrir na pasta do projeto.'), ...opcoesVazio.botoes);
+  vazio.append(cartao);
+  area.append(pilha, vazio);
 
-  // Barra de status (texto simples; só "precisa da sua resposta" é anunciado, via avisos)
+  // Faltando espaço, o nome do projeto e o ramo encolhem; as contagens ficam sempre inteiras.
   const rodape = el('footer', 'tt-rodape');
-  const contagem = el('p', 'tt-contagem', 'Carregando terminais…');
-  const dica = el('p', 'tt-dica', 'Os terminais continuam rodando se você fechar o app');
-  const dicaF6 = el('p', 'tt-dica tt-dica-f6', DICA_F6_RODAPE);
-  const dicaCopiar = el('p', 'tt-dica', 'Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal');
-  // Uma linha. Contagens e F6 ficam juntas e nunca quebram (a contagem corta com reticências antes do F6,
-  // a única saída do terminal pelo teclado); as outras dicas que não couberem vão para a 2ª linha, escondida.
-  const fixo = el('div', 'tt-rodape-fixo');
-  fixo.append(contagem, dicaF6);
-  rodape.append(fixo, dicaCopiar, dica);
+  const nomeProjeto = el('p', 'tt-encolhe', projeto.nome);
+  nomeProjeto.title = projeto.nome;
+  const ramo = el('p', 'tt-encolhe'); // preenchido quando o main responder
+  ramo.hidden = true;
+  const total = el('p', '', 'Carregando terminais…');
+  const trabalhando = el('p');
+  const pedindo = el('p', 'tt-pedindo');
+  rodape.append(nomeProjeto, ramo, total, trabalhando, pedindo, el('div', 'tt-rodape-direita')); // à direita, o lugar do uso de CPU
 
-  secao.append(cabeca, lista, vazio, rodape);
+  secao.append(titulo, faixa, area, rodape);
   raiz.replaceChildren(secao);
 
-  // Só os painéis de CLI: a grade pode ter filhos de outro tipo.
-  const ordemDom = (): string[] =>
-    [...lista.querySelectorAll<HTMLElement>('.ct')].map((e) => e.dataset.painel ?? '').filter((k) => paineis.has(k));
-  const visiveis = (): string[] =>
-    ordemDom().filter((k) => !maximizado || k === maximizado || paineis.get(k)!.recolhido());
+  function podeRenomear(id: string | null): id is string {
+    const t = id === null ? undefined : terminais.get(id);
+    return t !== undefined && !nomeAutomatico(t.reg().tipo); // o nome do Claude vem da conversa
+  }
+  function renomear(id: string | null): void {
+    if (podeRenomear(id)) void terminais.get(id)!.renomear();
+  }
 
-  const modelos = (): ModeloPainel[] => modeloPaineis(
-    [...terminais.values()].map((t) => t.reg()),
-    (id) => terminais.get(id)!.estado(),
-    (tipo) => vistos.get(chavePainel(projeto.id, tipo)),
-  );
-  const tituloDe = (id: string): string => modelos().flatMap((m) => m.itens).find((i) => i.id === id)!.titulo;
-  const porNaVista = (tipo: TipoCli, id: string): void => { vistos.set(chavePainel(projeto.id, tipo), id); };
-
-  const atualizar = (): void => {
-    const todos = [...terminais.values()];
-    const total = todos.length;
-    const pedindo = todos.filter((t) => t.estado() === 'pergunta').length;
-    const recolhidos = [...paineis.values()].filter((p) => p.recolhido()).length;
-    contagem.textContent = carregado || total > 0
-      ? textoRodape({ total, emExecucao: contarEmExecucao(todos.map((t) => t.estado())), pedindo, recolhidos })
-      : 'Carregando terminais…';
-    const semTerminais = carregado && total === 0;
-    vazio.hidden = !semTerminais;
-    lista.hidden = semTerminais;
-    btnRecolherTodos.disabled = total === 0;
-    const expandir = total > 0 && recolhidos === paineis.size;
-    rotularIcone(btnRecolherTodos, expandir ? 'Expandir todos' : 'Recolher todos', expandir ? ICONE_EXPANDIR_TODOS : ICONE_RECOLHER_TODOS);
-    grade.classList.toggle('tt-max', maximizado !== null);
-    aplicarLayout();
-    for (const m of modelos()) {
-      porNaVista(m.tipo, m.vista.id);
-      paineis.get(m.tipo)!.pintar(m, filasAbertas.has(chavePainel(projeto.id, m.tipo)));
+  function atualizar(): void {
+    const abas = modelo();
+    const id = vista();
+    if (id !== null) vistos.set(projeto.id, id);
+    for (const a of abas) {
+      const t = terminais.get(a.id)!;
+      t.definirAVista(a.id === id);
+      t.definirTitulo(a.titulo);
     }
-    if (carregado && total !== quantidadeAvisada) {
-      quantidadeAvisada = total;
-      ctx.aoMudarQuantidade?.(total);
+    barra.pintar(abas, id);
+    vazio.hidden = !carregado || abas.length > 0;
+    if (!carregado && abas.length === 0) return;
+    const c = contagensDoRodape(abas);
+    for (const [p, texto] of [[total, c.total], [trabalhando, c.trabalhando], [pedindo, c.pedindo]] as const) {
+      p.textContent = texto;
+      p.hidden = texto === null;
     }
-  };
+    if (carregado && abas.length !== quantidadeAvisada) {
+      quantidadeAvisada = abas.length;
+      ctx.aoMudarQuantidade?.(abas.length);
+    }
+  }
 
-  // Grade dos abertos (layoutGrade): só variáveis CSS inline; o CSS cai para uma coluna quando a área
-  // fica estreita demais para dois painéis de 240px.
-  const aplicarLayout = (): void => {
-    const abertos = [...grade.children] as HTMLElement[];
-    const aMostra = maximizado ? abertos.filter((e) => e.dataset.painel === maximizado) : abertos;
-    const l = layoutGrade(aMostra.length);
-    grade.style.setProperty('--grade-colunas', l.colunas);
-    grade.style.setProperty('--grade-linhas', l.linhas);
-    grade.style.setProperty('--grade-areas', l.areas);
-    grade.style.setProperty('--grade-linhas-auto', l.linhasAuto);
-    for (const e of abertos) e.style.removeProperty('--ct-area');
-    aMostra.forEach((e, i) => { const a = l.nomes[i]; if (a) e.style.setProperty('--ct-area', a); });
-  };
-
-  // Mantém a ordem das CLIs em cada contêiner.
-  const inserir = (destino: HTMLElement, painel: PainelCli): void => {
-    const irmaos = [...destino.children] as HTMLElement[];
-    const i = posicaoDeInsercao(irmaos.map((e) => ordemDoPainel(e.dataset.painel)), ordemDoPainel(painel.el.dataset.painel));
-    destino.insertBefore(painel.el, irmaos[i] ?? null);
-  };
-
-  const definirMaximizado = (alvo: string | null): void => {
-    if (maximizado && maximizado !== alvo) paineis.get(maximizado)?.definirMaximizado(false);
-    maximizado = alvo;
-    if (alvo) paineis.get(alvo)?.definirMaximizado(true);
+  function mostrar(id: string, levarFoco: boolean): void {
+    const t = terminais.get(id);
+    if (!t) return;
+    vistos.set(projeto.id, id);
     atualizar();
+    if (levarFoco) t.focar();
+  }
+
+  const focarSemTerminais = (): void => {
+    const primeira = opcoesVazio.botoes.find((b) => b.getAttribute('aria-disabled') !== 'true');
+    (vazio.hidden ? btnNovo : primeira ?? btnNovo).focus();
   };
 
-  const definirRecolhido = (chave: string, recolher: boolean): void => {
-    const painel = paineis.get(chave);
-    if (!painel || painel.recolhido() === recolher) return;
-    if (recolher && maximizado === chave) definirMaximizado(null);
-    // Expandir com outro maximizado: sai do maximizado, senão o painel expandido ficaria escondido.
-    if (!recolher && maximizado && maximizado !== chave) definirMaximizado(null);
-    painel.definirRecolhido(recolher);
-    const ativo = document.activeElement;
-    inserir(recolher ? faixa : grade, painel); // mover tira o foco do botão clicado: devolve
-    if (ativo instanceof HTMLElement && painel.el.contains(ativo)) ativo.focus();
-    atualizar();
-  };
-
-  const remover = (id: string): void => {
+  function remover(id: string): void {
     const fechado = terminais.get(id);
     if (!fechado) return;
-    const { tipo } = fechado.reg();
-    const painel = paineis.get(tipo)!;
-    const m = modelos().find((x) => x.tipo === tipo)!;
-    const seguinte = vistaAposFechar(m.itens.map((i) => i.id), m.vista.id, id);
-    const vizinho = proximoFoco(maximizado === tipo ? ordemDom() : visiveis(), tipo);
-    // O foco segue quem fechou o terminal; quem já foi para outro lugar, ou anda na fila, fica onde está.
+    // O foco só muda se estava no que sumiu: quem já foi para outro terminal enquanto este fechava fica lá.
     const ativo = document.activeElement;
-    const semLugar = ativo === null || ativo === document.body || ativo === raiz;
-    const moverFoco = semLugar || (m.vista.id === id && painel.el.contains(ativo) && !ativo.closest('[role="tab"]'));
-
+    const naAba = barra.contem(id, ativo);
+    const perdido = naAba || fechado.el.contains(ativo) || ativo === null || ativo === document.body || ativo === raiz;
+    const seguinte = vistaAposFechar(modelo().map((a) => a.id), vista()!, id);
     terminais.delete(id);
     estados.esquecer(id);
-    if (seguinte === null) {
-      if (maximizado === tipo) maximizado = null;
-      painel.destruir();
-      painel.el.remove();
-      paineis.delete(tipo);
-    } else {
-      porNaVista(tipo, seguinte);
-    }
+    fechado.destruir();
+    fechado.el.remove();
+    if (seguinte === null) vistos.delete(projeto.id); else vistos.set(projeto.id, seguinte);
     atualizar();
-    if (!moverFoco) return;
-    if (seguinte !== null) painel.focarCabecalho();
-    else if (vizinho !== null) paineis.get(vizinho)!.focarCabecalho();
-    else (vazio.hidden ? btnNovo : btnNovoVazio).focus();
-  };
+    if (!perdido) return;
+    // Fechou pela aba, com o teclado: continua nas abas. Com o mouse: continua digitando.
+    if (seguinte === null) focarSemTerminais(); else if (naAba) barra.focar(); else naVista()?.focar();
+  }
 
   // A tela saiu antes da resposta do main (criar, fechar): o contador da barra lateral vem do banco.
   const avisarQuantidade = (): void => {
     void api.terminais.listar(projeto.id).then((l) => ctx.aoMudarQuantidade?.(l.length), () => {});
   };
 
-  const painelDe = (tipo: TipoCli): PainelCli => {
-    const existente = paineis.get(tipo);
-    if (existente) return existente;
-    const painel = montarPainel(tipo, {
-      aoEscolher: mostrar,
-      aoPedirFila: (abrir) => {
-        const chave = chavePainel(projeto.id, tipo);
-        if (abrir) filasAbertas.add(chave); else filasAbertas.delete(chave);
-        atualizar();
-      },
-      aoPedirRecolher: (v) => definirRecolhido(tipo, v),
-      aoPedirMaximizar: (v) => {
-        if (v) definirRecolhido(tipo, false);
-        definirMaximizado(v ? tipo : null);
-      },
-    });
-    paineis.set(tipo, painel);
-    inserir(grade, painel);
-    return painel;
-  };
-
-  const adicionar = (reg: TerminalReg, novo: boolean): void => {
+  function adicionar(reg: TerminalReg, novo: boolean): void {
     if (terminais.has(reg.id) || reg.projetoId !== projeto.id) return;
     const inicial = estados.obter(reg.id);
-    const painel = painelDe(reg.tipo);
     const corpo = montarCorpo(reg, api, {
       estadoInicial: inicial,
       novo,
@@ -317,87 +207,50 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       aoRenomear: (focar) => {
         if (!terminais.has(reg.id)) return; // fechou, ou a tela saiu, com a gravação em andamento
         atualizar();
-        if (focar) painel.focarTerminal();
+        if (focar) naVista()?.focar();
       },
       aoFechar: () => { if (montada) remover(reg.id); else avisarQuantidade(); },
-      focarCabecalho: painel.focarCabecalho,
+      focarAba: barra.focar,
     });
     terminais.set(reg.id, corpo);
-    painel.adicionar(corpo);
+    pilha.append(corpo.el);
     if (novo && inicial) {
-      const fala = anuncioDeTransicao(tituloDe(reg.id), null, inicial);
+      const fala = anuncioDeTransicao(abaDe(reg.id), null, inicial);
       if (fala) avisar(fala);
     }
-  };
+  }
 
   async function criar(tipo: TipoCli): Promise<void> {
+    if (criando) return;
+    criando = true;
     let r: Awaited<ReturnType<typeof api.terminais.criar>>;
     try { r = await api.terminais.criar(projeto.id, tipo); } catch { r = { ok: false, erro: 'Não foi possível criar o terminal.' }; }
+    criando = false;
     if (!montada) {
       if (r.ok) avisarQuantidade();
       return;
     }
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
     adicionar(r.dados, true);
-    mostrar(r.dados.id); // digita-se direto no terminal novo
+    mostrar(r.dados.id, true); // digita-se direto no terminal novo
   }
 
-  // Põe o terminal à vista no painel dele, tira o que o esconde e leva o foco ao xterm.
-  function mostrar(id: string): void {
-    const terminal = terminais.get(id);
-    if (!terminal) return;
-    const { tipo } = terminal.reg();
-    const painel = paineis.get(tipo)!;
-    porNaVista(tipo, id);
-    if (maximizado && maximizado !== tipo) definirMaximizado(null);
-    definirRecolhido(tipo, false);
-    atualizar();
-    painel.focarTerminal();
+  // As opções já estão na tela com o que se sabia: aqui só se corrige. Se a procura falhar, fica como estava.
+  async function detectar(): Promise<void> {
+    try { detectadas = await api.clis.detectar(); } catch { return; }
+    if (!montada) return;
+    for (const o of [opcoesMenu, opcoesVazio]) o.pintar(opcoesNovoTerminal(detectadas));
   }
 
-  let escolhendo = false;
-  const novoTerminal = (): void => {
-    if (escolhendo) return;
-    escolhendo = true;
-    void escolherTipoTerminal(api, (tipo) => { void criar(tipo); }).finally(() => { escolhendo = false; });
-  };
-  btnNovo.addEventListener('click', novoTerminal);
-  btnNovoVazio.addEventListener('click', novoTerminal);
-  btnFecharProjeto.addEventListener('click', () => {
-    if (ctx.aoFecharProjeto) ctx.aoFecharProjeto(); else irPara('inicio');
-  });
-  btnRecolherTodos.addEventListener('click', () => {
-    const todos = [...paineis.keys()];
-    const recolher = todos.some((k) => !paineis.get(k)!.recolhido());
-    for (const k of todos) definirRecolhido(k, recolher);
-  });
-  // Esc restaura o painel maximizado, exceto dentro do xterm (lá o Esc é da CLI).
-  secao.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !maximizado) return;
-    if (e.target instanceof Element && e.target.closest('.ct-xterm')) return;
-    e.preventDefault();
-    definirMaximizado(null);
-  });
-
-  // F6 / Shift+F6 (no documento, só com o foco nesta tela): sai do xterm, que fica com Tab, e anda
-  // entre o cabeçalho da página e, em cada painel visível, o cabeçalho e o terminal à vista.
-  const localDoFoco = (alvo: Element): LocalFoco => {
-    if (cabeca.contains(alvo)) return { tipo: 'pagina' };
-    const id = alvo.closest<HTMLElement>('.ct')?.dataset.painel;
-    if (!id) return { tipo: 'fora' };
-    return { tipo: alvo.closest('.ct-xterm') ? 'xterm' : 'cab', id };
-  };
+  // F6 (no documento, só com o foco nesta tela): do terminal, que fica com o Tab, para a aba dele; de qualquer outro
+  // lugar da tela, para o terminal.
   const aoTeclarF6 = (e: KeyboardEvent): void => {
     if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey) return;
     const ativo = document.activeElement;
-    const naTela = ativo instanceof Element && (secao.contains(ativo) || ativo === raiz);
-    if (!naTela || !lista.isConnected) return;
+    if (!(ativo instanceof Element) || !(secao.contains(ativo) || ativo === raiz)) return;
     e.preventDefault();
-    const paradas = visiveis().map((k) => ({ id: k, recolhido: paineis.get(k)!.recolhido() }));
-    const destino = destinoF6(paradas, ativo === raiz ? { tipo: 'fora' } : localDoFoco(ativo), e.shiftKey);
-    if (destino.tipo === 'pagina') { (vazio.hidden ? btnNovo : btnNovoVazio).focus(); return; }
-    const painel = paineis.get(destino.id);
-    if (destino.tipo === 'xterm') painel?.focarTerminal(); else painel?.focarCabecalho();
+    const t = naVista();
+    if (!t) focarSemTerminais(); else if (t.el.contains(ativo)) barra.focar(); else t.focar();
   };
   document.addEventListener('keydown', aoTeclarF6);
 
@@ -407,11 +260,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   // Os que terminam quase juntos esperam um pouco e saem num aviso só.
   const encerrados = new Set<string>();
   let timerEncerrados: ReturnType<typeof setTimeout> | undefined;
-  const aVista = (id: string, tipo: TipoCli): boolean =>
-    vistos.get(chavePainel(projeto.id, tipo)) === id && !paineis.get(tipo)!.recolhido() && (maximizado === null || maximizado === tipo);
   const avisarEncerrados = (): void => {
-    clearTimeout(timerEncerrados);
-    const titulos = [...encerrados].filter((id) => terminais.has(id)).map(tituloDe); // sem os que já foram fechados
+    const titulos = [...encerrados].filter((id) => terminais.has(id)).map((id) => abaDe(id).titulo); // sem os já fechados
     encerrados.clear();
     const fala = avisoDeEncerrados(titulos);
     if (fala) avisar(fala);
@@ -430,11 +280,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const anterior = terminal.estado();
     if (anterior === e.estado) return;
     terminal.atualizarEstado(e.estado);
-    const fala = anuncioDeTransicao(tituloDe(e.terminalId), anterior, e.estado);
+    const aba = abaDe(e.terminalId);
+    const fala = anuncioDeTransicao(aba, anterior, e.estado);
     if (fala) avisar(fala);
-    if (e.estado === 'encerrado' && !aVista(e.terminalId, terminal.reg().tipo)) {
+    if (e.estado === 'encerrado' && temStatus(aba.tipo) && aba.id !== vista()) {
       if (encerrados.size === 0) timerEncerrados = setTimeout(avisarEncerrados, ESPERA_ENCERRADOS_MS);
-      encerrados.add(e.terminalId);
+      encerrados.add(aba.id);
     }
     atualizar();
   });
@@ -444,7 +295,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     try { r = await api.projetos.ramo(projeto.id); } catch { r = null; }
     if (!montada) return;
     ramo.textContent = textoRamo(r);
-    ramo.title = ramo.textContent; // nome inteiro (até 80 caracteres) quando o CSS corta com reticências
+    ramo.title = ramo.textContent; // inteiro (até 80 caracteres) quando o CSS corta com reticências
+    ramo.hidden = false;
   })();
 
   void (async () => {
@@ -454,10 +306,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (!montada) return;
     for (const reg of regs) adicionar(reg, false);
     carregado = true;
-    lista.removeAttribute('aria-busy');
     atualizar();
   })();
 
+  void detectar();
   atualizar();
 
   return () => {
@@ -466,9 +318,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     document.removeEventListener('keydown', aoTeclarF6);
     pararDados();
     pararEventos();
-    avisarEncerrados(); // o aviso que ainda esperava não se perde com a tela
-    for (const p of paineis.values()) p.destruir();
-    paineis.clear();
+    clearTimeout(timerEncerrados); // o aviso é deste projeto: na tela de outro, confundiria
+    barra.destruir();
+    for (const t of terminais.values()) t.destruir();
     terminais.clear();
   };
 }

@@ -134,178 +134,98 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .falha-inicio p { margin: 0; }
 .falha-inicio-detalhe { font-family: var(--fonte-mono); font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
 
-/* Tela de terminais: cabeçalho (1 linha), faixa de recolhidos, grade e barra de status ocupam a altura toda. */
+/* Tela de terminais: barra de abas (40px), o terminal à vista e o rodapé (28px) ocupam a altura toda. */
 #principal:has(> .tt) { padding: 0; overflow: hidden; }
-.tt { display: flex; flex-direction: column; height: 100%; min-height: 0; container: tt / inline-size; }
-.tt-cabeca { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px 0 12px; background: var(--fundo); border-bottom: 1px solid var(--borda); min-width: 0; }
-.tt-pasta { width: 16px; height: 16px; color: var(--suave); }
-.tt-nome { flex: 0 0 auto; max-width: 40%; font-family: var(--fonte-mono); font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tt-caminho, .tt-ramo { margin: 0; min-width: 0; font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Encolhe primeiro o caminho, depois o ramo e por último o nome do projeto. */
-.tt-caminho { flex: 0 1000 auto; }
-.tt-ramo { flex: 0 10 auto; max-width: 24ch; margin-left: 4px; }
-.tt-ramo:empty { display: none; }
-.tt-espaco { flex: 1 1 0; min-width: 0; }
-.btn-compacto { flex: none; min-height: var(--alvo-min); padding: 4px 10px; gap: 6px; font-size: var(--fs-sm); }
-.btn-compacto .icone { width: 16px; height: 16px; }
+.tt { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.tt [hidden] { display: none; }
 .btn-icone { flex: none; display: inline-grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); cursor: pointer; }
-.btn-icone:hover:not(:disabled) { background: var(--painel); color: var(--texto); }
-.btn-icone:disabled { opacity: .55; cursor: default; }
+.btn-icone:hover { background: var(--painel); color: var(--texto); }
 .btn-icone .icone { width: 16px; height: 16px; }
-.tt-cabeca :focus-visible { outline-offset: 0; }
-/* Muito estreito (zoom alto): o cabeçalho quebra em linhas em vez de esconder botões. */
-@container tt (max-width: 479px) {
-  .tt-cabeca { flex-wrap: wrap; height: auto; min-height: 40px; padding-block: 4px; row-gap: 4px; }
-  .tt-nome { max-width: calc(100% - 24px); }
-}
-.tt-lista { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; container: tt-lista / inline-size; }
-.tt-lista[hidden], .tt-vazio-area[hidden] { display: none; }
-/* Colunas iguais, largas o bastante para o cabeçalho de uma linha: a altura da faixa depende só da largura
-   da tela e de quantos painéis estão recolhidos, nunca do status ou do nome (ver .ct-cab). */
-.tt-recolhidos { flex: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(500px, 100%), 1fr)); gap: 2px; }
-.tt-recolhidos:empty, .tt-grade:empty { display: none; }
-/* Grade: colunas, linhas e áreas vêm de layoutGrade (variáveis inline). Divisória de 2px: o contorno
-   de 1px de cada painel, dos dois lados do espaço entre eles. */
-.tt-grade { --grade-colunas: minmax(0, 1fr); --grade-linhas: minmax(0, 1fr); --grade-areas: none; --grade-linhas-auto: minmax(0, 1fr); flex: 1 1 0; min-height: 0; display: grid; gap: 2px; grid-template-columns: var(--grade-colunas); grid-template-rows: var(--grade-linhas); grid-template-areas: var(--grade-areas); grid-auto-rows: var(--grade-linhas-auto); }
-.tt-grade > .ct { --ct-area: auto; grid-area: var(--ct-area); }
-.tt-grade.tt-max > .ct:not(.ct-max) { display: none; }
-/* Estreita demais para dois painéis de 240px: uma coluna, com rolagem vertical. */
-@container tt-lista (max-width: 481px) {
-  .tt-grade { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: none; grid-auto-rows: minmax(240px, 1fr); }
-  .tt-grade > .ct { grid-area: auto; }
-}
-.tt-vazio-area { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 20px; }
-.tt-vazio { max-width: 520px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-.tt-vazio-texto { margin: 0; color: var(--suave); }
-.tt-sem-projeto { max-width: 560px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-/* Barra de status: uma linha de 28px; dica que não cabe quebra para a 2ª linha, que fica escondida. */
-.tt-rodape { flex: none; display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 16px; height: 28px; overflow: hidden; padding: 0 12px; background: var(--fundo); border-top: 1px solid var(--borda); font-size: var(--fs-xs); line-height: 27px; color: var(--suave); }
-.tt-rodape p { margin: 0; white-space: nowrap; }
-.tt-rodape-fixo { flex: 0 1 auto; min-width: 0; display: flex; column-gap: 16px; }
-.tt-contagem { flex: 0 1 auto; color: var(--texto); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tt-dica-f6 { flex: none; }
+/* A altura da barra e a do rodapé são fixas, e as abas rolam sem barra de rolagem: se a altura mudasse com um status, cada
+   troca redimensionaria o PTY, a CLI repintaria e o status trocaria de novo, sem parar. */
+.tt-barra { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding-right: 4px; background: var(--painel); box-shadow: inset 0 -1px var(--borda); }
+.tt-barra > .btn-icone:is(:hover, [aria-expanded="true"]) { background: var(--principal); color: var(--texto); }
+.tt-barra > .btn-icone:focus-visible { outline-offset: -2px; }
+.tt-barra > .ab[hidden] + .btn-icone { margin-left: 4px; }
+.tt-barra > .tt-projeto { margin-left: auto; }
+.tt-projeto .icone { stroke-width: 3; }
 
-/* Modal "Novo terminal" */
-.tt-escolha { display: flex; flex-direction: column; gap: 12px; }
-.tt-escolha-nota { margin: 0; color: var(--suave); }
-.tt-tipos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.tt-tipo { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 12px 6px 6px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
-.tt-tipo:hover:not([aria-disabled="true"]) { border-color: var(--acento-texto); background: var(--acento-suave); }
-.tt-tipo[aria-disabled="true"] { border-style: dashed; color: var(--suave); cursor: default; }
-.tt-tipo-logo { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--fundo); }
-.tt-tipo-logo-img { display: block; width: 20px; height: 20px; }
-.tt-tipo-nome { flex: 1; font-weight: 600; }
-.tt-tipo-situacao { font-size: var(--fs-sm); color: var(--amarelo); }
-
-/* Painel de uma CLI: cabeçalho fino e o xterm à vista ocupando o resto. Sem raio nem sombra: o contorno de 1px
-   (--borda) é a divisória; com o foco dentro, o contorno ganha a cor do acento. */
-.ct { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--fundo); outline: 1px solid var(--borda); overflow: hidden; container: ct / inline-size; }
-.ct:focus-within { outline-color: var(--acento-texto); }
-/* A altura do cabeçalho (--cab, mais 1px de borda) só pode depender da largura do painel e de ele ter 2 ou mais
-   terminais (.ct-varios), nunca do status, do nome, da marca "!" nem da fila aberta: se mudasse com o status,
-   cada troca redimensionaria o PTY, a CLI repintaria e o status trocaria de novo, sem parar. Por isso ela é
-   fixa em cada faixa de largura, e os cortes deixam o pior caso caber: "Claude Code x123", "!" e "Precisa da
-   sua resposta".
-   Com um terminal só, o nome fica no título e encolhe antes do status, que guarda a largura inteira (--info-min);
-   com vários, o nome e o status dividem o espaço do .ct-info. */
-.ct-cab { --cab: 32px; --info-min: max-content; flex: none; display: grid; grid-template: 32px / auto minmax(0, max-content) minmax(var(--info-min), 1fr) auto; align-items: center; column-gap: 8px; height: calc(var(--cab) + 1px); padding-left: 10px; background: var(--painel); border-bottom: 1px solid var(--borda); }
-.ct-varios .ct-cab { --info-min: 0px; }
-.ct-recolhido .ct-cab { height: var(--cab); border-bottom: 0; }
-.ct-logo { display: block; flex: none; width: 16px; height: 16px; }
+/* Abas: todas da mesma largura, de 240px a 128px; daí em diante a barra rola de lado, e a seta em cada ponta avisa que há
+   mais. A da vista tem a faixa em cima, não só outra cor. */
+.ab { position: relative; flex: 0 1 auto; min-width: 0; height: 100%; }
+.ab-trilho { display: flex; height: 100%; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-inline: 24px; }
+.ab-item { position: relative; flex: 0 1 auto; width: 240px; min-width: 128px; container: ab-item / inline-size; }
+.ab-aba { display: flex; align-items: center; width: 100%; height: 100%; padding: 0 10px; border: 0; border-right: 1px solid var(--borda); background: transparent; color: var(--suave); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.ab-item:hover > .ab-aba { background: var(--principal); color: var(--texto); }
+.ab-item > .ab-aba[aria-selected="true"] { background: var(--fundo); box-shadow: inset 0 2px var(--acento-texto); color: var(--texto); }
+.ab-aba:focus-visible, .ab-x:focus-visible { outline-offset: -2px; }
+.ab-logo { display: block; flex: none; width: 16px; height: 16px; margin-right: 6px; }
 .logo-mono { background: currentColor; color: var(--texto); -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain; }
 .logo-comum { width: auto; height: auto; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; color: var(--texto); }
-.ct-cli { min-width: 0; font-size: var(--fs-sm); line-height: 1.25; white-space: nowrap; }
-.ct-cli-nome { flex: none; }
-.ct-btn-titulo { display: flex; align-items: center; gap: 5px; height: var(--alvo-min); margin: 0 -4px; padding: 0 4px; border: 0; background: transparent; color: var(--texto); font: inherit; cursor: pointer; }
-.ct-btn-titulo[hidden] { display: none; }
-.ct-btn-titulo:hover { background: var(--principal); }
-.ct-btn-titulo:focus-visible { outline-offset: -2px; }
-.ct-btn-titulo .icone { width: 12px; height: 12px; stroke-width: 2.4; color: var(--suave); }
-.ct-btn-titulo[aria-expanded="true"] .icone { transform: rotate(90deg); }
-/* Terminal que precisa de resposta, no título (outro do painel) e na fila: o "!" diz isso sem depender da cor. */
-.ct-marca { flex: none; width: 16px; border-radius: 50%; background: var(--amarelo); color: var(--fundo); font-size: var(--fs-xs); font-weight: 600; line-height: 16px; text-align: center; }
-/* "#N - nome" ao lado do status; se não couberem lado a lado, o status desce para a segunda linha, e as duas
-   (16,25px + 15,6px) cabem nos mesmos 32px. Faltando espaço só o nome próprio encolhe, com reticências
-   (inteiro na dica do mouse): o número e o status ficam sempre inteiros. */
-.ct-info { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; }
-.ct-titulo { display: flex; flex: 1 1 12ch; min-width: 0; max-width: max-content; margin: 0; font-size: var(--fs-sm); line-height: 1.25; }
-.ct-titulo[hidden] { display: none; }
-.ct-unico, .ct-titulo-nome, .ct-aba-nome { display: flex; min-width: 0; overflow: hidden; }
-.ct-unico[hidden] { display: none; }
-.ct-num { flex: none; font-weight: 600; }
-.ct-sep { flex: none; white-space: pre; font-weight: 400; }
-.ct-nome { min-width: 0; white-space: pre; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
-.ct-estado { flex: none; margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); line-height: 1.3; color: var(--suave); }
-/* Fila de terminais, no lugar de "#N - nome". Faltando espaço, os itens o dividem por igual (um nome
-   comprido não espreme os outros) e encolhem até --aba-min, em que ainda aparece o começo do nome; daí em diante ela
-   rola de lado, e a seta em cada ponta avisa que há mais. O da vista tem a barra embaixo, não só outra cor. */
-.ct-fila-aberta .ct-info { flex-wrap: nowrap; }
-.ct-fila { position: relative; flex: 0 1 auto; min-width: 0; }
-.ct-fila[hidden] { display: none; }
-.ct-trilho { --aba-min: 92px; position: relative; display: flex; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
-.ct-aba { flex: 1 1 0; max-width: max-content; min-width: calc-size(max-content, max(var(--alvo-min), min(size, var(--aba-min)))); display: flex; align-items: center; justify-content: center; gap: 4px; height: var(--alvo-min); padding: 2px 6px 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--suave); font: inherit; font-size: var(--fs-sm); line-height: 1.25; cursor: pointer; }
-.ct-aba:hover { background: var(--principal); color: var(--texto); }
-.ct-aba[aria-selected="true"] { border-bottom-color: var(--acento-texto); background: var(--fundo); color: var(--texto); }
-.ct-aba:focus-visible { outline-offset: -2px; }
-.ct-fila-antes::before, .ct-fila-depois::after { position: absolute; z-index: 1; top: 0; bottom: 0; width: 14px; font-size: var(--fs-base); line-height: 29px; color: var(--texto); pointer-events: none; }
-.ct-fila-antes::before { content: "‹" / ""; left: 0; background: linear-gradient(to right, var(--painel) 50%, transparent); }
-.ct-fila-depois::after { content: "›" / ""; right: 0; background: linear-gradient(to left, var(--painel) 50%, transparent); text-align: right; }
-.ct-aba > .ct-marca { width: 14px; margin: 0 -2px 0 -4px; line-height: 14px; } /* ocupa os mesmos 8px do ponto */
-/* O ponto do status à vista está no item dele. A largura é fixa, a do texto mais longo: se mudasse com o status,
-   os itens andariam debaixo do mouse. */
-.ct-fila-aberta .ct-estado > .ct-ponto { display: none; }
-.ct-fila-aberta .ct-estado { width: 142px; }
-/* Com a fila aberta em painel apertado, sobra mais espaço para os terminais: o status quebra em até duas linhas
-   (31,2px) e os itens ficam mais juntos. */
-@container ct (max-width: 639px) {
-  .ct-fila-aberta .ct-estado { width: 86px; }
-  .ct-trilho { --aba-min: 74px; }
-  .ct-aba { gap: 3px; padding-inline: 4px; }
+/* Faltando espaço, só o nome é cortado, com reticências (inteiro na dica do mouse). */
+.ab-inicio, .ab-numero { flex: none; white-space: pre; }
+.ab-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+/* Aba estreita: "Claude - " tomaria o lugar do nome, e todas ficariam iguais. O logo já diz a CLI. */
+@container ab-item (max-width: 179px) {
+  .ab-inicio { display: none; }
+  .ab-aba { padding-left: 8px; }
+  .ab-logo, .ab-status { margin-right: 4px; }
 }
-/* Médio (2x2 na janela mínima, uns 310px): terminal à vista (ou fila) e status na segunda linha inteira, que tem
-   20px com um terminal só e 32px com vários, a altura dos itens da fila. */
-@container ct (max-width: 499px) {
-  .ct-cab { --cab: 52px; grid-template: 32px 20px / auto minmax(0, 1fr) auto; column-gap: 4px; padding-left: 5px; }
-  .ct-btn-titulo { gap: 4px; }
-  .ct-varios .ct-cab { --cab: 64px; grid-template-rows: 32px 32px; }
-  .ct-info { grid-area: 2 / 1 / auto / -1; flex-wrap: nowrap; padding-right: 6px; }
-  .ct-trilho { --aba-min: 92px; }
-  .ct-botoes { grid-area: 1 / 3; }
-}
-/* Estreito (a partir de 240px): o terminal à vista (ou a fila) fica ao lado da CLI, e o status, em até duas
-   linhas, ao lado dos botões. */
-@container ct (max-width: 307px) {
-  .ct-cab { --cab: 64px; grid-template: 32px 32px / auto auto minmax(0, 1fr); }
-  .ct:not(.ct-varios) .ct-cli { grid-column: 2 / -1; }
-  .ct-info { display: contents; }
-  .ct-titulo { grid-area: 1 / 3; }
-  .ct-fila { grid-area: 1 / 3; justify-self: start; max-width: 100%; }
-  .ct-trilho { --aba-min: 60px; }
-  .ct-estado { grid-area: 2 / 1 / auto / -1; justify-self: start; max-width: calc(100% - 4 * var(--alvo-min)); }
-  .ct-fila-aberta .ct-estado { width: auto; }
-  .ct-botoes { grid-area: 2 / 1 / auto / -1; justify-self: end; }
-}
-/* Na fila o ponto é o único sinal do status à vista: cada status tem uma forma, para não depender da cor. */
-.ct-ponto { flex: none; width: 8px; height: 8px; background: currentColor; clip-path: var(--forma); }
-.ct-estado-nenhum { --forma: inset(3px 0); } /* traço */
-.ct-estado-ocupado { --forma: polygon(1px 0, 100% 50%, 1px 100%); color: var(--acento-texto); } /* triângulo */
-.ct-estado-ocioso { --forma: circle(50%); color: var(--verde); }
-.ct-estado-pergunta { --forma: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); color: var(--amarelo); font-weight: 600; } /* losango; na fila, "!" */
-.ct-estado-encerrado { --forma: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 2px 2px, 6px 2px, 6px 6px, 2px 6px, 2px 2px); } /* quadrado vazado */
-.ct-estado-indisponivel { --forma: polygon(1.5px 0, 4px 2.5px, 6.5px 0, 8px 1.5px, 5.5px 4px, 8px 6.5px, 6.5px 8px, 4px 5.5px, 1.5px 8px, 0 6.5px, 2.5px 4px, 0 1.5px); color: var(--vermelho); } /* X */
-.ct-botoes { display: flex; flex: none; }
-.ct-btn { display: grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 1px solid transparent; border-radius: 0; background: transparent; color: var(--suave); cursor: pointer; }
-.ct-btn .icone { width: 14px; height: 14px; }
-.ct-btn:hover { background: var(--principal); color: var(--texto); }
-.ct-btn[aria-pressed="true"] { background: var(--acento-suave); color: var(--texto); }
-.ct-btn:focus-visible { outline-offset: -2px; } /* o painel corta o que passa da borda: anel por dentro */
-/* Terminais do painel empilhados na mesma área. Fora da vista: inerte e invisível, nunca display: none, para
-   cada PTY já ter o tamanho certo e a troca não redimensionar nada. */
-.ct-pilha { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-.ct-pilha[hidden] { display: none; }
+/* O X aparece na aba à vista e, nas outras, com o mouse ou o foco: toma o lugar do fim do nome, sem mudar a largura da aba. */
+.ab-x { position: absolute; top: 4px; right: 2px; display: grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); cursor: pointer; visibility: hidden; }
+.ab-x .icone { width: 20px; height: 20px; padding: 3px; border-radius: 4px; }
+.ab-x:hover { color: var(--texto); }
+.ab-x:hover .icone { background: var(--borda); }
+.ab-item:is(:hover, :focus-within) > .ab-x, .ab-aba[aria-selected="true"] + .ab-x { visibility: visible; }
+.ab-item:is(:hover, :focus-within) > .ab-aba, .ab-aba[aria-selected="true"] { padding-right: 28px; }
+.ab-antes::before, .ab-depois::after { position: absolute; z-index: 1; top: 0; bottom: 1px; width: 20px; font-size: var(--fs-base); line-height: 37px; color: var(--texto); pointer-events: none; }
+.ab-antes::before { content: "‹" / ""; left: 0; padding-left: 3px; background: linear-gradient(to right, var(--painel) 60%, transparent); }
+.ab-depois::after { content: "›" / ""; right: 0; padding-right: 3px; background: linear-gradient(to left, var(--painel) 60%, transparent); text-align: right; }
+/* Status: uma forma para cada, para não depender da cor, sempre na mesma caixa de 14px. */
+.ab-status { flex: none; display: grid; place-items: center; width: 14px; height: 14px; margin-right: 6px; }
+.ab-status::before { content: ""; width: 8px; height: 8px; background: currentColor; clip-path: var(--forma); }
+.ab-status[data-estado="nenhum"] { --forma: inset(3px 0); color: var(--suave); } /* traço */
+.ab-status[data-estado="ocupado"] { --forma: polygon(1px 0, 100% 50%, 1px 100%); color: var(--acento-texto); } /* triângulo */
+.ab-status[data-estado="ocioso"] { --forma: circle(50%); color: var(--verde); }
+.ab-status[data-estado="encerrado"] { --forma: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 2px 2px, 6px 2px, 6px 6px, 2px 6px, 2px 2px); color: var(--suave); } /* quadrado vazado */
+.ab-status[data-estado="indisponivel"] { --forma: polygon(1.5px 0, 4px 2.5px, 6.5px 0, 8px 1.5px, 5.5px 4px, 8px 6.5px, 6.5px 8px, 4px 5.5px, 1.5px 8px, 0 6.5px, 2.5px 4px, 0 1.5px); color: var(--vermelho); } /* X */
+.ab-status[data-estado="pergunta"]::before { content: "!" / ""; --forma: none; width: 14px; height: 14px; border-radius: 50%; background: var(--amarelo); color: var(--fundo); font-size: var(--fs-xs); font-weight: 600; line-height: 14px; text-align: center; }
+
+/* Menus "+" e "⋯": presos abaixo do botão; sem espaço à direita, abrem para a esquerda. */
+.menu { position-area: bottom span-right; position-try-fallbacks: flip-inline; inset: auto; margin: 4px 0; min-width: 240px; max-width: 360px; max-height: calc(100vh - 56px); overflow: auto; padding: 4px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
+.menu-texto { margin: 0 0 4px; padding: 6px 11px 8px; border-bottom: 1px solid var(--borda); font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); overflow-wrap: anywhere; }
+.menu-item, .op { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
+.menu-item:hover, .op:hover:not([aria-disabled="true"]) { background: var(--principal); }
+.menu :focus-visible { outline-offset: -2px; }
+/* Opção de terminal novo: no menu "+" e na tela sem terminais. */
+.op[aria-disabled="true"] { color: var(--suave); cursor: default; }
+.op-logo { display: block; flex: none; width: 18px; height: 18px; }
+.op-logo.logo-comum { width: 18px; }
+.op-nome { flex: 1; }
+.op-situacao { font-size: var(--fs-xs); color: var(--amarelo); }
+
+/* Área dos terminais em linha: a pilha ocupa tudo; um painel ao lado dela divide a largura. */
+.tt-area { flex: 1; min-height: 0; display: flex; }
+.tt-vazio-area { flex: 1; min-width: 0; overflow: auto; display: grid; place-items: center; padding: 20px; }
+.tt-vazio { width: min(360px, 100%); display: flex; flex-direction: column; gap: 8px; }
+.tt-vazio .op { min-height: 44px; border-color: var(--borda); border-radius: var(--raio-btn); background: var(--painel); }
+.tt-vazio .op[aria-disabled="true"] { border-style: dashed; background: transparent; }
+.tt-vazio-texto { margin: 0 0 4px; color: var(--suave); }
+.tt-sem-projeto { max-width: 560px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.tt-rodape { flex: none; display: flex; height: 28px; overflow: hidden; padding: 0 12px; background: var(--fundo); border-top: 1px solid var(--borda); font-size: var(--fs-xs); line-height: 27px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--suave); }
+.tt-rodape > p { flex: none; margin: 0; }
+.tt-rodape > p + p::before { content: "·" / ""; margin: 0 8px; color: var(--suave); font-weight: 400; }
+.tt-rodape > .tt-encolhe { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: normal; }
+.tt-rodape > .tt-pedindo { color: var(--amarelo); font-weight: 600; }
+.tt-rodape-direita { flex: none; margin-left: auto; }
+
+/* Terminais empilhados na mesma área. Fora da vista: inerte e invisível, nunca display: none, para cada PTY já ter o
+   tamanho certo e a troca não redimensionar nada. */
+.tt-pilha { flex: 1; min-width: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.tt-pilha:empty { display: none; }
 .ct-corpo { grid-area: 1 / 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .ct-corpo[inert] { visibility: hidden; }
-.ct-xterm-caixa { flex: 1; min-height: 0; padding: 4px 2px 2px 8px; background: var(--fundo); contain: size; } /* o xterm nunca empurra o painel: só ocupa o espaço que sobra */
+.ct-xterm-caixa { flex: 1; min-height: 0; padding: 4px 2px 2px 8px; background: var(--fundo); contain: size; } /* o xterm nunca empurra a área: só ocupa o espaço que sobra */
 .ct-xterm-caixa:focus-within { outline: var(--foco-anel); outline-offset: -2px; }
 .ct-xterm { width: 100%; height: 100%; }
 .ct-falha { margin: 0; color: var(--vermelho); }

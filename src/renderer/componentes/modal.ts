@@ -68,5 +68,3 @@ export function abrirModal(opts: {
     (primeiro ?? modal).focus();
   });
 }
-
-export function fecharModal(): void { fechar?.(); }

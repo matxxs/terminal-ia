@@ -1,5 +1,5 @@
-// Corpo de um terminal dentro do painel da CLI: o xterm, a nota de terminal parado, renomear e fechar. O
-// cabeçalho é do painel (painel-cli.ts). Fora da vista continua vivo: do mesmo tamanho, recebendo a saída.
+// Corpo de um terminal, abaixo da barra de abas: o xterm, a nota de terminal parado, renomear e fechar. Todos ficam
+// empilhados na mesma área; fora da vista o terminal continua vivo, do mesmo tamanho e recebendo a saída.
 // O xterm é carregado com import() dentro de montarCorpo: este módulo continua carregável em Node.
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
@@ -11,7 +11,7 @@ import { temaXterm } from './xterm-tema.ts';
 import { abrirModal } from './modal.ts';
 import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
-import { idDoCorpo } from './fila-terminais.ts';
+import { idDaAba, idDoCorpo } from './barra-abas.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
   aceitaEntrada, aposReproducao, atalhoAreaTransferencia, deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica,
@@ -26,10 +26,10 @@ export interface GanchosCorpo {
   aoSincronizarEstado: (novo: EstadoTerminal) => void;
   /** Nome trocado pelo usuário (já gravado); `focar`: ele não saiu da janela de renomear antes do fim. */
   aoRenomear: (focar: boolean) => void;
-  /** Fechado no main: a tela tira o corpo do painel. */
+  /** Fechado no main: a tela tira o corpo e a aba. */
   aoFechar: () => void;
-  /** Leva o foco ao cabeçalho do painel, onde ele espera o xterm abrir. */
-  focarCabecalho: () => void;
+  /** Leva o foco à aba à vista, onde ele espera o xterm abrir. */
+  focarAba: () => void;
 }
 
 export interface CorpoTerminal {
@@ -37,19 +37,14 @@ export interface CorpoTerminal {
   reg(): TerminalReg;
   estado(): EstadoTerminal | null;
   atualizarEstado(e: EstadoTerminal): void;
-  /** Nome que o Claude deu à conversa; quem chama repinta o painel. */
+  /** Nome que o Claude deu à conversa; quem chama repinta a tela. */
   definirNome(nome: string | null): void;
-  /** Nome completo, que depende de haver outros terminais da mesma CLI no painel. */
+  /** Nome completo, que depende de haver outro terminal com o mesmo nome. */
   definirTitulo(titulo: string): void;
   receberDados(dados: string): void;
-  /**
-   * Fora da vista: invisível e inerte (sem teclado, clique, Tab nem leitor de tela), com o mesmo tamanho.
-   * `aba`: item deste terminal na fila aberta, ou null; o nome do terminal está sempre no grupo do xterm.
-   */
-  definirAVista(v: boolean, aba: string | null): void;
-  /** O xterm abriu e pode receber o foco. */
-  pronto(): boolean;
-  /** Foco no xterm; se ainda carrega, assim que abrir; com falha, no cabeçalho do painel. */
+  /** Fora da vista: invisível e inerte (sem teclado, clique, Tab nem leitor de tela), com o mesmo tamanho. */
+  definirAVista(v: boolean): void;
+  /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
   focar(): void;
   renomear(): Promise<void>;
   pedirFechar(): Promise<void>;
@@ -97,12 +92,13 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   const el = document.createElement('div');
   el.className = 'ct-corpo';
   el.id = idDoCorpo(t.id);
-  el.inert = true; // até o painel dizer qual terminal está à vista
+  el.setAttribute('role', 'tabpanel');
+  el.setAttribute('aria-labelledby', idDaAba(t.id));
+  el.inert = true; // até a tela dizer qual terminal está à vista
   const caixaXterm = document.createElement('div');
   caixaXterm.className = 'ct-xterm-caixa';
   const area = document.createElement('div');
   area.className = 'ct-xterm';
-  area.setAttribute('role', 'group');
   // O xterm fica com Tab (as CLIs precisam dele); a saída por teclado é F6, anunciada ao entrar.
   const dica = document.createElement('span');
   dica.className = 'so-leitor';
@@ -116,13 +112,11 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   el.append(nota, caixaXterm);
 
   const pintarTitulo = (): void => {
-    area.setAttribute('aria-label', `Terminal ${titulo}`);
     // Com o foco nela, o leitor de tela falaria cada nome novo que o Claude dá: o rótulo espera o foco sair.
     const entrada = term?.textarea;
     if (!entrada || (nomeAutomatico(t.tipo) && entrada === document.activeElement)) return;
     entrada.setAttribute('aria-label', `Entrada do terminal ${titulo}`);
   };
-  pintarTitulo();
 
   const pintarEstado = (): void => {
     const explicacao = notaDoEstado(estadoAtual);
@@ -132,17 +126,23 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     // nele ouve a nota e que é só leitura.
     const vivo = aceitaEntrada(estadoAtual);
     dica.textContent = dicaDoTerminal(vivo);
-    const descricao = explicacao === null ? dica.id : `${nota.id} ${dica.id}`;
-    area.setAttribute('aria-describedby', descricao);
-    term?.textarea?.setAttribute('aria-describedby', descricao);
+    term?.textarea?.setAttribute('aria-describedby', explicacao === null ? dica.id : `${nota.id} ${dica.id}`);
     if (term) term.options.disableStdin = !vivo;
   };
   pintarEstado();
 
+  // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso).
+  el.addEventListener('mousedown', (e) => {
+    if (!term || e.button !== 0 || (e.target instanceof Element && e.target.closest('.xterm'))) return;
+    e.preventDefault();
+    term.focus();
+  });
+
   const ajustar = (): void => {
     if (!term || !fit || destruido) return;
-    if (area.clientWidth === 0 || area.clientHeight === 0) return; // painel recolhido ou escondido: nunca manda tamanho 0
+    if (area.clientWidth === 0 || area.clientHeight === 0) return; // sem espaço na tela: nunca manda tamanho 0
     try { fit.fit(); } catch { return; }
+    if (!aceitaEntrada(estadoAtual)) return; // a nota acima do xterm tira linhas dele, mas o processo já não existe
     const novo = { cols: term.cols, rows: term.rows };
     if (!deveRedimensionar(ultimoTamanho, novo)) return;
     ultimoTamanho = novo;
@@ -173,7 +173,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       let confirmou = false;
       const corpoModal = document.createElement('p');
       corpoModal.className = 'ct-confirmar';
-      corpoModal.textContent = 'O processo deste terminal será encerrado e o que estiver rodando nele para. Para só tirar da frente, use Recolher.';
+      corpoModal.textContent = 'O processo deste terminal será encerrado e o que estiver rodando nele para.';
       await abrirModal({
         titulo: `Fechar ${titulo}?`, corpo: corpoModal,
         acoes: [
@@ -225,7 +225,6 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       const f = new addonFit.FitAddon();
       novoTerm.loadAddon(f);
       novoTerm.open(area);
-      novoTerm.textarea?.setAttribute('aria-describedby', area.getAttribute('aria-describedby') ?? dica.id);
       // F6/Shift+F6 não vão para o PTY: a tela move o foco (ouvinte de teclado no documento).
       // Ctrl+Shift+C copia a seleção; Ctrl+Shift+V deixa o navegador colar (o evento paste do xterm
       // faz o mesmo que term.paste). A API navigator.clipboard fica negada pelas permissões do main.
@@ -248,13 +247,14 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       term = novoTerm;
       fit = f;
       pintarTitulo();
+      pintarEstado();
       novoTerm.textarea?.addEventListener('blur', pintarTitulo);
     } catch {
       falhar();
       return;
     }
     ajustar();
-    // Pedido de foco feito enquanto carregava: só se o foco ainda espera no mesmo lugar do cabeçalho.
+    // Pedido de foco feito enquanto carregava: só se o foco ainda espera na mesma aba.
     if (esperaFoco && !el.inert && document.activeElement === esperaFoco) novoTerm.focus();
     esperaFoco = null;
     let reproducao = '';
@@ -300,17 +300,10 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (destruido || falhou) return;
       if (vivo && term) term.write(dados); else pendentes.push(dados);
     },
-    definirAVista(v, aba) {
-      el.inert = !v;
-      if (el.getAttribute('aria-labelledby') === aba) return;
-      if (aba === null) { el.removeAttribute('role'); el.removeAttribute('aria-labelledby'); return; }
-      el.setAttribute('role', 'tabpanel');
-      el.setAttribute('aria-labelledby', aba);
-    },
-    pronto: () => term !== null,
+    definirAVista(v) { el.inert = !v; },
     focar() {
       if (term) { term.focus(); return; }
-      ganchos.focarCabecalho();
+      ganchos.focarAba();
       if (!falhou) esperaFoco = document.activeElement;
     },
     renomear,
