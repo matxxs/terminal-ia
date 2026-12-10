@@ -36,7 +36,8 @@ export type AtividadeChat = { tipo: 'pensando' } | { tipo: 'pesquisando'; termo:
 
 /**
  * Eventos do main para a tela, em ordem entre si, mas não em relação às respostas das chamadas. Por isso 'texto'
- * traz `inicio`: quantos caracteres da mensagem (unidades UTF-16) vêm antes deste pedaço.
+ * traz `inicio`: quantos caracteres da mensagem (unidades UTF-16) vêm antes deste pedaço. `inicio` dentro do texto já
+ * recebido: a resposta foi refeita a partir dali (a conexão caiu), e o pedaço substitui tudo o que vinha depois.
  */
 export type EventoChat =
   | { tipo: 'texto'; conversaId: string; mensagemId: string; inicio: number; texto: string }
