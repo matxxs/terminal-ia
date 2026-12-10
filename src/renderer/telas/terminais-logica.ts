@@ -1,5 +1,6 @@
 // Lógica pura (sem DOM) da tela de terminais: testada em test/terminais-logica.test.ts.
 import type { CliInfo, Resp } from '../../shared/api.ts';
+import { falaCombinacao, type IdAcao, type MapaAtalhos } from '../../shared/atalhos.ts';
 import type { EstadoTerminal, Evento, TipoCli } from '../../shared/eventos.ts';
 import { eventoValido } from '../../shared/eventos.ts';
 import { ROTULO_CLI } from '../../shared/nome-terminal.ts';
@@ -73,12 +74,17 @@ export function notaDoEstado(e: EstadoTerminal | null): string | null {
   return null;
 }
 
-/** Frase oculta (aria-describedby) do xterm: como digitar e como sair, que só é dito aqui; só leitura se ele não roda. */
-export function dicaDoTerminal(aceitaDigitacao: boolean): string {
-  const f6 = 'F6 sai do terminal para a aba dele.';
-  return aceitaDigitacao
-    ? `Digite direto no terminal. ${f6} Ctrl+Shift+C copia a seleção e Ctrl+Shift+V cola.`
-    : `Terminal somente leitura: a digitação é ignorada. ${f6} Ctrl+Shift+C copia a seleção.`;
+/**
+ * Frase oculta (aria-describedby) do xterm: como digitar e como sair, que só é dito aqui; só leitura se ele não roda. As
+ * teclas são as configuradas, por extenso; copiar ou colar sem tecla não é citado.
+ */
+export function dicaDoTerminal(aceitaDigitacao: boolean, mapa: MapaAtalhos): string {
+  const com = (id: IdAcao, faz: string): string[] => { const c = mapa[id]; return c === null ? [] : [`${falaCombinacao(c)} ${faz}`]; };
+  const transferencia = [...com('terminal.copiar', 'copia a seleção'), ...(aceitaDigitacao ? com('terminal.colar', 'cola') : [])].join(' e ');
+  return [
+    aceitaDigitacao ? 'Digite direto no terminal' : 'Terminal somente leitura: a digitação é ignorada',
+    ...com('terminal.sairProximo', 'sai do terminal para a aba dele'), transferencia,
+  ].filter(Boolean).map((frase) => `${frase}.`).join(' ');
 }
 
 /** Terminal que não roda mais (encerrado ou que não iniciou): a digitação no xterm é descartada. */
@@ -90,18 +96,12 @@ export function precisaConfirmarFechar(e: EstadoTerminal | null): boolean {
   return aceitaEntrada(e);
 }
 
-export interface TeclaInfo { type: string; key: string; code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }
-
 /**
- * Ctrl+Shift+C / Ctrl+Shift+V no xterm são do app (copiar a seleção / colar); Ctrl+C e Ctrl+V seguem
- * para a CLI (interromper etc.). Vale a tecla física (code) ou a letra, para layouts diferentes.
+ * Ctrl+Shift+V, que o navegador cola por conta própria. No terminal quem cola é o atalho "Colar no terminal", na tecla que o
+ * usuário escolheu. keyCode, porque é por ele que o navegador decide, em qualquer layout.
  */
-export function atalhoAreaTransferencia(ev: TeclaInfo): 'copiar' | 'colar' | null {
-  if (!ev.ctrlKey || !ev.shiftKey || ev.altKey || ev.metaKey) return null;
-  const letra = ev.key.toLowerCase();
-  if (ev.code === 'KeyC' || letra === 'c') return 'copiar';
-  if (ev.code === 'KeyV' || letra === 'v') return 'colar';
-  return null;
+export function colaDoNavegador(e: { keyCode: number; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
+  return e.keyCode === 86 && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
 }
 
 export interface OpcaoTerminal { tipo: TipoCli; nome: string; disponivel: boolean; situacao: 'não encontrada' | null }

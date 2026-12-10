@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { efeitoDoAtalho, ligarAcoes, type Efeito, type Situacao, type SituacaoTerminais } from '../src/renderer/atalhos-acoes.ts';
+import { ACOES, type IdAcao } from '../src/shared/atalhos.ts';
+import { TIPOS_CLI } from '../src/shared/eventos.ts';
+import type { Tela } from '../src/renderer/roteador.ts';
+
+const naTela = (t: Partial<SituacaoTerminais> = {}): Situacao =>
+  ({ tela: 'terminais', projeto: true, terminais: { vista: 'codex', foco: 'xterm', vivo: true, selecao: true, ...t } });
+const todos = (s: Situacao): Partial<Record<IdAcao, Efeito>> =>
+  Object.fromEntries(ACOES.map((a) => [a.id, efeitoDoAtalho(a.id, s)]).filter(([, e]) => e !== null));
+
+const DO_APP = { 'app.abrirPasta': 'abrirPasta', 'app.lateral': 'alternarLateral', 'app.configuracoes': 'abrirConfiguracoes' };
+
+test('tela de terminais, com o foco no terminal: todas as ações agem', () => {
+  assert.deepEqual(todos(naTela()), {
+    ...DO_APP, 'terminal.novo': 'abrirMenuNovo', 'terminal.novoMesmaCli': 'criarIgual', 'terminal.fechar': 'fechar', 'terminal.renomear': 'renomear',
+    'aba.proxima': 'proximaAba', 'aba.anterior': 'abaAnterior', 'terminal.sairProximo': 'sairProximo', 'terminal.sairAnterior': 'sairAnterior',
+    'terminal.copiar': 'copiar', 'terminal.colar': 'colar',
+  });
+});
+
+test('outras telas: só novo terminal, que vai à tela de terminais, e as ações do app; as outras teclas seguem', () => {
+  for (const tela of ['inicio', 'aparencia', 'atalhos'] satisfies Tela[]) {
+    assert.deepEqual(todos({ tela, projeto: true, terminais: null }), { ...DO_APP, 'terminal.novo': 'irParaNovo' }, tela);
+  }
+});
+
+test('em Configurações, o atalho dela não recomeça a tela (o nome que se digita ficaria perdido)', () => {
+  assert.equal(efeitoDoAtalho('app.configuracoes', { tela: 'configuracoes', projeto: true, terminais: null }), 'nada');
+});
+
+test('sem projeto aberto: novo terminal avisa, em qualquer tela; o da mesma CLI também, na tela de terminais', () => {
+  for (const tela of ['inicio', 'configuracoes', 'terminais'] satisfies Tela[]) {
+    const s: Situacao = { tela, projeto: false, terminais: null };
+    assert.equal(efeitoDoAtalho('terminal.novo', s), 'avisarSemProjeto', tela);
+    assert.equal(efeitoDoAtalho('terminal.novoMesmaCli', s), tela === 'terminais' ? 'avisarSemProjeto' : null, tela);
+  }
+});
+
+test('sem abas: o da mesma CLI faz o mesmo que novo terminal, e não há o que fechar, renomear ou trocar', () => {
+  assert.deepEqual(todos(naTela({ vista: null, foco: 'tela', vivo: false, selecao: false })), {
+    ...DO_APP, 'terminal.novo': 'abrirMenuNovo', 'terminal.novoMesmaCli': 'abrirMenuNovo', 'terminal.sairProximo': 'sairProximo', 'terminal.sairAnterior': 'sairAnterior',
+  });
+});
+
+test('renomear: no Claude a tecla fica com o app, que explica; nas outras CLIs abre a janela', () => {
+  for (const vista of TIPOS_CLI) assert.equal(efeitoDoAtalho('terminal.renomear', naTela({ vista })), vista === 'claude' ? 'avisarNomeAutomatico' : 'renomear', vista);
+});
+
+test('copiar só com o foco no terminal e uma seleção: sem ela, a tecla chega à CLI (Ctrl+C continua interrompendo)', () => {
+  assert.equal(efeitoDoAtalho('terminal.copiar', naTela({ selecao: false })), null);
+  assert.equal(efeitoDoAtalho('terminal.copiar', naTela({ foco: 'tela' })), null);
+  assert.equal(efeitoDoAtalho('terminal.copiar', naTela({ vivo: false })), 'copiar'); // num terminal encerrado também se copia
+});
+
+test('colar só com o foco num terminal que ainda roda', () => {
+  assert.equal(efeitoDoAtalho('terminal.colar', naTela({ selecao: false })), 'colar');
+  for (const t of [{ vivo: false }, { foco: 'tela' }, { foco: 'fora' }] as const) assert.equal(efeitoDoAtalho('terminal.colar', naTela(t)), null, JSON.stringify(t));
+});
+
+test('foco na barra lateral: sair do terminal não se aplica; as ações da aba à vista, sim', () => {
+  const s = naTela({ foco: 'fora' });
+  for (const id of ['terminal.sairProximo', 'terminal.sairAnterior', 'terminal.copiar', 'terminal.colar'] as const) assert.equal(efeitoDoAtalho(id, s), null, id);
+  for (const id of ['terminal.fechar', 'terminal.renomear', 'aba.proxima', 'terminal.novoMesmaCli'] as const) assert.notEqual(efeitoDoAtalho(id, s), null, id);
+});
+
+test('ligarAcoes: toda ação é registrada, a condição segue a situação da hora, e só o efeito dela roda', () => {
+  let s: Situacao = naTela();
+  const registradas = new Map<IdAcao, { agir: () => void; quando: () => boolean }>();
+  const feitos: Efeito[] = [];
+  ligarAcoes((id, agir, quando) => { registradas.set(id, { agir, quando: quando! }); return () => {}; }, () => s, (e) => { feitos.push(e); });
+  assert.deepEqual([...registradas.keys()], ACOES.map((a) => a.id));
+  const copiar = registradas.get('terminal.copiar')!;
+  assert.equal(copiar.quando(), true);
+  copiar.agir();
+  s = naTela({ selecao: false });
+  assert.equal(copiar.quando(), false);
+  assert.deepEqual(feitos, ['copiar']);
+});

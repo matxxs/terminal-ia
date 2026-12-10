@@ -27,7 +27,9 @@ export interface Api {
                escrever(id: string, dados: string): void; redimensionar(id: string, cols: number, rows: number): void;
                fechar(id: string): Promise<Resp<null>>; reproduzir(id: string): Promise<Reproducao>;
                /** Nome digitado (até 40 caracteres); vazio volta ao nome da CLI. Recusado no Claude, que dá o próprio nome. */
-               renomear(id: string, nome: string): Promise<Resp<TerminalReg>> };
+               renomear(id: string, nome: string): Promise<Resp<TerminalReg>>;
+               /** Cola a área de transferência no que está com o foco da página. */
+               colar(): Promise<Resp<null>> };
   cpu: {
     /** Liga ou desliga a medição desta janela (recarregar ou fechar a janela desliga). Medidas chegam por aoMedir. */
     ligar(ligar: boolean): Promise<Resp<null>>;

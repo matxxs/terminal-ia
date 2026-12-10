@@ -211,6 +211,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .menu { position-area: bottom span-right; position-try-fallbacks: flip-inline; inset: auto; margin: 4px 0; min-width: 240px; max-width: 360px; max-height: calc(100vh - 56px); overflow: auto; padding: 4px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
 .menu-texto { margin: 0 0 4px; padding: 6px 11px 8px; border-bottom: 1px solid var(--borda); font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); overflow-wrap: anywhere; }
 .menu-item, .op { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
+.menu-tecla { margin-left: auto; padding-left: 16px; color: var(--suave); font-size: var(--fs-xs); }
 .menu-item:hover, .op:hover:not([aria-disabled="true"]) { background: var(--principal); }
 .menu :focus-visible { outline-offset: -2px; }
 /* Opção de terminal novo: no menu "+" e na tela sem terminais. */

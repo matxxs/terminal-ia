@@ -12,9 +12,10 @@ import { confirmar } from './confirmar.ts';
 import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
 import { idDaAba, idDoCorpo } from './barra-abas.ts';
+import { atalhos } from '../atalhos-registro.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
-  aceitaEntrada, aposReproducao, atalhoAreaTransferencia, deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica,
+  aceitaEntrada, aposReproducao, colaDoNavegador, deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica,
   estadoAoMontar, notaDoEstado, precisaConfirmarFechar, type Tamanho,
 } from '../telas/terminais-logica.ts';
 
@@ -46,6 +47,9 @@ export interface CorpoTerminal {
   definirAVista(v: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
   focar(): void;
+  temSelecao(): boolean;
+  /** Copia a seleção e a desfaz: apertada de novo, a tecla já chega à CLI. */
+  copiar(): void;
   renomear(): Promise<void>;
   pedirFechar(): Promise<void>;
   destruir(): void;
@@ -55,14 +59,13 @@ const ATRASO_AJUSTE_MS = 100;
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
 /** Copia pelo evento copy (execCommand): funciona com as permissões web negadas, ao contrário de navigator.clipboard. */
-function copiarTexto(texto: string): void {
-  if (!texto) return;
+function copiarTexto(texto: string): boolean {
   const aoCopiar = (e: ClipboardEvent): void => {
     e.clipboardData?.setData('text/plain', texto);
     e.preventDefault();
   };
   document.addEventListener('copy', aoCopiar, true);
-  try { document.execCommand('copy'); } catch { /* sem área de transferência: ignora */ }
+  try { return document.execCommand('copy'); } catch { return false; /* sem área de transferência */ }
   finally { document.removeEventListener('copy', aoCopiar, true); }
 }
 
@@ -100,7 +103,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   caixaXterm.className = 'ct-xterm-caixa';
   const area = document.createElement('div');
   area.className = 'ct-xterm';
-  // O xterm fica com Tab (as CLIs precisam dele); a saída por teclado é F6, anunciada ao entrar.
+  // O xterm fica com Tab (as CLIs precisam dele); a saída por teclado é o atalho "Sair do terminal", anunciado ao entrar.
   const dica = document.createElement('span');
   dica.className = 'so-leitor';
   dica.id = `${base}-dica`;
@@ -126,11 +129,12 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     // Encerrado ou indisponível: o xterm não manda digitação (o main já ignora id sem PTY), e quem entra
     // nele ouve a nota e que é só leitura.
     const vivo = aceitaEntrada(estadoAtual);
-    dica.textContent = dicaDoTerminal(vivo);
+    dica.textContent = dicaDoTerminal(vivo, atalhos.mapa());
     term?.textarea?.setAttribute('aria-describedby', explicacao === null ? dica.id : `${nota.id} ${dica.id}`);
     if (term) term.options.disableStdin = !vivo;
   };
   pintarEstado();
+  const pararDicas = atalhos.aoMudar(pintarEstado);
 
   // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso).
   el.addEventListener('mousedown', (e) => {
@@ -219,22 +223,15 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       const f = new addonFit.FitAddon();
       novoTerm.loadAddon(f);
       novoTerm.open(area);
-      // F6/Shift+F6 não vão para o PTY: a tela move o foco (ouvinte de teclado no documento).
-      // Ctrl+Shift+C copia a seleção; Ctrl+Shift+V deixa o navegador colar (o evento paste do xterm
-      // faz o mesmo que term.paste). A API navigator.clipboard fica negada pelas permissões do main.
+      // A tecla de um atalho não vai para o PTY. Colar chega pelo evento paste, que o xterm trata.
       novoTerm.attachCustomKeyEventHandler((ev) => {
-        if (ev.key === 'F6') return false;
+        if (!atalhos.filtroXterm(ev)) return false;
         // Enter segurado numa aba, num menu ou em "Fechar terminal" traz o foco para cá e continua repetindo: responderia
         // à CLI sem querer. A repetição só vale para a tecla apertada aqui.
         if (ev.type === 'keydown' && !ev.repeat) teclou = true;
         if (ev.repeat && !teclou) { ev.preventDefault(); return false; }
-        const atalho = atalhoAreaTransferencia(ev);
-        if (!atalho) return true;
-        if (atalho === 'copiar' && ev.type === 'keydown') {
-          ev.preventDefault();
-          copiarTexto(novoTerm.getSelection());
-        }
-        return false;
+        if (colaDoNavegador(ev)) ev.preventDefault();
+        return true;
       });
       novoTerm.onData((d) => {
         if (!aceitaEntrada(estadoAtual)) return;
@@ -304,6 +301,8 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       ganchos.focarAba();
       if (!falhou) esperaFoco = document.activeElement;
     },
+    temSelecao: () => term?.hasSelection() ?? false,
+    copiar() { if (term && copiarTexto(term.getSelection())) term.clearSelection(); },
     renomear,
     pedirFechar,
     destruir() {
@@ -314,6 +313,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (timer) clearTimeout(timer);
       timer = null;
       observador.disconnect();
+      pararDicas();
       document.removeEventListener(EVENTO_TEMA, aoTema);
       try { term?.dispose(); } catch { /* ignora */ }
       term = null;

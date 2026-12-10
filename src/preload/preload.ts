@@ -23,6 +23,7 @@ const api: Api = {
     fechar: (id) => ipcRenderer.invoke('terminal:fechar', id),
     renomear: (id, nome) => ipcRenderer.invoke('terminal:renomear', id, nome),
     reproduzir: (id) => ipcRenderer.invoke('terminal:reproduzir', id),
+    colar: () => ipcRenderer.invoke('terminal:colar'),
   },
   cpu: {
     ligar: (ligar) => ipcRenderer.invoke('cpu:ligar', ligar),

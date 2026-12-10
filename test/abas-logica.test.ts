@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  contagensDoRodape, modeloAbas, restoDasAbas, rotuloDaAba, temStatus, vistaAposFechar, vistaLembrada,
+  abaVizinha, contagensDoRodape, modeloAbas, restoDasAbas, rotuloDaAba, temStatus, vistaAposFechar, vistaLembrada,
 } from '../src/renderer/telas/abas-logica.ts';
 import type { TerminalReg } from '../src/main/db.ts';
 import { TIPOS_CLI, type EstadoTerminal, type TipoCli } from '../src/shared/eventos.ts';
@@ -28,6 +28,13 @@ test('texto da aba: "Claude - nome"; nas outras CLIs o nome digitado; sem nome, 
   ]), ['Claude - Corrigir login do app', 'Claude Code', 'Codex', 'revisor de PR', 'Terminal']);
   // título gravado sem número: o título é o nome
   assert.deepEqual(textos([{ ...reg('a', 'comum', 1), titulo: 'Meu terminal' }]), ['Meu terminal']);
+});
+
+test('próxima aba e aba anterior dão a volta', () => {
+  const ids = ['a', 'b', 'c'];
+  assert.deepEqual(ids.map((id) => abaVizinha(ids, id, 1)), ['b', 'c', 'a']);
+  assert.deepEqual(ids.map((id) => abaVizinha(ids, id, -1)), ['c', 'a', 'b']);
+  assert.equal(abaVizinha(['a'], 'a', 1), 'a');
 });
 
 test('nome completo, da dica, do leitor de tela, dos avisos e das perguntas: sempre com a CLI inteira', () => {

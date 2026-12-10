@@ -7,6 +7,7 @@ import { decidirAbertura, mesclarProjeto, trocarProjeto } from './projetos-lista
 import { nomeDaConfig } from '../shared/nome.ts';
 import { CHAVE_ATALHOS, mapaEfetivo } from '../shared/atalhos.ts';
 import type { Resp } from '../shared/api.ts';
+import { ligarAcoes, type ControleTerminais, type EfeitoApp, type EfeitoTerminais } from './atalhos-acoes.ts';
 import { atalhos } from './atalhos-registro.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
@@ -80,8 +81,29 @@ async function iniciar(): Promise<void> {
     },
   };
   const redesenhar = montarLateral(estado);
-  atalhos.registrar('app.abrirPasta', estado.aoEscolherPasta);
-  atalhos.registrar('app.lateral', estado.aoAlternarLateral);
+
+  let tela: Tela | null = null;
+  let terminaisAbertos: ControleTerminais | null = null; // a tela de terminais, quando é a que está aberta
+  const atalhosDoApp: Record<EfeitoApp, () => void> = {
+    irParaNovo: () => {
+      void (async () => {
+        if (!(await podeSair())) return;
+        irPara('terminais');
+        terminaisAbertos?.fazer.abrirMenuNovo();
+      })();
+    },
+    avisarSemProjeto: () => { avisar('Para criar um terminal, primeiro abra uma pasta ou escolha um projeto na barra lateral.'); },
+    abrirPasta: estado.aoEscolherPasta,
+    alternarLateral: estado.aoAlternarLateral,
+    abrirConfiguracoes: () => { irPara('configuracoes'); },
+    nada: () => {},
+  };
+  ligarAcoes(
+    atalhos.registrar,
+    () => ({ tela, projeto: projetos.some((p) => p.id === ativo), terminais: terminaisAbertos?.situacao() ?? null }),
+    (e) => { if (e in atalhosDoApp) atalhosDoApp[e as EfeitoApp](); else terminaisAbertos?.fazer[e as EfeitoTerminais](); },
+  );
+  atalhos.aoMudar(redesenhar); // as dicas da barra lateral trazem as teclas
   atalhos.instalar(window);
 
   // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade).
@@ -150,15 +172,18 @@ async function iniciar(): Promise<void> {
   const terminais = (raiz: HTMLElement): (() => void) => {
     const projeto = projetos.find((p) => p.id === ativo);
     if (!projeto) return montarSemProjeto(raiz, () => { void adicionar(); });
-    return montarTerminais(raiz, projeto, {
+    const limpar = montarTerminais(raiz, projeto, {
       aoMudarQuantidade: (n) => {
         if (contagem[projeto.id] === n) return;
         contagem[projeto.id] = n;
         redesenhar();
       },
       aoFecharProjeto: () => { ativo = null; irPara('inicio'); },
+      aoAbrir: (c) => { terminaisAbertos = c; },
     });
+    return () => { terminaisAbertos = null; limpar(); };
   };
+  aoMudarTela((t) => { tela = t; });
   aoMudarTela((t) => desenharTela(t, { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, aparencia, configuracoes }));
   if (lidos.descartados > 0) avisar(`${lidos.descartados} tema(s) importado(s) inválido(s) foram ignorados.`);
   irPara(nome === '' ? 'inicio' : 'terminais');

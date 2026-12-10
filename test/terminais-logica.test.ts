@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aceitaEntrada, anuncioDeTransicao, aposReproducao, atalhoAreaTransferencia, avisoDeEncerrados, criarRegistroEstados,
+  aceitaEntrada, anuncioDeTransicao, aposReproducao, avisoDeEncerrados, colaDoNavegador, criarRegistroEstados,
   deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica, estadoAoMontar, notaDoEstado, opcoesNovoTerminal,
   precisaConfirmarFechar, textoRamo,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { lerTokenDe } from '../src/renderer/tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
+import { mapaEfetivo } from '../src/shared/atalhos.ts';
 import type { Evento } from '../src/shared/eventos.ts';
 
 const estado = (terminalId: string, e: 'ocupado' | 'ocioso' | 'pergunta' | 'encerrado' | 'indisponivel'): Evento =>
@@ -54,16 +55,21 @@ test('avisoDeEncerrados: um aviso só, com os nomes ou, se forem muitos, a quant
 });
 
 test('dicaDoTerminal: vivo explica a digitação; encerrado ou indisponível avisa que é só leitura', () => {
-  const vivo = dicaDoTerminal(true);
-  assert.match(vivo, /^Digite direto no terminal\./);
-  assert.match(vivo, /F6 sai do terminal para a aba dele/); // a única saída pelo teclado, e só é dita aqui
-  assert.match(vivo, /Ctrl\+Shift\+V cola/);
-  const morto = dicaDoTerminal(false);
-  assert.match(morto, /^Terminal somente leitura: a digitação é ignorada\./);
-  assert.doesNotMatch(morto, /Digite direto/);
-  assert.doesNotMatch(morto, /cola/); // nada a colar num terminal que não recebe entrada
-  assert.match(morto, /F6 sai do terminal/);
-  assert.match(morto, /Ctrl\+Shift\+C copia/);
+  const padrao = mapaEfetivo({});
+  assert.equal(dicaDoTerminal(true, padrao),
+    'Digite direto no terminal. F6 sai do terminal para a aba dele. Control mais Shift mais C copia a seleção e Control mais Shift mais V cola.');
+  assert.equal(dicaDoTerminal(false, padrao), // nada a colar num terminal que não recebe entrada
+    'Terminal somente leitura: a digitação é ignorada. F6 sai do terminal para a aba dele. Control mais Shift mais C copia a seleção.');
+});
+
+test('dicaDoTerminal: diz as teclas configuradas, e não fala de copiar ou colar quando a ação não tem tecla', () => {
+  const inicio = 'Digite direto no terminal. Control mais vírgula sai do terminal para a aba dele.';
+  const dica = (salvo: object, vivo = true): string => dicaDoTerminal(vivo, mapaEfetivo({ 'terminal.sairProximo': 'Ctrl+,', ...salvo }));
+  assert.equal(dica({ 'terminal.copiar': 'Ctrl+C', 'terminal.colar': 'F9' }), `${inicio} Control mais C copia a seleção e F9 cola.`);
+  assert.equal(dica({ 'terminal.copiar': null }), `${inicio} Control mais Shift mais V cola.`);
+  assert.equal(dica({ 'terminal.colar': null }), `${inicio} Control mais Shift mais C copia a seleção.`);
+  assert.equal(dica({ 'terminal.copiar': null, 'terminal.colar': null }), inicio);
+  assert.equal(dica({ 'terminal.copiar': null }, false), 'Terminal somente leitura: a digitação é ignorada. Control mais vírgula sai do terminal para a aba dele.');
 });
 
 test('anuncioDeTransicao só fala de pergunta e indisponível, e só na transição', () => {
@@ -165,22 +171,11 @@ test('terminal sem PTY (encerrado) fecha sem confirmar e explica como continuar'
   assert.match(notaDoEstado(e) ?? '', /novo terminal/);
 });
 
-test('atalhoAreaTransferencia: Ctrl+Shift+C copia e Ctrl+Shift+V cola; o resto segue para a CLI', () => {
-  const t = (key: string, code: string, mod: { ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean } = {}) => ({
-    type: 'keydown', key, code, ctrlKey: !!mod.ctrl, shiftKey: !!mod.shift, altKey: !!mod.alt, metaKey: !!mod.meta,
-  });
-  assert.equal(atalhoAreaTransferencia(t('C', 'KeyC', { ctrl: true, shift: true })), 'copiar');
-  assert.equal(atalhoAreaTransferencia(t('V', 'KeyV', { ctrl: true, shift: true })), 'colar');
-  // layout que muda a letra: vale a tecla física
-  assert.equal(atalhoAreaTransferencia(t('с', 'KeyC', { ctrl: true, shift: true })), 'copiar');
-  assert.equal(atalhoAreaTransferencia({ ...t('V', 'KeyV', { ctrl: true, shift: true }), type: 'keyup' }), 'colar');
-  // Ctrl+C (interromper), Ctrl+V, Ctrl+Alt+Shift+C, F6 e letras soltas não são atalhos do app
-  assert.equal(atalhoAreaTransferencia(t('c', 'KeyC', { ctrl: true })), null);
-  assert.equal(atalhoAreaTransferencia(t('v', 'KeyV', { ctrl: true })), null);
-  assert.equal(atalhoAreaTransferencia(t('C', 'KeyC', { ctrl: true, shift: true, alt: true })), null);
-  assert.equal(atalhoAreaTransferencia(t('C', 'KeyC', { ctrl: true, shift: true, meta: true })), null);
-  assert.equal(atalhoAreaTransferencia(t('F6', 'F6')), null);
-  assert.equal(atalhoAreaTransferencia(t('C', 'KeyC', { shift: true })), null);
+test('colaDoNavegador: só Ctrl+Shift+V, que o navegador colaria por conta própria; Ctrl+V continua indo para a CLI', () => {
+  const t = (keyCode: number, mods: string) =>
+    ({ keyCode, ctrlKey: mods.includes('c'), shiftKey: mods.includes('s'), altKey: mods.includes('a'), metaKey: mods.includes('w') });
+  assert.equal(colaDoNavegador(t(86, 'cs')), true);
+  for (const [codigo, mods] of [[86, 'c'], [86, 's'], [86, ''], [86, 'csa'], [86, 'csw'], [67, 'cs'], [78, 'cs']] as const) assert.equal(colaDoNavegador(t(codigo, mods)), false, `${codigo} ${mods}`);
 });
 
 test('textoRamo: ramo lido, sem git e qualquer falha silenciosa como "sem git"', () => {
