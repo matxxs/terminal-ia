@@ -11,9 +11,15 @@ Abra o app (`npm start` na pasta do projeto), abra um Claude numa pasta com algu
   Esperado: em cerca de 1 segundo abre um painel ao lado do Claude, com o nome do subagente. O texto aparece aos poucos: a tarefa, o que ele faz e a resposta. Quando ele termina, o painel fecha sozinho e o Claude segue normal.
 - [ ] "Use dois subagentes em paralelo: um lista os arquivos de configuração e o outro resume o README"
   Esperado: dois painéis, um para cada subagente, cada um com o seu texto. Cada painel fecha quando o seu subagente termina.
+- [ ] Repita o primeiro pedido e aperte `Esc` no Claude enquanto o subagente trabalha.
+  Isto ainda não foi visto com o Claude de verdade. Anote: o painel fecha? Em quanto tempo? Se ele ficar aberto, o X o fecha.
 
 ## 2. No dia a dia
 
+- [ ] Converse com o Claude sem pedir subagente.
+  Esperado: nenhum painel abre.
+- [ ] Depois que um painel fechar, olhe a tela do Claude e role para cima.
+  Esperado: a tela está inteira, e a conversa de antes também, sem linhas cortadas ou repetidas.
 - [ ] Peça seis subagentes em paralelo.
   Esperado: três painéis à vista e o botão "+3 subagentes", que mostra os outros. Com a janela estreita, os painéis vão para baixo do Claude, dois por vez.
 - [ ] Com um subagente trabalhando, vá ao Início e volte; depois troque de aba e volte.
@@ -29,7 +35,6 @@ Abra o app (`npm start` na pasta do projeto), abra um Claude numa pasta com algu
 
 Aqui não há resposta certa conhecida: anote o que acontece.
 
-- [ ] Aperte `Esc` no Claude com um subagente trabalhando. O painel fecha? Em quanto tempo?
 - [ ] Use `/clear` e peça um subagente novo. O painel abre?
 - [ ] Use `/resume` para voltar a uma conversa antiga e peça um subagente novo. O painel abre?
 - [ ] Peça um subagente que chame outro subagente. Quantos painéis abrem?
@@ -46,6 +51,10 @@ Aqui não há resposta certa conhecida: anote o que acontece.
 
 ## 5. Sua configuração do Claude não muda
 
+- [ ] Num Claude do app, olhe a abertura, o trabalho de um subagente e a saída com `/exit`.
+  Esperado: nenhuma mensagem sobre hooks ou configurações (settings).
+- [ ] Feche os Claudes do app. Abra um Claude fora dele, use um subagente e olhe a pasta `%APPDATA%\terminal-ia-v2\hooks\fila`.
+  Esperado: a pasta continua vazia.
 - [ ] Antes de abrir o app e depois de usar os painéis, rode no PowerShell e compare:
 
       $pasta = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { "$env:USERPROFILE\.claude" }
@@ -57,10 +66,10 @@ Aqui não há resposta certa conhecida: anote o que acontece.
 
 ## 6. Se os painéis falharem, o Claude continua
 
+- [ ] Em "Configurações", desmarque "Abrir painéis dos subagentes do Claude", abra outro Claude e peça um subagente; depois marque de novo.
+  Esperado: esse Claude trabalha sem painéis, e os que já estavam abertos continuam com eles. Marcada de novo, o próximo Claude volta a ter painéis. Se uma versão nova do Claude não abrir pelo app, desmarque esta opção.
 - [ ] Com um Claude já aberto no app, troque o conteúdo de `%APPDATA%\terminal-ia-v2\hooks\hook.cjs` por `throw 1` e peça um subagente a esse Claude.
   Esperado: nenhum painel abre, e o Claude responde normalmente. Abra outro Claude no app: o arquivo é refeito e os painéis voltam.
-- [ ] Abra o app com o `node` fora do PATH e abra o menu "⋯" de um Claude.
-  Esperado: o Claude funciona, e o menu diz "Painéis de subagente indisponíveis" e o motivo.
 
 ## Se algo estiver errado
 
