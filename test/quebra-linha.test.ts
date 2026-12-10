@@ -79,6 +79,13 @@ test('letras largas e emoji contam as colunas que ocupam', async () => {
   assert.deepEqual(linhas(t), ['aa 🚀🚀', 'bb ✅', 'cc']);
 });
 
+test('caracteres invisíveis depois de um espaço não mudam a quebra', async () => {
+  const certo = celulas((await mostrar([FRASE], 20)).t);
+  for (const c of ['\u200b', '\u2060', '\ufeff']) {
+    assert.ok(celulas((await mostrar([c + FRASE.replaceAll(' ', ` ${c}`)], 20)).t) === certo, `U+${c.charCodeAt(0).toString(16)}`);
+  }
+});
+
 test('a cor segue a palavra na quebra e nunca passa para a linha de baixo', async () => {
   const { t } = await mostrar(['\x1b[31mvermelho sem fim\r\nnormal\r\n', '\x1b[1mnegrito', ' aberto\r\nfim'], 12);
   assert.deepEqual(linhas(t), ['vermelho', 'sem fim', 'normal', 'negrito', 'aberto', 'fim']);

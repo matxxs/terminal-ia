@@ -30,8 +30,8 @@ export const LARGURAS: IUnicodeVersionProvider = {
 interface Parte { texto: string; largura: number }
 
 const COR = /^\x1b\[[0-9;]*m$/;
-/** Sequências CSI e OSC inteiras, e controles soltos (menos a tabulação). */
-const CONTROLES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|[\0-\x08\x0a-\x1f\x7f-\x9f]/g;
+/** Sequências CSI e OSC inteiras, controles soltos (menos a tabulação) e os invisíveis que o xterm contaria como uma coluna. */
+const CONTROLES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|[\0-\x08\x0a-\x1f\x7f-\x9f\u200b\u2060\ufeff]/g;
 
 /** Cores inteiras e letras, cada uma com o que se junta a ela. */
 function partes(texto: string): Parte[] {
