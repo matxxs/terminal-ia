@@ -1,6 +1,6 @@
 import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
-import type { ApiChat } from './chat.ts';
+import type { ApiChat, ApiIasChat } from './chat.ts';
 
 /** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu). */
 export type CodigoErro = 'inexistente';
@@ -37,6 +37,8 @@ export interface Api {
     aoMedir(cb: (m: MedidaCpu) => void): () => void;
   };
   chat: ApiChat;
+  /** Quem responde no Chat (Configurações). */
+  chatIa: ApiIasChat;
   caminhoDoArquivo(arquivo: File): string;
   aoEvento(cb: (e: Evento) => void): () => void;
   aoDados(cb: (id: string, dados: string) => void): () => void;

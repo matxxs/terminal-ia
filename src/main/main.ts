@@ -13,7 +13,8 @@ import { NomesDoClaude } from './nome-claude.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
 import { criarBandeja } from './bandeja.ts';
 import { criarSaida } from './saida.ts';
-import { registrarIpcChat } from './chat/ipc.ts';
+import { registrarIpcChat, registrarIpcIasChat } from './chat/ipc.ts';
+import { CHAVE_IA_CHAT, iaDoChat } from '../shared/chat.ts';
 import { ServicoChat } from './chat/servico.ts';
 import { registrarCpu } from './cpu/ipc-cpu.ts';
 import type { JanelaCpu } from './cpu/ipc-cpu.ts';
@@ -114,9 +115,14 @@ if (!app.requestSingleInstanceLock()) {
     gerenciador = g;
     registrarIpc(b, g, nomes, () => win, sub);
     cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null });
-    const c = new ServicoChat({ historico: b.chat, pasta: path.join(app.getPath('userData'), 'chat'), emitir: cb.aoEventoChat });
+    const c = new ServicoChat({
+      historico: b.chat, pasta: path.join(app.getPath('userData'), 'chat'), emitir: cb.aoEventoChat,
+      pastaCodex: path.join(app.getPath('userData'), 'chat-codex'),
+      escolha: { ler: () => iaDoChat(b.obterConfig<unknown>(CHAVE_IA_CHAT, 'claude')), gravar: (ia) => { b.salvarConfig(CHAVE_IA_CHAT, ia); } },
+    });
     chat = c;
     registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url), () => win);
+    registrarIpcIasChat(ipcMain, c, () => win);
     bandeja = criarBandeja(abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
   }).catch((erro: unknown) => {
