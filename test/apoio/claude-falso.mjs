@@ -98,10 +98,11 @@ function conversar() {
         await escrever(t, ['Versão ', 'nova.']);
         break;
       case 'CALADO': surdo = true; await new Promise(() => {}); break;
-      case 'HERDEIRO': { // sai e deixa um filho com a mesma saída, que ainda escreve meio segundo depois (detached: senão o Windows o encerra junto)
+      case 'HERDEIRO': { // sai e deixa um filho com a mesma saída, que escreve assim que ele sai (detached: senão o Windows o encerra junto)
         await escrever(t, ['antes de sair']);
         const resto = JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ' e depois' } }, parent_tool_use_id: null });
-        const neto = spawn(process.execPath, ['-e', `(${prender})(require('net').connect).then(() => { process.send('pronto'); setTimeout(() => console.log(process.argv[1]), 500); })`, resto], { stdio: ['ignore', 'inherit', 'ignore', 'ipc'], windowsHide: true, detached: true });
+        // O canal com o pai fecha quando ele sai: escrever nessa hora deixa quase todo o 1 s de folga, mesmo com a máquina carregada.
+        const neto = spawn(process.execPath, ['-e', `(${prender})(require('net').connect).then(() => { process.once('disconnect', () => console.log(process.argv[1])); process.send('pronto'); })`, resto], { stdio: ['ignore', 'inherit', 'ignore', 'ipc'], windowsHide: true, detached: true });
         await new Promise((r) => neto.once('message', r));
         process.exit(0);
         break;
