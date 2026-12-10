@@ -9,8 +9,8 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { construirRenderer } from '../../scripts/build.mjs';
 
-// 420 s antes dos painéis de subagente (+180 s) e do Chat (+480 s).
-const LIMITE_MS = 1_080_000;
+// 420 s antes dos painéis de subagente (+180 s), do Chat (+480 s) e das IAs do Chat (+180 s).
+const LIMITE_MS = 1_260_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.
@@ -30,9 +30,10 @@ try {
   const saida = join(pasta, 'saida.txt'); // o electron.exe nem sempre escreve no console de quem o chamou
   const env = { ...process.env, TELA_PASTA: pasta, TELA_SAIDA: saida };
   delete env.ELECTRON_RUN_AS_NODE;
-  // Nada aqui chama uma CLI, e nem por engano chamaria o Claude de verdade: a pasta dele sai do PATH.
+  // Nada aqui chama uma CLI, e nem por engano chamaria o Claude ou o Codex de verdade: as pastas deles saem do PATH.
+  const clis = ['claude', 'claude.exe', 'claude.cmd', 'codex', 'codex.exe', 'codex.cmd'];
   for (const k of Object.keys(env).filter((x) => x.toUpperCase() === 'PATH')) {
-    env[k] = env[k].split(delimiter).filter((p) => !['claude', 'claude.exe', 'claude.cmd'].some((n) => existsSync(join(p, n)))).join(delimiter);
+    env[k] = env[k].split(delimiter).filter((p) => !clis.some((n) => existsSync(join(p, n)))).join(delimiter);
   }
   const filho = spawn(electron, [aqui('janela.cjs')], { env, stdio: 'ignore', windowsHide: true });
   let estourou = false;
