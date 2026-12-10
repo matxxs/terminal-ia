@@ -78,9 +78,11 @@ const sobrepostos = (j) => j.js(`(() => {
   }
   return r;
 })()`);
+/** O consumo da barra de baixo que aparece (com dois projetos lado a lado, cada lado tem a sua barra, e só a do lado em uso aparece). */
+const CPU_A_VISTA = `([...document.querySelectorAll('.tt-cpu')].find((e) => e.checkVisibility({ visibilityProperty: true })) ?? document.querySelector('.tt-cpu'))`;
 /** O texto à vista na barra de baixo, sem o 0 oculto que guarda o lugar de um algarismo; null se não há. */
 const visto = (j) => j.js(`(() => {
-  const raiz = document.querySelector('.tt-cpu');
+  const raiz = ${CPU_A_VISTA};
   if (!raiz || raiz.hidden) return null;
   const [soma, completa] = raiz.children;
   const v = completa.getBoundingClientRect().top < raiz.getBoundingClientRect().bottom ? completa : soma;
@@ -90,7 +92,9 @@ const visto = (j) => j.js(`(() => {
   for (const s of texto.querySelectorAll('.tt-cpu-lugar')) s.remove();
   return (inteiro ? '' : 'CORTADO ') + texto.textContent;
 })()`);
-const dicaDaBarra = (j) => j.js(`(() => { const d = document.querySelector('.tt-cpu-dica'); return !d || d.hidden ? null : d.textContent; })()`);
+const dicaDaBarra = (j) => j.js(`(() => { const d = [...document.querySelectorAll('.tt-cpu-dica')].find((e) => !e.hidden); return d ? d.textContent : null; })()`);
+/** A dica do mouse do consumo da barra de baixo que aparece. */
+const dicaDoConsumo = (j) => j.js(`${CPU_A_VISTA}.title`);
 const dicaDoMenu = (j) => j.js(`(() => { const d = document.querySelector('.lateral-dica'); return d.hidden ? null : d.textContent; })()`);
 /** Nomes acessíveis de botões e grupos, pela árvore que o leitor de tela recebe. */
 async function nomesAcessiveis(j) {
@@ -481,6 +485,47 @@ module.exports = {
     j = await abre(TERMINAIS, { projetos: PROJETOS, config: { 'cpu.mostrar': true, 'cpu.pastas': false } });
     await irConfiguracoes(j);
     assert.deepEqual(await marcadas(j), [false, true], 'a das pastas gravada vale');
+  },
+
+  async 'faixa: dois projetos lado a lado: faixa nas pastas dos dois lados e nas outras com terminal, a marca de cada lado continua; a dica da barra de baixo é a do lado em uso, e o Computador é o mesmo'(abre) {
+    const lados = { 'projetos.ladoALado': true, 'projetos.lados': { ids: [1, 4], proporcao: 0.5, emUso: 0 } };
+    const j = await abre(TERMINAIS, { projetos: PROJETOS, config: { ...LIGADA, ...lados }, xterms: 6 });
+    await j.ate(`document.querySelectorAll('#principal > section.tt').length === 2`, 'os dois lados');
+    // A marca de cada lado: a borda e o que o leitor de tela ouve (como em lados.cjs).
+    const marcas = () => j.js(`[...document.querySelectorAll('.nav-projeto')].map((b) => [(b.getAttribute('aria-current') ? '*' : '') + b.querySelector('.nav-rotulo').textContent
+      + [...b.querySelectorAll(':scope > .so-leitor:not(.nav-consumo-leitor)')].map((s) => s.textContent).join(''), getComputedStyle(b).borderLeftWidth])`);
+    const hoje = [await linhas(j), await marcas()];
+    assert.deepEqual(hoje[1], [['*aurora-studio, à vista à esquerda, em uso', '3px'], ['api-pedidos', '1px'], ['site-novo', '1px'], ['relatorios, à vista à direita', '2px']]);
+    await j.consumo(MEDIDA);
+    await j.assentar();
+    const agora = await linhas(j);
+    assert.deepEqual(agora.map((l) => [l.nome, l.numero]), [['aurora-studio', '62%'], ['api-pedidos', '8%'], ['site-novo', null], ['relatorios', '37%']],
+      'a faixa nas pastas dos dois lados e na que não está à vista');
+    assert.deepEqual(agora.map((l) => [l.altura, l.xNome]), hoje[0].map((l) => [l.altura, l.xNome]), 'a mesma altura, e o nome no mesmo lugar, também com a marca fina do outro lado');
+    assert.deepEqual(await marcas(), hoje[1], 'a marca de cada lado continua');
+    assert.deepEqual([await cortados(j), await desalinhados(j), await sobrepostos(j)], [[], [], []]);
+    // Barra de baixo: a do lado em uso. O Computador é o mesmo; a CPU por IA é a do projeto daquele lado.
+    const computador = 'Computador inteiro: CPU 71% · memória em uso 13,4 GB de 16,0 GB';
+    assert.equal(await visto(j), 'Computador: CPU 71% · RAM 84%');
+    assert.equal(await dicaDoConsumo(j), [computador, 'CPU neste projeto: 62% (Claude Code 51% · Codex 10% · Terminal 1%)',
+      'Claude Code - Login: 48,2%', 'Codex: 10,4%', 'Terminal: 0,8%', 'Claude Code: 2,6%'].join('\n'));
+    await j.foto('medidor-lado-a-lado-grafite-1280x800');
+    await j.clicar('#ct-t6-corpo .xterm-screen');
+    await j.ate(`document.querySelector('#principal > section.tt:nth-of-type(2)').classList.contains('ld-em-uso')`, 'o lado direito em uso');
+    await j.assentar();
+    const direita = [computador, 'CPU neste projeto: 37% (Codex 31% · Terminal 6%)', 'Codex: 31,2%', 'Terminal: 6,1%'].join('\n');
+    assert.deepEqual([await visto(j), await dicaDoConsumo(j)], ['Computador: CPU 71% · RAM 84%', direita]);
+    assert.equal((await linhas(j)).find((l) => l.nome === 'relatorios').numero, '37%', 'a faixa do lado em uso é o total da dica');
+    // Pelo teclado, a dica desenhada e o nome acessível são os do lado em uso.
+    await j.tecla('Shift');
+    await j.js(`${CPU_A_VISTA}.focus()`);
+    assert.equal(await dicaDaBarra(j), direita);
+    const grupo = (await nomesAcessiveis(j)).find(([papel, nome]) => papel === 'group' && nome.startsWith('Computador'));
+    assert.equal(grupo?.[1], 'Computador inteiro: CPU 71%, RAM 84%, 13,4 GB de 16,0 GB. CPU neste projeto: 37%; Codex: 31,2%; Terminal: 6,1%');
+    await j.tecla('Escape');
+    // A próxima medida pinta as duas barras; a de cada lado continua com o seu projeto.
+    await j.consumo(comCpu(10));
+    assert.match(await dicaDoConsumo(j), /^CPU neste projeto: 20% \(Codex 10% · Terminal 10%\)$/m);
   },
 
   async 'faixa: o número sobre a parte cheia e sobre a vazia e o Computador da barra de baixo têm contraste AA nos 12 temas'(abre) {
