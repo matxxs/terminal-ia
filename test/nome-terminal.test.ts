@@ -6,7 +6,7 @@ import { opcoesNovoTerminal } from '../src/renderer/telas/terminais-logica.ts';
 import { detectarClis } from '../src/main/clis.ts';
 import { MAX_NOME_TERMINAL, ROTULO_CLI, nomeExibicao, partesTitulo, sanitizarNomeTerminal, tituloExibicao } from '../src/shared/nome-terminal.ts';
 
-test('rótulos das CLIs (nome padrão do terminal e do grupo na barra lateral)', () => {
+test('rótulos das CLIs (nome padrão do terminal e título do painel)', () => {
   assert.deepEqual(ROTULO_CLI, { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' });
 });
 

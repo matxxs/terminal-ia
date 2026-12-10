@@ -1,8 +1,8 @@
 // Nome do terminal: o rótulo da CLI ou o nome que o usuário deu. Usado no main (validação e títulos)
-// e no renderer (cabeçalho do cartão, barra lateral, avisos).
+// e no renderer (painéis da tela de terminais, avisos).
 import type { TipoCli } from './eventos.ts';
 
-/** Nome de cada CLI em todo o app: cartões, barra lateral, seletor "Novo terminal", Início e avisos. */
+/** Nome de cada CLI em todo o app: painéis, seletor "Novo terminal", Início e avisos. */
 export const ROTULO_CLI: Record<TipoCli, string> = {
   claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal',
 };
@@ -36,7 +36,8 @@ export function sanitizarNomeTerminal(bruto: unknown): ResultadoNomeTerminal {
 
 type ComNome = { tipo: TipoCli; nome: string | null };
 
-function nomeProprio(t: ComNome): string | null {
+/** Nome dado pelo usuário, ou null se o terminal usa o nome da CLI. */
+export function nomeProprio(t: ComNome): string | null {
   return t.nome === null || semTextoVisivel(t.nome) ? null : t.nome.trim();
 }
 

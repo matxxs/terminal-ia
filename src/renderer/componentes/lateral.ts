@@ -1,14 +1,9 @@
-import type { Projeto, TerminalReg } from '../../main/db.ts';
-import type { EstadoTerminal } from '../../shared/eventos.ts';
+import type { Projeto } from '../../main/db.ts';
 import { iniciais } from '../../shared/nome.ts';
 import { irPara, aoMudarTela, type Tela } from '../roteador.ts';
 import {
   iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloProjetoLateral, textoTerminais,
 } from './lateral-estado.ts';
-import { agruparTerminais, chaveGrupo, rotuloGrupo, type GrupoTerminais } from './lateral-grupos.ts';
-import { TEXTO_SEM_ESTADO, textoDoEstado } from './estado-texto.ts';
-import { logoCli } from './logo-cli.ts';
-import { focoDoTerminal } from '../telas/terminais-logica.ts';
 
 export interface EstadoLateral {
   nome: string;
@@ -20,17 +15,6 @@ export interface EstadoLateral {
   /** Recolhida: só ícones (nome acessível em aria-label e dica em title). */
   recolhida: boolean;
   aoAlternarLateral: () => void;
-  /** Terminais do projeto ativo, mostrados em grupos por CLI abaixo de "Terminais". */
-  terminais: TerminalReg[];
-  estadoDe: (id: string) => EstadoTerminal | null;
-  /** Clique num terminal do grupo: abre a tela de terminais e leva o foco a ele. */
-  aoEscolherTerminal: (id: string) => void;
-}
-
-export interface Lateral {
-  redesenhar: () => void;
-  /** Status dos terminais listados: só troca o texto (sem redesenhar, o foco e o leitor de tela não pulam). */
-  atualizarEstados: () => void;
 }
 
 interface Item { tela: Tela; rotulo: string; breve?: boolean }
@@ -60,7 +44,6 @@ const ICONES = {
   configuracoes: 'M12 9a3 3 0 100 6 3 3 0 000-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.9 2.9l-.1-.1a1.7 1.7 0 00-2.8 1.2V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-2.9-1.2l-.1.1a2 2 0 11-2.8-2.9l.1-.1A1.7 1.7 0 003 14H3a2 2 0 110-4h.1a1.7 1.7 0 001.2-2.9l-.1-.1a2 2 0 112.9-2.8l.1.1a1.7 1.7 0 002.8-1.2V3a2 2 0 114 0v.1a1.7 1.7 0 002.8 1.2l.1-.1a2 2 0 112.9 2.8l-.1.1a1.7 1.7 0 001.2 2.9h.1a2 2 0 110 4H21a1.7 1.7 0 00-1.6 1z',
   recolherLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M16 10l-2 2 2 2',
   expandirLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M13 10l2 2-2 2',
-  seta: 'M9 6l6 6-6 6',
 };
 
 /** Só ícone à vista: o texto inteiro vira o nome acessível e a dica do mouse. */
@@ -110,29 +93,6 @@ function secao(titulo: string, mono?: string): HTMLElement {
   return h;
 }
 
-/** Contador com o número à vista e, para o leitor de tela, a quantidade por extenso. */
-function contador(n: number, leitor: string): HTMLElement {
-  const c = document.createElement('span');
-  c.className = 'contador';
-  const num = document.createElement('span');
-  num.setAttribute('aria-hidden', 'true');
-  num.textContent = String(n);
-  const l = document.createElement('span');
-  l.className = 'so-leitor';
-  l.textContent = leitor;
-  c.append(num, l);
-  return c;
-}
-
-function pintarEstado(alvo: HTMLElement, e: EstadoTerminal | null): void {
-  alvo.className = `lt-estado lt-estado-${e ?? 'nenhum'}`;
-  const texto = alvo.querySelector('.lt-estado-texto');
-  if (texto) texto.textContent = e ? textoDoEstado(e) : TEXTO_SEM_ESTADO;
-}
-
-// Grupos abertos na sessão (por projeto e CLI); começam fechados.
-const gruposAbertos = new Set<string>();
-
 // Largura animada só sem "reduzir movimento"; durante a animação os textos somem (nada pela metade).
 let timerAnimacao: ReturnType<typeof setTimeout> | null = null;
 function animarLargura(app: HTMLElement): void {
@@ -142,93 +102,9 @@ function animarLargura(app: HTMLElement): void {
   timerAnimacao = setTimeout(() => { timerAnimacao = null; app.classList.remove('lateral-animando'); }, 200);
 }
 
-export function montarLateral(estado: EstadoLateral): Lateral {
+export function montarLateral(estado: EstadoLateral): () => void {
   const raiz = document.getElementById('lateral')!;
   let atual: Tela | null = null;
-
-  // Um grupo por CLI com terminal no projeto: botão com logo, nome e quantidade que abre a lista. Na barra
-  // recolhida só o logo com a quantidade; o clique expande a barra já com o grupo aberto.
-  const criarGrupo = (g: GrupoTerminais, projetoId: number, recolhida: boolean): HTMLElement => {
-    const chave = chaveGrupo(projetoId, g.tipo);
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'nav-item lt-cab';
-    b.dataset.foco = `lt-grupo-${g.tipo}`;
-    const logo = document.createElement('span');
-    logo.className = 'lt-logo-caixa';
-    logo.append(logoCli(g.tipo, 'lt-logo'));
-    b.append(logo);
-    const n = g.itens.length;
-    if (recolhida) {
-      b.append(contador(n, ''));
-      rotularSoIcone(b, rotuloGrupo(g.rotulo, n));
-      b.setAttribute('aria-expanded', 'false');
-      b.addEventListener('click', () => {
-        gruposAbertos.add(chave);
-        const app = document.getElementById('app');
-        if (app) animarLargura(app);
-        estado.aoAlternarLateral(); // redesenha expandida; o foco fica no cabeçalho do mesmo grupo
-      });
-      return b;
-    }
-    const nome = document.createElement('span');
-    nome.className = 'nav-rotulo';
-    nome.textContent = g.rotulo;
-    const seta = icone(ICONES.seta);
-    seta.classList.add('lt-seta');
-    b.append(nome, contador(n, `, ${textoTerminais(n)}`), seta);
-    const lista = document.createElement('ul');
-    lista.className = 'lt-lista';
-    lista.id = `lt-lista-${g.tipo}`;
-    const aberto = gruposAbertos.has(chave);
-    lista.hidden = !aberto;
-    b.setAttribute('aria-expanded', String(aberto));
-    b.setAttribute('aria-controls', lista.id);
-    b.addEventListener('click', () => {
-      const abrir = lista.hidden;
-      if (abrir) gruposAbertos.add(chave); else gruposAbertos.delete(chave);
-      lista.hidden = !abrir;
-      b.setAttribute('aria-expanded', String(abrir));
-    });
-    for (const t of g.itens) {
-      const li = document.createElement('li');
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'lt-item';
-      item.dataset.foco = focoDoTerminal(t.id);
-      const rotulo = document.createElement('span');
-      rotulo.className = 'lt-nome';
-      const texto = t.numero === null ? t.nome : `${t.numero} · ${t.nome}`;
-      if (t.numero !== null) {
-        const cerquilha = document.createElement('span');
-        cerquilha.setAttribute('aria-hidden', 'true');
-        cerquilha.textContent = '#';
-        rotulo.append(cerquilha);
-      }
-      rotulo.append(document.createTextNode(texto));
-      rotulo.title = texto; // inteiro, quando o CSS corta com reticências
-      const separador = document.createElement('span');
-      separador.className = 'so-leitor';
-      separador.textContent = ', ';
-      const est = document.createElement('span');
-      est.dataset.estadoDe = t.id;
-      const ponto = document.createElement('span');
-      ponto.className = 'lt-ponto';
-      ponto.setAttribute('aria-hidden', 'true');
-      const estTexto = document.createElement('span');
-      estTexto.className = 'lt-estado-texto';
-      est.append(ponto, estTexto);
-      pintarEstado(est, t.estado);
-      item.append(rotulo, separador, est);
-      item.addEventListener('click', () => estado.aoEscolherTerminal(t.id));
-      li.append(item);
-      lista.append(li);
-    }
-    const grupo = document.createElement('div');
-    grupo.className = 'lt-grupo';
-    grupo.append(b, lista);
-    return grupo;
-  };
 
   // Barra recolhida: a dica (o mesmo texto do title) também aparece com o foco do teclado, ao lado do
   // ícone. É só visual (aria-hidden): o nome acessível já está no aria-label do item.
@@ -312,7 +188,16 @@ export function montarLateral(estado: EstadoLateral): Lateral {
       t.className = 'nav-rotulo nav-mono';
       t.textContent = p.nome;
       const n = estado.contagem[p.id] ?? 0;
-      b.append(t, contador(n, textoTerminais(n)));
+      const c = document.createElement('span');
+      c.className = 'contador';
+      const num = document.createElement('span');
+      num.setAttribute('aria-hidden', 'true');
+      num.textContent = String(n);
+      const leitor = document.createElement('span');
+      leitor.className = 'so-leitor';
+      leitor.textContent = textoTerminais(n);
+      c.append(num, leitor);
+      b.append(t, c);
       if (recolhida) rotularSoIcone(b, rotuloProjetoLateral(p.nome, n));
       if (p.id === estado.projetoAtivo) b.setAttribute('aria-current', 'true');
       b.addEventListener('click', () => estado.aoEscolherProjeto(p.id));
@@ -334,9 +219,6 @@ export function montarLateral(estado: EstadoLateral): Lateral {
     const ativo = estado.projetos.find((p) => p.id === estado.projetoAtivo);
     nav.append(ativo ? secao('EM ', ativo.nome) : secao('NO PROJETO'));
     nav.append(criarItem({ tela: 'terminais', rotulo: 'Terminais' }, atual, recolhida));
-    if (ativo) {
-      for (const g of agruparTerminais(estado.terminais, estado.estadoDe)) nav.append(criarGrupo(g, ativo.id, recolhida));
-    }
     nav.append(criarItem({ tela: 'orquestrar', rotulo: 'Orquestrar', breve: true }, atual, recolhida));
     nav.append(criarItem({ tela: 'memoria', rotulo: 'Memória e conhecimento', breve: true }, atual, recolhida));
     nav.append(criarItem({ tela: 'permissoes', rotulo: 'Permissões', breve: true }, atual, recolhida));
@@ -368,15 +250,11 @@ export function montarLateral(estado: EstadoLateral): Lateral {
     filhos.push(rodape);
 
     raiz.replaceChildren(...filhos);
-    if (rolagem > 0) nav.scrollTop = rolagem; // a lista não volta ao topo a cada terminal criado ou renomeado
+    if (rolagem > 0) nav.scrollTop = rolagem; // a lista não volta ao topo a cada terminal criado ou fechado
     if (focoAntes) raiz.querySelector<HTMLElement>(`[data-foco="${CSS.escape(focoAntes)}"]`)?.focus();
-  };
-
-  const atualizarEstados = (): void => {
-    for (const e of raiz.querySelectorAll<HTMLElement>('[data-estado-de]')) pintarEstado(e, estado.estadoDe(e.dataset.estadoDe!));
   };
 
   aoMudarTela((t) => { atual = t; desenhar(); });
   desenhar();
-  return { redesenhar: desenhar, atualizarEstados };
+  return desenhar;
 }
