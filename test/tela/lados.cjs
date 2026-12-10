@@ -136,8 +136,9 @@ const cenarios = {
     await l.pronto(4);
     const toda = await j.js(`Math.round(document.getElementById('principal').getBoundingClientRect().width)`);
     await j.clicar(TELA('t2'));
-    await j.clicar(XL(1));
-    assert.deepEqual([await l.lados(), await l.larguras(), await l.cabecas(), await l.onde()], [['exemplo em uso'], [toda], 0, 'exemplo t2']);
+    const x = await j.meio(XL(1));
+    j.apertar(x, 1); j.apertar(x, 2); await esperar(200); // clique duplo: o segundo clique não abre o "⋯" que ficou embaixo
+    assert.deepEqual([await l.lados(), await l.larguras(), await l.cabecas(), await l.onde(), await j.menu()], [['exemplo em uso'], [toda], 0, 'exemplo t2', null]);
     await projetoNoMenu(j, 2); await l.pronto(4);
     await j.clicar(XL(0));
     assert.deepEqual([await l.lados(), await l.onde(), await l.menu()], [['outro em uso'], 'outro t4', ['exemplo', '*outro', 'terceiro']]);

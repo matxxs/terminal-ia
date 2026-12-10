@@ -49,7 +49,14 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
     nome.title = p.caminho;
     const x = botao('btn-icone', '', ICONES.fechar);
     rotular(x, `Tirar ${p.nome} da vista (os terminais continuam rodando)`);
-    x.addEventListener('click', (e) => { if (e.detail < 2) g.aoTirar(p.id); });
+    x.addEventListener('click', (e) => {
+      if (e.detail > 1) return;
+      g.aoTirar(p.id);
+      // O segundo clique de um clique duplo cairia no que tomou o lugar do X (o "⋯" do lado que ficou).
+      const engolir = (ev: MouseEvent): void => { if (ev.detail > 1) { ev.preventDefault(); ev.stopPropagation(); } };
+      for (const t of ['mousedown', 'click'] as const) window.addEventListener(t, engolir, true);
+      setTimeout(() => { for (const t of ['mousedown', 'click'] as const) window.removeEventListener(t, engolir, true); }, 600);
+    });
     cabeca.append(nome, x);
     // O clique não deixa o teclado no X nem em nada: ele fica no terminal deste lado.
     cabeca.addEventListener('mousedown', (e) => {
