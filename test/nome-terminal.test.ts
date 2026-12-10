@@ -4,7 +4,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { modeloClis } from '../src/renderer/telas/boas-vindas-modelo.ts';
 import { opcoesNovoTerminal } from '../src/renderer/telas/terminais-logica.ts';
 import { detectarClis } from '../src/main/clis.ts';
-import { MAX_NOME_TERMINAL, ROTULO_CLI, nomeExibicao, partesTitulo, sanitizarNomeTerminal, tituloExibicao } from '../src/shared/nome-terminal.ts';
+import { TIPOS_CLI } from '../src/shared/eventos.ts';
+import {
+  MAX_NOME_TERMINAL, ROTULO_CLI, nomeAutomatico, nomeExibicao, partesTitulo, sanitizarNomeTerminal, tituloCompleto,
+} from '../src/shared/nome-terminal.ts';
 
 test('rótulos das CLIs (nome padrão do terminal e título do painel)', () => {
   assert.deepEqual(ROTULO_CLI, { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' });
@@ -56,19 +59,31 @@ test('nomeExibicao: o nome personalizado, senão o rótulo da CLI', () => {
   assert.equal(nomeExibicao({ tipo: 'claude', nome: 'revisor' }), 'revisor');
   assert.equal(nomeExibicao({ tipo: 'claude', nome: null }), 'Claude Code');
   assert.equal(nomeExibicao({ tipo: 'comum', nome: null }), 'Terminal');
-  assert.equal(tituloExibicao({ titulo: '2 · Gemini CLI', tipo: 'gemini', nome: null }), '2 · Gemini'); // título gravado antes
   assert.equal(nomeExibicao({ tipo: 'codex', nome: '   ' }), 'Codex'); // banco editado à mão
 });
 
-test('partesTitulo e tituloExibicao: número do título gravado e nome de exibição', () => {
+test('partesTitulo: número do título gravado e nome próprio', () => {
   const t = { titulo: '3 · Claude Code', tipo: 'claude' as const, nome: null };
-  assert.deepEqual(partesTitulo(t), { numero: '3', nome: 'Claude Code' });
-  assert.equal(tituloExibicao(t), '3 · Claude Code');
-  assert.deepEqual(partesTitulo({ ...t, nome: 'revisor de PR' }), { numero: '3', nome: 'revisor de PR' });
-  assert.equal(tituloExibicao({ ...t, nome: 'revisor de PR' }), '3 · revisor de PR');
+  assert.deepEqual(partesTitulo(t), { numero: '3', nome: null });
+  assert.deepEqual(partesTitulo({ ...t, nome: 'Corrigir login' }), { numero: '3', nome: 'Corrigir login' });
   // título sem número (não é criado assim hoje): sem inventar número
   assert.deepEqual(partesTitulo({ titulo: 'Meu terminal', tipo: 'comum', nome: null }), { numero: null, nome: 'Meu terminal' });
-  assert.equal(tituloExibicao({ titulo: 'Meu terminal', tipo: 'comum', nome: 'x' }), 'x');
+  assert.deepEqual(partesTitulo({ titulo: 'Meu terminal', tipo: 'comum', nome: 'x' }), { numero: null, nome: 'x' });
+});
+
+test('tituloCompleto: "CLI - nome"; com mais de um terminal da mesma CLI, também o número', () => {
+  const t = { titulo: '2 · Claude Code', tipo: 'claude' as const, nome: 'Corrigir login do app' };
+  assert.equal(tituloCompleto(t, false), 'Claude Code - Corrigir login do app');
+  assert.equal(tituloCompleto(t, true), 'Claude Code #2 - Corrigir login do app');
+  assert.equal(tituloCompleto({ ...t, nome: null }, false), 'Claude Code');
+  assert.equal(tituloCompleto({ ...t, nome: null }, true), 'Claude Code #2');
+  assert.equal(tituloCompleto({ titulo: '4 · Codex', tipo: 'codex', nome: 'revisor' }, false), 'Codex - revisor');
+  assert.equal(tituloCompleto({ titulo: '2 · Gemini CLI', tipo: 'gemini', nome: null }, true), 'Gemini #2'); // título gravado antes
+  assert.equal(tituloCompleto({ titulo: 'Meu terminal', tipo: 'comum', nome: null }, true), 'Terminal - Meu terminal');
+});
+
+test('nomeAutomatico: só o Claude dá o próprio nome', () => {
+  assert.deepEqual(TIPOS_CLI.filter(nomeAutomatico), ['claude']);
 });
 
 test('toda tela usa os mesmos nomes de CLI: Início, seletor "Novo terminal" e detecção', () => {

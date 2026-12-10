@@ -110,8 +110,10 @@ test('cabeçalho do painel: número e status nunca são cortados; só o nome pr�
     assert.doesNotMatch(r.corpo, /text-overflow|overflow:\s*hidden|display:\s*none|visibility:\s*hidden/, r.seletor);
   }
   const base = (s: string): string => regras.find((r) => r.ate === null && r.seletor === s)?.corpo ?? '';
-  assert.match(base('.ct-num'), /flex:\s*none/);
+  for (const x of ['.ct-num', '.ct-cli-nome', '.ct-sep']) assert.match(base(x), /flex:\s*none/, x);
   assert.match(base('.ct-nome'), /text-overflow:\s*ellipsis/);
+  // um terminal só: o nome fica no título, e a coluna do status guarda a largura inteira dele
+  assert.match(base('.ct-cab'), /--info-min:\s*max-content;.*minmax\(0, max-content\) minmax\(var\(--info-min\), 1fr\)/);
   assert.doesNotMatch(base('.ct-estado'), /nowrap/); // sem espaço, quebra em duas linhas
 });
 

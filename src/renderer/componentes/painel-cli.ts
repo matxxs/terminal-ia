@@ -1,13 +1,13 @@
 // Painel de uma CLI: um cabeçalho fino e todos os terminais dela empilhados na mesma área, com um à vista. Os
 // outros ficam invisíveis e inertes, mas com o mesmo tamanho: trocar de terminal não redimensiona nenhum PTY.
 import type { TipoCli } from '../../shared/eventos.ts';
-import { ROTULO_CLI } from '../../shared/nome-terminal.ts';
+import { ROTULO_CLI, nomeAutomatico } from '../../shared/nome-terminal.ts';
 import { rotuloDoTitulo, type ModeloPainel } from '../telas/paineis-logica.ts';
 import { rotuloRecolher } from '../telas/terminais-logica.ts';
 import type { CorpoTerminal } from './corpo-terminal.ts';
 import { idDaAba, montarFila } from './fila-terminais.ts';
 import { logoCli } from './logo-cli.ts';
-import { icone, montarEstado, pintarEstado, pintarNome, span } from './pecas-painel.ts';
+import { icone, montarEstado, montarNome, pintarEstado, pintarNumero, span } from './pecas-painel.ts';
 
 export interface GanchosPainel {
   /** Terminal escolhido na fila: a tela o mostra e leva o foco a ele. */
@@ -68,19 +68,21 @@ export function montarPainel(tipo: TipoCli, ganchos: GanchosPainel): PainelCli {
   let recolhido = false;
   let maximizado = false;
   const naVista = (): CorpoTerminal | undefined => corpos.get(vista);
+  const renomeia = !nomeAutomatico(tipo); // o nome do Claude vem da conversa
+  const renomear = (): void => { if (renomeia) void naVista()?.renomear(); };
 
   const el = document.createElement('div');
   el.className = 'ct';
   el.setAttribute('role', 'listitem');
   el.dataset.painel = tipo;
 
-  // Cabeçalho: logo, CLI (com 2 ou mais terminais, "Claude Code x2", botão que abre a fila deles à direita),
-  // terminal à vista ou a fila, status do terminal à vista e ações.
+  // Cabeçalho: logo, título, status do terminal à vista e ações. Com um terminal, o título é "Claude Code - nome";
+  // com 2 ou mais, "Claude Code x2", botão que abre a fila deles à direita, no lugar de "#2 - nome", o da vista.
   const cab = document.createElement('div');
   cab.className = 'ct-cab';
   const cli = document.createElement('h2');
   cli.className = 'ct-cli';
-  const cliTexto = span('ct-cli-nome', rotulo);
+  const unico = montarNome('ct-unico', span('ct-cli-nome', rotulo));
   const btnTitulo = document.createElement('button');
   btnTitulo.type = 'button';
   btnTitulo.className = 'ct-btn-titulo';
@@ -92,33 +94,35 @@ export function montarPainel(tipo: TipoCli, ganchos: GanchosPainel): PainelCli {
   const marca = span('ct-marca', '!');
   btnTitulo.append(span('ct-cli-nome', rotulo), quantidade, marca, icone(ICONES.seta));
   btnTitulo.addEventListener('click', () => ganchos.aoPedirFila(!filaAberta));
-  cli.append(cliTexto, btnTitulo);
+  cli.append(unico.el, btnTitulo);
 
   const info = document.createElement('div');
   info.className = 'ct-info';
   const titulo = document.createElement('p');
   titulo.className = 'ct-titulo';
-  const tituloNome = span('ct-titulo-nome');
-  titulo.append(span('so-leitor', 'Terminal '), tituloNome);
+  const tituloNumero = span('ct-num');
+  const tituloNome = montarNome('ct-titulo-nome', tituloNumero);
+  titulo.append(span('so-leitor', 'Terminal '), tituloNome.el);
   const estado = document.createElement('p');
   montarEstado(estado);
   const fila = montarFila(`ct-${tipo}-fila`, btnTitulo.id, {
     aoEscolher: ganchos.aoEscolher,
-    aoRenomear: () => { void naVista()?.renomear(); },
+    aoRenomear: renomear,
     aoPedirFechar: () => ganchos.aoPedirFila(false),
   });
   info.append(titulo, fila.el, estado);
 
   const botoes = document.createElement('div');
   botoes.className = 'ct-botoes';
-  const btnRenomear = botaoIcone('', ICONES.renomear, () => { void naVista()?.renomear(); });
+  const btnRenomear = botaoIcone('', ICONES.renomear, renomear);
   const btnRecolher = botaoIcone(rotuloRecolher(rotulo, false), ICONES.recolher, () => ganchos.aoPedirRecolher(!recolhido));
   btnRecolher.setAttribute('aria-expanded', 'true');
   btnRecolher.setAttribute('aria-controls', `ct-${tipo}-pilha`);
   const btnMax = botaoIcone(`Maximizar ${rotulo}`, ICONES.maximizar, () => ganchos.aoPedirMaximizar(!maximizado));
   btnMax.setAttribute('aria-pressed', 'false');
   const btnFechar = botaoIcone('', ICONES.fechar, () => { void naVista()?.pedirFechar(); });
-  botoes.append(btnRenomear, btnRecolher, btnMax, btnFechar);
+  if (renomeia) botoes.append(btnRenomear);
+  botoes.append(btnRecolher, btnMax, btnFechar);
   cab.append(logoCli(tipo, 'ct-logo'), cli, info, botoes);
 
   // Os botões do cabeçalho vêm antes do xterm na ordem do DOM: o xterm captura Tab.
@@ -127,7 +131,7 @@ export function montarPainel(tipo: TipoCli, ganchos: GanchosPainel): PainelCli {
   pilha.id = `ct-${tipo}-pilha`;
   el.append(cab, pilha);
 
-  titulo.addEventListener('dblclick', () => { void naVista()?.renomear(); });
+  for (const e of [unico.el, titulo]) e.addEventListener('dblclick', renomear);
   // Clique no cabeçalho, na nota ou na margem do painel também leva ao terminal (o clique no próprio xterm
   // já foca; nos botões, cada um faz a sua ação).
   el.addEventListener('mousedown', (e) => {
@@ -160,12 +164,13 @@ export function montarPainel(tipo: TipoCli, ganchos: GanchosPainel): PainelCli {
       const varios = total >= 2;
       filaAberta = varios && abrirFila;
       for (const [k, corpo] of corpos) corpo.definirAVista(k === vista, filaAberta ? idDaAba(k) : null);
+      for (const i of m.itens) corpos.get(i.id)?.definirTitulo(i.titulo);
 
       // O título deixa de ser botão, ou a fila fecha, com o foco lá: ele fica no cabeçalho.
       const ativo = document.activeElement;
       const semLugar = (!varios && ativo === btnTitulo) || (!filaAberta && fila.el.contains(ativo));
       btnTitulo.hidden = !varios;
-      cliTexto.hidden = varios;
+      unico.el.hidden = varios;
       if (semLugar) focarCabecalho();
       quantidade.textContent = `x${total}`;
       marca.hidden = m.pedindo === 0;
@@ -173,13 +178,15 @@ export function montarPainel(tipo: TipoCli, ganchos: GanchosPainel): PainelCli {
       btnTitulo.setAttribute('aria-expanded', String(filaAberta));
       el.classList.toggle('ct-varios', varios);
       el.classList.toggle('ct-fila-aberta', filaAberta);
-      titulo.hidden = filaAberta;
+      titulo.hidden = filaAberta || !varios;
 
       const chave = JSON.stringify([m.vista.numero, m.vista.nome, m.vista.titulo]);
       if (chave !== tituloPintado) {
         tituloPintado = chave;
-        pintarNome(tituloNome, m.vista.numero, m.vista.nome);
-        titulo.title = m.vista.titulo; // inteiro, quando o CSS corta com reticências
+        unico.pintar(m.vista.nome);
+        pintarNumero(tituloNumero, m.vista.numero);
+        tituloNome.pintar(m.vista.nome);
+        for (const e of [unico.el, titulo]) e.title = m.vista.titulo; // inteiro, quando o CSS corta com reticências
         rotular(btnRenomear, `Renomear ${m.vista.titulo}`);
         rotular(btnFechar, `Fechar ${m.vista.titulo}`);
       }

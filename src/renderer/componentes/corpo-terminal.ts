@@ -6,7 +6,7 @@ import type { FitAddon } from '@xterm/addon-fit';
 import type { Api } from '../../shared/api.ts';
 import type { EstadoTerminal } from '../../shared/eventos.ts';
 import type { TerminalReg } from '../../main/db.ts';
-import { tituloExibicao } from '../../shared/nome-terminal.ts';
+import { nomeAutomatico, tituloCompleto } from '../../shared/nome-terminal.ts';
 import { temaXterm } from './xterm-tema.ts';
 import { abrirModal } from './modal.ts';
 import { abrirRenomear } from './renomear-terminal.ts';
@@ -37,6 +37,10 @@ export interface CorpoTerminal {
   reg(): TerminalReg;
   estado(): EstadoTerminal | null;
   atualizarEstado(e: EstadoTerminal): void;
+  /** Nome que o Claude deu à conversa; quem chama repinta o painel. */
+  definirNome(nome: string | null): void;
+  /** Nome completo, que depende de haver outros terminais da mesma CLI no painel. */
+  definirTitulo(titulo: string): void;
   receberDados(dados: string): void;
   /**
    * Fora da vista: invisível e inerte (sem teclado, clique, Tab nem leitor de tela), com o mesmo tamanho.
@@ -86,7 +90,8 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
   let renomeando = false;
-  let atual: TerminalReg = t; // o nome muda ao renomear
+  let atual: TerminalReg = t; // o nome muda ao renomear e quando o Claude dá outro à conversa
+  let titulo = tituloCompleto(t, false);
   const base = `ct-${t.id}`;
 
   const el = document.createElement('div');
@@ -110,12 +115,14 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   nota.hidden = true;
   el.append(nota, caixaXterm);
 
-  const pintarNome = (): void => {
-    const rotulo = tituloExibicao(atual); // "3 · revisor"
-    area.setAttribute('aria-label', `Terminal ${rotulo}`);
-    term?.textarea?.setAttribute('aria-label', `Entrada do terminal ${rotulo}`);
+  const pintarTitulo = (): void => {
+    area.setAttribute('aria-label', `Terminal ${titulo}`);
+    // Com o foco nela, o leitor de tela falaria cada nome novo que o Claude dá: o rótulo espera o foco sair.
+    const entrada = term?.textarea;
+    if (!entrada || (nomeAutomatico(t.tipo) && entrada === document.activeElement)) return;
+    entrada.setAttribute('aria-label', `Entrada do terminal ${titulo}`);
   };
-  pintarNome();
+  pintarTitulo();
 
   const pintarEstado = (): void => {
     const explicacao = notaDoEstado(estadoAtual);
@@ -153,10 +160,9 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   async function renomear(): Promise<void> {
     if (renomeando || destruido) return;
     renomeando = true;
-    const r = await abrirRenomear(atual, api).finally(() => { renomeando = false; });
+    const r = await abrirRenomear(atual, titulo, api).finally(() => { renomeando = false; });
     if (!r) return; // desistiu ou falhou: o foco já voltou a quem abriu
     atual = r.valor;
-    if (!destruido) pintarNome();
     // Esc durante a gravação: o nome vale, mas o foco fica onde o usuário o deixou.
     ganchos.aoRenomear(!r.fechouAntes);
   }
@@ -169,7 +175,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       corpoModal.className = 'ct-confirmar';
       corpoModal.textContent = 'O processo deste terminal será encerrado e o que estiver rodando nele para. Para só tirar da frente, use Recolher.';
       await abrirModal({
-        titulo: `Fechar ${tituloExibicao(atual)}?`, corpo: corpoModal,
+        titulo: `Fechar ${titulo}?`, corpo: corpoModal,
         acoes: [
           { rotulo: 'Cancelar', aoClicar: () => {} },
           { rotulo: 'Fechar terminal', primaria: true, aoClicar: () => { confirmou = true; } },
@@ -241,7 +247,8 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       });
       term = novoTerm;
       fit = f;
-      pintarNome();
+      pintarTitulo();
+      novoTerm.textarea?.addEventListener('blur', pintarTitulo);
     } catch {
       falhar();
       return;
@@ -283,6 +290,12 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     reg: () => atual,
     estado: () => estadoAtual,
     atualizarEstado(e) { estadoAtual = e; pintarEstado(); },
+    definirNome(nome) { atual = { ...atual, nome }; },
+    definirTitulo(novo) {
+      if (novo === titulo) return;
+      titulo = novo;
+      pintarTitulo();
+    },
     receberDados(dados) {
       if (destruido || falhou) return;
       if (vivo && term) term.write(dados); else pendentes.push(dados);

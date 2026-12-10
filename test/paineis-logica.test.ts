@@ -36,12 +36,20 @@ test('terminal à vista: o último visto, se ainda existe; senão o criado por �
   assert.equal(m!.vista.id, 'q');
 });
 
-test('terminal no painel: "#N", ou "#N · nome" só com nome próprio (o da CLI já está no título)', () => {
+test('terminal no painel: número e nome próprio (o da CLI já está no título do painel) e o nome completo', () => {
   const vista = (t: TerminalReg) => modeloPaineis([t], () => 'ocioso', semLembranca)[0]!.vista;
-  assert.deepEqual(vista(reg('a', 'claude', 2)), { id: 'a', numero: '2', nome: null, titulo: '2 · Claude Code', estado: 'ocioso' });
-  assert.deepEqual(vista(reg('a', 'claude', 2, 'revisor')), { id: 'a', numero: '2', nome: 'revisor', titulo: '2 · revisor', estado: 'ocioso' });
-  // título gravado sem número: o título é o nome, para o cabeçalho nunca ficar vazio
-  assert.deepEqual(vista({ ...reg('a', 'comum', 1), titulo: 'Meu terminal' }), { id: 'a', numero: null, nome: 'Meu terminal', titulo: 'Meu terminal', estado: 'ocioso' });
+  assert.deepEqual(vista(reg('a', 'claude', 2)), { id: 'a', numero: '2', nome: null, titulo: 'Claude Code', estado: 'ocioso' });
+  assert.deepEqual(vista(reg('a', 'claude', 2, 'Corrigir login')), { id: 'a', numero: '2', nome: 'Corrigir login', titulo: 'Claude Code - Corrigir login', estado: 'ocioso' });
+  // título gravado sem número: o título é o nome
+  assert.deepEqual(vista({ ...reg('a', 'comum', 1), titulo: 'Meu terminal' }), { id: 'a', numero: null, nome: 'Meu terminal', titulo: 'Terminal - Meu terminal', estado: 'ocioso' });
+});
+
+test('nome completo: o número só entra com mais de um terminal da mesma CLI', () => {
+  const titulos = (regs: TerminalReg[]): string[] => modeloPaineis(regs, semEstado, semLembranca).flatMap((p) => p.itens.map((i) => i.titulo));
+  const a = reg('a', 'claude', 1, 'Ajustar relatório');
+  const x = reg('x', 'codex', 2, 'revisor');
+  assert.deepEqual(titulos([a, x]), ['Claude Code - Ajustar relatório', 'Codex - revisor']);
+  assert.deepEqual(titulos([a, x, reg('b', 'claude', 3)]), ['Claude Code #1 - Ajustar relatório', 'Claude Code #3', 'Codex - revisor']);
 });
 
 test('pedindo: só conta quem precisa de resposta fora da vista; o da vista já mostra o próprio status', () => {
@@ -61,11 +69,12 @@ test('rotuloDoTitulo: CLI, quantidade e quantos precisam de resposta, com singul
   assert.equal(rotuloDoTitulo('Codex', 5, 3), 'Codex, 5 terminais, 3 precisam da sua resposta');
 });
 
-test('rotuloNaFila: título e status em texto (na fila o status é só um ponto)', () => {
-  const item = (estado: EstadoTerminal | null, nome: string | null = null) => modeloPaineis([reg('a', 'claude', 2, nome)], () => estado, semLembranca)[0]!.vista;
-  assert.equal(rotuloNaFila(item('ocioso', 'revisor')), '2 · revisor, Aguardando');
-  assert.equal(rotuloNaFila(item('pergunta')), '2 · Claude Code, Precisa da sua resposta');
-  assert.equal(rotuloNaFila(item(null)), '2 · Claude Code, Sem status ainda');
+test('rotuloNaFila: nome completo e status em texto (na fila o status é só um ponto)', () => {
+  const item = (estado: EstadoTerminal | null, nome: string | null = null) =>
+    modeloPaineis([reg('z', 'claude', 1), reg('a', 'claude', 2, nome)], () => estado, () => 'a')[0]!.vista;
+  assert.equal(rotuloNaFila(item('ocioso', 'Corrigir login')), 'Claude Code #2 - Corrigir login, Aguardando');
+  assert.equal(rotuloNaFila(item('pergunta')), 'Claude Code #2, Precisa da sua resposta');
+  assert.equal(rotuloNaFila(item(null)), 'Claude Code #2, Sem status ainda');
 });
 
 test('vistaAposFechar: o da vista dá lugar ao seguinte, senão ao anterior; fechar outro não troca a vista', () => {

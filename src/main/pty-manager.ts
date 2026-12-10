@@ -8,6 +8,8 @@ import { acharNoPath, comandoPadrao } from './clis.ts';
 import { aparar } from './replay.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
 import type { Reproducao } from '../shared/api.ts';
+import { nomeAutomatico } from '../shared/nome-terminal.ts';
+import type { NomesDoClaude } from './nome-claude.ts';
 
 interface Entrada {
   pty: IPty | null;
@@ -24,8 +26,10 @@ interface Entrada {
 
 export interface OpcoesCriar { id: string; tipo: TipoCli; cwd: string; cols: number; rows: number }
 
-/** Pontos de injeção para testes (sem processo real); em produção ficam os padrões. */
+/** `spawn` e `resolverComando` são pontos de injeção para testes (sem processo real); em produção ficam os padrões. */
 export interface OpcoesGerenciador {
+  /** Lê da saída o nome que o Claude dá à conversa. */
+  nomes?: NomesDoClaude;
   spawn?: typeof nodePty.spawn;
   resolverComando?: (tipo: TipoCli) => string | null;
 }
@@ -36,10 +40,12 @@ export class GerenciadorPty {
   private aoDados: (id: string, dados: string) => void;
   private spawn: typeof nodePty.spawn;
   private resolver: (tipo: TipoCli) => string | null;
+  private nomes: NomesDoClaude | undefined;
 
   constructor(aoEvento: (e: Evento) => void, aoDados: (id: string, dados: string) => void, opcoes: OpcoesGerenciador = {}) {
     this.aoEvento = aoEvento;
     this.aoDados = aoDados;
+    this.nomes = opcoes.nomes;
     this.spawn = opcoes.spawn ?? nodePty.spawn;
     this.resolver = opcoes.resolverComando ?? ((tipo) => this.resolverComando(tipo));
   }
@@ -92,12 +98,14 @@ export class GerenciadorPty {
     }
     e.pty = pty;
     e.vivo = true;
+    if (nomeAutomatico(o.tipo)) this.nomes?.abrir(o.id);
     pty.onData((dados) => {
       try {
         e.recebeu = true;
         e.buffer = aparar(e.buffer + dados);
         void e.status.escrever(dados);
         this.aoDados(o.id, dados);
+        this.nomes?.receber(o.id, dados);
       } catch {
         /* ignora */
       }
@@ -106,6 +114,7 @@ export class GerenciadorPty {
       e.vivo = false;
       this.pararMonitores(e);
       if (e.fechado) return; // fechado pelo app: o terminal já saiu da tela e do banco
+      this.nomes?.encerrar(o.id);
       this.emitirEstado(o.id, e, e.recebeu ? 'encerrado' : 'indisponivel');
     });
     e.timer = setInterval(() => {
@@ -163,6 +172,7 @@ export class GerenciadorPty {
     if (!e) return;
     e.fechado = true;
     this.terminais.delete(id);
+    this.nomes?.esquecer(id);
     this.pararMonitores(e);
     try {
       if (e.vivo) e.pty?.kill();
@@ -185,7 +195,11 @@ export class GerenciadorPty {
     return n;
   }
 
+  /** Saída do app: os terminais continuam no banco, com o último nome. */
   encerrarTodos(): void {
-    for (const id of [...this.terminais.keys()]) this.fechar(id);
+    for (const id of [...this.terminais.keys()]) {
+      this.nomes?.encerrar(id);
+      this.fechar(id);
+    }
   }
 }

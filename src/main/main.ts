@@ -6,6 +6,7 @@ import { NOME_VISIVEL } from '../shared/marca.ts';
 import { Banco } from './db.ts';
 import { TITULO_FALHA_INICIO, mensagemFalhaInicio } from './falha-inicio.ts';
 import { GerenciadorPty } from './pty-manager.ts';
+import { NomesDoClaude } from './nome-claude.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
 import { criarBandeja } from './bandeja.ts';
 
@@ -66,11 +67,13 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(null);
     session.defaultSession.setPermissionRequestHandler((_wc, _permissao, responder) => responder(false));
     session.defaultSession.setPermissionCheckHandler(() => false);
-    banco = new Banco(caminhoBanco());
-    const cb = criarCallbacks(banco, () => win);
-    const g = new GerenciadorPty(cb.aoEvento, cb.aoDados);
+    const b = new Banco(caminhoBanco());
+    banco = b;
+    const cb = criarCallbacks(b, () => win);
+    const nomes = new NomesDoClaude({ gravar: (id, nome) => { b.renomearTerminal(id, nome); }, avisar: cb.aoEvento });
+    const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes });
     gerenciador = g;
-    registrarIpc(banco, g, () => win);
+    registrarIpc(b, g, nomes, () => win);
     bandeja = criarBandeja(() => mostrar(g), () => { saindo = true; g.encerrarTodos(); app.quit(); });
     win = criarJanela(g);
   }).catch((erro: unknown) => {

@@ -1,7 +1,7 @@
 // Lógica pura (sem DOM) dos painéis por CLI da tela de terminais: testada em test/paineis-logica.test.ts.
 import type { TerminalReg } from '../../main/db.ts';
 import { TIPOS_CLI, type EstadoTerminal, type TipoCli } from '../../shared/eventos.ts';
-import { ROTULO_CLI, nomeProprio, partesTitulo, tituloExibicao } from '../../shared/nome-terminal.ts';
+import { ROTULO_CLI, partesTitulo, tituloCompleto } from '../../shared/nome-terminal.ts';
 import { TEXTO_SEM_ESTADO, textoDoEstado } from '../componentes/estado-texto.ts';
 import { textoTerminais } from '../componentes/lateral-estado.ts';
 import { proximoFoco } from './terminais-logica.ts';
@@ -10,9 +10,9 @@ export interface TerminalNoPainel {
   id: string;
   /** null só em título gravado sem número. */
   numero: string | null;
-  /** Nome próprio; null se usa o nome da CLI, que já está no título do painel. */
+  /** Nome da conversa ou digitado; null se só há o nome da CLI, que já está no título do painel. */
   nome: string | null;
-  /** "2 · revisor": texto dos rótulos dos botões e do leitor de tela. */
+  /** Nome completo ("Claude Code #2 - Corrigir login"): rótulos, leitor de tela, dicas, avisos e perguntas. */
   titulo: string;
   estado: EstadoTerminal | null;
 }
@@ -38,10 +38,9 @@ export function modeloPaineis(
 ): ModeloPainel[] {
   const ordenados = [...regs].sort((a, b) => a.criadoEm - b.criadoEm); // estável: empate mantém a ordem do banco
   return TIPOS_CLI.flatMap((tipo) => {
-    const itens = ordenados.filter((t) => t.tipo === tipo).map((t): TerminalNoPainel => {
-      const { numero, nome } = partesTitulo(t);
-      return { id: t.id, numero, nome: numero === null ? nome : nomeProprio(t), titulo: tituloExibicao(t), estado: estadoDe(t.id) };
-    });
+    const doTipo = ordenados.filter((t) => t.tipo === tipo);
+    const itens = doTipo.map((t): TerminalNoPainel =>
+      ({ id: t.id, ...partesTitulo(t), titulo: tituloCompleto(t, doTipo.length > 1), estado: estadoDe(t.id) }));
     const id = lembrado(tipo);
     const vista = itens.find((i) => i.id === id) ?? itens.at(-1);
     if (!vista) return [];
@@ -61,7 +60,7 @@ export function rotuloDoTitulo(rotulo: string, total: number, pedindo: number): 
   return pedindo === 0 ? base : `${base}, ${pedindo} ${pedindo === 1 ? 'precisa' : 'precisam'} da sua resposta`;
 }
 
-/** "2 · revisor, Aguardando": nome acessível e dica do terminal na fila, onde o status é só um ponto. */
+/** "Claude Code #2 - Corrigir login, Aguardando": nome acessível e dica na fila, onde o status é só um ponto. */
 export function rotuloNaFila(t: TerminalNoPainel): string {
   return `${t.titulo}, ${t.estado ? textoDoEstado(t.estado) : TEXTO_SEM_ESTADO}`;
 }

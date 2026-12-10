@@ -1,8 +1,9 @@
-// Modal "Renomear": campo com o nome atual; Enter ou Salvar grava, Esc ou Cancelar desiste. Vazio (ou o
+// Modal "Renomear", das CLIs que não dão o próprio nome (nomeAutomatico).
+// Campo com o nome atual; Enter ou Salvar grava, Esc ou Cancelar desiste. Vazio (ou o
 // próprio nome padrão) volta ao nome da CLI. A limpeza e o limite de 40 caracteres valem no main.
 import type { Api } from '../../shared/api.ts';
 import type { TerminalReg } from '../../main/db.ts';
-import { MAX_NOME_TERMINAL, ROTULO_CLI, nomeExibicao, tituloExibicao } from '../../shared/nome-terminal.ts';
+import { MAX_NOME_TERMINAL, ROTULO_CLI, nomeExibicao } from '../../shared/nome-terminal.ts';
 import { criarGravacao, type ResultadoGravacao } from './gravacao.ts';
 import { abrirModal } from './modal.ts';
 
@@ -10,7 +11,7 @@ import { abrirModal } from './modal.ts';
  * Devolve o registro atualizado se gravou (mesmo que Esc tenha fechado o modal durante a gravação); null se
  * desistiu ou falhou (a falha já foi avisada).
  */
-export async function abrirRenomear(t: TerminalReg, api: Api): Promise<ResultadoGravacao<TerminalReg> | null> {
+export async function abrirRenomear(t: TerminalReg, titulo: string, api: Api): Promise<ResultadoGravacao<TerminalReg> | null> {
   const padrao = ROTULO_CLI[t.tipo];
   const corpo = document.createElement('div');
   corpo.className = 'rn';
@@ -33,7 +34,7 @@ export async function abrirRenomear(t: TerminalReg, api: Api): Promise<Resultado
 
   const gravacao = criarGravacao<TerminalReg>();
   const aberto = abrirModal({
-    titulo: `Renomear ${tituloExibicao(t)}`, corpo,
+    titulo: `Renomear ${titulo}`, corpo,
     acoes: [
       { rotulo: 'Cancelar', aoClicar: () => {} },
       {

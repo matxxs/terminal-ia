@@ -9,7 +9,6 @@ import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.t
 import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
 import { montarPainel, type PainelCli } from '../componentes/painel-cli.ts';
 import { irPara } from '../roteador.ts';
-import { tituloExibicao } from '../../shared/nome-terminal.ts';
 import { chavePainel, modeloPaineis, ordemDoPainel, vistaAposFechar, type ModeloPainel } from './paineis-logica.ts';
 import {
   anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, DICA_F6_RODAPE, layoutGrade, posicaoDeInsercao,
@@ -176,6 +175,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     (id) => terminais.get(id)!.estado(),
     (tipo) => vistos.get(chavePainel(projeto.id, tipo)),
   );
+  const tituloDe = (id: string): string => modelos().flatMap((m) => m.itens).find((i) => i.id === id)!.titulo;
   const porNaVista = (tipo: TipoCli, id: string): void => { vistos.set(chavePainel(projeto.id, tipo), id); };
 
   const atualizar = (): void => {
@@ -322,7 +322,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     terminais.set(reg.id, corpo);
     painel.adicionar(corpo);
     if (novo && inicial) {
-      const fala = anuncioDeTransicao(tituloExibicao(reg), null, inicial);
+      const fala = anuncioDeTransicao(tituloDe(reg.id), null, inicial);
       if (fala) avisar(fala);
     }
   };
@@ -398,16 +398,23 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   };
   document.addEventListener('keydown', aoTeclarF6);
 
-  // Uma assinatura de saída para a tela inteira, roteada por id; e uma de eventos para status.
+  // Uma assinatura de saída para a tela inteira, roteada por id; e uma de eventos para status e nome.
   const pararDados = api.aoDados((idTerm, dados) => { terminais.get(idTerm)?.receberDados(dados); });
   const pararEventos = api.aoEvento((e) => {
-    if (!eventoValido(e) || e.tipo !== 'terminal.estado') return;
+    if (!eventoValido(e)) return;
     const terminal = terminais.get(e.terminalId);
-    if (!terminal) return; // outro projeto ou ainda não montado: o registro global guarda
+    // Outro projeto ou ainda não montado: o registro global guarda o estado, e a listagem traz o nome.
+    if (!terminal) return;
+    if (e.tipo === 'terminal.nome') {
+      terminal.definirNome(e.nome);
+      atualizar(); // só na tela: nome novo não é aviso falado
+      return;
+    }
+    if (e.tipo !== 'terminal.estado') return;
     const anterior = terminal.estado();
     if (anterior === e.estado) return;
     terminal.atualizarEstado(e.estado);
-    const fala = anuncioDeTransicao(tituloExibicao(terminal.reg()), anterior, e.estado);
+    const fala = anuncioDeTransicao(tituloDe(e.terminalId), anterior, e.estado);
     if (fala) avisar(fala);
     atualizar();
   });

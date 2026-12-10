@@ -5,7 +5,7 @@ import { indiceDaTecla } from '../a11y.ts';
 import {
   focoNaFila, restoDaFila, rolagemDaFila, rotuloNaFila, type ModeloPainel, type TerminalNoPainel,
 } from '../telas/paineis-logica.ts';
-import { pintarNome, span } from './pecas-painel.ts';
+import { montarNome, pintarNumero, span, type NomeNoPainel } from './pecas-painel.ts';
 
 export interface GanchosFila {
   aoEscolher: (id: string) => void;
@@ -28,7 +28,7 @@ const TECLAS_ANDAR = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
 export const idDaAba = (id: string): string => `ct-${id}-aba`;
 export const idDoCorpo = (id: string): string => `ct-${id}-corpo`;
 
-interface Aba { el: HTMLButtonElement; ponto: HTMLElement; nome: HTMLElement; marca: HTMLElement; pintada: string }
+interface Aba { el: HTMLButtonElement; ponto: HTMLElement; nome: NomeNoPainel; marca: HTMLElement; pintada: string }
 
 export function montarFila(id: string, rotuladaPor: string, ganchos: GanchosFila): FilaTerminais {
   const abas = new Map<string, Aba>();
@@ -71,6 +71,12 @@ export function montarFila(id: string, rotuladaPor: string, ganchos: GanchosFila
     }
     marcarResto();
   };
+  /**
+   * Item que não sai do lugar na tela quando outro muda de largura (nome novo, "!"): o focado ou o da vista; com
+   * a fila rolada à mão, o primeiro que aparece inteiro.
+   */
+  const ancora = (): HTMLElement | undefined =>
+    (solta ? ordem().find((a) => a.offsetLeft >= trilho.scrollLeft) : abas.get(focada() ?? vista)?.el);
   const acompanhar = (): void => { if (solta) marcarResto(); else trazer(); };
   // A largura muda com o painel e com o texto do status. Sem largura, o painel está escondido e a rolagem se perde.
   const observador = new ResizeObserver(() => {
@@ -78,18 +84,20 @@ export function montarFila(id: string, rotuladaPor: string, ganchos: GanchosFila
   });
   observador.observe(trilho);
 
-  const criarAba = (idTerm: string): Aba => {
+  const criarAba = (t: TerminalNoPainel): Aba => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'ct-aba';
-    b.id = idDaAba(idTerm);
-    b.dataset.aba = idTerm;
+    b.id = idDaAba(t.id);
+    b.dataset.aba = t.id;
     b.setAttribute('role', 'tab');
-    b.setAttribute('aria-controls', idDoCorpo(idTerm));
+    b.setAttribute('aria-controls', idDoCorpo(t.id));
     const ponto = span('ct-ponto');
-    const nome = span('ct-aba-nome');
+    const numero = span('ct-num');
+    pintarNumero(numero, t.numero);
+    const nome = montarNome('ct-aba-nome', numero);
     const marca = span('ct-marca', '!');
-    b.append(ponto, nome, marca);
+    b.append(ponto, nome.el, marca);
     return { el: b, ponto, nome, marca, pintada: '' };
   };
 
@@ -99,7 +107,7 @@ export function montarFila(id: string, rotuladaPor: string, ganchos: GanchosFila
     a.el.title = rotulo;
     a.ponto.className = `ct-ponto ct-estado-${t.estado ?? 'nenhum'}`;
     a.marca.hidden = t.estado !== 'pergunta';
-    pintarNome(a.nome, t.numero, t.nome);
+    a.nome.pintar(t.nome);
   };
 
   trilho.addEventListener('scroll', marcarResto, { passive: true });
@@ -146,12 +154,14 @@ export function montarFila(id: string, rotuladaPor: string, ganchos: GanchosFila
       }
       const abrindo = abrir && !aberta;
       if (abrindo || vista !== m.vista.id) solta = false;
+      const parado = abrir && aberta ? ancora() : undefined;
+      const lugar = parado?.getBoundingClientRect().left ?? 0;
       for (const [k, a] of abas) if (!ids.includes(k)) { a.el.remove(); abas.delete(k); solta = false; }
       // Ordem de criação: quem já está na fila não muda de posição, então só os novos entram no DOM.
       let proximo = trilho.firstElementChild;
       for (const t of m.itens) {
         let a = abas.get(t.id);
-        if (!a) { a = criarAba(t.id); abas.set(t.id, a); solta = false; }
+        if (!a) { a = criarAba(t); abas.set(t.id, a); solta = false; }
         if (a.el === proximo) proximo = proximo.nextElementSibling; else trilho.insertBefore(a.el, proximo);
         const rotulo = rotuloNaFila(t);
         if (a.pintada !== rotulo) pintarAba(a, t, rotulo);
@@ -163,6 +173,7 @@ export function montarFila(id: string, rotuladaPor: string, ganchos: GanchosFila
       aberta = abrir;
       el.hidden = !abrir;
       if (!abrir) return;
+      if (parado?.isConnected) trilho.scrollLeft += parado.getBoundingClientRect().left - lugar;
       acompanhar();
       if (abrindo && !primeira && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         trilho.animate([{ opacity: 0, transform: 'translateX(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 140, easing: 'ease-out' });

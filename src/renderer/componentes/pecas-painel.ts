@@ -1,5 +1,6 @@
-// Peças comuns ao cabeçalho do painel e à fila de terminais: ícone, "#N · nome" e status (ponto e texto).
+// Peças comuns ao cabeçalho do painel e à fila de terminais: ícone, nome do terminal e status (ponto e texto).
 import type { EstadoTerminal } from '../../shared/eventos.ts';
+import { SEPARADOR_NOME } from '../../shared/nome-terminal.ts';
 import { TEXTO_SEM_ESTADO, textoDoEstado } from './estado-texto.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -22,18 +23,34 @@ export function span(classe: string, texto = ''): HTMLSpanElement {
   return s;
 }
 
-/** "#2 · revisor" ou só "#2". O número fica num elemento próprio: quando falta espaço, só o nome encolhe. */
-export function pintarNome(alvo: HTMLElement, numero: string | null, nome: string | null): void {
-  const partes: HTMLElement[] = [];
-  if (numero !== null) {
-    const num = span('ct-num');
-    const cerquilha = span('', '#');
-    cerquilha.setAttribute('aria-hidden', 'true'); // só para os olhos: o leitor de tela lê "2 · revisor"
-    num.append(cerquilha, document.createTextNode(numero));
-    partes.push(num);
-  }
-  if (nome !== null) partes.push(span('ct-nome', numero === null ? nome : ` · ${nome}`));
-  alvo.replaceChildren(...partes);
+/** "#2"; vazio em título gravado sem número. */
+export function pintarNumero(alvo: HTMLElement, numero: string | null): void {
+  if (numero === null) { alvo.replaceChildren(); return; }
+  const cerquilha = span('', '#');
+  cerquilha.setAttribute('aria-hidden', 'true'); // só para os olhos: o leitor de tela lê "2 - Corrigir login"
+  alvo.replaceChildren(cerquilha, document.createTextNode(numero));
+}
+
+export interface NomeNoPainel { el: HTMLElement; pintar(nome: string | null): void }
+
+/**
+ * "Claude Code - Corrigir login" ou "#2 - Corrigir login"; sem nome próprio, só o `inicio` (a CLI ou o número),
+ * que nunca encolhe. O nome da conversa muda sozinho: só o texto é trocado, nunca os elementos, para não perder
+ * um clique nem o foco. `dir`: um nome em árabe ou hebraico não embaralha o resto e é cortado no fim dele.
+ */
+export function montarNome(classe: string, inicio: HTMLElement): NomeNoPainel {
+  const el = span(classe);
+  const separador = span('ct-sep');
+  const proprio = span('ct-nome');
+  proprio.dir = 'auto';
+  el.append(inicio, separador, proprio);
+  return {
+    el,
+    pintar(nome) {
+      separador.textContent = nome === null || inicio.textContent === '' ? '' : SEPARADOR_NOME;
+      proprio.textContent = nome;
+    },
+  };
 }
 
 export function montarEstado(alvo: HTMLElement): void {
