@@ -526,7 +526,7 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 
 /* Chat: o histórico ao lado da conversa; na janela estreita (.ch-estreita), uma barra fina e o histórico por cima. */
 #principal:has(> .ch) { padding: 0; overflow: hidden; }
-body:has(#principal > .ch) #avisos { bottom: 96px; } /* acima do campo da pergunta */
+body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) + 8px); } /* acima do campo da pergunta, que cresce */
 .ch { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 :where(.ch) p { margin: 0; }
 .ch-corpo { position: relative; flex: 1; min-height: 0; display: flex; }
@@ -553,6 +553,10 @@ body:has(#principal > .ch) #avisos { bottom: 96px; } /* acima do campo da pergun
 .ch-ponto { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--acento-texto); animation: ch-pulso 1.6s ease-in-out infinite; }
 .ch-abrir:not(.ch-respondendo) > .ch-ponto { display: none; }
 @keyframes ch-pulso { 50% { opacity: .35; } }
+/* A regra geral só encurta as animações: uma que nunca acaba ficaria piscando. */
+@media (prefers-reduced-motion: reduce) {
+  .ch-ponto { animation: none; }
+}
 /* As opções aparecem com o mouse ou o foco, no lugar do fim do nome; no toque, ficam à vista. */
 .ch-mais { position: absolute; top: 2px; right: 2px; opacity: 0; }
 .ch-mais .icone { stroke-width: 3; }
@@ -611,7 +615,7 @@ body:has(#principal > .ch) #avisos { bottom: 96px; } /* acima do campo da pergun
 .ch-erro .icone { margin-top: 1px; color: var(--vermelho); }
 .ch-claude > .ch-nota { margin-top: 8px; font-size: var(--fs-sm); color: var(--amarelo); }
 
-.ch-rodape { flex: none; padding: 8px 0 20px; overflow: hidden; scrollbar-gutter: stable both-edges; }
+.ch-rodape { anchor-name: --ch-rodape; flex: none; padding: 8px 0 20px; overflow: hidden; scrollbar-gutter: stable both-edges; }
 .ch-linha-aviso { display: flex; align-items: center; gap: 12px; }
 .ch-linha-aviso > .ch-verificar { flex: none; margin-bottom: 8px; }
 .ch-aviso { flex: 1; min-width: 0; padding: 0 4px 8px; font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }

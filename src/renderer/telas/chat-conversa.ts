@@ -81,7 +81,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     interrompida.append(icone(ICONE_PARAR), 'Resposta interrompida');
     const copiar = botaoCopiar('resposta', () => atual, ganchosTexto.aoCopiar);
     const refazer = botao('copiar ch-refazer', 'Tentar de novo', ICONE_REFAZER);
-    refazer.addEventListener('click', () => { campo.focus(); seguindo = true; estado.tentarDeNovo(); });
+    refazer.addEventListener('click', () => { campo.focus(); voltarAoFim(); estado.tentarDeNovo(); });
     const pe = el('div', 'ch-pe');
     pe.append(atividade, interrompida, copiar, refazer);
     li.append(el('h2', 'ch-autor', 'Claude'), texto.el, erro, naoSalva, pe);
@@ -173,8 +173,22 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     rolagem.scrollTop = y;
     rolagemAntes = rolagem.scrollTop;
   }
+  function selecionando(): boolean {
+    const s = document.getSelection();
+    return s !== null && !s.isCollapsed && s.getRangeAt(0).intersectsNode(mensagens);
+  }
+  /** Passa a acompanhar o texto, mesmo com um trecho selecionado: foi a pessoa que pediu. */
+  function voltarAoFim(): void {
+    if (selecionando()) document.getSelection()!.removeAllRanges();
+    seguindo = true;
+  }
   function acompanhar(): void {
-    if (seguindo) rolarPara(rolagem.scrollHeight); else rolagemAntes = rolagem.scrollTop; // o texto pode ter encurtado
+    const segura = seguindo && selecionando(); // quem seleciona vai copiar: o trecho não sai do lugar
+    if (segura && !estaNoFim(medir())) {
+      seguindo = false;
+      if (vista) estado.guardarRolagem(vista, rolagem.scrollTop);
+    }
+    if (seguindo && !segura) rolarPara(rolagem.scrollHeight); else rolagemAntes = rolagem.scrollTop; // o texto pode ter encurtado
     btnFim.hidden = seguindo || estaNoFim(medir());
   }
   function aoRolar(): void {
@@ -186,7 +200,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
   }
   rolagem.addEventListener('scroll', aoRolar, { passive: true });
   btnFim.addEventListener('click', () => {
-    seguindo = true;
+    voltarAoFim();
     if (vista) estado.guardarRolagem(vista, null);
     campo.focus();
     acompanhar();
@@ -199,7 +213,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
   // ---- Enviar ----
   function enviar(): void {
     const s = estado.situacao();
-    if (s === 'pode') { seguindo = true; tentou = false; estado.enviar(); } else if (s === 'respondendo') { tentou = true; pintarCampo(); }
+    if (s === 'pode') { voltarAoFim(); tentou = false; estado.enviar(); } else if (s === 'respondendo') { tentou = true; pintarCampo(); }
     campo.focus();
   }
   btnEnviar.addEventListener('click', (e) => {
@@ -279,7 +293,7 @@ export function montarConversa(estado: EstadoChat, falar: (texto: string) => voi
     if (posicionar && c.mensagens !== null) {
       posicionar = false;
       seguindo = c.rolagem === null;
-      if (c.rolagem !== null) rolarPara(c.rolagem);
+      rolarPara(c.rolagem ?? rolagem.scrollHeight);
     }
   }
 

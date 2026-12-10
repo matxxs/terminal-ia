@@ -278,6 +278,101 @@ module.exports = {
     assert.ok(campo.altura >= 190 && campo.altura <= 206, `umas 8 linhas: ${campo.altura}`);
   },
 
+  async 'Chat: com um trecho das mensagens selecionado, o texto que chega não puxa a tela'(abre) {
+    const { c, ...j } = await abrirChat(abre);
+    /** Como o mouse faria: o foco sai do campo. */
+    const selecionar = (s) => j.js(`document.querySelector('.ch-rolagem').focus(); getSelection().selectAllChildren([...document.querySelectorAll('${s}')].at(-1))`);
+    const selecionado = () => j.js('getSelection().toString()');
+    const chegar = async (de) => { await c.texto('b', paragrafos(15, de)); await esperar(200); await j.assentar(); };
+    await c.abrir('b'); await c.perguntar('conte'); await chegar(1);
+    const antes = await c.rolagem();
+    assert.deepEqual([antes.falta, antes.botao], [0, false]);
+    // Com o mouse, de uma ponta à outra do último parágrafo.
+    const p = await j.caixa('.ch-ultima .md p:last-child');
+    const [de, ate] = [{ x: Math.round(p.x + 1), y: Math.round(p.y + p.altura / 2) }, { x: Math.round(p.x + 300), y: Math.round(p.y + p.altura / 2) }];
+    j.pagina.sendInputEvent({ type: 'mouseMove', ...de });
+    j.pagina.sendInputEvent({ type: 'mouseDown', ...de, button: 'left', clickCount: 1 });
+    j.pagina.sendInputEvent({ type: 'mouseMove', ...ate, button: 'left', modifiers: ['leftButtonDown'] }); await esperar(60);
+    await chegar(16);
+    j.pagina.sendInputEvent({ type: 'mouseUp', ...ate, button: 'left', clickCount: 1 }); await esperar(60);
+    await chegar(31);
+    const parado = await c.rolagem();
+    assert.deepEqual([parado.y, parado.botao, await selecionado()], [antes.y, true, 'Parágrafo 15.']);
+    await c.abrir('a'); await c.abrir('b'); await j.assentar();
+    assert.equal((await c.rolagem()).y, antes.y, 'a conversa guarda o lugar');
+    // "Ir para o fim" volta a acompanhar, com o trecho ainda selecionado.
+    await selecionar('.ch-ultima .md p:first-child');
+    await j.clicar('.ch-fim');
+    await j.pagina.insertText('ou'); await esperar(40);
+    assert.deepEqual([(await c.rolagem()).falta, (await c.rolagem()).botao, await c.campo(), await selecionado()], [0, false, 'ou', '']);
+    await chegar(46);
+    assert.equal((await c.rolagem()).falta, 0);
+    // Tirar a seleção não puxa a tela: quem decide voltar é a pessoa.
+    await selecionar('.ch-ultima .md p');
+    const { y } = await c.rolagem();
+    await chegar(61);
+    await j.js('getSelection().removeAllRanges()'); await chegar(76);
+    assert.deepEqual([(await c.rolagem()).y, (await c.rolagem()).botao], [y, true]);
+    // Enviar com o mouse e um trecho selecionado: a pergunta nova aparece.
+    await c.fim('b'); await c.escrever('tra'); await selecionar('.ch-balao'); await esperar(500);
+    await j.clicar('.ch-enviar'); await j.assentar();
+    assert.deepEqual([(await c.rolagem()).falta, (await c.mensagens()).at(-2)], [0, 'Você: outra']);
+    // Seleção fora das mensagens não muda nada.
+    await selecionar('.ch-titulo'); await chegar(1);
+    assert.deepEqual([(await c.rolagem()).falta, await selecionado()], [0, 'Gama']);
+  },
+
+  async 'Chat: o aviso no canto não cobre o campo, por maior que ele esteja'(abre) {
+    for (const [largura, altura] of [[1280, 800], [884, 561]]) {
+      const { c, ...j } = await abrirChat(abre, { largura, altura });
+      await c.recusar('abrirLink', 'Não foi possível abrir o link.');
+      await c.perguntar('x');
+      const id = await c.aberta();
+      await c.fim(id, { texto: 'https://exemplo.com' });
+      await j.focar('.ch-ultima .md-link'); await j.tecla('Enter'); await j.tecla('Enter');
+      const folga = async () => { await j.assentar(); return (await j.caixa('.ch-rodape')).y - (await j.caixa('.aviso:last-child')).baixo; };
+      const vazio = await folga();
+      await c.escrever(Array.from({ length: 12 }, (_v, i) => `linha ${i}`).join('\n'));
+      assert.deepEqual([vazio, await folga(), (await j.avisos()).length], [8, 8, 2], `${largura}x${altura}`);
+      j.fechar();
+    }
+  },
+
+  async 'Chat: com "reduzir movimento", o ponto de quem responde fica parado e à vista'(abre) {
+    const { c, ...j } = await abrirChat(abre);
+    await c.perguntar('x');
+    const pontos = () => j.js(`[...document.querySelectorAll('.ch-ponto')].filter((p) => p.checkVisibility()).map((p) => [p.getAnimations().length, getComputedStyle(p).opacity === '1'])`);
+    assert.deepEqual((await pontos()).map(([n]) => n), [1, 1], 'no histórico e na resposta');
+    const d = j.pagina.debugger;
+    d.attach('1.3');
+    await d.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    assert.deepEqual(await pontos(), [[0, true], [0, true]]);
+    d.detach();
+  },
+
+  async 'Chat: leitor de tela: a resposta que chega fica marcada como ocupada, e a lista de mensagens nunca fala sozinha'(abre) {
+    const { c, ...j } = await abrirChat(abre);
+    const ocupadas = () => j.js(`[...document.querySelectorAll('.ch-msg')].map((m) => m.getAttribute('aria-busy'))`);
+    /** Regiões vivas em volta das mensagens ou dentro delas: cada pedaço seria lido de novo. */
+    const vivas = () => j.js(`(() => {
+      const viva = (e) => e.matches('[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"], [role="log"], [role="marquee"], [role="timer"], output');
+      const lista = document.querySelector('.ch-mensagens'), r = [...lista.querySelectorAll('*')].filter(viva);
+      for (let e = lista; e; e = e.parentElement) if (viva(e)) r.push(e);
+      return r.map((e) => e.className);
+    })()`);
+    await c.perguntar('x');
+    const id = await c.aberta();
+    assert.deepEqual([await ocupadas(), await vivas(), await c.fala()], [[null, 'true'], [], 'Claude está respondendo.']);
+    await c.texto(id, '## Um\n\n- a\n\n```js\nx\n```\n'); await esperar(120);
+    assert.deepEqual([await ocupadas(), await vivas(), await c.fala()], [[null, 'true'], [], 'Claude está respondendo.'], 'os pedaços não são lidos');
+    await c.fim(id, { estado: 'erro', erro: 'Caiu.' }, false);
+    assert.deepEqual([await ocupadas(), await vivas()], [[null, null], []]);
+    await j.clicar('.ch-refazer');
+    assert.deepEqual(await ocupadas(), [null, 'true']);
+    await c.fim(id, { texto: 'Pronto.', erro: null });
+    assert.deepEqual([await ocupadas(), await vivas(), await c.fala()], [[null, null], [], 'Claude respondeu: Pronto.']);
+  },
+
   async 'Chat: trecho refeito pelo Claude troca o texto dali em diante, sem refazer o resto nem puxar quem lia mais acima'(abre) {
     const { c, ...j } = await abrirChat(abre);
     await c.abrir('b'); await c.perguntar('x');
@@ -437,6 +532,14 @@ module.exports = {
     assert.equal(await j.js(`document.querySelectorAll('.ch-ultima .md [href], .ch-ultima .md [src]').length`), 0);
     const links = await j.js(`[...document.querySelectorAll('.ch-ultima .md-link')].map((a) => [a.textContent, a.parentElement.querySelector('.md-destino')?.textContent ?? null, a.title])`);
     assert.deepEqual(links, [['foto', 'espiao.example', 'https://espiao.example/a.png'], ['banco.com', 'outro.example', 'https://outro.example/entrar'], ['https://exemplo.com/a', null, 'https://exemplo.com/a']]);
+    // O destino está à vista, e não só no HTML: com tamanho, sem nada por cima, e legível.
+    const destinos = await j.js(`[...document.querySelectorAll('.ch-ultima .md-destino')].map((d) => {
+      d.scrollIntoView({ block: 'center' });
+      const b = d.getBoundingClientRect(), s = getComputedStyle(d), letra = parseFloat(s.fontSize);
+      return [d.checkVisibility({ opacityProperty: true, visibilityProperty: true }), letra >= 12 && b.width > letra * d.textContent.length / 4 && b.height >= letra,
+        document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === d, s.clipPath];
+    })`);
+    assert.deepEqual(destinos, Array(2).fill([true, true, true, 'none']));
     assert.deepEqual([await c.pedidos('abrirLink'), await j.js('window.invadiu')], [[], false]);
     const segundo = `.ch-ultima .md > p:last-child .md-link`;
     await j.js(`document.querySelector('${segundo}').scrollIntoView({ block: 'center' })`);
