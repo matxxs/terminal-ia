@@ -35,7 +35,7 @@ test('tokens.css define as 13 cores de tema', () => {
   }
 });
 
-import { TEMAS } from '../src/shared/temas.ts';
+import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
 import type { Tema } from '../src/shared/temas.ts';
 
 test('escala --fs-* em px, todas >= 12px, --fs-xs = 12px', () => {
@@ -71,10 +71,10 @@ function corDoTexto(seletor: string): keyof Tema {
 }
 
 // tema-derivado.test.ts prova que --texto é legível sobre a mancha de acento em qualquer tema aceito.
-test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso") só vai --texto', () => {
-  for (const s of ['.bv-zona p', '.pilula:has(:checked)', '.ap-selo-uso']) assert.equal(corDoTexto(s), 'texto', s);
+test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso", linha aberta dos atalhos) só vai --texto', () => {
+  for (const s of ['.bv-zona p', '.pilula:has(:checked)', '.ap-selo-uso', '.at-aberta :is(.ap-selo, .at-nota, .at-mais, .at-sem)']) assert.equal(corDoTexto(s), 'texto', s);
   const manchas = [...ler('app.css').matchAll(/([^{}\n]+) \{[^}]*background: var\(--acento-(?:suave|forte)\)/g)].map((m) => m[1]!.trim());
-  assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.bv-zona', '.bv-zona-sobre', '.pilula:has(:checked)']);
+  assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.at-aberta', '.bv-zona', '.bv-zona-sobre', '.pilula:has(:checked)']);
 });
 
 test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre a cor de borda (que não tem mínimo)', () => {
@@ -84,7 +84,13 @@ test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre 
     assert.match(corpo, /background: var\(--principal\)/, s);
     assert.equal(corDoTexto(s), 'texto', s);
   }
-  assert.doesNotMatch(css, /background(?:-color)?: var\(--borda(?:-campo)?\)/);
+  const sobreBorda = [...css.matchAll(/([^{}\n]+) \{[^}]*background(?:-color)?: var\(--borda(?:-campo)?\)/g)].map((m) => m[1]!.trim());
+  assert.deepEqual(sobreBorda, ['nav::-webkit-scrollbar-thumb', '.ab-x:hover .icone']); // nenhum dos dois tem texto
+});
+
+test('X da aba com o mouse: é um ícone, sem texto, e tem 3:1 sobre o quadrado na cor de borda em todos os temas', () => {
+  assert.equal(corDoTexto('.ab-x:hover'), 'texto');
+  for (const t of TEMAS) assert.ok(razaoContraste(t.texto, t.borda) >= 3, t.id);
 });
 
 test('avisos no canto não bloqueiam o clique no que está atrás', () => {

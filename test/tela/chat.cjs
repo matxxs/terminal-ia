@@ -466,6 +466,11 @@ module.exports = {
     await j.js('window.copiarFalha = true');
     await j.clicar('.ch-ultima .ch-pe .copiar');
     assert.deepEqual([await j.avisos(), (await j.copiados()).length], [['Não foi possível copiar.'], 2]);
+    await j.js('window.copiarFalha = false');
+    await c.perguntar('y');
+    await c.fim(id, { texto: 'Vazio:\n\n```\n   \n\n```' });
+    await j.clicar('.ch-ultima .md-codigo-topo .copiar');
+    assert.deepEqual([(await j.avisos()).at(-1), (await j.copiados()).length], ['Não há texto para copiar.', 2], 'o que o usuário tinha copiado fica');
   },
 
   async 'Chat: o que já está na tela não é refeito enquanto a resposta chega'(abre) {

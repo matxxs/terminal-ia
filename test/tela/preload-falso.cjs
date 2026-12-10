@@ -21,16 +21,17 @@ contextBridge.executeInMainWorld({
   },
 });
 
-const { projetos, terminais, instaladas, tema, demoras, chat } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
+const { projetos, terminais, instaladas, demoras, chat, config } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], chat: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], chat: [] };
 const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
-const ouvintes = { dados: new Set(), eventos: new Set(), chat: new Set() };
+const ouvintes = { dados: new Set(), eventos: new Set(), cpu: new Set(), chat: new Set() };
 const ouvir = (conjunto) => (cb) => { conjunto.add(cb); return () => { conjunto.delete(cb); }; };
 const registro = ({ estado, ...r }) => r;
 const demora = (qual) => new Promise((r) => { setTimeout(r, esperas[qual]); });
-const config = { 'usuario.nome': 'Teste', tema };
+const falhas = new Set(); // o que responde com erro
+const erro = { ok: false, erro: 'Falhou.' };
 
 // Chat: conversas em memória. O texto só chega quando o teste manda (window.falso.chat), e cada resposta de chamada pode
 // demorar (demorar('chat.enviar', ms)): assim os eventos vêm antes, depois ou no meio dela.
@@ -111,12 +112,13 @@ contextBridge.exposeInMainWorld('api', {
     salvar: async (chave, valor) => {
       pedidos.salvar.push([chave, valor]);
       await demora('salvar');
+      if (falhas.has('salvar')) return erro;
       config[chave] = valor;
       return ok(null);
     },
   },
   projetos: {
-    escolher: async () => ok(null), adicionar: async (caminho) => ok(projetos.find((p) => p.caminho === caminho)), listar: async () => projetos,
+    escolher: async () => { pedidos.escolher++; return ok(null); }, adicionar: async (caminho) => ok(projetos.find((p) => p.caminho === caminho)), listar: async () => projetos,
     remover: async () => ok(null), ramo: async () => ok('main'),
   },
   clis: {
@@ -155,6 +157,12 @@ contextBridge.exposeInMainWorld('api', {
       return ok(null);
     },
     reproduzir: async (id) => ({ dados: '', estado: terminais.find((t) => t.id === id)?.estado ?? 'encerrado' }),
+    colar: async () => { pedidos.colar++; return falhas.has('colar') ? erro : ok(null); },
+  },
+  cpu: {
+    // Guarda também se já havia quem ouvisse as medidas: a tela assina antes de ligar.
+    ligar: async (ligar) => { pedidos.cpu.push([ligar, ouvintes.cpu.size]); return falhas.has('cpu') ? erro : ok(null); },
+    aoMedir: ouvir(ouvintes.cpu),
   },
   aoDados: ouvir(ouvintes.dados),
   aoEvento: ouvir(ouvintes.eventos),
@@ -162,7 +170,7 @@ contextBridge.exposeInMainWorld('api', {
 const evento = (e) => { for (const cb of ouvintes.eventos) cb({ ...e, ts: Date.now() }); };
 contextBridge.exposeInMainWorld('falso', {
   pedidos: () => structuredClone(pedidos),
-  assinaturas: () => ouvintes.dados.size + ouvintes.eventos.size,
+  assinaturas: () => ouvintes.dados.size + ouvintes.eventos.size + ouvintes.cpu.size,
   demorar: (qual, ms) => { esperas[qual] = ms; },
   chat: {
     ouvintes: () => ouvintes.chat.size,
@@ -173,6 +181,8 @@ contextBridge.exposeInMainWorld('falso', {
     recusar: (nome, erro) => { if (erro === null) delete recusas[nome]; else recusas[nome] = erro; },
     disponivel: (disponivel, motivo = null) => { situacaoChat = { disponivel, motivo }; },
   },
+  falhar: (qual, sim) => { if (sim) falhas.add(qual); else falhas.delete(qual); },
+  medir: (porTerminal) => { for (const cb of ouvintes.cpu) cb(porTerminal ? { disponivel: true, porTerminal } : { disponivel: false }); },
   dados: (id, texto) => { for (const cb of ouvintes.dados) cb(id, texto); },
   estado: (terminalId, estado) => {
     const t = terminais.find((x) => x.id === terminalId);

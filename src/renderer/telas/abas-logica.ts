@@ -39,6 +39,11 @@ export function vistaLembrada(ids: string[], lembrada: string | undefined): stri
   return ids.find((id) => id === lembrada) ?? ids.at(-1) ?? null;
 }
 
+/** A aba seguinte (1) ou a anterior (-1), dando a volta. */
+export function abaVizinha(ids: string[], vista: string, passo: 1 | -1): string {
+  return ids[(ids.indexOf(vista) + passo + ids.length) % ids.length]!;
+}
+
 /** Terminal à vista depois de fechar `fechado`: se era ele, o da direita, senão o da esquerda (null: era o último). */
 export function vistaAposFechar(ids: string[], vista: string, fechado: string): string | null {
   if (vista !== fechado) return vista;

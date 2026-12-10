@@ -1,4 +1,4 @@
-// Botão "Copiar" das respostas e dos blocos de código do Chat.
+// Copiar para a área de transferência (terminais e Chat) e o botão "Copiar" das respostas e dos blocos de código do Chat.
 import { avisar } from './avisos.ts';
 import { el, icone } from './dom.ts';
 import { botao } from './pecas.ts';
@@ -7,15 +7,15 @@ const ICONE_COPIAR = 'M9 9h11v11H9zM5 15H4V4h11v1';
 const ICONE_COPIADO = 'M5 12.5l4.5 4.5L19 7.5';
 const VOLTA_MS = 2000;
 
-/** Copia pelo evento copy (execCommand), como nos terminais: o main nega navigator.clipboard. */
-function copiarTexto(texto: string): boolean {
+/** Copia pelo evento copy (execCommand): funciona com as permissões web negadas, ao contrário de navigator.clipboard. */
+export function copiarTexto(texto: string): boolean {
+  if (texto.trim() === '') return false; // trocaria por nada o que o usuário tinha copiado
   const aoCopiar = (e: ClipboardEvent): void => {
     e.clipboardData?.setData('text/plain', texto);
     e.preventDefault();
-    e.stopPropagation();
   };
   document.addEventListener('copy', aoCopiar, true);
-  try { return document.execCommand('copy'); } catch { return false; }
+  try { return document.execCommand('copy'); } catch { return false; /* sem área de transferência */ }
   finally { document.removeEventListener('copy', aoCopiar, true); }
 }
 
@@ -30,7 +30,9 @@ export function botaoCopiar(oQue: string, texto: () => string, aoCopiar: () => v
   pintar(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   b.addEventListener('click', () => {
-    if (!copiarTexto(texto())) { avisar('Não foi possível copiar.', 'erro'); return; }
+    const t = texto();
+    if (t.trim() === '') { avisar('Não há texto para copiar.'); return; }
+    if (!copiarTexto(t)) { avisar('Não foi possível copiar.', 'erro'); return; }
     pintar(true);
     aoCopiar();
     clearTimeout(timer);

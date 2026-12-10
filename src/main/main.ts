@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, Notification, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, session } from 'electron';
 import type { Tray } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +9,8 @@ import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
 import { criarBandeja } from './bandeja.ts';
+import { registrarCpu } from './cpu/ipc-cpu.ts';
+import type { JanelaCpu } from './cpu/ipc-cpu.ts';
 
 app.setName('terminal-ia-v2');
 app.setAppUserModelId('terminal-ia-v2');
@@ -59,6 +61,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   let banco: Banco | null = null;
   let gerenciador: GerenciadorPty | null = null;
+  let cpu: { parar(): void } | null = null;
   app.on('second-instance', () => { if (gerenciador) mostrar(gerenciador); });
   const caminhoBanco = (): string => path.join(app.getPath('userData'), 'terminal-ia.db');
   app.whenReady().then(() => {
@@ -74,6 +77,7 @@ if (!app.requestSingleInstanceLock()) {
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes });
     gerenciador = g;
     registrarIpc(b, g, nomes, () => win);
+    cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null });
     bandeja = criarBandeja(() => mostrar(g), () => { saindo = true; g.encerrarTodos(); app.quit(); });
     win = criarJanela(g);
   }).catch((erro: unknown) => {
@@ -87,6 +91,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('before-quit', () => { saindo = true; });
   app.on('will-quit', () => {
+    try { cpu?.parar(); } catch { /* ignora */ }
     try { gerenciador?.encerrarTodos(); } catch { /* ignora */ }
     try { banco?.fechar(); } catch { /* ignora */ }
     banco = null;

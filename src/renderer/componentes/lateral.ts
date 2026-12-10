@@ -1,5 +1,7 @@
 import type { Projeto } from '../../main/db.ts';
+import { comTecla, type IdAcao } from '../../shared/atalhos.ts';
 import { iniciais } from '../../shared/nome.ts';
+import { atalhos } from '../atalhos-registro.ts';
 import { irPara, aoMudarTela, type Tela } from '../roteador.ts';
 import {
   corDoProjeto, iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral, textoTerminais,
@@ -17,7 +19,7 @@ export interface EstadoLateral {
   aoAlternarLateral: () => void;
 }
 
-interface Item { tela: Tela; rotulo: string; breve?: boolean }
+interface Item { tela: Tela; rotulo: string; breve?: boolean; /** O atalho que faz o mesmo. */ acao?: IdAcao }
 
 const NS = 'http://www.w3.org/2000/svg';
 function icone(d: string): SVGElement {
@@ -43,16 +45,17 @@ const ICONES = {
   clis: 'M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   uso: 'M3.5 20h17M6.5 20v-8.5M12 20V5.5M17.5 20v-7',
   aparencia: 'M12 3a9 9 0 100 18c1.6 0 2.3-1 2-2.3-.5-1.9.4-3.2 2.3-3.2H18a3 3 0 003-3C21 7 17 3 12 3zM7.8 13h.01M9.9 8.4h.01M14.4 8.4h.01',
+  atalhos: 'M4 6h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1zM7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M7 14h.01M10.3 14h3.4M17 14h.01',
   breve: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 7.8v4.6l3 1.8',
   configuracoes: 'M12 9a3 3 0 100 6 3 3 0 000-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.9 2.9l-.1-.1a1.7 1.7 0 00-2.8 1.2V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-2.9-1.2l-.1.1a2 2 0 11-2.8-2.9l.1-.1A1.7 1.7 0 003 14H3a2 2 0 110-4h.1a1.7 1.7 0 001.2-2.9l-.1-.1a2 2 0 112.9-2.8l.1.1a1.7 1.7 0 002.8-1.2V3a2 2 0 114 0v.1a1.7 1.7 0 002.8 1.2l.1-.1a2 2 0 112.9 2.8l-.1.1a1.7 1.7 0 001.2 2.9h.1a2 2 0 110 4H21a1.7 1.7 0 00-1.6 1z',
   recolherLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M16 10l-2 2 2 2',
   expandirLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M13 10l2 2-2 2',
 };
 
-/** Só ícone à vista: o texto inteiro vira o nome acessível e a dica do mouse. */
-function rotularSoIcone(b: HTMLElement, texto: string): void {
+/** Só ícone à vista: o texto inteiro vira o nome acessível e a dica do mouse, que traz também a tecla do atalho. */
+function rotularSoIcone(b: HTMLElement, texto: string, acao?: IdAcao): void {
   b.setAttribute('aria-label', texto);
-  b.title = texto;
+  b.title = acao ? comTecla(texto, atalhos.mapa()[acao]) : texto;
 }
 
 function criarItem(i: Item, atual: Tela | null, recolhida: boolean): HTMLElement {
@@ -78,7 +81,7 @@ function criarItem(i: Item, atual: Tela | null, recolhida: boolean): HTMLElement
     b.addEventListener('click', () => irPara(i.tela));
     if (atual === i.tela) b.setAttribute('aria-current', 'page');
   }
-  if (recolhida) rotularSoIcone(b, rotuloItemLateral(i.rotulo, !!i.breve));
+  if (recolhida) rotularSoIcone(b, rotuloItemLateral(i.rotulo, !!i.breve), i.acao);
   return b;
 }
 
@@ -160,7 +163,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
     alternar.dataset.foco = 'lateral-alternar';
     alternar.setAttribute('aria-expanded', String(!recolhida));
     alternar.setAttribute('aria-controls', 'lateral');
-    rotularSoIcone(alternar, rotuloAlternarLateral(recolhida));
+    rotularSoIcone(alternar, rotuloAlternarLateral(recolhida), 'app.lateral');
     alternar.append(icone(recolhida ? ICONES.expandirLateral : ICONES.recolherLateral));
     alternar.addEventListener('click', () => {
       if (app) animarLargura(app);
@@ -220,7 +223,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
     at.className = 'nav-rotulo';
     at.textContent = 'Abrir pasta…';
     abrir.append(at);
-    if (recolhida) rotularSoIcone(abrir, 'Abrir pasta…');
+    if (recolhida) rotularSoIcone(abrir, 'Abrir pasta…', 'app.abrirPasta');
     abrir.addEventListener('click', estado.aoEscolherPasta);
     nav.append(abrir);
 
@@ -235,7 +238,8 @@ export function montarLateral(estado: EstadoLateral): () => void {
     nav.append(criarItem({ tela: 'clis', rotulo: 'CLIs e modelos', breve: true }, atual, recolhida));
     nav.append(criarItem({ tela: 'uso', rotulo: 'Uso e custos', breve: true }, atual, recolhida));
     nav.append(criarItem({ tela: 'aparencia', rotulo: 'Aparência e temas' }, atual, recolhida));
-    nav.append(criarItem({ tela: 'configuracoes', rotulo: 'Configurações' }, atual, recolhida));
+    nav.append(criarItem({ tela: 'atalhos', rotulo: 'Atalhos' }, atual, recolhida));
+    nav.append(criarItem({ tela: 'configuracoes', rotulo: 'Configurações', acao: 'app.configuracoes' }, atual, recolhida));
     filhos.push(nav);
 
     const rodape = document.createElement('button');

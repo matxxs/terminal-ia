@@ -1,4 +1,5 @@
-export type Tela = 'inicio' | 'chat' | 'terminais' | 'aparencia' | 'orquestrar' | 'memoria' | 'permissoes' | 'clis' | 'uso' | 'configuracoes';
+export type Tela =
+  | 'inicio' | 'chat' | 'terminais' | 'aparencia' | 'orquestrar' | 'memoria' | 'permissoes' | 'clis' | 'uso' | 'atalhos' | 'configuracoes';
 
 const ouvintes: ((t: Tela) => void)[] = [];
 let guarda: (() => Promise<boolean>) | null = null;
