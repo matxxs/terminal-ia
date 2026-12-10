@@ -8,6 +8,7 @@ import {
 import { agruparTerminais, chaveGrupo, rotuloGrupo, type GrupoTerminais } from './lateral-grupos.ts';
 import { TEXTO_SEM_ESTADO, textoDoEstado } from './estado-texto.ts';
 import { logoCli } from './logo-cli.ts';
+import { focoDoTerminal } from '../telas/terminais-logica.ts';
 
 export interface EstadoLateral {
   nome: string;
@@ -193,7 +194,7 @@ export function montarLateral(estado: EstadoLateral): Lateral {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'lt-item';
-      item.dataset.foco = `lt-term-${t.id}`;
+      item.dataset.foco = focoDoTerminal(t.id);
       const rotulo = document.createElement('span');
       rotulo.className = 'lt-nome';
       const texto = t.numero === null ? t.nome : `${t.numero} · ${t.nome}`;

@@ -1,7 +1,7 @@
 import { dialog, ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
-import type { Banco, Projeto, TerminalReg } from './db.ts';
+import type { Banco, Projeto } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
 import { TIPOS_CLI } from '../shared/eventos.ts';
@@ -11,7 +11,8 @@ import { lerRamoGit } from './git.ts';
 import { verificarPastaProjeto } from './pasta-projeto.ts';
 import { tituloNovoTerminal } from './titulo-terminal.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
-import { ROTULO_CLI, sanitizarNomeTerminal } from '../shared/nome-terminal.ts';
+import { ROTULO_CLI } from '../shared/nome-terminal.ts';
+import { tratarRenomear } from './renomear-terminal.ts';
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
@@ -108,14 +109,8 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: 
     banco.removerTerminal(id);
     return ok(null);
   }));
-  // Nome vindo do renderer: limpo e limitado aqui; vazio volta ao nome da CLI.
-  ipcMain.handle('terminal:renomear', proteger('Não foi possível renomear o terminal.', (_e: unknown, id: unknown, nome: unknown): Resp<TerminalReg> => {
-    if (typeof id !== 'string' || !id) return falha('Terminal inválido.');
-    const n = sanitizarNomeTerminal(nome);
-    if (!n.ok) return falha(n.erro);
-    const reg = banco.renomearTerminal(id, n.nome);
-    return reg ? ok(reg) : falha('Terminal não encontrado.');
-  }));
+  ipcMain.handle('terminal:renomear', proteger('Não foi possível renomear o terminal.',
+    (_e: unknown, id: unknown, nome: unknown) => tratarRenomear(banco, id, nome)));
   ipcMain.handle('terminal:reproduzir', (_e, id: unknown): Reproducao => {
     try {
       return typeof id === 'string' ? gerenciador.reproduzir(id) : { dados: '', estado: 'encerrado' };

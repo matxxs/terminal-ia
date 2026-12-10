@@ -103,3 +103,20 @@ test('cabeçalho do cartão: o nome nunca sai da vista e o status nunca ganha re
   const info = regras.find((r) => r.seletor === '.ct-info');
   assert.match(info?.corpo ?? '', /flex-wrap:\s*wrap/); // não cabe ao lado: desce de linha
 });
+
+// Se a segunda linha aumentasse o cabeçalho, cada troca de status redimensionaria o PTY (e a CLI repintaria).
+test('cabeçalho do cartão: nome e status em duas linhas cabem na altura de uma', () => {
+  const css = ler('app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const tokens = ler('tokens.css');
+  const regra = (s: string): string => new RegExp(`(?:^|\\n)${s.replace('.', '\\.')} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  const linha = (s: string): number => {
+    const fonte = /font-size:\s*var\((--fs-[a-z]+)\)/.exec(regra(s))?.[1];
+    const px = new RegExp(`${fonte}:\\s*(\\d+)px`).exec(tokens)?.[1];
+    return Number(px) * Number(/line-height:\s*([\d.]+)/.exec(regra(s))?.[1]);
+  };
+  const util = Number(/min-height:\s*(\d+)px/.exec(regra('.ct-cab'))?.[1]) - 1; // menos a borda de baixo
+  assert.equal(util, 32);
+  assert.ok(linha('.ct-titulo') + linha('.ct-estado') <= util, `${linha('.ct-titulo')} + ${linha('.ct-estado')} > ${util}`);
+  assert.doesNotMatch(regra('.ct-info'), /padding|row-gap/);
+  assert.match(regra('.ct-info'), /gap:\s*0 /);
+});

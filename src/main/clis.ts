@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { TipoCli } from '../shared/eventos.ts';
 import type { CliInfo } from '../shared/api.ts';
+import { ROTULO_CLI } from '../shared/nome-terminal.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -47,13 +48,8 @@ export function comandoPadrao(tipo: TipoCli, plataforma: string, env: Env): stri
   return env.SHELL || '/bin/bash';
 }
 
-const CLIS: { tipo: TipoCli; nome: string }[] = [
-  { tipo: 'claude', nome: 'Claude Code' },
-  { tipo: 'codex', nome: 'Codex' },
-  { tipo: 'gemini', nome: 'Gemini CLI' },
-  { tipo: 'opencode', nome: 'OpenCode' },
-];
+const CLIS: TipoCli[] = ['claude', 'codex', 'gemini', 'opencode'];
 
 export function detectarClis(env: Env = process.env): CliInfo[] {
-  return CLIS.map((c) => ({ ...c, caminho: acharNoPath(c.tipo, env, process.platform) }));
+  return CLIS.map((tipo) => ({ tipo, nome: ROTULO_CLI[tipo], caminho: acharNoPath(tipo, env, process.platform) }));
 }

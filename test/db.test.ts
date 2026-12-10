@@ -219,17 +219,30 @@ test('migração 2 pode rodar de novo: coluna nome já criada com user_version 1
   } finally { limpar(); }
 });
 
-test('falha na migração 2 desfaz tudo e mantém a versão 1', () => {
+test('falha na migração 2 depois do ALTER e antes do COMMIT desfaz a coluna e mantém a versão 1', (t) => {
   const { arq, limpar } = arquivoTemp();
   try {
     const cru = new DatabaseSync(arq);
-    cru.exec(`${SCHEMA_V1}${DADOS_V1} DROP TABLE eventos; DROP TABLE terminais; PRAGMA user_version = 1;`);
+    cru.exec(`${SCHEMA_V1}${DADOS_V1} PRAGMA user_version = 1;`);
     cru.close();
-    assert.throws(() => new Banco(arq)); // ALTER TABLE numa tabela que não existe
+    const original = DatabaseSync.prototype.exec;
+    const feitos: string[] = [];
+    const falso = t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
+      if (sql.startsWith('PRAGMA user_version =')) throw new Error('disco cheio');
+      original.call(this, sql);
+      feitos.push(sql);
+    });
+    assert.throws(() => new Banco(arq), /disco cheio/);
+    falso.mock.restore();
+    assert.ok(feitos.some((s) => s.startsWith('ALTER TABLE terminais ADD COLUMN nome')), 'o ALTER rodou antes da falha');
+    assert.ok(!feitos.includes('COMMIT'));
     assert.equal(versaoDe(arq), 1);
-    const db = new DatabaseSync(arq);
-    assert.equal((db.prepare('SELECT valor FROM config').get() as { valor: string }).valor, '"Ana"');
-    db.close();
+    assert.deepEqual(colunas(arq, 'terminais'), ['id', 'projeto_id', 'tipo', 'titulo', 'criado_em']);
+    const b = new Banco(arq); // na próxima abertura a migração completa, com os dados
+    assert.deepEqual(b.listarTerminais(1).map((x) => [x.id, x.nome]), [['t1', null]]);
+    assert.equal(b.listarEventos('t1').length, 1);
+    b.fechar();
+    assert.equal(versaoDe(arq), 2);
   } finally { limpar(); }
 });
 

@@ -1,6 +1,7 @@
 import type { CliInfo } from '../../shared/api.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
 import { saudacao } from '../../shared/nome.ts';
+import { ROTULO_CLI } from '../../shared/nome-terminal.ts';
 
 export type TipoIa = Exclude<TipoCli, 'comum'>;
 export interface CliVisao {
@@ -8,20 +9,17 @@ export interface CliVisao {
   encontrada: boolean; situacao: 'encontrada' | 'não encontrada'; instrucao: string | null;
 }
 
-const ORDEM: { tipo: TipoIa; nome: string }[] = [
-  { tipo: 'claude', nome: 'Claude Code' }, { tipo: 'codex', nome: 'Codex' },
-  { tipo: 'gemini', nome: 'Gemini CLI' }, { tipo: 'opencode', nome: 'OpenCode' },
-];
+const ORDEM: TipoIa[] = ['claude', 'codex', 'gemini', 'opencode'];
 // Logos de uma cor só: seguem a cor do tema via máscara CSS.
 export const MARCA_MONO: ReadonlySet<TipoIa> = new Set<TipoIa>(['codex', 'opencode']);
 export const INSTRUCAO_INSTALAR = 'Instale a CLI e reabra o app';
 
 export function modeloClis(detectadas: CliInfo[]): CliVisao[] {
-  return ORDEM.map(({ tipo, nome }) => {
+  return ORDEM.map((tipo) => {
     const achada = detectadas.find((c) => c.tipo === tipo);
     const encontrada = !!achada && achada.caminho !== null;
     return {
-      tipo, nome, logo: `assets/ias/${tipo}.svg`, mono: MARCA_MONO.has(tipo), encontrada,
+      tipo, nome: ROTULO_CLI[tipo], logo: `assets/ias/${tipo}.svg`, mono: MARCA_MONO.has(tipo), encontrada,
       situacao: encontrada ? 'encontrada' : 'não encontrada',
       instrucao: encontrada ? null : INSTRUCAO_INSTALAR,
     };

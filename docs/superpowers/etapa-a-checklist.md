@@ -40,7 +40,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 4. Terminais lado a lado
 
 - [ ] Use "Novo terminal" e crie um Claude Code.
-  Esperado: no seletor, CLI que não está instalada aparece marcada "não encontrada" e não pode ser escolhida; o terminal comum fica sempre disponível, por último.
+  Esperado: no seletor, CLI que não está instalada aparece marcada "não encontrada" e não pode ser escolhida; "Terminal" (o terminal comum) fica sempre disponível, por último. Os nomes são os mesmos em todo o app: "Claude Code", "Codex", "Gemini", "OpenCode" e "Terminal".
 - [ ] Crie também um terminal comum.
   Esperado: os dois cartões aparecem lado a lado. Cada cartão tem só um cabeçalho fino (logo, título, status em texto e, à direita, renomear, recolher, maximizar e fechar) e o terminal logo abaixo, sem caixa de mensagem. Os títulos são numerados ("#1 · Claude Code", "#2 · Terminal"); fechando o 1 e criando outro, o novo recebe o número 3 (nunca repete um número em uso). Ao criar um terminal, o foco já vai para dentro dele: dá para digitar na hora.
 - [ ] Crie terminais até ter 1, 2, 3 e 4 abertos e observe a área a cada passo (janela em 1280x800).
@@ -133,7 +133,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Ligue o Narrador (`Win+Ctrl+Enter`) e percorra a interface.
   Esperado: dos status dos terminais, ele anuncia só "<terminal> precisa da sua resposta" e "Não foi possível iniciar <terminal>" (Indisponível); as outras mudanças (Trabalhando, Aguardando, Encerrado) ficam no texto do cartão, sem anúncio. Ele também anuncia as mensagens de erro (ex.: nome inválido, tema recusado, pasta removida dos recentes) e "Tema <nome> aplicado." ao trocar de tema; botões e campos têm nome falado.
 - [ ] Reduza a janela ao tamanho mínimo (arraste o canto até parar), com a barra lateral aberta e 1, 2, 3 e 4 terminais, um deles em "Precisa da sua resposta".
-  Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. O número e o nome ("#3 · Claude Code") ficam sempre à vista no cabeçalho; nome longo termina em reticências (inteiro na dica do mouse). O status aparece inteiro, nunca com reticências: em cartão estreito ele desce para a segunda linha do cabeçalho.
+  Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. O número e o nome ("#3 · Claude Code") ficam sempre à vista no cabeçalho; nome longo termina em reticências (inteiro na dica do mouse). O status aparece inteiro, nunca com reticências: em cartão estreito ele desce para a segunda linha do cabeçalho. Numa mesma largura de cartão, a altura do cabeçalho não muda quando o status muda, e um terminal parado não fica alternando entre "Trabalhando" e "Aguardando".
 
 ## 10. Barra lateral recolhível
 

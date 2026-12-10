@@ -1,9 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { modeloClis } from '../src/renderer/telas/boas-vindas-modelo.ts';
+import { opcoesNovoTerminal } from '../src/renderer/telas/terminais-logica.ts';
+import { detectarClis } from '../src/main/clis.ts';
 import { MAX_NOME_TERMINAL, ROTULO_CLI, nomeExibicao, partesTitulo, sanitizarNomeTerminal, tituloExibicao } from '../src/shared/nome-terminal.ts';
 
 test('rótulos das CLIs (nome padrão do terminal e do grupo na barra lateral)', () => {
-  assert.deepEqual(ROTULO_CLI, { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'opencode', comum: 'Terminal' });
+  assert.deepEqual(ROTULO_CLI, { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' });
 });
 
 test('sanitizarNomeTerminal apara, tira controles e quebras de linha e junta espaços', () => {
@@ -18,6 +22,17 @@ test('sanitizarNomeTerminal apara, tira controles e quebras de linha e junta esp
 
 test('sanitizarNomeTerminal: vazio (ou só espaços e controles) volta ao nome padrão', () => {
   for (const v of ['', '   ', '\n\t\r', '\u200b\x07']) assert.deepEqual(sanitizarNomeTerminal(v), { ok: true, nome: null }, JSON.stringify(v));
+});
+
+test('sanitizarNomeTerminal: nome só de caracteres invisíveis volta ao padrão; emoji e acentos continuam', () => {
+  for (const v of ['\u200d', '\u200c\u200d', '\u2060', '\u00ad', '\u3164', '\u2800 \u2800', '\ufe0f', '\u0301', '\u200d'.repeat(60)]) {
+    assert.deepEqual(sanitizarNomeTerminal(v), { ok: true, nome: null }, JSON.stringify(v));
+  }
+  for (const v of ['👩‍💻', '❤️', '1️⃣', 'ação', 'ac\u0327a\u0303o', 'é', '漢字', '-']) {
+    assert.deepEqual(sanitizarNomeTerminal(v), { ok: true, nome: v }, JSON.stringify(v));
+  }
+  // gravado por uma versão que aceitava: a tela mostra o nome da CLI
+  assert.equal(nomeExibicao({ tipo: 'claude', nome: '\u3164' }), 'Claude Code');
 });
 
 test('sanitizarNomeTerminal: até 40 caracteres (contando emoji como um); acima disso recusa', () => {
@@ -54,4 +69,19 @@ test('partesTitulo e tituloExibicao: número do título gravado e nome de exibi�
   // título sem número (não é criado assim hoje): sem inventar número
   assert.deepEqual(partesTitulo({ titulo: 'Meu terminal', tipo: 'comum', nome: null }), { numero: null, nome: 'Meu terminal' });
   assert.equal(tituloExibicao({ titulo: 'Meu terminal', tipo: 'comum', nome: 'x' }), 'x');
+});
+
+test('toda tela usa os mesmos nomes de CLI: Início, seletor "Novo terminal" e detecção', () => {
+  for (const c of modeloClis([])) assert.equal(c.nome, ROTULO_CLI[c.tipo]);
+  for (const o of opcoesNovoTerminal([])) assert.equal(o.nome, ROTULO_CLI[o.tipo]);
+  for (const c of detectarClis({ PATH: '' })) assert.equal(c.nome, ROTULO_CLI[c.tipo]);
+});
+
+test('nenhum outro arquivo de src escreve o nome de uma CLI à mão', () => {
+  const src = new URL('../src/', import.meta.url);
+  const arquivos = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => f.replaceAll('\\', '/'));
+  assert.ok(arquivos.includes('shared/nome-terminal.ts'));
+  const achados = arquivos.filter((f) => f !== 'shared/nome-terminal.ts')
+    .filter((f) => /['"`](Claude Code|Codex|Gemini|Gemini CLI|OpenCode|Terminal comum)['"`]/.test(readFileSync(new URL(f, src), 'utf8')));
+  assert.deepEqual(achados, []);
 });

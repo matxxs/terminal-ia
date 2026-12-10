@@ -13,7 +13,7 @@ test('título do Início: boas-vindas sem nome; com nome salvo, a saudação pel
 test('modeloClis cobre as quatro CLIs na ordem fixa, ignorando comum', () => {
   const m = modeloClis([
     { tipo: 'comum', nome: 'Terminal', caminho: 'C:/x' },
-    { tipo: 'gemini', nome: 'Gemini CLI', caminho: null },
+    { tipo: 'gemini', nome: 'Gemini', caminho: null },
     { tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c' },
   ]);
   assert.deepEqual(m.map((c) => c.tipo), ['claude', 'codex', 'gemini', 'opencode']);

@@ -281,12 +281,13 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   async function renomear(): Promise<void> {
     if (renomeando || destruido) return;
     renomeando = true;
-    const novo = await abrirRenomear(atual, api).finally(() => { renomeando = false; });
-    if (!novo || destruido) return; // desistiu ou falhou: o foco já voltou a quem abriu
-    atual = novo;
-    pintarNome();
-    ganchos.aoRenomear?.(novo);
-    focarTerminal();
+    const r = await abrirRenomear(atual, api).finally(() => { renomeando = false; });
+    if (!r) return; // desistiu ou falhou: o foco já voltou a quem abriu
+    atual = r.valor;
+    if (!destruido) pintarNome();
+    ganchos.aoRenomear?.(r.valor);
+    // Esc durante a gravação: o nome vale, mas o foco fica onde o usuário o deixou.
+    if (!destruido && !r.fechouAntes) focarTerminal();
   }
 
   async function pedirFechar(): Promise<void> {

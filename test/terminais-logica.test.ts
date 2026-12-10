@@ -4,7 +4,7 @@ import {
   aceitaEntrada, anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
   ehRespostaAutomatica, estadoAoMontar, layoutGrade, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao,
   precisaConfirmarFechar, proximoFoco, rotuloRecolher, textoRamo, textoRodape, atalhoAreaTransferencia, dicaDoTerminal,
-  DICA_F6_RODAPE, acoesParaFocar, assinaturaTerminais,
+  DICA_F6_RODAPE, acoesParaFocar, assinaturaTerminais, atendeFocoPendente,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -79,7 +79,7 @@ test('anuncioDeTransicao só fala de pergunta e indisponível, e só na transiç
   assert.equal(anuncioDeTransicao('1 · Codex', 'ocupado', 'pergunta'), '1 · Codex precisa da sua resposta');
   assert.equal(anuncioDeTransicao('1 · Codex', null, 'pergunta'), '1 · Codex precisa da sua resposta');
   assert.equal(anuncioDeTransicao('1 · Codex', 'pergunta', 'pergunta'), null);
-  assert.equal(anuncioDeTransicao('2 · Gemini CLI', null, 'indisponivel'), 'Não foi possível iniciar 2 · Gemini CLI.');
+  assert.equal(anuncioDeTransicao('2 · Gemini', null, 'indisponivel'), 'Não foi possível iniciar 2 · Gemini.');
   assert.equal(anuncioDeTransicao('1 · Codex', 'ocioso', 'ocupado'), null);
   assert.equal(anuncioDeTransicao('1 · Codex', 'ocupado', 'encerrado'), null);
 });
@@ -103,13 +103,13 @@ test('notaDoEstado explica só terminal encerrado ou indisponível', () => {
 test('opcoesNovoTerminal: quatro CLIs na ordem fixa, ausentes indisponíveis, terminal comum sempre disponível no fim', () => {
   const o = opcoesNovoTerminal([
     { tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c' },
-    { tipo: 'gemini', nome: 'Gemini CLI', caminho: null },
+    { tipo: 'gemini', nome: 'Gemini', caminho: null },
   ]);
   assert.deepEqual(o.map((x) => x.tipo), ['claude', 'codex', 'gemini', 'opencode', 'comum']);
   assert.deepEqual(o.map((x) => x.disponivel), [true, false, false, false, true]);
   assert.equal(o[1]!.situacao, 'não encontrada');
   assert.equal(o[0]!.situacao, null);
-  assert.equal(o[4]!.nome, 'Terminal comum');
+  assert.equal(o[4]!.nome, 'Terminal');
   assert.equal(o[4]!.logo, null);
 });
 
@@ -359,6 +359,20 @@ test('acoesParaFocar: ir a um terminal expande o recolhido e sai do maximizado q
   assert.deepEqual(acoesParaFocar('a', { recolhido: true, maximizado: 'b' }), { expandir: true, restaurar: true });
   // o próprio terminal maximizado já está à vista: continua maximizado
   assert.deepEqual(acoesParaFocar('a', { recolhido: false, maximizado: 'a' }), { expandir: false, restaurar: false });
+});
+
+test('atendeFocoPendente: só se o foco continua onde o clique na barra lateral o deixou', () => {
+  // navegou de outra tela: irPara deixou o foco no conteúdo principal
+  assert.equal(atendeFocoPendente('a', { local: 'principal' }), true);
+  // o item clicado foi redesenhado e o foco caiu no body: ninguém mexeu
+  assert.equal(atendeFocoPendente('a', { local: 'nenhum' }), true);
+  // a tela ainda carregava e o foco está no próprio item clicado
+  assert.equal(atendeFocoPendente('a', { local: 'elemento', foco: 'lt-term-a' }), true);
+  // foi para outro terminal da lista, outro botão, um campo ou o modal: não rouba o foco
+  assert.equal(atendeFocoPendente('a', { local: 'elemento', foco: 'lt-term-b' }), false);
+  assert.equal(atendeFocoPendente('a', { local: 'elemento', foco: 'tt-novo' }), false);
+  assert.equal(atendeFocoPendente('a', { local: 'elemento' }), false);
+  assert.equal(atendeFocoPendente(null, { local: 'principal' }), false);
 });
 
 test('assinaturaTerminais muda ao criar, fechar ou renomear; não muda com os mesmos dados', () => {

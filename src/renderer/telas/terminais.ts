@@ -11,8 +11,8 @@ import { irPara } from '../roteador.ts';
 import { registroGlobal } from '../estados-terminais.ts';
 import { tituloExibicao } from '../../shared/nome-terminal.ts';
 import {
-  acoesParaFocar, anuncioDeTransicao, assinaturaTerminais, contarEmExecucao, destinoF6, DICA_F6_RODAPE, layoutGrade,
-  posicaoDeInsercao, proximoFoco, textoRamo, textoRodape, type LocalFoco,
+  acoesParaFocar, anuncioDeTransicao, assinaturaTerminais, atendeFocoPendente, contarEmExecucao, destinoF6,
+  DICA_F6_RODAPE, layoutGrade, posicaoDeInsercao, proximoFoco, textoRamo, textoRodape, type FocoAtual, type LocalFoco,
 } from './terminais-logica.ts';
 import type { Resp } from '../../shared/api.ts';
 
@@ -23,7 +23,7 @@ export interface ContextoTerminais {
 }
 
 // Pedido de foco num terminal (clique na barra lateral): atendido pela tela aberta ou, se ela ainda
-// não está aberta ou não carregou, assim que a lista chegar.
+// não está aberta ou não carregou, assim que a lista chegar, se o foco não foi para outro lugar.
 let focoPendente: string | null = null;
 let irNaTelaAberta: ((id: string) => void) | null = null;
 
@@ -85,6 +85,7 @@ function rotularIcone(b: HTMLButtonElement, rotulo: string, d: string): void {
 
 /** Sem projeto ativo: explica e oferece abrir uma pasta. */
 export function montarSemProjeto(raiz: HTMLElement, aoAbrirPasta: () => void): () => void {
+  focoPendente = null;
   const s = el('section', 'tt-sem-projeto');
   s.setAttribute('aria-labelledby', 'tt-sem-titulo');
   const h = el('h1', undefined, 'Terminais');
@@ -248,6 +249,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     else (vazio.hidden ? btnNovo : btnNovoVazio).focus();
   };
 
+  // A tela saiu antes da resposta do main (criar, renomear): a barra lateral recebe a lista do banco.
+  const avisarListaAtual = (): void => {
+    void api.terminais.listar(projeto.id).then((l) => ctx.aoMudarTerminais?.(l), () => {});
+  };
+
   const adicionar = (reg: TerminalReg, novo: boolean): Item | null => {
     if (itens.has(reg.id) || reg.projetoId !== projeto.id) return itens.get(reg.id) ?? null;
     const inicial = estados.obter(reg.id);
@@ -264,6 +270,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
         atualizar();
       },
       aoRenomear: (novo) => {
+        if (!montada) { avisarListaAtual(); return; } // saiu da tela com a gravação em andamento
         const i = itens.get(reg.id);
         if (!i) return;
         i.reg = novo;
@@ -284,10 +291,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     let r: Awaited<ReturnType<typeof api.terminais.criar>>;
     try { r = await api.terminais.criar(projeto.id, tipo); } catch { r = { ok: false, erro: 'Não foi possível criar o terminal.' }; }
     if (!montada) {
-      // A tela saiu antes da resposta: o terminal existe no main, a barra lateral precisa saber.
-      if (r.ok) {
-        void api.terminais.listar(projeto.id).then((l) => ctx.aoMudarTerminais?.(l), () => {});
-      }
+      if (r.ok) avisarListaAtual();
       return;
     }
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
@@ -299,7 +303,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
 
   const irAoTerminal = (idTerm: string): void => {
     if (!carregado) { focoPendente = idTerm; return; } // a lista ainda não chegou: o carregamento atende
-    focoPendente = null;
     const item = itens.get(idTerm);
     if (!item) return;
     const a = acoesParaFocar(idTerm, { recolhido: item.cartao.recolhido(), maximizado });
@@ -308,6 +311,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     item.cartao.focarTerminal();
   };
   irNaTelaAberta = irAoTerminal;
+  const focoAtual = (): FocoAtual => {
+    const a = document.activeElement;
+    if (a === raiz) return { local: 'principal' };
+    if (!(a instanceof HTMLElement) || a === document.body) return { local: 'nenhum' };
+    return { local: 'elemento', foco: a.dataset.foco };
+  };
 
   let escolhendo = false;
   const novoTerminal = (): void => {
@@ -391,7 +400,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     carregado = true;
     lista.removeAttribute('aria-busy');
     atualizar();
-    if (focoPendente) irAoTerminal(focoPendente);
+    const pedido = focoPendente;
+    focoPendente = null;
+    if (pedido !== null && atendeFocoPendente(pedido, focoAtual())) irAoTerminal(pedido);
   })();
 
   atualizar();
@@ -400,6 +411,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (!montada) return;
     montada = false;
     if (irNaTelaAberta === irAoTerminal) irNaTelaAberta = null;
+    focoPendente = null; // pedido não atendido morre com a tela
     document.removeEventListener('keydown', aoTeclarF6);
     pararDados();
     pararEventos();

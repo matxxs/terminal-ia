@@ -3,10 +3,14 @@
 import type { Api } from '../../shared/api.ts';
 import type { TerminalReg } from '../../main/db.ts';
 import { MAX_NOME_TERMINAL, ROTULO_CLI, nomeExibicao, tituloExibicao } from '../../shared/nome-terminal.ts';
+import { criarGravacao, type ResultadoGravacao } from './gravacao.ts';
 import { abrirModal } from './modal.ts';
 
-/** Devolve o registro atualizado se gravou; null se desistiu ou falhou (a falha já foi avisada). */
-export async function abrirRenomear(t: TerminalReg, api: Api): Promise<TerminalReg | null> {
+/**
+ * Devolve o registro atualizado se gravou (mesmo que Esc tenha fechado o modal durante a gravação); null se
+ * desistiu ou falhou (a falha já foi avisada).
+ */
+export async function abrirRenomear(t: TerminalReg, api: Api): Promise<ResultadoGravacao<TerminalReg> | null> {
   const padrao = ROTULO_CLI[t.tipo];
   const corpo = document.createElement('div');
   corpo.className = 'rn';
@@ -27,20 +31,20 @@ export async function abrirRenomear(t: TerminalReg, api: Api): Promise<TerminalR
   campo.setAttribute('aria-describedby', dica.id);
   corpo.append(rotulo, campo, dica);
 
-  let salvo: TerminalReg | null = null;
+  const gravacao = criarGravacao<TerminalReg>();
   const aberto = abrirModal({
     titulo: `Renomear ${tituloExibicao(t)}`, corpo,
     acoes: [
       { rotulo: 'Cancelar', aoClicar: () => {} },
       {
         rotulo: 'Salvar', primaria: true,
-        aoClicar: async () => {
+        aoClicar: () => gravacao.gravar(async () => {
           const valor = campo.value.trim() === padrao ? '' : campo.value;
           let r: Awaited<ReturnType<Api['terminais']['renomear']>>;
           try { r = await api.terminais.renomear(t.id, valor); } catch { r = { ok: false, erro: 'Não foi possível renomear o terminal.' }; }
           if (!r.ok) throw new Error(r.erro);
-          salvo = r.dados;
-        },
+          return r.dados;
+        }),
       },
     ],
   });
@@ -51,6 +55,5 @@ export async function abrirRenomear(t: TerminalReg, api: Api): Promise<TerminalR
     e.preventDefault();
     btnSalvar?.click();
   });
-  await aberto;
-  return salvo;
+  return gravacao.resultado(aberto);
 }

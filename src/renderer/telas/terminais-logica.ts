@@ -2,11 +2,8 @@
 import type { CliInfo, Resp } from '../../shared/api.ts';
 import type { EstadoTerminal, Evento, TipoCli } from '../../shared/eventos.ts';
 import { eventoValido } from '../../shared/eventos.ts';
+import { ROTULO_CLI } from '../../shared/nome-terminal.ts';
 import { modeloClis } from './boas-vindas-modelo.ts';
-
-export const NOME_CLI: Record<TipoCli, string> = {
-  claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', comum: 'Terminal comum',
-};
 
 export interface Transicao { id: string; anterior: EstadoTerminal | null; novo: EstadoTerminal }
 
@@ -121,7 +118,7 @@ export function opcoesNovoTerminal(detectadas: CliInfo[]): OpcaoTerminal[] {
     tipo: c.tipo, nome: c.nome, logo: c.logo, mono: c.mono, disponivel: c.encontrada,
     situacao: c.encontrada ? null : 'não encontrada',
   }));
-  return [...clis, { tipo: 'comum', nome: NOME_CLI.comum, logo: null, mono: false, disponivel: true, situacao: null }];
+  return [...clis, { tipo: 'comum', nome: ROTULO_CLI.comum, logo: null, mono: false, disponivel: true, situacao: null }];
 }
 
 export interface Tamanho { cols: number; rows: number }
@@ -161,6 +158,23 @@ export function textoRamo(r: Resp<string | null> | null): string {
  */
 export function acoesParaFocar(alvo: string, s: { recolhido: boolean; maximizado: string | null }): { expandir: boolean; restaurar: boolean } {
   return { expandir: s.recolhido, restaurar: s.maximizado !== null && s.maximizado !== alvo };
+}
+
+/** Onde está o foco quando a lista termina de carregar (`foco`: o data-foco do elemento, se tiver). */
+export type FocoAtual = { local: 'principal' | 'nenhum' } | { local: 'elemento'; foco?: string };
+
+/**
+ * Pedido de foco que esperou a tela carregar: só vale se ninguém mexeu no foco desde o clique na barra
+ * lateral. Ele está no conteúdo principal (navegação), no item clicado ou em lugar nenhum (redesenho).
+ */
+export function atendeFocoPendente(pendente: string | null, atual: FocoAtual): boolean {
+  if (pendente === null) return false;
+  return atual.local !== 'elemento' || atual.foco === focoDoTerminal(pendente);
+}
+
+/** data-foco do terminal na lista da barra lateral. */
+export function focoDoTerminal(id: string): string {
+  return `lt-term-${id}`;
 }
 
 /** Muda quando um terminal é criado, fechado ou renomeado (a barra lateral só redesenha nesses casos). */
