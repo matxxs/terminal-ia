@@ -1,12 +1,14 @@
-import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { formatarLinhaTranscript } from './transcript.ts';
+import { criarFormatadorTranscript } from './transcript.ts';
 
 // Lê o agent-<id>.jsonl de UM subagente enquanto ele cresce (o Claude escreve em blocos; o primeiro, de
 // ~95 KB, chega ~46 ms antes do hook SubagentStart) e entrega o texto formatado. Só lê; nunca escreve.
 export interface Leitor { iniciar(): void; finalizar(): void; parar(): void }
 export interface OpcoesLeitor {
   arquivo: string;
+  /** Raiz dos projetos do Claude: o arquivo, com links resolvidos, tem de ficar sob ela quando for aberto pela primeira vez. */
+  raiz: string;
   aoTexto: (texto: string) => void;
   intervaloMs?: number;
   esperaArquivoMs?: number;
@@ -17,6 +19,7 @@ export interface OpcoesLeitor {
 
 export const AVISO_TRUNCADO = '\r\n\x1b[90m[Saída longa: o painel mostra só o começo. O registro completo continua no disco.]\x1b[39m\r\n';
 export const AVISO_SEM_TRANSCRIPT = '\x1b[90m[Aguardando o registro do subagente…]\x1b[39m\r\n';
+export const AVISO_ABANDONADO = '\r\n\x1b[90m[Não foi possível continuar lendo este subagente.]\x1b[39m\r\n';
 const BLOCO = 1024 * 1024;
 const MAX_FINALIZAR = 32 * 1024 * 1024;
 
@@ -51,6 +54,8 @@ export function caminhoRealDentroDaRaiz(arquivo: string, raiz: string): string |
 
 export class LeitorTranscript implements Leitor {
   private readonly arquivo: string;
+  private readonly raiz: string;
+  private readonly formatar = criarFormatadorTranscript();
   private readonly aoTexto: (texto: string) => void;
   private readonly intervaloMs: number;
   private readonly esperaArquivoMs: number;
@@ -71,13 +76,13 @@ export class LeitorTranscript implements Leitor {
   private encerrado = false;        // finalizar já rodou
   private parado = false;           // parar já rodou: nenhuma entrega depois
   private lendo = false;
-  private entregando = false;
   private iniciadoEm = 0;
   private readonly saida: string[] = [];
   private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(o: OpcoesLeitor) {
     this.arquivo = o.arquivo;
+    this.raiz = o.raiz;
     this.aoTexto = o.aoTexto;
     this.intervaloMs = o.intervaloMs ?? 250;
     this.esperaArquivoMs = o.esperaArquivoMs ?? 5000;
@@ -130,16 +135,32 @@ export class LeitorTranscript implements Leitor {
     this.saida.push(texto);
   }
 
-  /** Entrega em ordem. Chamada de dentro de aoTexto (por finalizar, por exemplo) não reentra: a volta é do laço de fora. */
+  /**
+   * Entrega em ordem. Pode ser chamada de dentro de aoTexto (finalizar no callback): a leitura já fechou
+   * o estado antes de entregar e o que está na fila sai antes de voltar, sem repetir (shift tira da fila).
+   */
   private descarregar(): void {
-    if (this.entregando) return;
-    this.entregando = true;
-    try {
-      while (!this.parado && this.saida.length > 0) {
-        const t = this.saida.shift() as string;
-        try { this.aoTexto(t); } catch { /* o consumidor não pode parar a leitura */ }
-      }
-    } finally { this.entregando = false; }
+    while (!this.parado && this.saida.length > 0) {
+      const t = this.saida.shift() as string;
+      try { this.aoTexto(t); } catch { /* o consumidor não pode parar a leitura */ }
+    }
+  }
+
+  private abandonar(): void {
+    this.abandonado = true;
+    this.pararTimer();
+    this.emitir(AVISO_ABANDONADO);
+  }
+
+  /** Primeira abertura: o arquivo aberto é o mesmo que o caminho real, e esse caminho fica sob a raiz. */
+  private dentroDaRaiz(ino: bigint): boolean {
+    const real = caminhoRealDentroDaRaiz(this.arquivo, this.raiz);
+    if (!real) return false;
+    try { return statSync(real, { bigint: true }).ino === ino; } catch { return false; }
+  }
+
+  private formatarSeguro(linha: string): string {
+    try { return this.formatar(linha); } catch { return ''; } // uma linha que não formata não pode custar o resto
   }
 
   private ler(maximo: number, final: boolean): void {
@@ -163,12 +184,13 @@ export class LeitorTranscript implements Leitor {
       if (!st.isFile()) return;
       const tamanho = Number(st.size);
       const criadoEm = Number(st.birthtimeMs);
-      if (!this.visto) { this.visto = true; this.ino = st.ino; this.criadoEm = criadoEm; }
-      else if (this.ino !== st.ino || this.criadoEm !== criadoEm || tamanho < this.offset) {
+      if (!this.visto) {
+        if (!this.dentroDaRaiz(st.ino)) { this.abandonar(); return; } // pasta virou link para fora da raiz depois da checagem do chamador
+        this.visto = true; this.ino = st.ino; this.criadoEm = criadoEm;
+      } else if (this.ino !== st.ino || this.criadoEm !== criadoEm || tamanho < this.offset) {
         // Outro arquivo no mesmo nome, ou o mesmo truncado: o Claude só acrescenta, então algo mexeu nele.
         // Reler do começo repetiria texto já entregue; para aqui.
-        this.abandonado = true;
-        this.pararTimer();
+        this.abandonar();
         return;
       }
       let restante = Math.min(maximo, tamanho - this.offset);
@@ -183,7 +205,7 @@ export class LeitorTranscript implements Leitor {
       if (final && !this.truncado && this.offset >= tamanho && !this.pulando && this.resto.length > 0) {
         const ultima = this.resto.toString('utf8');
         this.resto = Buffer.alloc(0);
-        this.emitir(formatarLinhaTranscript(ultima));
+        this.emitir(this.formatarSeguro(ultima));
       }
     } finally { closeSync(fd); }
   }
@@ -197,7 +219,7 @@ export class LeitorTranscript implements Leitor {
     while (nl >= 0 && !this.truncado) {
       if (this.pulando) this.pulando = false;            // fim de uma linha grande demais: descarta
       else if (nl <= this.maxLinhaBruta) {
-        const t = formatarLinhaTranscript(dados.subarray(0, nl).toString('utf8'));
+        const t = this.formatarSeguro(dados.subarray(0, nl).toString('utf8'));
         const bytes = Buffer.byteLength(t, 'utf8');
         if (this.entregue + saidaBytes + bytes > this.limiteBytes) { this.emitir(saida); saida = ''; saidaBytes = 0; this.emitir(t); }
         else { saida += t; saidaBytes += bytes; }

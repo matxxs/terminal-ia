@@ -31,6 +31,7 @@ export function caminhoTranscriptSubagente(
   transcriptPath: string, sessionId: string, agentId: string, raiz: string, plataforma: NodeJS.Platform,
 ): string | null {
   if (!ID_SESSAO.test(sessionId) || !ID_AGENTE.test(agentId)) return null;
+  if (plataforma === 'win32' && DISPOSITIVO_WIN.test(sessionId)) return null; // vira CON.jsonl, NUL.jsonl…
   if (!caminhoAbsolutoSimples(transcriptPath, plataforma) || !caminhoAbsolutoSimples(raiz, plataforma)) return null;
   const p = plataforma === 'win32' ? path.win32 : path.posix;
   const arquivo = p.normalize(transcriptPath);
@@ -53,13 +54,23 @@ export const MAX_LINHA_TEXTO = 4096;
 export const MAX_RESULTADO = 600;
 export const MAX_RESUMO = 120;
 
-const cortar = (s: string, max: number) => (s.length > max ? s.slice(0, max) + '…' : s);
+/** Primeiros `max` caracteres sem partir um par substituto (emoji). */
+function prefixo(s: string, max: number): string {
+  if (s.length <= max) return s;
+  let n = max;
+  const c = s.charCodeAt(n - 1);
+  if (c >= 0xd800 && c <= 0xdbff) n--;
+  return s.slice(0, n);
+}
+const cortar = (s: string, max: number) => (s.length > max ? prefixo(s, max) + '…' : s);
+/** Um resultado de ferramenta pode ter megabytes: só o começo importa e é só ele que se limpa. */
+const MAX_BRUTO_RESULTADO = 64 * 1024;
 
 /** Texto vindo do transcript pronto para o xterm: sem sequências de escape nem controles, quebras \r\n. */
 export function textoSeguro(s: string, max = MAX_LINHA_TEXTO): string {
   const limpo = s
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
-    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)?/g, '')
+    .replace(/\x1b\][^\x07\x1b\r\n]*(\x07|\x1b\\)?/g, '')
     .replace(/\r\n?/g, '\n')
     // controles C0 (menos \t e \n), DEL e C1 (CSI 0x9b, OSC 0x9d…), e marcas de direção que disfarçam texto
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '');
@@ -92,33 +103,57 @@ function textoDoResultado(c: unknown): string {
   return '';
 }
 
-export function formatarLinhaTranscript(linha: string): string {
+/** Estado de um transcript em leitura: só o primeiro pedido do usuário é a "Tarefa". */
+export interface EstadoFormato { tarefaVista: boolean }
+
+const titulo = (t: string) => `${SGR.negrito}${t}${SGR.fimNegrito}\r\n`;
+
+function formatar(linha: string, estado: EstadoFormato | null): string {
   if (!linha.trim()) return '';
   let o: unknown;
   try { o = JSON.parse(linha); } catch { return ''; }
   if (!o || typeof o !== 'object') return '';
-  const r = o as { type?: unknown; message?: { content?: unknown } | null };
+  const r = o as { type?: unknown; isMeta?: unknown; origin?: { kind?: unknown } | null; message?: { content?: unknown } | null };
   if (r.type !== 'user' && r.type !== 'assistant') return '';
+  // Mensagens internas do Claude (isMeta) não são do usuário: só as do Claude principal aparecem, com título próprio.
+  let tituloUsuario: string | null = null;
+  let consomeTarefa = false;
+  if (r.type === 'user') {
+    if (r.isMeta === true) {
+      if (r.origin?.kind !== 'coordinator') return '';
+      tituloUsuario = 'Mensagem do Claude principal';
+    } else if (estado && estado.tarefaVista) tituloUsuario = 'Mensagem';
+    else { tituloUsuario = 'Tarefa'; consomeTarefa = true; }
+  }
   const conteudo = r.message?.content;
+  let saida = '';
+  let tituloDado = false;
+  const textoDoUsuario = (texto: string) => {
+    if (!tituloDado) { saida += titulo(tituloUsuario as string); tituloDado = true; if (consomeTarefa && estado) estado.tarefaVista = true; }
+    saida += `${textoSeguro(texto)}\r\n\r\n`;
+  };
   if (typeof conteudo === 'string') {
-    const tarefa = semLembretes(conteudo).trim();
-    if (r.type !== 'user' || !tarefa) return '';
-    return `${SGR.negrito}Tarefa${SGR.fimNegrito}\r\n${textoSeguro(tarefa)}\r\n\r\n`;
+    const texto = semLembretes(conteudo).trim();
+    if (!texto) return '';
+    if (r.type === 'user') textoDoUsuario(texto);
+    else saida += `${textoSeguro(texto)}\r\n`;
+    return saida;
   }
   if (!Array.isArray(conteudo)) return '';
-  let saida = '';
   for (const b of conteudo) {
     if (!b || typeof b !== 'object') continue;
     const bloco = b as Record<string, unknown>;
     if (bloco.type === 'text' && typeof bloco.text === 'string') {
       const texto = semLembretes(bloco.text).trim();
-      if (texto) saida += `${textoSeguro(texto)}\r\n`;
+      if (!texto) continue;
+      if (r.type === 'user') textoDoUsuario(texto);
+      else saida += `${textoSeguro(texto)}\r\n`;
     } else if (bloco.type === 'tool_use' && r.type === 'assistant') {
       const nome = umaLinha(typeof bloco.name === 'string' ? bloco.name : '?', 100);
       const resumo = resumoArgumentos(bloco.input);
       saida += `${SGR.ciano}Ferramenta ${nome}${SGR.fimCor}${resumo ? `: ${resumo}` : ''}\r\n`;
     } else if (bloco.type === 'tool_result') {
-      const texto = umaLinha(semLembretes(textoDoResultado(bloco.content)), MAX_RESULTADO) || '(vazio)';
+      const texto = umaLinha(semLembretes(prefixo(textoDoResultado(bloco.content), MAX_BRUTO_RESULTADO)), MAX_RESULTADO) || '(vazio)';
       saida += bloco.is_error === true
         ? `${SGR.vermelho}  Erro: ${texto}${SGR.fimCor}\r\n`
         : `${SGR.cinza}  Resultado: ${texto}${SGR.fimCor}\r\n`;
@@ -126,4 +161,13 @@ export function formatarLinhaTranscript(linha: string): string {
     // thinking e outros tipos de bloco não aparecem
   }
   return saida;
+}
+
+/** Uma linha isolada: sem memória, todo texto do usuário é tratado como a primeira (Tarefa). */
+export function formatarLinhaTranscript(linha: string): string { return formatar(linha, null); }
+
+/** Formatador de um transcript inteiro: lembra se a Tarefa já foi mostrada. Um por leitor. */
+export function criarFormatadorTranscript(): (linha: string) => string {
+  const estado: EstadoFormato = { tarefaVista: false };
+  return (linha) => formatar(linha, estado);
 }

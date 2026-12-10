@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  caminhoTranscriptSubagente, formatarLinhaTranscript, MAX_RESULTADO, pastaProjetoClaude, raizProjetosClaude, resumoArgumentos, textoSeguro,
+  caminhoTranscriptSubagente, criarFormatadorTranscript, formatarLinhaTranscript, MAX_RESULTADO, pastaProjetoClaude, raizProjetosClaude, resumoArgumentos, textoSeguro,
 } from '../src/main/subagentes/transcript.ts';
 
 const fx = (n: string) => readFileSync(new URL(`./fixtures/subagente/${n}`, import.meta.url), 'utf8');
@@ -200,4 +200,61 @@ test('transcript real (fixture): mostra tarefa, ferramenta, resultado e nada int
   assert.doesNotMatch(saida, /system-reminder|conteúdo removido da fixture/);
   const semSgrPermitido = saida.replace(/\x1b\[(1|22|36|90|31|39)m/g, '');
   assert.equal(semSgrPermitido.includes('\x1b'), false);
+});
+
+// ---- rodada de correção 1 ----
+
+test('mensagem interna (isMeta) não aparece, exceto a do Claude principal, com título próprio', () => {
+  const meta = j({ type: 'user', isMeta: true, message: { content: 'aviso interno inventado' } });
+  assert.equal(formatarLinhaTranscript(meta), '');
+  assert.equal(formatarLinhaTranscript(j({ type: 'user', isMeta: true, message: { content: [{ type: 'text', text: 'outro aviso' }] } })), '');
+  assert.equal(formatarLinhaTranscript(j({ type: 'user', isMeta: true, origin: { kind: 'outro' }, message: { content: 'x' } })), '');
+  assert.equal(formatarLinhaTranscript(j({ type: 'user', isMeta: false, message: { content: 'normal' } })), '\x1b[1mTarefa\x1b[22m\r\nnormal\r\n\r\n');
+  assert.equal(formatarLinhaTranscript(j({ type: 'user', isMeta: true, origin: { kind: 'coordinator' }, message: { content: 'olhe o diretório X' } })),
+    '\x1b[1mMensagem do Claude principal\x1b[22m\r\nolhe o diretório X\r\n\r\n');
+});
+
+test('Tarefa só no primeiro pedido; depois, Mensagem; a do coordenador não gasta a Tarefa', () => {
+  const f = criarFormatadorTranscript();
+  const u = (t: unknown) => j({ type: 'user', message: { content: t } });
+  const coord = j({ type: 'user', isMeta: true, origin: { kind: 'coordinator' }, message: { content: 'recado' } });
+  assert.match(f(coord), /Mensagem do Claude principal/);
+  assert.match(f(u('primeiro')), /Tarefa/);
+  assert.match(f(u('segundo')), /^\x1b\[1mMensagem\x1b\[22m\r\nsegundo/);
+  assert.match(f(u([{ type: 'text', text: 'terceiro' }])), /^\x1b\[1mMensagem\x1b\[22m\r\nterceiro/);
+  assert.equal(f(u([{ type: 'tool_result', content: 'r' }])), '\x1b[90m  Resultado: r\x1b[39m\r\n');
+  assert.match(f(u('<system-reminder>x</system-reminder>')) + 'ok', /^ok$/);
+  assert.match(criarFormatadorTranscript()(u('outro transcript')), /Tarefa/);
+});
+
+test('texto do assistente dado como string é mostrado; do usuário em assistant não vira Tarefa', () => {
+  assert.equal(formatarLinhaTranscript(j({ type: 'assistant', message: { content: 'resposta direta' } })), 'resposta direta\r\n');
+});
+
+test('OSC sem terminador não engole as linhas seguintes', () => {
+  assert.equal(textoSeguro('a\x1b]0;titulo sem fim\nlinha 2\nlinha 3'), 'a\r\nlinha 2\r\nlinha 3');
+});
+
+test('resultado enorme é cortado antes de limpar e continua sendo uma linha', () => {
+  const s = formatarLinhaTranscript(j({ type: 'user', message: { content: [{ type: 'tool_result', content: 'q'.repeat(5_000_000) }] } }));
+  assert.ok(s.length < 800);
+  const sem = formatarLinhaTranscript(j({ type: 'user', message: { content: [{ type: 'tool_result', content: 'a'.repeat(70000) + '<system-reminder>segredo' }] } }));
+  assert.equal(sem.includes('segredo'), false);
+});
+
+test('corte nunca parte um par substituto', () => {
+  const s = textoSeguro('a😀b', 2);
+  assert.equal(s, 'a…');
+  const r = formatarLinhaTranscript(j({ type: 'user', message: { content: [{ type: 'tool_result', content: '😀'.repeat(400) }] } }));
+  assert.equal(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(r), false);
+  assert.equal(resumoArgumentos('😀'.repeat(100)).length > 0, true);
+  assert.equal(/[\ud800-\udbff]…/.test(resumoArgumentos('😀'.repeat(100))), false);
+});
+
+test('sessionId com nome reservado do Windows é recusado', () => {
+  for (const sid of ['con', 'NUL', 'com1', 'lpt9']) {
+    assert.equal(caminhoTranscriptSubagente(`${RAIZ}\\C--p\\${sid}.jsonl`, sid, 'a1', RAIZ, 'win32'), null, sid);
+  }
+  assert.ok(caminhoTranscriptSubagente(`${RAIZ}\\C--p\\console.jsonl`, 'console', 'a1', RAIZ, 'win32'));
+  assert.ok(caminhoTranscriptSubagente(`/r/p/con.jsonl`, 'con', 'a1', '/r', 'linux'));
 });
