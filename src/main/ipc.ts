@@ -7,6 +7,7 @@ import type { NomesDoClaude } from './nome-claude.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
 import { TIPOS_CLI } from '../shared/eventos.ts';
 import type { Evento, TipoCli } from '../shared/eventos.ts';
+import type { EventoChat } from '../shared/chat.ts';
 import { detectarClis } from './clis.ts';
 import { tratarColar } from './colar.ts';
 import { lerRamoGit } from './git.ts';
@@ -152,5 +153,6 @@ export function criarCallbacks(banco: Banco, janela: () => BrowserWindow | null)
       enviar('evento', e);
     },
     aoDados: (id: string, dados: string) => enviar('terminal:dados', id, dados),
+    aoEventoChat: (e: EventoChat) => enviar('chat:evento', e),
   };
 }

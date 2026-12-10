@@ -32,18 +32,18 @@ export function limparNome(bruto: string): string | null {
   return semTextoVisivel(nome) ? null : nome;
 }
 
-/** Corta em MAX_NOME_CONVERSA caracteres sem partir emoji (👩‍💻 são 3) nem letra com acento separado. */
-export function cortarNome(nome: string): string {
+/** Corta em `maximo` caracteres sem partir emoji (👩‍💻 são 3) nem letra com acento separado. */
+export function cortarNome(nome: string, maximo: number = MAX_NOME_CONVERSA): string {
   const caracteres = Array.from(nome);
-  if (caracteres.length <= MAX_NOME_CONVERSA) return nome;
+  if (caracteres.length <= maximo) return nome;
   let saida = '';
   let total = 0;
   for (const { segment } of new Intl.Segmenter('pt-BR', { granularity: 'grapheme' }).segment(nome)) {
     total += Array.from(segment).length;
-    if (total > MAX_NOME_CONVERSA) break;
+    if (total > maximo) break;
     saida += segment;
   }
-  return saida.trimEnd() || caracteres.slice(0, MAX_NOME_CONVERSA).join('');
+  return saida.trimEnd() || caracteres.slice(0, maximo).join('');
 }
 
 export type ResultadoNomeTerminal = { ok: true; nome: string | null } | { ok: false; erro: string };

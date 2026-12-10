@@ -42,10 +42,15 @@ histórico desses chats iniciados".
 
 ## Como funciona por dentro
 
-- **Um processo do Claude por conversa ativa**, no modo de mensagens: `claude -p --input-format stream-json --output-format
-  stream-json --include-partial-messages --verbose --no-session-persistence`, com só `WebSearch` disponível e permitido, sem
-  configurações da pessoa (sem hooks, MCP, plugins e memória) e com uma instrução própria e curta. Medido em 2026-12-10 com
-  2.1.341, sem login: a primeira linha sai em 0,6 s e o mesmo processo aceita várias perguntas.
+- **Um processo do Claude por conversa ativa**, no modo de mensagens, com só `WebSearch` disponível e permitido, sem hooks, MCP,
+  plugins, memória e CLAUDE.md da pessoa, com o login, o modelo padrão e o idioma dela, e com uma instrução própria e curta. Medido
+  em 2026-12-10 com 2.1.341, sem login: a primeira linha sai em 0,6 s e o mesmo processo aceita várias perguntas. Opções:
+  `-p --input-format stream-json --output-format stream-json --include-partial-messages --verbose --no-session-persistence
+  --safe-mode --strict-mcp-config --disable-slash-commands --tools WebSearch --allowedTools WebSearch --permission-mode dontAsk
+  --system-prompt <instrução>`. Não é `--setting-sources ""`: medido, ele troca o modelo da pessoa e ainda carrega a memória.
+- **Versão mínima do Claude Code: 2.1.280.** É a primeira com `client_composed`, o campo da pergunta que faz o Claude entregar o
+  texto como está. Sem ele, um `@C:/arquivo` na pergunta ou na conversa antiga é trocado pelo conteúdo do arquivo, mesmo só com
+  `WebSearch`. A versão é conferida antes de gravar a pergunta; mais velha ou ilegível, o Chat não envia e diz o que fazer.
 - **A pergunta vai pela entrada padrão**, em JSON. Nenhum texto da pessoa entra na linha de comando.
 - **Pasta de trabalho neutra:** `<userData>/chat`, vazia.
 - **O histórico é do app**, no banco local, e é a única fonte. O Claude não guarda cópia da sessão. Por isso, apagar apaga mesmo.
@@ -57,6 +62,13 @@ histórico desses chats iniciados".
 - **Gravação:** a pergunta é gravada antes de ir ao Claude. A resposta é gravada ao terminar e, durante a escrita, a cada 2 s. Ao
   abrir o app, resposta que ficou "escrevendo" vira "parada".
 - **Parar:** pede a interrupção pelo protocolo; se não vier em 3 s, encerra o processo.
+- **Servidor que se cala:** 60 s sem sinal de vida da API (90 s durante uma pesquisa) encerram a resposta com explicação. Raciocínio
+  longo não conta como silêncio. Os padrões do Claude Code deixariam a pessoa mais de 5 minutos em "Pensando…".
+- **Sair do app:** todo pedido de saída espera o Chat gravar o que veio e encerrar os processos, por no máximo 10 s; só então saem, uma
+  vez, o auxiliar da CPU, os terminais e o banco. Abrir o app durante a espera não mostra janela: ele abre de novo no fim.
+- **Processo que sai no instante da pergunta:** se ele já tinha respondido outra e não disse nada desta, a pergunta vai uma vez para um
+  processo novo, com a conversa.
+- **Busca:** lê as mensagens em fatias de 8 ms, para não travar os terminais, e uma busca nova derruba a anterior.
 - **Banco:** versão 3, com `chat_conversas` e `chat_mensagens` (apagar a conversa apaga as mensagens). Quem já usa o app não perde
   nada.
 
@@ -67,6 +79,13 @@ histórico desses chats iniciados".
 | Claude não instalado | "O Chat usa o Claude Code, que não foi encontrado neste computador." Campo desligado |
 | Sem login | "Entre na sua conta do Claude: abra um terminal do Claude Code, digite /login e tente de novo." |
 | Limite do plano | O texto do próprio Claude, com a hora de renovação quando ele der |
+| Claude Code mais velho que 2.1.280 | "O Chat precisa do Claude Code 2.1.280 ou mais novo. Atualize com o comando claude update e tente de novo." |
+| Servidor que se cala | "O Claude demorou demais para responder. Confira a internet e tente de novo." |
+| Servidor sobrecarregado ou pedidos demais (529, 429) | "O Claude está com pedidos demais agora. Espere um pouco e tente de novo." |
+| Conta sem saldo | "A sua conta do Claude está sem saldo. Confira o pagamento da conta e tente de novo." |
+| Outro problema da conta, quando o Claude só dá um texto técnico | "A sua conta do Claude precisa de atenção. Abra um terminal do Claude Code para ver o motivo e tente de novo." |
+| Modelo padrão indisponível | "O modelo padrão do seu Claude Code não está disponível na sua conta. Abra um terminal do Claude Code, escolha outro com /model e tente de novo." |
+| Pergunta recusada pelo Claude | "O Claude não respondeu por causa das regras de uso dele. Escreva a pergunta de outra forma." |
 | Sem internet, processo que caiu, resposta inválida | "Não foi possível responder." e "Tentar de novo", que reenvia a mesma pergunta sem repeti-la |
 | Banco falhou ao gravar | A resposta continua na tela, com aviso de que não foi salva |
 
@@ -75,7 +94,7 @@ histórico desses chats iniciados".
 - Resposta é texto não confiável: só `textContent` e elementos criados pelo app. Nada de `innerHTML`, imagens remotas ou HTML vindo da
   resposta.
 - Abrir link: canal próprio no main, só `https:` e `http:`, sem usuário e senha no endereço, e só com clique da pessoa.
-- Todo canal valida os argumentos no main e responde `{ ok, dados | erro }`. Ids são UUID. Pergunta de até 50.000 caracteres.
+- Todo canal só atende a página da janela do app, valida os argumentos no main e responde `{ ok, dados | erro }`. Ids são UUID. Pergunta de até 50.000 caracteres.
 - Conversas não vão para log. Nada é escrito em `~/.claude` pelo app.
 
 ## Acessibilidade

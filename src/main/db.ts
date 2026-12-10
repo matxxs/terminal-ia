@@ -1,12 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Evento, TipoCli } from '../shared/eventos.ts';
 import { eventoValido } from '../shared/eventos.ts';
+import { HistoricoChat, SCHEMA_CHAT } from './chat/historico.ts';
 
 export interface Projeto { id: number; caminho: string; nome: string; ultimoUso: number }
 /** `titulo` guarda o número ("3 · Claude Code"); `nome` é o da conversa do Claude ou o digitado (null: o da CLI). */
 export interface TerminalReg { id: string; projetoId: number; tipo: TipoCli; titulo: string; criadoEm: number; nome: string | null }
 
-export const VERSAO_SCHEMA = 2;
+export const VERSAO_SCHEMA = 3;
 
 function nomeDaPasta(caminho: string): string {
   const partes = caminho.split(/[\\/]/).filter((p) => p.length > 0);
@@ -22,13 +23,16 @@ function terminalDaLinha(r: TerminalReg): TerminalReg {
 
 export class Banco {
   private db: DatabaseSync;
+  readonly chat: HistoricoChat;
 
   constructor(caminho: string) {
     this.db = new DatabaseSync(caminho);
     try {
       // WAL + synchronous NORMAL: seguro contra corrupção, sem fsync a cada evento gravado.
       this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+      this.db.exec('PRAGMA secure_delete = ON'); // conversa apagada do Chat não fica nos bytes livres do arquivo
       this.migrar();
+      this.chat = new HistoricoChat(this.db);
     } catch (e) {
       try { this.db.close(); } catch { /* já fechado */ }
       throw e;
@@ -74,6 +78,7 @@ export class Banco {
         const colunas = this.db.prepare('PRAGMA table_info(terminais)').all() as { name: string }[];
         if (!colunas.some((c) => c.name === 'nome')) this.db.exec('ALTER TABLE terminais ADD COLUMN nome TEXT');
       }
+      if (versao < 3) this.db.exec(SCHEMA_CHAT);
       this.db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
       this.db.exec('COMMIT');
     } catch (e) {
