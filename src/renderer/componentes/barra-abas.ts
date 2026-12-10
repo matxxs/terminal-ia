@@ -134,7 +134,7 @@ export function montarBarra(rotuladaPor: string, ganchos: GanchosBarra): BarraAb
     } else if (e.key === 'F2') {
       ganchos.aoRenomear(id);
     } else if (TECLAS_ANDAR.includes(e.key)) {
-      const ids = [...itens.keys()];
+      const ids = [...trilho.querySelectorAll<HTMLElement>('.ab-item')].map((x) => x.dataset.id!); // a ordem à vista
       const i = indiceDaTecla(e.key, ids.indexOf(id), ids.length);
       if (i !== null) { ganchos.aoMostrar(ids[i]!, false); focar(); }
     } else return;

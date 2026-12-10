@@ -85,6 +85,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
   let renomeando = false;
+  let teclou = false; // alguma tecla foi apertada com o foco já aqui
   let atual: TerminalReg = t; // o nome muda ao renomear e quando o Claude dá outro à conversa
   let titulo = tituloCompleto(t, false);
   const base = `ct-${t.id}`;
@@ -230,6 +231,10 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       // faz o mesmo que term.paste). A API navigator.clipboard fica negada pelas permissões do main.
       novoTerm.attachCustomKeyEventHandler((ev) => {
         if (ev.key === 'F6') return false;
+        // Enter segurado numa aba, num menu ou em "Fechar terminal" traz o foco para cá e continua repetindo: responderia
+        // à CLI sem querer. A repetição só vale para a tecla apertada aqui.
+        if (ev.type === 'keydown' && !ev.repeat) teclou = true;
+        if (ev.repeat && !teclou) { ev.preventDefault(); return false; }
         const atalho = atalhoAreaTransferencia(ev);
         if (!atalho) return true;
         if (atalho === 'copiar' && ev.type === 'keydown') {
@@ -248,7 +253,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       fit = f;
       pintarTitulo();
       pintarEstado();
-      novoTerm.textarea?.addEventListener('blur', pintarTitulo);
+      novoTerm.textarea?.addEventListener('blur', () => { teclou = false; pintarTitulo(); });
     } catch {
       falhar();
       return;

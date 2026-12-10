@@ -9,6 +9,7 @@ import { avisar } from '../componentes/avisos.ts';
 import { montarBarra } from '../componentes/barra-abas.ts';
 import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
 import { montarMenu } from '../componentes/menu.ts';
+import { modalAberto } from '../componentes/modal.ts';
 import { montarOpcoes } from '../componentes/opcoes-terminal.ts';
 import { botao, el, ICONES, rotular } from '../componentes/pecas.ts';
 import { irPara } from '../roteador.ts';
@@ -78,7 +79,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   // Barra: as abas, o "+" logo depois da última e, na ponta direita, o "⋯" do projeto.
   const barra = montarBarra(titulo.id, {
     aoMostrar: mostrar,
-    aoFechar: (id) => { void terminais.get(id)?.pedirFechar(); },
+    aoFechar: (id) => { void terminais.get(id)?.pedirFechar().then(segurarFoco); },
     aoRenomear: renomear,
   });
   const opcoesMenu = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
@@ -97,6 +98,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   });
   const faixa = el('div', 'tt-barra');
   faixa.append(barra.el, btnNovo, menuNovo, btnProjeto, menuProjeto);
+  // Um clique fora fecha o menu com o foco dentro dele: se onde se clicou não recebe o foco, ele se perderia.
+  for (const m of [menuNovo, menuProjeto]) m.addEventListener('toggle', segurarFoco);
 
   // Área em linha: hoje só a pilha de terminais; um painel ao lado dela divide a largura.
   const area = el('div', 'tt-area');
@@ -121,7 +124,16 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const total = el('p', '', 'Carregando terminais…');
   const trabalhando = el('p');
   const pedindo = el('p', 'tt-pedindo');
+  trabalhando.hidden = pedindo.hidden = true; // até haver o que contar
   rodape.append(nomeProjeto, ramo, total, trabalhando, pedindo, el('div', 'tt-rodape-direita')); // à direita, o lugar do uso de CPU
+
+  // Clicar onde não há nada (o vazio da barra, o rodapé) não tira o teclado do terminal.
+  for (const parte of [faixa, rodape]) {
+    parte.addEventListener('mousedown', (e) => {
+      const emBotao = e.target instanceof Element && e.target.closest('button') !== null;
+      if (!emBotao && naVista()?.el.contains(document.activeElement)) e.preventDefault();
+    });
+  }
 
   secao.append(titulo, faixa, area, rodape);
   raiz.replaceChildren(secao);
@@ -131,7 +143,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     return t !== undefined && !nomeAutomatico(t.reg().tipo); // o nome do Claude vem da conversa
   }
   function renomear(id: string | null): void {
-    if (podeRenomear(id)) void terminais.get(id)!.renomear();
+    if (podeRenomear(id)) void terminais.get(id)!.renomear().then(segurarFoco);
   }
 
   function atualizar(): void {
@@ -170,13 +182,25 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     (vazio.hidden ? btnNovo : primeira ?? btnNovo).focus();
   };
 
+  /** O foco está em nada, na tela inteira ou em algo que sumiu (o item de um menu que fechou). */
+  const focoPerdido = (): boolean => {
+    const a = document.activeElement;
+    return a === null || a === document.body || a === raiz || !a.checkVisibility({ visibilityProperty: true });
+  };
+  /** Com o foco perdido, o que se digita some e o F6 não responde: ele vai para o terminal à vista. */
+  function segurarFoco(): void {
+    if (!montada || modalAberto() || !focoPerdido()) return;
+    const t = naVista();
+    if (t) t.focar(); else focarSemTerminais();
+  }
+
   function remover(id: string): void {
     const fechado = terminais.get(id);
     if (!fechado) return;
     // O foco só muda se estava no que sumiu: quem já foi para outro terminal enquanto este fechava fica lá.
     const ativo = document.activeElement;
     const naAba = barra.contem(id, ativo);
-    const perdido = naAba || fechado.el.contains(ativo) || ativo === null || ativo === document.body || ativo === raiz;
+    const perdido = naAba || fechado.el.contains(ativo) || focoPerdido();
     const seguinte = vistaAposFechar(modelo().map((a) => a.id), vista()!, id);
     terminais.delete(id);
     estados.esquecer(id);
@@ -221,8 +245,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   }
 
   async function criar(tipo: TipoCli): Promise<void> {
-    if (criando) return;
+    if (criando) { avisar('Aguarde: o terminal anterior ainda está sendo criado.'); return; }
     criando = true;
+    const ondePediu = document.activeElement;
     let r: Awaited<ReturnType<typeof api.terminais.criar>>;
     try { r = await api.terminais.criar(projeto.id, tipo); } catch { r = { ok: false, erro: 'Não foi possível criar o terminal.' }; }
     criando = false;
@@ -232,7 +257,13 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     }
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
     adicionar(r.dados, true);
-    mostrar(r.dados.id, true); // digita-se direto no terminal novo
+    if (!modalAberto() && (document.activeElement === ondePediu || focoPerdido())) {
+      mostrar(r.dados.id, true); // digita-se direto no terminal novo
+      return;
+    }
+    // Demorou, e o usuário já foi para outro lugar: a aba entra no fim, sem tirar dele a vista nem o teclado.
+    atualizar();
+    segurarFoco(); // se ele estava numa opção da tela sem terminais, ela acabou de sumir
   }
 
   // As opções já estão na tela com o que se sabia: aqui só se corrige. Se a procura falhar, fica como estava.

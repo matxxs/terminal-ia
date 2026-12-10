@@ -8,10 +8,10 @@ let instalado = false;
 let fechar: (() => void) | null = null;
 
 function fundo(): HTMLElement { return document.getElementById('modal-fundo')!; }
-function aberto(): boolean { return !fundo().hidden; }
+export function modalAberto(): boolean { return !fundo().hidden; }
 
 function aoTeclar(e: KeyboardEvent): void {
-  if (!aberto()) return;
+  if (!modalAberto()) return;
   if (e.key === 'Escape') { e.preventDefault(); fechar?.(); return; }
   if (e.key !== 'Tab') return;
   const modal = document.getElementById('modal')!;
@@ -58,10 +58,17 @@ export function abrirModal(opts: {
       if ((!alvo || !alvo.isConnected) && gatilhoFoco !== null) {
         alvo = document.querySelector<HTMLElement>(`[data-foco="${CSS.escape(gatilhoFoco)}"]`);
       }
-      (alvo ?? document.getElementById('principal'))?.focus();
+      alvo?.focus();
+      // Quem abriu sumiu ou não pode mais receber o foco (terminal já fechado, item de um menu que fechou).
+      if (alvo === null || alvo === document.body || document.activeElement !== alvo) document.getElementById('principal')?.focus();
       resolve();
     };
-    if (!instalado) { document.addEventListener('keydown', aoTeclar); instalado = true; }
+    if (!instalado) {
+      document.addEventListener('keydown', aoTeclar);
+      // Clique fora da janela (o segundo de um clique duplo no X, por exemplo): o foco continua dentro dela.
+      fundo().addEventListener('mousedown', (e) => { if (e.target === fundo()) e.preventDefault(); });
+      instalado = true;
+    }
     fundo().hidden = false;
     const modal = document.getElementById('modal')!;
     const primeiro = modal.querySelector<HTMLElement>(SELETOR_FOCAVEL);
