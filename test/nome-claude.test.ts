@@ -213,6 +213,17 @@ test('processo terminou: o último nome fica, inclusive o que ainda esperava o i
   assert.deepEqual(gravados.at(-1), ['b', 'Nome b']);
 });
 
+test('processo terminou com um nome esperando: o temporizador não fica para trás', () => {
+  const temporizadores = (): number => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+  const nomes = new NomesDoClaude({ gravar: () => {}, avisar: () => {} });
+  const antes = temporizadores();
+  nomes.abrir('a');
+  nomes.receber('a', osc('Corrigir login'));
+  assert.equal(temporizadores(), antes + 1);
+  nomes.encerrar('a');
+  assert.equal(temporizadores(), antes);
+});
+
 test('terminal fechado no meio: nada é gravado nem avisado depois, e ele não volta ao banco', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const b = new Banco(':memory:');
@@ -246,8 +257,9 @@ function gerenciador(t: { after(f: () => void): void }) {
   const pasta = mkdtempSync(join(tmpdir(), 'nome-claude-')); // pasta nova: não há sessão do Claude dela para observar
   const saida: string[] = [];
   const gravados: [string, string | null][] = [];
+  const avisos: Evento[] = [];
   const ptys: { dados(d: string): void; sair(): void }[] = [];
-  const nomes = new NomesDoClaude({ gravar: (id, nome) => gravados.push([id, nome]), avisar: () => {} });
+  const nomes = new NomesDoClaude({ gravar: (id, nome) => gravados.push([id, nome]), avisar: (e) => avisos.push(e) });
   const g = new GerenciadorPty(() => {}, (_id, d) => saida.push(d), {
     nomes,
     resolverComando: (tipo: TipoCli) => `${tipo}.cmd`,
@@ -264,7 +276,7 @@ function gerenciador(t: { after(f: () => void): void }) {
   });
   const criar = (id: string, tipo: TipoCli): void => g.criar({ id, tipo, cwd: pasta, cols: 80, rows: 24 });
   t.after(() => { g.encerrarTodos(); rmdirSync(pasta); }); // mesmo se falhar: um terminal vivo prenderia o processo
-  return { g, nomes, saida, gravados, ptys, criar };
+  return { g, nomes, saida, gravados, avisos, ptys, criar };
 }
 
 test('gerenciador: lê o nome só de terminais do Claude, sem mudar a saída enviada à tela', (t) => {
@@ -281,16 +293,18 @@ test('gerenciador: lê o nome só de terminais do Claude, sem mudar a saída env
 });
 
 test('gerenciador: fechar descarta o nome que esperava; sair do app grava', (t) => {
-  const { g, nomes, gravados, ptys, criar } = gerenciador(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { g, nomes, gravados, avisos, ptys, criar } = gerenciador(t);
   criar('a', 'claude');
   criar('b', 'claude');
   ptys[0]!.dados(osc('Nome a'));
-  ptys[1]!.dados(osc('Nome b'));
   g.fechar('a');
   ptys[0]!.dados(osc('Tarde demais'));
   ptys[0]!.sair();
-  assert.deepEqual(gravados, []);
+  t.mock.timers.tick(ESPERA_NOME_MS * 2);
+  assert.deepEqual([gravados, avisos], [[], []]);
   assert.equal(nomes.atualizado(reg('a')).nome, null);
+  ptys[1]!.dados(osc('Nome b'));
   g.encerrarTodos();
   assert.deepEqual(gravados, [['b', 'Nome b']]);
 });
