@@ -73,7 +73,7 @@ const limpa = saida.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\x1b\][^\
 const ambos = EVENTOS.every((ev) => app.includes(ev) && usuario.includes(ev));
 const soApp = app.length > 0 && usuario.length === 0 && EVENTOS.every((ev) => app.includes(ev));
 // Só vale como "sem login e sem custo" se o Claude de fato disse que não está logado.
-const semLogin = /Not logged in/i.test(limpa);
+const semLogin = /Not\s*logged\s*in/i.test(limpa);
 const resultado = !semLogin ? 'LOGIN-INESPERADO' : ambos ? 'MERGE' : soApp ? 'REPLACE' : 'INCONCLUSIVO';
 
 const resumo = {

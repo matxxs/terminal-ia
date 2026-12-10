@@ -43,27 +43,35 @@ test('transcript tem prompt, ferramenta, resultado, resposta final e linhas inte
 const MAX_TEXTO = 200;
 const COMUNS = /^(user|users|admin|assistant|tool|text|type)$/i;
 
-// Devolve os problemas de anonimização de um texto (arquivo inteiro, JSON ou JSONL).
+// Todas as strings (valores e chaves) já decodificadas de um JSON/JSONL; texto que não é JSON entra cru.
+function textos(texto: string): string[] {
+  const out: string[] = [];
+  const andar = (v: unknown): void => {
+    if (typeof v === 'string') { out.push(v); return; }
+    if (Array.isArray(v)) { v.forEach(andar); return; }
+    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.push(k); andar(x); }
+  };
+  try { andar(JSON.parse(texto)); return out; } catch { /* talvez JSONL */ }
+  try { for (const linha of texto.split('\n').filter(Boolean)) andar(JSON.parse(linha)); return out; } catch { /* texto cru */ }
+  return [texto];
+}
+
+// Devolve os problemas de anonimização de um texto (arquivo inteiro, JSON ou JSONL), conferindo os valores decodificados.
 function vazamentos(texto: string, usuario: string, home: string): string[] {
   const achados: string[] = [];
-  const baixo = texto.toLowerCase();
-  if (usuario.length >= 4 && !COMUNS.test(usuario) && baixo.includes(usuario.toLowerCase())) achados.push('nome do usuário');
   const h = home.toLowerCase();
-  if (h && (baixo.includes(h) || baixo.includes(h.replaceAll('\\', '\\\\')) || baixo.includes(h.replaceAll('\\', '/')))) achados.push('pasta pessoal');
-  for (const m of texto.matchAll(/(?<![A-Za-z0-9])[A-Za-z]:(?:\\{1,2}|\/+)[^"\s`'<>]*/g)) {
-    const norm = m[0].replace(/(?:\\+|\/+)/g, '\\').toLowerCase();
-    if (!/^c:\\(users\\usuario|dev\\projeto-demo)(\\|$)/.test(norm)) achados.push(`caminho real: ${m[0]}`);
-  }
-  for (const m of texto.matchAll(/(?<![A-Za-z0-9])[A-Za-z]--[A-Za-z0-9-]*/g)) {
-    if (m[0] !== 'C--dev-projeto-demo') achados.push(`pasta codificada: ${m[0]}`);
-  }
-  const longos = (v: unknown): void => {
-    if (typeof v === 'string') { if (v.length > MAX_TEXTO + 1) achados.push('texto longo'); return; }
-    if (Array.isArray(v)) { v.forEach(longos); return; }
-    if (v && typeof v === 'object') Object.values(v).forEach(longos);
-  };
-  try { longos(JSON.parse(texto)); } catch {
-    for (const linha of texto.split('\n').filter(Boolean)) longos(JSON.parse(linha));
+  for (const t of textos(texto)) {
+    const baixo = t.toLowerCase();
+    if (usuario.length >= 4 && !COMUNS.test(usuario) && baixo.includes(usuario.toLowerCase())) achados.push('nome do usuário');
+    if (h && (baixo.includes(h) || baixo.includes(h.replaceAll('\\', '/')))) achados.push('pasta pessoal');
+    for (const m of t.matchAll(/(?<![A-Za-z0-9])[A-Za-z]:(?:\\+|\/+)[^"\s`'<>]*/g)) {
+      const norm = m[0].replace(/(?:\\+|\/+)/g, '\\').toLowerCase();
+      if (!/^c:\\(users\\usuario|dev\\projeto-demo)(\\|$)/.test(norm)) achados.push(`caminho real: ${m[0]}`);
+    }
+    for (const m of t.matchAll(/(?<![A-Za-z0-9])[A-Za-z]--[A-Za-z0-9-]*/g)) {
+      if (m[0] !== 'C--dev-projeto-demo') achados.push(`pasta codificada: ${m[0]}`);
+    }
+    if (t.length > MAX_TEXTO + 1) achados.push('texto longo');
   }
   return achados;
 }
@@ -88,6 +96,12 @@ test('a guarda falha para cada tipo de dado pessoal', () => {
   falha('{"a":"C:/Windows/System32"}', 'caminho real');
   falha('{"a":"C:\\\\Users\\\\outra\\\\x"}', 'caminho real');
   falha('{"a":"C--Projetos-cliente"}', 'pasta codificada');
+  for (const sep of ['\\n', '\\r', '\\t']) {
+    falha(`{"a":"x${sep}C:\\\\Users\\\\fulano"}`, 'caminho real');
+    falha(`{"a":"x${sep}C--Users-fulano"}`, 'pasta codificada');
+    falha(`{"a":"x${sep}D:\\\\Users\\\\maria.silva"}`, 'pasta pessoal');
+  }
+  falha('{"C:\\\\Users\\\\fulano":1}', 'caminho real');
   falha(JSON.stringify({ text: 'x'.repeat(250) }), 'texto longo');
   falha(JSON.stringify({ outra_chave: 'x'.repeat(250) }), 'texto longo');
 });
