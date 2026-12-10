@@ -35,6 +35,13 @@ const inteiro = (v: number): string => `${Math.round(v)}%`;
 const comLugares = (texto: string): string => LUGAR.repeat(texto.match(/ \d%/g)?.length ?? 0) + texto;
 const exato = (v: number): string => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 
+/**
+ * Soma de percentuais de CPU, até 100. Em décimos inteiros (os valores chegam com uma casa): o resultado não depende da ordem,
+ * e a pasta no menu (componentes/medidor-logica.ts) mostra o mesmo número que este rodapé.
+ */
+export const somarCpu = (valores: readonly number[]): number =>
+  Math.min(100, valores.reduce((a, v) => a + Math.round(v * 10), 0) / 10);
+
 /** null: nada a mostrar (desligada, ou nenhum terminal rodando no projeto). */
 export function textoCpu(terminais: readonly Pick<Aba, 'id' | 'tipo' | 'titulo' | 'estado'>[], e: EstadoCpu): TextoCpu | null {
   if (!e.ligada) return null;
@@ -44,7 +51,7 @@ export function textoCpu(terminais: readonly Pick<Aba, 'id' | 'tipo' | 'titulo' 
   /** undefined: nenhum deles foi medido ainda, o que não é 0%. */
   const somar = (ts: typeof vivos): number | undefined => {
     const valores = ts.map((t) => e.porTerminal[t.id]).filter((v) => v !== undefined);
-    return valores.length === 0 ? undefined : Math.min(100, valores.reduce((a, b) => a + b, 0));
+    return valores.length === 0 ? undefined : somarCpu(valores);
   };
   const cada = vivos.map((t) => { const v = e.porTerminal[t.id]; return `${t.titulo}: ${v === undefined ? MEDINDO : exato(v)}`; });
   const detalhe = { dica: cada.join('\n'), leitor: `CPU: ${cada.join('; ')}` };
