@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
-  ehRespostaAutomatica, estadoAoMontar, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao, precisaConfirmarFechar,
-  proximoFoco, rotuloMensagem, rotuloRecolher, textoRamo, textoRodape, ATRASO_ENTER_MS, criarEnvioMensagem,
-  atalhoAreaTransferencia,
+  aceitaEntrada, anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
+  ehRespostaAutomatica, estadoAoMontar, layoutGrade, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao,
+  precisaConfirmarFechar, proximoFoco, rotuloRecolher, textoRamo, textoRodape, atalhoAreaTransferencia,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -85,14 +84,6 @@ test('notaDoEstado explica só terminal encerrado ou indisponível', () => {
   for (const e of ['ocupado', 'ocioso', 'pergunta', null] as const) assert.equal(notaDoEstado(e), null);
 });
 
-test('rótulo da caixa de mensagem por tipo', () => {
-  assert.equal(rotuloMensagem('claude'), 'Enviar mensagem para Claude Code');
-  assert.equal(rotuloMensagem('codex'), 'Enviar mensagem para Codex');
-  assert.equal(rotuloMensagem('gemini'), 'Enviar mensagem para Gemini CLI');
-  assert.equal(rotuloMensagem('opencode'), 'Enviar mensagem para OpenCode');
-  assert.equal(rotuloMensagem('comum'), 'Enviar comando para o terminal');
-});
-
 test('opcoesNovoTerminal: quatro CLIs na ordem fixa, ausentes indisponíveis, terminal comum sempre disponível no fim', () => {
   const o = opcoesNovoTerminal([
     { tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c' },
@@ -168,38 +159,6 @@ test('terminal sem PTY (encerrado) fecha sem confirmar e explica como continuar'
   assert.match(notaDoEstado(e) ?? '', /novo terminal/);
 });
 
-test('mensagem: texto numa escrita e o Enter em outra depois do intervalo; vazio não envia; Enter duplo é ignorado', () => {
-  const escritas: string[] = [];
-  const agendados: { fn: () => void; ms: number }[] = [];
-  const envio = criarEnvioMensagem((d) => escritas.push(d), (fn, ms) => { agendados.push({ fn, ms }); });
-  assert.equal(ATRASO_ENTER_MS, 40);
-  assert.equal(envio.enviar(''), false);
-  assert.equal(envio.enviar('   '), false);
-  assert.deepEqual(escritas, []);
-  assert.equal(envio.enviar('explique o projeto'), true);
-  assert.deepEqual(escritas, ['explique o projeto']); // sem '\r' junto: não vira colagem
-  assert.deepEqual(agendados.map((a) => a.ms), [ATRASO_ENTER_MS]);
-  assert.equal(envio.ocupado(), true);
-  assert.equal(envio.enviar('outra'), false); // Enter de novo durante o intervalo
-  assert.deepEqual(escritas, ['explique o projeto']);
-  agendados[0]!.fn();
-  assert.deepEqual(escritas, ['explique o projeto', '\r']);
-  assert.equal(envio.ocupado(), false);
-  assert.equal(envio.enviar('segunda'), true);
-  assert.deepEqual(escritas, ['explique o projeto', '\r', 'segunda']);
-});
-
-test('mensagem com o relógio padrão: o Enter sai só depois de ~40 ms', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const escritas: string[] = [];
-  const envio = criarEnvioMensagem((d) => escritas.push(d));
-  envio.enviar('ls');
-  t.mock.timers.tick(ATRASO_ENTER_MS - 1);
-  assert.deepEqual(escritas, ['ls']);
-  t.mock.timers.tick(1);
-  assert.deepEqual(escritas, ['ls', '\r']);
-});
-
 test('atalhoAreaTransferencia: Ctrl+Shift+C copia e Ctrl+Shift+V cola; o resto segue para a CLI', () => {
   const t = (key: string, code: string, mod: { ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean } = {}) => ({
     type: 'keydown', key, code, ctrlKey: !!mod.ctrl, shiftKey: !!mod.shift, altKey: !!mod.alt, metaKey: !!mod.meta,
@@ -243,50 +202,106 @@ test('ehRespostaAutomatica reconhece só respostas do terminal, não digitação
 
 const abertos = (...ids: string[]) => ids.map((id) => ({ id, recolhido: false }));
 
-test('destinoF6 com 3 cartões: xterm -> mensagem -> próximo cabeçalho, com volta ao cabeçalho da página', () => {
+test('destinoF6 com 3 cartões: cabeçalho -> terminal -> cabeçalho do próximo, com volta ao cabeçalho da página', () => {
   const c = abertos('a', 'b', 'c');
-  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'a' }, false), { tipo: 'msg', id: 'a' });
-  assert.deepEqual(destinoF6(c, { tipo: 'msg', id: 'a' }, false), { tipo: 'cab', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, false), { tipo: 'msg', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'b' }, false), { tipo: 'msg', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'msg', id: 'c' }, false), { tipo: 'pagina' }); // última: volta ao topo
   assert.deepEqual(destinoF6(c, { tipo: 'pagina' }, false), { tipo: 'cab', id: 'a' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'a' }, false), { tipo: 'xterm', id: 'a' });
+  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'a' }, false), { tipo: 'cab', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, false), { tipo: 'xterm', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'b' }, false), { tipo: 'cab', id: 'c' });
+  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'c' }, false), { tipo: 'pagina' }); // último: volta ao topo
 });
 
-test('destinoF6 com Shift: caminho inverso', () => {
+test('destinoF6 com Shift: caminho inverso, também circular', () => {
   const c = abertos('a', 'b', 'c');
   assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'b' }, true), { tipo: 'cab', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'msg', id: 'b' }, true), { tipo: 'cab', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, true), { tipo: 'msg', id: 'a' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, true), { tipo: 'xterm', id: 'a' });
+  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'a' }, true), { tipo: 'cab', id: 'a' });
   assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'a' }, true), { tipo: 'pagina' });
-  assert.deepEqual(destinoF6(c, { tipo: 'pagina' }, true), { tipo: 'msg', id: 'c' });
+  assert.deepEqual(destinoF6(c, { tipo: 'pagina' }, true), { tipo: 'xterm', id: 'c' }); // volta ao último
 });
 
-test('destinoF6 pula a caixa de mensagem de cartão recolhido', () => {
+test('destinoF6: cartão recolhido continua parada pelo cabeçalho, sem parada no terminal', () => {
   const c = [{ id: 'a', recolhido: false }, { id: 'b', recolhido: true }, { id: 'c', recolhido: false }];
-  assert.deepEqual(destinoF6(c, { tipo: 'msg', id: 'a' }, false), { tipo: 'cab', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'a' }, false), { tipo: 'cab', id: 'b' });
   assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, false), { tipo: 'cab', id: 'c' });
   assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'c' }, true), { tipo: 'cab', id: 'b' });
-  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, true), { tipo: 'msg', id: 'a' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, true), { tipo: 'xterm', id: 'a' });
+  // todos recolhidos: só cabeçalhos e a página
+  const r = [{ id: 'a', recolhido: true }, { id: 'b', recolhido: true }];
+  assert.deepEqual(destinoF6(r, { tipo: 'cab', id: 'b' }, false), { tipo: 'pagina' });
 });
 
 test('destinoF6 com cartão maximizado (só ele visível) e com um cartão só', () => {
   const max = abertos('b');
-  assert.deepEqual(destinoF6(max, { tipo: 'msg', id: 'b' }, false), { tipo: 'pagina' });
+  assert.deepEqual(destinoF6(max, { tipo: 'xterm', id: 'b' }, false), { tipo: 'pagina' });
   assert.deepEqual(destinoF6(max, { tipo: 'pagina' }, false), { tipo: 'cab', id: 'b' });
   // foco num cartão escondido pela maximização conta como fora da lista
   assert.deepEqual(destinoF6(max, { tipo: 'cab', id: 'a' }, false), { tipo: 'cab', id: 'b' });
+  assert.deepEqual(destinoF6(max, { tipo: 'xterm', id: 'a' }, true), { tipo: 'xterm', id: 'b' });
   const um = abertos('a');
-  assert.deepEqual(destinoF6(um, { tipo: 'xterm', id: 'a' }, false), { tipo: 'msg', id: 'a' });
-  assert.deepEqual(destinoF6(um, { tipo: 'msg', id: 'a' }, false), { tipo: 'pagina' });
-  assert.deepEqual(destinoF6(um, { tipo: 'pagina' }, true), { tipo: 'msg', id: 'a' });
+  assert.deepEqual(destinoF6(um, { tipo: 'cab', id: 'a' }, false), { tipo: 'xterm', id: 'a' });
+  assert.deepEqual(destinoF6(um, { tipo: 'xterm', id: 'a' }, false), { tipo: 'pagina' });
+  assert.deepEqual(destinoF6(um, { tipo: 'xterm', id: 'a' }, true), { tipo: 'cab', id: 'a' });
+  assert.deepEqual(destinoF6(um, { tipo: 'pagina' }, true), { tipo: 'xterm', id: 'a' });
 });
 
 test('destinoF6 sem cartões e com foco fora das paradas', () => {
   assert.deepEqual(destinoF6([], { tipo: 'pagina' }, false), { tipo: 'pagina' });
   assert.deepEqual(destinoF6([], { tipo: 'fora' }, true), { tipo: 'pagina' });
   assert.deepEqual(destinoF6(abertos('a', 'b'), { tipo: 'fora' }, false), { tipo: 'cab', id: 'a' });
-  assert.deepEqual(destinoF6(abertos('a', 'b'), { tipo: 'fora' }, true), { tipo: 'msg', id: 'b' });
+  assert.deepEqual(destinoF6(abertos('a', 'b'), { tipo: 'fora' }, true), { tipo: 'xterm', id: 'b' });
+});
+
+test('layoutGrade: 1 ocupa tudo, 2 lado a lado, 3 com um alto à esquerda e dois empilhados, 4 em 2x2', () => {
+  const um = layoutGrade(1);
+  assert.equal(um.colunas, 'minmax(0, 1fr)');
+  assert.equal(um.linhas, 'minmax(0, 1fr)');
+  assert.equal(um.areas, '"a"');
+  assert.deepEqual(um.nomes, ['a']);
+  const dois = layoutGrade(2);
+  assert.equal(dois.colunas, 'repeat(2, minmax(0, 1fr))');
+  assert.equal(dois.linhas, 'minmax(0, 1fr)');
+  assert.equal(dois.areas, '"a b"');
+  assert.deepEqual(dois.nomes, ['a', 'b']);
+  const tres = layoutGrade(3);
+  assert.equal(tres.colunas, 'repeat(2, minmax(0, 1fr))');
+  assert.equal(tres.linhas, 'repeat(2, minmax(0, 1fr))');
+  assert.equal(tres.areas, '"a b" "a c"'); // o primeiro ocupa a coluna esquerda inteira
+  assert.deepEqual(tres.nomes, ['a', 'b', 'c']);
+  const quatro = layoutGrade(4);
+  assert.equal(quatro.colunas, 'repeat(2, minmax(0, 1fr))');
+  assert.equal(quatro.linhas, 'repeat(2, minmax(0, 1fr))');
+  assert.equal(quatro.areas, '"a b" "c d"');
+  assert.deepEqual(quatro.nomes, ['a', 'b', 'c', 'd']);
+});
+
+test('layoutGrade: 5 ou mais em colunas automáticas de no mínimo 360px e linhas iguais', () => {
+  for (const n of [5, 6, 9, 20]) {
+    const l = layoutGrade(n);
+    assert.equal(l.colunas, 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', String(n));
+    assert.equal(l.linhas, 'none');
+    assert.equal(l.areas, 'none');
+    assert.deepEqual(l.nomes, []); // posição automática, na ordem do DOM
+    assert.equal(l.linhasAuto, 'minmax(160px, 1fr)'); // linhas iguais; abaixo de 160px a lista rola
+  }
+});
+
+test('layoutGrade: zero ou valor inválido cai no layout de um cartão; até 4 as linhas automáticas não criam sobra', () => {
+  for (const n of [0, -1, Number.NaN, 1.5]) assert.deepEqual(layoutGrade(n), layoutGrade(1), String(n));
+  for (const n of [1, 2, 3, 4]) assert.equal(layoutGrade(n).linhasAuto, 'minmax(0, 1fr)', String(n));
+  // toda área nomeada é usada exatamente por um cartão
+  for (const n of [1, 2, 3, 4]) {
+    const l = layoutGrade(n);
+    const usadas = new Set(l.areas.replace(/"/g, '').split(/\s+/));
+    assert.deepEqual([...usadas].sort(), [...l.nomes].sort(), String(n));
+  }
+});
+
+test('aceitaEntrada: terminal encerrado ou indisponível não recebe digitação', () => {
+  for (const e of ['ocupado', 'ocioso', 'pergunta', null] as const) assert.equal(aceitaEntrada(e), true, String(e));
+  assert.equal(aceitaEntrada('encerrado'), false);
+  assert.equal(aceitaEntrada('indisponivel'), false);
 });
 
 const kebab = (s: string): string => s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());

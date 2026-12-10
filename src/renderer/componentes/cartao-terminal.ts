@@ -1,4 +1,5 @@
-// Cartão de um terminal: cabeçalho (logo, título, status em texto, botões), xterm e caixa de mensagem.
+// Cartão de um terminal: cabeçalho fino (logo, título, status em texto, botões) e o xterm logo abaixo;
+// a digitação vai direto no xterm.
 // O xterm é carregado com import() dentro de montarCartao: este módulo continua carregável em Node.
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
@@ -12,8 +13,8 @@ import { abrirModal } from './modal.ts';
 import { avisar } from './avisos.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
-  aposReproducao, atalhoAreaTransferencia, criarEnvioMensagem, deveRedimensionar, ehRespostaAutomatica, estadoAoMontar,
-  notaDoEstado, precisaConfirmarFechar, rotuloMensagem, rotuloRecolher, type Tamanho,
+  aceitaEntrada, aposReproducao, atalhoAreaTransferencia, deveRedimensionar, ehRespostaAutomatica, estadoAoMontar,
+  notaDoEstado, precisaConfirmarFechar, rotuloRecolher, type Tamanho,
 } from '../telas/terminais-logica.ts';
 
 export { textoDoEstado } from './estado-texto.ts';
@@ -39,7 +40,8 @@ export interface Cartao {
   maximizado(): boolean;
   definirMaximizado(v: boolean): void;
   focarRecolher(): void;
-  focarMensagem(): void;
+  /** Foco no xterm (se ainda carrega, assim que abrir); recolhido ou com falha, no botão Recolher. */
+  focarTerminal(): void;
   destruir(): void;
 }
 
@@ -52,7 +54,7 @@ const ICONES = {
   fechar: 'M6 6l12 12M18 6L6 18',
 };
 const ATRASO_AJUSTE_MS = 100;
-export const DICA_F6 = 'Pressione F6 para sair do terminal e ir à caixa de mensagem. Ctrl+Shift+C copia a seleção e Ctrl+Shift+V cola.';
+const DICA_F6 = 'Digite direto no terminal. F6 sai do terminal para o cabeçalho do próximo cartão e Shift+F6 para o cabeçalho deste. Ctrl+Shift+C copia a seleção e Ctrl+Shift+V cola.';
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
 function trocarIcone(b: HTMLButtonElement, d: string): void {
@@ -106,30 +108,38 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   let ultimoTamanho: Tamanho | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let ignorarRespostas = false;
+  let focarAoAbrir = false;
   const base = `ct-${t.id}`;
-  const rotulo = rotuloMensagem(t.tipo);
 
   const el = document.createElement('div');
   el.className = 'ct';
   el.setAttribute('role', 'listitem');
   el.dataset.terminal = t.id;
 
+  // Cabeçalho de uma linha: logo, "#N · CLI", status (ponto e texto) e os botões à direita.
   const cab = document.createElement('div');
   cab.className = 'ct-cab';
-  const caixaLogo = document.createElement('span');
-  caixaLogo.className = 'ct-logo';
-  caixaLogo.append(logoCli(t.tipo, 'ct-logo-img'));
+  const logo = logoCli(t.tipo, 'ct-logo');
   const info = document.createElement('div');
   info.className = 'ct-info';
   const titulo = document.createElement('h2');
   titulo.className = 'ct-titulo';
   titulo.id = `${base}-titulo`;
-  titulo.textContent = t.titulo;
+  titulo.title = t.titulo;
+  if (/^\d+ · /.test(t.titulo)) {
+    // "#1 · Claude Code" na tela; o leitor de tela lê o mesmo título dos botões ("1 · Claude Code").
+    const cerquilha = document.createElement('span');
+    cerquilha.setAttribute('aria-hidden', 'true');
+    cerquilha.textContent = '#';
+    titulo.append(cerquilha);
+  }
+  titulo.append(document.createTextNode(t.titulo));
   const estadoEl = document.createElement('p');
   const ponto = document.createElement('span');
   ponto.className = 'ct-ponto';
   ponto.setAttribute('aria-hidden', 'true');
   const estadoTexto = document.createElement('span');
+  estadoTexto.className = 'ct-estado-texto';
   estadoEl.append(ponto, estadoTexto);
   info.append(titulo, estadoEl);
 
@@ -142,7 +152,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   btnMax.setAttribute('aria-pressed', 'false');
   const btnFechar = botaoIcone(`Fechar ${t.titulo}`, ICONES.fechar);
   botoes.append(btnRecolher, btnMax, btnFechar);
-  cab.append(caixaLogo, info, botoes);
+  cab.append(logo, info, botoes);
 
   // Os botões do cabeçalho vêm antes do xterm na ordem do DOM: o xterm captura Tab.
   const corpo = document.createElement('div');
@@ -161,38 +171,23 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   dica.textContent = DICA_F6;
   area.setAttribute('aria-describedby', dica.id);
   caixaXterm.append(dica, area);
-  const msg = document.createElement('div');
-  msg.className = 'ct-msg';
-  const label = document.createElement('label');
-  label.className = 'so-leitor';
-  label.htmlFor = `${base}-msg`;
-  label.textContent = rotulo;
-  const seta = document.createElement('span');
-  seta.className = 'ct-msg-seta';
-  seta.setAttribute('aria-hidden', 'true');
-  seta.textContent = '›';
-  const entrada = document.createElement('input');
-  entrada.id = `${base}-msg`;
-  entrada.type = 'text';
-  entrada.autocomplete = 'off';
-  entrada.spellcheck = false;
-  msg.append(label, seta, entrada);
+  // Terminal que não roda mais: faixa compacta acima do xterm explicando como continuar.
   const nota = document.createElement('p');
   nota.className = 'ct-nota';
   nota.hidden = true;
-  corpo.append(caixaXterm, nota, msg);
+  corpo.append(nota, caixaXterm);
   el.append(cab, corpo);
 
-  const morto = (): boolean => estadoAtual === 'encerrado' || estadoAtual === 'indisponivel';
   const pintarEstado = (): void => {
-    estadoTexto.textContent = estadoAtual ? textoDoEstado(estadoAtual) : TEXTO_SEM_ESTADO;
+    const texto = estadoAtual ? textoDoEstado(estadoAtual) : TEXTO_SEM_ESTADO;
+    estadoTexto.textContent = texto;
+    estadoEl.title = texto; // inteiro, se o cabeçalho estreito cortar com reticências
     estadoEl.className = `ct-estado ct-estado-${estadoAtual ?? 'nenhum'}`;
-    // readOnly (e não disabled): o campo continua focável e o foco não some quando o terminal morre.
-    entrada.readOnly = morto();
-    entrada.placeholder = morto() ? `${textoDoEstado(estadoAtual!)}: não recebe mensagens` : `${rotulo}…`;
     const explicacao = notaDoEstado(estadoAtual);
     nota.textContent = explicacao ?? '';
     nota.hidden = explicacao === null;
+    // Encerrado ou indisponível: o xterm não manda digitação (o main já ignora id sem PTY).
+    if (term) term.options.disableStdin = !aceitaEntrada(estadoAtual);
   };
   pintarEstado();
 
@@ -238,14 +233,6 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     if (ganchos.aoPedirMaximizar) ganchos.aoPedirMaximizar(!maximizado); else definirMaximizado(!maximizado);
   });
   btnFechar.addEventListener('click', () => { void pedirFechar(); });
-  // Texto e Enter em escritas separadas (senão a CLI trata como colagem e não envia).
-  const envio = criarEnvioMensagem((d) => api.terminais.escrever(t.id, d));
-  entrada.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.isComposing) return;
-    e.preventDefault();
-    if (morto()) return;
-    if (envio.enviar(entrada.value)) entrada.value = '';
-  });
 
   async function pedirFechar(): Promise<void> {
     if (fechando || destruido) return;
@@ -298,6 +285,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
         fontSize: 13,
         scrollback: 5000,
         cursorBlink: false,
+        disableStdin: !aceitaEntrada(estadoAtual),
         theme: temaAtual(),
         ...(EH_WINDOWS ? { windowsPty: { backend: 'conpty' as const } } : {}),
       });
@@ -320,6 +308,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
         return false;
       });
       novoTerm.onData((d) => {
+        if (!aceitaEntrada(estadoAtual)) return;
         // Durante a reprodução de um terminal antigo, só as respostas automáticas do xterm são descartadas.
         if (ignorarRespostas && ehRespostaAutomatica(d)) return;
         api.terminais.escrever(t.id, d);
@@ -331,6 +320,9 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
       return;
     }
     ajustar();
+    // Pedido de foco feito enquanto carregava: só se o foco não saiu do cartão nesse meio-tempo.
+    if (focarAoAbrir && !recolhido && document.activeElement === btnRecolher) novoTerm.focus();
+    focarAoAbrir = false;
     let reproducao = '';
     let instantaneo: EstadoTerminal | null = null;
     try {
@@ -373,7 +365,13 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     maximizado: () => maximizado,
     definirMaximizado,
     focarRecolher: () => btnRecolher.focus(),
-    focarMensagem: () => { if (recolhido) btnRecolher.focus(); else entrada.focus(); },
+    focarTerminal() {
+      if (recolhido || falhou) { btnRecolher.focus(); return; }
+      if (term) { term.focus(); return; }
+      // xterm ainda carregando: foca ao abrir; até lá o foco fica no cartão (botão Recolher).
+      focarAoAbrir = true;
+      btnRecolher.focus();
+    },
     destruir() {
       if (destruido) return;
       destruido = true;

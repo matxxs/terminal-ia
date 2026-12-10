@@ -1,4 +1,5 @@
-// Tela de terminais do projeto: cabeçalho, grade lado a lado, faixa de recolhidos e barra de status.
+// Tela de terminais do projeto: cabeçalho de uma linha, faixa de recolhidos, grade que ocupa a área
+// toda e barra de status fina.
 // Os PTYs vivem no main: sair da tela só desmonta os xterm, nunca mata terminais.
 import type { Projeto, TerminalReg } from '../../main/db.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
@@ -8,8 +9,8 @@ import { montarCartao, type Cartao } from '../componentes/cartao-terminal.ts';
 import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
 import { irPara } from '../roteador.ts';
 import {
-  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, posicaoDeInsercao, proximoFoco, textoRamo,
-  textoRodape, type LocalFoco, type RegistroEstados,
+  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, layoutGrade, posicaoDeInsercao, proximoFoco,
+  textoRamo, textoRodape, type LocalFoco, type RegistroEstados,
 } from './terminais-logica.ts';
 import type { Resp } from '../../shared/api.ts';
 
@@ -44,6 +45,9 @@ function icone(d: string, classe = 'icone'): SVGElement {
 }
 const ICONE_PASTA = 'M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z';
 const ICONE_MAIS = 'M12 5v14M5 12h14';
+const ICONE_FECHAR_PROJETO = ICONE_PASTA + 'M9 13h6';
+const ICONE_RECOLHER_TODOS = 'M7 4l5 5 5-5M7 20l5-5 5 5';
+const ICONE_EXPANDIR_TODOS = 'M7 9l5-5 5 5M7 15l5 5 5-5';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, classe?: string, texto?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -58,6 +62,20 @@ function botao(texto: string, classe = 'btn', d?: string): HTMLButtonElement {
   if (d) b.append(icone(d));
   b.append(document.createTextNode(texto));
   return b;
+}
+
+/** Botão só com ícone: o nome vai em aria-label e, para quem usa o mouse, na dica (title). */
+function botaoIcone(rotulo: string, d: string): HTMLButtonElement {
+  const b = el('button', 'btn-icone');
+  b.type = 'button';
+  b.append(icone(d));
+  rotularIcone(b, rotulo, d);
+  return b;
+}
+function rotularIcone(b: HTMLButtonElement, rotulo: string, d: string): void {
+  b.setAttribute('aria-label', rotulo);
+  b.title = rotulo;
+  b.querySelector('path')?.setAttribute('d', d);
 }
 
 /** Sem projeto ativo: explica e oferece abrir uma pasta. */
@@ -88,28 +106,20 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const secao = el('section', 'tt');
   secao.setAttribute('aria-labelledby', 'tt-titulo');
 
-  // Cabeçalho do projeto
+  // Cabeçalho do projeto numa linha só: nome (h1), caminho, ramo e as ações.
   const cabeca = el('header', 'tt-cabeca');
-  const linha1 = el('div', 'tt-linha');
-  const id = el('div', 'tt-id');
-  const textos = el('div', 'tt-id-textos');
   const h1 = el('h1', 'tt-nome', projeto.nome);
   h1.id = 'tt-titulo';
+  h1.title = projeto.nome;
   const caminho = el('p', 'tt-caminho', projeto.caminho);
+  caminho.title = projeto.caminho; // inteiro quando o CSS corta com reticências
   const ramo = el('p', 'tt-ramo'); // preenchido quando o main responder
-  const meta = el('div', 'tt-meta');
-  meta.append(caminho, ramo);
-  textos.append(h1, meta);
-  id.append(icone(ICONE_PASTA, 'icone tt-pasta'), textos);
-  const btnFecharProjeto = botao('Fechar projeto');
-  linha1.append(id, btnFecharProjeto);
-  const linha2 = el('div', 'tt-linha');
-  const btnNovo = botao('Novo terminal', 'btn btn-primario', ICONE_MAIS);
-  btnNovo.dataset.foco = 'tt-novo';
   const espaco = el('span', 'tt-espaco');
-  const btnRecolherTodos = botao('Recolher todos');
-  linha2.append(btnNovo, espaco, btnRecolherTodos);
-  cabeca.append(linha1, linha2);
+  const btnNovo = botao('Novo terminal', 'btn btn-primario btn-compacto', ICONE_MAIS);
+  btnNovo.dataset.foco = 'tt-novo';
+  const btnRecolherTodos = botaoIcone('Recolher todos', ICONE_RECOLHER_TODOS);
+  const btnFecharProjeto = botaoIcone('Fechar projeto', ICONE_FECHAR_PROJETO);
+  cabeca.append(icone(ICONE_PASTA, 'icone tt-pasta'), h1, caminho, ramo, espaco, btnNovo, btnRecolherTodos, btnFecharProjeto);
 
   // Lista de terminais: faixa de recolhidos (só o cabeçalho) e grade dos abertos.
   const lista = el('div', 'tt-lista');
@@ -138,9 +148,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const rodape = el('footer', 'tt-rodape');
   const contagem = el('p', 'tt-contagem', 'Carregando terminais…');
   const dica = el('p', 'tt-dica', 'Os terminais continuam rodando se você fechar o app');
-  const dicaF6 = el('p', 'tt-dica', 'F6 sai do terminal para a caixa de mensagem');
+  const dicaF6 = el('p', 'tt-dica', 'F6 sai do terminal para o próximo cartão');
   const dicaCopiar = el('p', 'tt-dica', 'Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal');
-  rodape.append(contagem, dica, dicaF6, dicaCopiar);
+  // Uma linha: o que não couber vai para a segunda linha, que fica escondida (nunca texto pela metade).
+  rodape.append(contagem, dicaF6, dicaCopiar, dica);
 
   secao.append(cabeca, lista, vazio, rodape);
   raiz.replaceChildren(secao);
@@ -159,12 +170,28 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     vazio.hidden = !semTerminais;
     lista.hidden = semTerminais;
     btnRecolherTodos.disabled = total === 0;
-    btnRecolherTodos.textContent = total > 0 && recolhidos === total ? 'Expandir todos' : 'Recolher todos';
+    const expandir = total > 0 && recolhidos === total;
+    rotularIcone(btnRecolherTodos, expandir ? 'Expandir todos' : 'Recolher todos', expandir ? ICONE_EXPANDIR_TODOS : ICONE_RECOLHER_TODOS);
     grade.classList.toggle('tt-max', maximizado !== null);
+    aplicarLayout();
     if (carregado && total !== quantidadeAvisada) {
       quantidadeAvisada = total;
       ctx.aoMudarQuantidade?.(total);
     }
+  };
+
+  // Grade dos abertos (layoutGrade): só variáveis CSS inline; o CSS cai para uma coluna quando a área
+  // fica estreita demais para dois terminais de 240px.
+  const aplicarLayout = (): void => {
+    const abertos = [...grade.children] as HTMLElement[];
+    const visiveis = maximizado ? abertos.filter((e) => e.dataset.terminal === maximizado) : abertos;
+    const l = layoutGrade(visiveis.length);
+    grade.style.setProperty('--grade-colunas', l.colunas);
+    grade.style.setProperty('--grade-linhas', l.linhas);
+    grade.style.setProperty('--grade-areas', l.areas);
+    grade.style.setProperty('--grade-linhas-auto', l.linhasAuto);
+    for (const e of abertos) e.style.removeProperty('--ct-area');
+    visiveis.forEach((e, i) => { const a = l.nomes[i]; if (a) e.style.setProperty('--ct-area', a); });
   };
 
   // Mantém a ordem de criação em cada contêiner.
@@ -248,7 +275,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const item = adicionar(r.dados, true);
     if (maximizado) definirMaximizado(null);
     atualizar();
-    item?.cartao.focarMensagem();
+    item?.cartao.focarTerminal(); // digita-se direto no terminal novo
   }
 
   let escolhendo = false;
@@ -276,14 +303,13 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   });
 
   // F6 / Shift+F6 (no documento, só com o foco nesta tela): sai do xterm, que fica com Tab, e anda
-  // entre cabeçalho da página, cabeçalho e caixa de mensagem de cada cartão visível.
+  // entre o cabeçalho da página e, em cada cartão visível, o cabeçalho e o terminal.
   const localDoFoco = (alvo: Element): LocalFoco => {
     if (cabeca.contains(alvo)) return { tipo: 'pagina' };
     const cartao = alvo.closest<HTMLElement>('.ct');
     const idTerm = cartao?.dataset.terminal;
     if (!cartao || !idTerm) return { tipo: 'fora' };
     if (alvo.closest('.ct-xterm')) return { tipo: 'xterm', id: idTerm };
-    if (alvo.closest('.ct-msg')) return { tipo: 'msg', id: idTerm };
     return { tipo: 'cab', id: idTerm };
   };
   const aoTeclarF6 = (e: KeyboardEvent): void => {
@@ -299,7 +325,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (destino.tipo === 'pagina') { (vazio.hidden ? btnNovo : btnNovoVazio).focus(); return; }
     const item = itens.get(destino.id);
     if (!item) return;
-    if (destino.tipo === 'msg') item.cartao.focarMensagem(); else item.cartao.focarRecolher();
+    if (destino.tipo === 'xterm') item.cartao.focarTerminal(); else item.cartao.focarRecolher();
   };
   document.addEventListener('keydown', aoTeclarF6);
 

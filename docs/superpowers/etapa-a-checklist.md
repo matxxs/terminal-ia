@@ -27,10 +27,10 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 3. Abrir pasta (projeto) e recentes
 
 - [ ] Clique em "Abrir pasta…" e escolha uma pasta no diálogo nativo do Windows.
-  Esperado: o projeto aparece na lateral e a tela de terminais abre. O cabeçalho mostra o nome, o caminho e, ao lado, em fonte mono, "ramo <nome do ramo>" (ex.: "ramo main") se a pasta for um repositório git, ou "sem git" se não for. Em HEAD destacado aparecem os 7 primeiros caracteres do commit.
+  Esperado: o projeto aparece na lateral e a tela de terminais abre. O cabeçalho é uma linha só (até 40px de altura): o nome do projeto, o caminho e, ao lado, em fonte mono, "ramo <nome do ramo>" (ex.: "ramo main") se a pasta for um repositório git, ou "sem git" se não for. Em HEAD destacado aparecem os 7 primeiros caracteres do commit. Caminho ou ramo longos terminam em reticências; parando o mouse em cima aparece o texto inteiro. À direita ficam "Novo terminal" (com texto) e dois botões só com ícone e dica: "Recolher todos" (setas) e "Fechar projeto" (pasta com um traço).
 - [ ] Abra também uma pasta que seja um worktree do git (o `.git` dela é um arquivo).
   Esperado: o ramo do worktree aparece normalmente.
-- [ ] Feche o projeto ("Fechar projeto") e, em outra pasta, arraste-a do Explorer para a zona "Arraste uma pasta aqui ou".
+- [ ] Feche o projeto (botão "Fechar projeto", o ícone de pasta com um traço) e, em outra pasta, arraste-a do Explorer para a zona "Arraste uma pasta aqui ou".
   Esperado: ao soltar, a pasta abre como projeto, igual ao botão. Soltar um arquivo (não pasta) mostra um aviso, sem quebrar.
 - [ ] Pasta que sumiu: com o app aberto, renomeie no Explorer a pasta de um projeto já aberto antes. No Início, clique nesse projeto em "Recentes".
   Esperado: aviso "A pasta <caminho> não existe mais e foi removida dos recentes."; o projeto some dos recentes e da lateral, e o foco vai para "Escolher pasta…".
@@ -42,34 +42,37 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Use "Novo terminal" e crie um Claude Code.
   Esperado: no seletor, CLI que não está instalada aparece marcada "não encontrada" e não pode ser escolhida; o terminal comum fica sempre disponível, por último.
 - [ ] Crie também um terminal comum.
-  Esperado: os dois cartões aparecem lado a lado, cada um com cabeçalho, status e caixa de mensagem. Os títulos são numerados ("1 · Claude Code", "2 · Terminal"); fechando o 1 e criando outro, o novo recebe o número 3 (nunca repete um número em uso).
+  Esperado: os dois cartões aparecem lado a lado. Cada cartão tem só um cabeçalho fino (logo, título, status em texto e, à direita, recolher, maximizar e fechar) e o terminal logo abaixo, sem caixa de mensagem. Os títulos são numerados ("#1 · Claude Code", "#2 · Terminal"); fechando o 1 e criando outro, o novo recebe o número 3 (nunca repete um número em uso). Ao criar um terminal, o foco já vai para dentro dele: dá para digitar na hora.
+- [ ] Crie terminais até ter 1, 2, 3 e 4 abertos e observe a área a cada passo (janela em 1280x800).
+  Esperado: os terminais ocupam toda a altura entre o cabeçalho e a barra inferior, sem rolagem da página e sem margens em volta. 1 terminal: ocupa a área toda. 2: duas colunas lado a lado. 3: o primeiro alto à esquerda e os outros dois empilhados à direita. 4: grade 2x2. Com 5 ou mais: colunas automáticas (cada uma com pelo menos 360px) e linhas de mesma altura. Entre os cartões há só uma divisória fina de 2px, sem cantos arredondados nem sombra; o cartão com o foco dentro ganha o contorno na cor de destaque. O texto de cada terminal se reajusta ao novo tamanho.
 - [ ] Observe o texto de status em cada cartão.
   Esperado, conforme o que acontece: "Trabalhando" (saída ativa), "Aguardando" (ocioso), "Precisa da sua resposta" (CLI fez uma pergunta), "Encerrado" (processo terminou), "Indisponível" (o terminal não conseguiu iniciar, por exemplo pasta apagada ou CLI removida depois de aberta). O status muda sozinho.
 - [ ] Observe a barra inferior da tela.
-  Esperado: ela mostra só contagens ("2 terminais em <projeto> · 1 em execução · 0 recolhidos"), que acompanham os cartões, e as dicas de teclado; o status de cada terminal fica no cartão.
+  Esperado: uma linha fina (até 28px) com as contagens ("2 terminais em <projeto> · 1 em execução · 0 recolhidos"), que acompanham os cartões, e as dicas ("F6 sai do terminal para o próximo cartão", "Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal", "Os terminais continuam rodando se você fechar o app"). Dica que não cabe na largura some inteira (nunca aparece cortada pela metade); as contagens ficam sempre. O status de cada terminal fica no cartão.
 
 ## 5. Cartões
 
 - [ ] "Recolher" / "Expandir" em um cartão; "Recolher todos" / "Expandir todos".
-  Esperado: o rótulo do botão acompanha o estado; cartão recolhido mostra só o cabeçalho.
+  Esperado: o rótulo do botão (falado pelo leitor de tela e mostrado na dica do mouse) acompanha o estado; o cartão recolhido sai da grade e vai para a faixa acima dela, só com o cabeçalho (32px), e a grade se reorganiza com os que ficaram.
 - [ ] Maximizar um cartão e restaurar.
   Esperado: o cartão ocupa a área. `Esc` sai do modo maximizado quando o foco está fora do terminal (ex.: nos botões do cabeçalho); com o foco dentro do terminal o `Esc` vai para a CLI e não restaura (use o botão de restaurar, ou `F6` e depois `Esc`).
 - [ ] "Fechar terminal" em um terminal vivo.
   Esperado: pede confirmação; ao confirmar, o foco vai para o cartão seguinte, ou o anterior; fechando o último, o foco vai para o botão "Novo terminal". Terminal encerrado fecha sem confirmar.
 
-## 6. F6, copiar e colar, e a caixa de mensagem
+## 6. Digitar no terminal, F6, copiar e colar
 
+- [ ] A digitação acontece direto no terminal: clique dentro dele (ou chegue lá pelo `F6`) e digite.
+  Esperado: não existe outra caixa de texto; o que você digita vai para o programa do terminal.
 - [ ] Com o foco dentro do terminal (xterm), aperte `Tab`.
   Esperado: o `Tab` fica dentro do terminal (vai para o programa), não sai.
-- [ ] Aperte `F6`.
-  Esperado: o foco vai do xterm para a caixa de mensagem do cartão; outro `F6` vai ao cabeçalho do próximo cartão; `Shift+F6` anda no sentido inverso. Cartão recolhido continua sendo uma parada do `F6` pelo cabeçalho dele; só a caixa de mensagem dele é pulada. A dica "F6 sai do terminal para a caixa de mensagem" aparece no rodapé.
+- [ ] Aperte `F6` várias vezes, depois `Shift+F6`.
+  Esperado: do terminal, `F6` vai ao primeiro botão do cabeçalho do próximo cartão ("Recolher"); outro `F6` entra no terminal desse cartão; depois do último cartão, `F6` volta aos botões do cabeçalho da página ("Novo terminal"). `Shift+F6` faz o caminho inverso (do terminal, vai ao cabeçalho do mesmo cartão). Cartão recolhido continua sendo uma parada pelo cabeçalho dele (o terminal dele é pulado); com um cartão maximizado, só ele (e os recolhidos) entram no caminho. A dica "F6 sai do terminal para o próximo cartão" aparece no rodapé, e o leitor de tela anuncia ao entrar no terminal como sair dele.
 - [ ] Selecione um texto no terminal com o mouse e aperte `Ctrl+Shift+C`; cole em outro programa (ex.: Bloco de Notas).
   Esperado: o texto selecionado foi copiado. Copie algo em outro programa e, com o foco no terminal, aperte `Ctrl+Shift+V`: o texto é colado no terminal. `Ctrl+C` sozinho continua interrompendo o programa do terminal. A dica "Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal" aparece no rodapé, e o leitor de tela a anuncia ao entrar no terminal.
-- [ ] Digite um texto na caixa de mensagem do terminal comum e aperte `Enter`.
-  Esperado: o comando é executado como se tivesse sido digitado; a caixa fica vazia. `Enter` com a caixa vazia não envia nada.
-- [ ] Enviar mensagem a uma CLI de verdade: na caixa "Enviar mensagem para Claude Code" escreva uma pergunta curta e aperte `Enter`; repita num cartão do Codex.
-  Esperado: o texto é ENVIADO à CLI (ela começa a responder), não só inserido no campo de digitação dela. O app manda o texto e, numa escrita separada, o `Enter`.
-  ATENÇÃO: se em alguma CLI o texto aparecer mas não for enviado (ou aparecer "[Pasted text]" esperando outro `Enter`), anote qual CLI e a versão e REPORTE.
+- [ ] No terminal comum, digite um comando (ex.: `dir`) e aperte `Enter`.
+  Esperado: o comando roda normalmente.
+- [ ] Experimente o Claude Code e o Codex: dentro do terminal de cada um, escreva uma pergunta curta e aperte `Enter`.
+  Esperado: `Enter` envia a mensagem normalmente e a CLI começa a responder (é o próprio campo da CLI, sem intermediário do app).
 
 ## 7. Fechar a janela e reabrir
 
@@ -78,7 +81,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Clique no ícone da bandeja para reabrir (ou use "Abrir Terminal IA v2" no menu dele).
   Esperado: os cartões mostram o texto recente de cada terminal (só neste caso, com o app ainda vivo na bandeja, o texto anterior continua visível).
 - [ ] Saia por completo (menu da bandeja > "Sair") e abra de novo com `npm start`.
-  Esperado: os terminais antigos aparecem como "Encerrado", somente leitura (caixa de mensagem sem envio), com a nota explicando como continuar e a área do terminal vazia (o texto anterior não é guardado entre execuções).
+  Esperado: os terminais antigos aparecem como "Encerrado", com uma faixa compacta acima do terminal explicando como continuar e a área do terminal vazia (o texto anterior não é guardado entre execuções). Digitar dentro de um terminal encerrado não faz nada.
 
 ## 8. Temas
 
@@ -122,8 +125,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: nada anima nem pisca (transições, indicadores de status, avisos).
 - [ ] Ligue o Narrador (`Win+Ctrl+Enter`) e percorra a interface.
   Esperado: dos status dos terminais, ele anuncia só "<terminal> precisa da sua resposta" e "Não foi possível iniciar <terminal>" (Indisponível); as outras mudanças (Trabalhando, Aguardando, Encerrado) ficam no texto do cartão, sem anúncio. Ele também anuncia as mensagens de erro (ex.: nome inválido, tema recusado, pasta removida dos recentes) e "Tema <nome> aplicado." ao trocar de tema; botões e campos têm nome falado.
-- [ ] Redimensione a janela para 900x600.
-  Esperado: tudo cabe; sem conteúdo cortado e sem barra de rolagem horizontal inesperada.
+- [ ] Redimensione a janela para 900x600, com 1, 2, 3 e 4 terminais.
+  Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. Em cabeçalho de cartão estreito, o título encolhe com reticências antes do status, e os dois aparecem inteiros na dica do mouse.
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
@@ -134,5 +137,5 @@ Anote e envie:
 - A tela (boas-vindas, terminais, aparência e temas) e o passo deste checklist.
 - O que era esperado e o que aconteceu (print ajuda).
 - O tema ativo no momento (principalmente em problema de legibilidade).
-- A CLI envolvida (Claude Code, Codex, terminal comum...) e a versão, em problemas de envio, status ou caixa de mensagem (em especial se alguma não enviar a mensagem ou tratar o texto como colagem).
+- A CLI envolvida (Claude Code, Codex, terminal comum...) e a versão, em problemas de digitação ou de status.
 - Se usou teclado, leitor de tela ou "reduzir movimento".

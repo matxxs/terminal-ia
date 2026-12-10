@@ -73,35 +73,13 @@ export function notaDoEstado(e: EstadoTerminal | null): string | null {
   return null;
 }
 
-export function precisaConfirmarFechar(e: EstadoTerminal | null): boolean {
+/** Terminal que não roda mais (encerrado ou que não iniciou): a digitação no xterm é descartada. */
+export function aceitaEntrada(e: EstadoTerminal | null): boolean {
   return e !== 'encerrado' && e !== 'indisponivel';
 }
 
-export const ATRASO_ENTER_MS = 40;
-
-/**
- * Caixa "Enviar mensagem": o texto vai numa escrita e o Enter ('\r') em outra, ATRASO_ENTER_MS depois.
- * Texto e '\r' na mesma escrita chegam à CLI como um bloco só, que TUIs (Claude Code, Codex) tratam como
- * colagem: o texto aparece mas não é enviado. Vazio não envia; Enter durante o intervalo é ignorado.
- */
-export function criarEnvioMensagem(
-  escrever: (dados: string) => void,
-  agendar: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms),
-) {
-  let pendente = false;
-  return {
-    enviar(texto: string): boolean {
-      if (pendente || texto.trim() === '') return false;
-      pendente = true;
-      escrever(texto);
-      agendar(() => {
-        pendente = false;
-        escrever('\r');
-      }, ATRASO_ENTER_MS);
-      return true;
-    },
-    ocupado: (): boolean => pendente,
-  };
+export function precisaConfirmarFechar(e: EstadoTerminal | null): boolean {
+  return aceitaEntrada(e);
 }
 
 export interface TeclaInfo { type: string; key: string; code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }
@@ -116,10 +94,6 @@ export function atalhoAreaTransferencia(ev: TeclaInfo): 'copiar' | 'colar' | nul
   if (ev.code === 'KeyC' || letra === 'c') return 'copiar';
   if (ev.code === 'KeyV' || letra === 'v') return 'colar';
   return null;
-}
-
-export function rotuloMensagem(tipo: TipoCli): string {
-  return tipo === 'comum' ? 'Enviar comando para o terminal' : `Enviar mensagem para ${NOME_CLI[tipo]}`;
 }
 
 export interface OpcaoTerminal {
@@ -190,28 +164,60 @@ export function ehRespostaAutomatica(d: string): boolean {
 }
 
 // F6 / Shift+F6: saída do xterm (que fica com Tab) e caminho entre os cartões.
-export type LocalFoco = { tipo: 'pagina' } | { tipo: 'fora' } | { tipo: 'cab' | 'xterm' | 'msg'; id: string };
-export type AlvoF6 = { tipo: 'pagina' } | { tipo: 'cab' | 'msg'; id: string };
+export type LocalFoco = { tipo: 'pagina' } | { tipo: 'fora' } | { tipo: 'cab' | 'xterm'; id: string };
+export type AlvoF6 = { tipo: 'pagina' } | { tipo: 'cab' | 'xterm'; id: string };
 
 /**
- * Paradas em ordem: cabeçalho da página, e para cada cartão visível o cabeçalho e (se aberto) a caixa
- * de mensagem. Do xterm, F6 vai à mensagem do mesmo cartão e Shift+F6 ao cabeçalho dele. Circular.
+ * Paradas em ordem: cabeçalho da página e, para cada cartão visível, o cabeçalho e (se aberto) o
+ * terminal. Do terminal, F6 vai ao cabeçalho do próximo cartão (do último, ao cabeçalho da página) e
+ * Shift+F6 ao cabeçalho do mesmo cartão. Circular nos dois sentidos.
  */
 export function destinoF6(cartoes: { id: string; recolhido: boolean }[], atual: LocalFoco, voltando: boolean): AlvoF6 {
   const paradas: AlvoF6[] = [{ tipo: 'pagina' }];
   for (const c of cartoes) {
     paradas.push({ tipo: 'cab', id: c.id });
-    if (!c.recolhido) paradas.push({ tipo: 'msg', id: c.id });
-  }
-  const conhecido = atual.tipo === 'pagina' || (atual.tipo !== 'fora' && cartoes.some((c) => c.id === atual.id));
-  if (!conhecido) return paradas[voltando ? paradas.length - 1 : Math.min(1, paradas.length - 1)]!;
-  if (atual.tipo === 'xterm') {
-    const c = cartoes.find((x) => x.id === atual.id)!;
-    return voltando || c.recolhido ? { tipo: 'cab', id: c.id } : { tipo: 'msg', id: c.id };
+    if (!c.recolhido) paradas.push({ tipo: 'xterm', id: c.id });
   }
   const chave = (p: LocalFoco): string => (p.tipo === 'pagina' || p.tipo === 'fora' ? p.tipo : `${p.tipo}:${p.id}`);
   let i = paradas.findIndex((p) => chave(p) === chave(atual));
-  if (i === -1 && atual.tipo === 'msg') i = paradas.findIndex((p) => chave(p) === `cab:${atual.id}`); // recolhido
+  // Terminal de um cartão recolhido (o foco ficou lá ao recolher): vale o cabeçalho dele.
+  if (i === -1 && atual.tipo === 'xterm') i = paradas.findIndex((p) => chave(p) === `cab:${atual.id}`);
   const n = paradas.length;
+  if (i === -1) return paradas[voltando ? n - 1 : Math.min(1, n - 1)]!; // fora das paradas
   return paradas[voltando ? (i - 1 + n) % n : (i + 1) % n]!;
+}
+
+export interface LayoutGrade {
+  /** grid-template-columns */
+  colunas: string;
+  /** grid-template-rows */
+  linhas: string;
+  /** grid-template-areas ('none' quando a posição é automática) */
+  areas: string;
+  /** Área de cada cartão aberto, na ordem do DOM (vazio: posição automática). */
+  nomes: string[];
+  /** grid-auto-rows */
+  linhasAuto: string;
+}
+
+const COLUNA = 'minmax(0, 1fr)';
+const DUAS = `repeat(2, ${COLUNA})`;
+
+/**
+ * Grade dos cartões abertos, ocupando a área toda: 1 inteiro; 2 lado a lado; 3 com o primeiro alto à
+ * esquerda e dois empilhados à direita; 4 em 2x2; 5 ou mais em colunas automáticas (mínimo 360px) e
+ * linhas iguais (mínimo 160px; abaixo disso a lista rola).
+ */
+export function layoutGrade(n: number): LayoutGrade {
+  const q = Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1;
+  const fixo = (colunas: string, linhas: string, areas: string, nomes: string[]): LayoutGrade =>
+    ({ colunas, linhas, areas, nomes, linhasAuto: COLUNA });
+  if (q === 1) return fixo(COLUNA, COLUNA, '"a"', ['a']);
+  if (q === 2) return fixo(DUAS, COLUNA, '"a b"', ['a', 'b']);
+  if (q === 3) return fixo(DUAS, DUAS, '"a b" "a c"', ['a', 'b', 'c']);
+  if (q === 4) return fixo(DUAS, DUAS, '"a b" "c d"', ['a', 'b', 'c', 'd']);
+  return {
+    colunas: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', linhas: 'none', areas: 'none', nomes: [],
+    linhasAuto: 'minmax(160px, 1fr)',
+  };
 }
