@@ -1,0 +1,18 @@
+{
+  "session_id": "3b51410b-cbf0-44db-afa0-9a01e6e5cf32",
+  "transcript_path": "C:\\Users\\usuario\\.claude\\projects\\C--dev-projeto-demo\\3b51410b-cbf0-44db-afa0-9a01e6e5cf32.jsonl",
+  "cwd": "C:\\dev\\projeto-demo",
+  "prompt_id": "2b714c43-2be1-4aa6-94c3-9cdfdc197968",
+  "permission_mode": "acceptEdits",
+  "agent_id": "a720f47516b25d720",
+  "agent_type": "general-purpose",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "SubagentStop",
+  "stop_hook_active": false,
+  "agent_transcript_path": "C:\\Users\\usuario\\.claude\\projects\\C--dev-projeto-demo\\3b51410b-cbf0-44db-afa0-9a01e6e5cf32\\subagents\\agent-a720f47516b25d720.jsonl",
+  "last_assistant_message": "Glob results for the working directory `C:\\dev\\projeto-demo`, run one at a time:\n\n1. `*`: 0 files\n2. `**/*`: 0 files\n3. `*.txt`: 0 files\n4. `*.md`: 0 files\n5. `*.js`: 0 files\n\nFinal answer: Glob `*` f…",
+  "background_tasks": [],
+  "session_crons": []
+}
