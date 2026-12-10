@@ -1,0 +1,144 @@
+// A tela de terminais com a opção "Mostrar dois projetos lado a lado" ligada: um ou dois projetos, cada um com a sua
+// montarTerminais, viva enquanto o projeto está à vista. Trocar, abrir ou fechar um lado nunca remonta o outro nem o tira do
+// lugar no DOM: os terminais dele continuam com a rolagem, a seleção e o foco. As regras estão em lados-logica.ts.
+import type { Projeto } from '../../main/db.ts';
+import type { ControleTerminais } from '../atalhos-acoes.ts';
+import { el } from '../componentes/dom.ts';
+import { montarDivisoria } from '../componentes/divisoria.ts';
+import { botao, ICONES, rotular } from '../componentes/pecas.ts';
+import { projetoEmUso, type Vista } from './lados-logica.ts';
+import { montarTerminais, type ContextoTerminais } from './terminais.ts';
+
+export interface GanchosLados {
+  vista(): Vista;
+  /** Os que cabem na área, da esquerda para a direita. */
+  naTela(): readonly number[];
+  /** Da área, em px. */
+  largura(): number;
+  projeto(id: number): Projeto;
+  contexto(p: Projeto): ContextoTerminais;
+  /** Clique ou foco num lado que não era o em uso. `levarFoco`: o clique pode cair onde nada recebe o foco. */
+  aoUsar(id: number, levarFoco: boolean): void;
+  aoTirar(id: number): void;
+  aoMoverDivisoria(proporcao: number): void;
+  aoSoltarDivisoria(): void;
+  /** A tela do lado em uso, para os atalhos. */
+  aoTrocarControle(c: ControleTerminais): void;
+}
+
+export interface TelaLados {
+  /** Aplica a vista. O foco só muda se for pedido ou se estava no que saiu: vai para o lado em uso. */
+  pintar(levarFoco?: boolean): void;
+  destruir(): void;
+}
+
+interface Lado { prefixo: string; nome: string; secao: HTMLElement; cabeca: HTMLElement; controle: ControleTerminais; limpar: () => void }
+
+export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
+  const lados = new Map<number, Lado>();
+  const emUso = (id: number): boolean => projetoEmUso(g.vista()) === id;
+  const divisoria = montarDivisoria({
+    proporcao: () => g.vista().proporcao, largura: g.largura, aoMover: g.aoMoverDivisoria, aoSoltar: g.aoSoltarDivisoria,
+  });
+  raiz.replaceChildren();
+
+  /** O nome do projeto e o X, que só aparecem com dois à vista. */
+  function montarCabeca(p: Projeto): HTMLElement {
+    const cabeca = el('div', 'ld-cab');
+    const nome = el('p', 'ld-nome', p.nome);
+    nome.title = p.caminho;
+    const x = botao('btn-icone', '', ICONES.fechar);
+    rotular(x, `Tirar ${p.nome} da vista (os terminais continuam rodando)`);
+    x.addEventListener('click', (e) => { if (e.detail < 2) g.aoTirar(p.id); });
+    cabeca.append(nome, x);
+    // O clique não deixa o teclado no X nem em nada: ele fica no terminal deste lado.
+    cabeca.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const l = lados.get(p.id);
+      if (l && !l.secao.contains(document.activeElement)) l.controle.focar();
+    });
+    return cabeca;
+  }
+
+  function montar(id: number, posicao: number): void {
+    const p = g.projeto(id);
+    const prefixo = [...lados.values()].some((l) => l.prefixo === 'tt') ? 'tt2' : 'tt';
+    const cabeca = montarCabeca(p);
+    let secao!: HTMLElement;
+    let controle!: ControleTerminais;
+    const limpar = montarTerminais(raiz, p, {
+      ...g.contexto(p),
+      aoAbrir: (c) => { controle = c; },
+      lugar: {
+        prefixo,
+        colocar: (s) => {
+          secao = s;
+          s.firstElementChild!.after(cabeca); // o título da tela, só para leitor, continua o primeiro
+          if (posicao === 0) raiz.prepend(s); else raiz.append(s);
+        },
+        emUso: () => emUso(id),
+        naTela: () => g.naTela().includes(id),
+      },
+    });
+    // Na captura: o lado já é o em uso, com o foco nele, quando o que foi clicado decide o que fazer com o foco.
+    secao.addEventListener('mousedown', () => { if (!emUso(id)) g.aoUsar(id, true); }, true);
+    secao.addEventListener('focusin', () => { if (!emUso(id)) g.aoUsar(id, false); });
+    lados.set(id, { prefixo, nome: p.nome, secao, cabeca, controle, limpar });
+  }
+
+  const focoPerdido = (): boolean => {
+    const a = document.activeElement;
+    return a === null || a === document.body || a.closest('[inert]') !== null || !a.checkVisibility({ visibilityProperty: true });
+  };
+
+  function pintarDivisoria(): void {
+    const [esquerda, direita] = g.naTela().map((id) => lados.get(id)!);
+    if (!esquerda || !direita) {
+      if (divisoria.el.isConnected) { divisoria.largar(); divisoria.el.remove(); }
+      return;
+    }
+    if (divisoria.el.nextElementSibling !== direita.secao) direita.secao.before(divisoria.el);
+    const { proporcao } = g.vista();
+    raiz.style.setProperty('--ld-esquerda', `${proporcao * 1000}fr`);
+    raiz.style.setProperty('--ld-direita', `${(1 - proporcao) * 1000}fr`);
+    divisoria.pintar(esquerda.nome);
+  }
+
+  function pintar(levarFoco = false): void {
+    const { ids } = g.vista();
+    const naTela = g.naTela();
+    const tinhaFoco = document.activeElement !== null && document.activeElement !== document.body;
+    for (const [id, l] of lados) {
+      if (ids.includes(id)) continue;
+      l.limpar();
+      l.secao.remove();
+      lados.delete(id);
+    }
+    ids.forEach((id, i) => { if (!lados.has(id)) montar(id, i); });
+    raiz.classList.toggle('ld', naTela.length === 2);
+    raiz.classList.toggle('ld-pilha', ids.length > naTela.length);
+    for (const [id, l] of lados) {
+      l.secao.inert = !naTela.includes(id);
+      l.secao.classList.toggle('ld-em-uso', emUso(id));
+      l.cabeca.hidden = naTela.length < 2;
+    }
+    pintarDivisoria();
+    const atual = lados.get(projetoEmUso(g.vista()) ?? -1);
+    if (!atual) return; // o último saiu: o app vai para outra tela
+    g.aoTrocarControle(atual.controle);
+    if (levarFoco || (tinhaFoco && focoPerdido())) atual.controle.focar();
+  }
+  pintar();
+
+  return {
+    pintar,
+    destruir() {
+      divisoria.largar();
+      for (const l of lados.values()) l.limpar();
+      lados.clear();
+      raiz.classList.remove('ld', 'ld-pilha');
+      raiz.style.removeProperty('--ld-esquerda');
+      raiz.style.removeProperty('--ld-direita');
+    },
+  };
+}

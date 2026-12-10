@@ -4,14 +4,17 @@ import { iniciais } from '../../shared/nome.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { irPara, aoMudarTela, type Tela } from '../roteador.ts';
 import {
-  corDoProjeto, iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral, textoTerminais,
+  corDoProjeto, iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral, textoDoLado, textoTerminais,
 } from './lateral-estado.ts';
 
 export interface EstadoLateral {
   nome: string;
   projetos: Projeto[];
   contagem: Record<number, number>;
+  /** Com dois projetos lado a lado, o do lado em uso. */
   projetoAtivo: number | null;
+  /** Os que aparecem na tela de terminais, da esquerda para a direita. */
+  projetosNaTela: readonly number[];
   aoEscolherPasta: () => void;
   aoEscolherProjeto: (id: number) => void;
   /** Recolhida: só ícones (nome acessível em aria-label e dica em title). */
@@ -207,7 +210,15 @@ export function montarLateral(estado: EstadoLateral): () => void {
       leitor.textContent = textoTerminais(n);
       c.append(num, leitor);
       b.append(t, c);
-      if (recolhida) rotularSoIcone(b, rotuloProjetoLateral(p.nome, n));
+      const lado = textoDoLado(estado.projetosNaTela, p.id, estado.projetoAtivo);
+      if (lado) {
+        b.classList.add('nav-na-tela');
+        const l = document.createElement('span');
+        l.className = 'so-leitor';
+        l.textContent = `, ${lado}`;
+        b.append(l);
+      }
+      if (recolhida) rotularSoIcone(b, rotuloProjetoLateral(p.nome, n, lado));
       if (p.id === estado.projetoAtivo) b.setAttribute('aria-current', 'true');
       b.addEventListener('click', () => estado.aoEscolherProjeto(p.id));
       nav.append(b);

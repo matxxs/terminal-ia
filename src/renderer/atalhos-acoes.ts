@@ -24,8 +24,10 @@ export interface Situacao {
   projeto: boolean;
   /** A tecla de copiar é Ctrl+C, que no terminal também interrompe o programa. */
   copiaComCtrlC: boolean;
-  /** A tela de terminais do projeto, quando é a que está aberta. */
+  /** A tela de terminais do projeto, quando é a que está aberta; com dois à vista, a do lado em uso. */
   terminais: SituacaoTerminais | null;
+  /** Há dois projetos à vista, lado a lado. */
+  doisLados?: boolean;
 }
 
 /** Feito pela tela de terminais. */
@@ -33,7 +35,7 @@ export type EfeitoTerminais =
   | 'abrirMenuNovo' | 'criarIgual' | 'fechar' | 'renomear' | 'avisarNomeAutomatico' | 'proximaAba' | 'abaAnterior'
   | 'sairProximo' | 'sairAnterior' | 'copiar' | 'colar';
 /** Feito pelo app, em qualquer tela. 'nada': a tecla é do app, mas não há o que fazer. */
-export type EfeitoApp = 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'alternarLateral' | 'abrirConfiguracoes' | 'nada';
+export type EfeitoApp = 'irAoOutroLado' | 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'alternarLateral' | 'abrirConfiguracoes' | 'nada';
 export type Efeito = EfeitoTerminais | EfeitoApp;
 
 /** O que a tela de terminais aberta oferece aos atalhos. */
@@ -56,6 +58,7 @@ export function efeitoDoAtalho(id: IdAcao, s: Situacao): Efeito | null {
     case 'terminal.renomear': return comAba(t?.vista && nomeAutomatico(t.vista) ? 'avisarNomeAutomatico' : 'renomear');
     case 'aba.proxima': return comAba('proximaAba');
     case 'aba.anterior': return comAba('abaAnterior');
+    case 'projeto.outro': return t && s.doisLados ? 'irAoOutroLado' : null;
     case 'terminal.sairProximo': return naTela('sairProximo');
     case 'terminal.sairAnterior': return naTela('sairAnterior');
     // Sem seleção, a tecla chega à CLI: quem escolhe Ctrl+C para copiar ainda consegue interromper, mesmo com texto marcado num painel.

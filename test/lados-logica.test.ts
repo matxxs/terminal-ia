@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   DIVISORIA, LADO_MINIMO, MEIO, desligar, escolher, faixaDaDivisoria, larguraEsquerda, lerVista, ligar, outroLado, projetoEmUso, projetosNaTela,
   proporcaoDaTecla, proporcaoEm, tirar, usar, valorLados, type Vista,
@@ -148,3 +149,8 @@ test('divisória para o leitor de tela: a parte da esquerda, em porcentagem, com
   assert.deepEqual(faixaDaDivisoria(0.9, 1000 + DIVISORIA), { agora: 60, min: 40, max: 60 });
 });
 
+test('o CSS usa as mesmas medidas', () => {
+  const css = readFileSync(new URL('../src/renderer/app.css', import.meta.url), 'utf8');
+  const colunas = /#principal\.ld \{[^}]*grid-template: [^;]*\/ minmax\((\d+)px, var\(--ld-esquerda\)\) (\d+)px minmax\((\d+)px, var\(--ld-direita\)\)/.exec(css);
+  assert.deepEqual(colunas?.slice(1).map(Number), [LADO_MINIMO, DIVISORIA, LADO_MINIMO]);
+});
