@@ -1,28 +1,20 @@
 // Canais do Chat. Tudo o que vem da tela é conferido aqui, e todo canal responde { ok, dados | erro }.
 import type { Resp } from '../../shared/api.ts';
 import { MAX_PERGUNTA, MAX_TITULO_CONVERSA } from '../../shared/chat.ts';
+import { lerLink } from '../../shared/link.ts';
 import { limparNome } from '../../shared/nome-terminal.ts';
 import { temTextoVisivel } from '../../shared/nome.ts';
 import type { ServicoChat } from './servico.ts';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const MAX_BUSCA = 1_000;
-/** Limite do shell.openExternal no Windows. */
-const MAX_LINK = 2_081;
 
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 const ehId = (v: unknown): v is string => typeof v === 'string' && v.length === 36 && UUID.test(v);
 
 /** Endereço para abrir no navegador, já normalizado, ou null. */
 export function linkSeguro(bruto: unknown): string | null {
-  if (typeof bruto !== 'string' || /\p{Cc}/u.test(bruto) || !/^https?:\/\//i.test(bruto)) return null;
-  try {
-    const u = new URL(bruto);
-    const serve = (u.protocol === 'https:' || u.protocol === 'http:') && u.username === '' && u.password === '' && u.href.length <= MAX_LINK;
-    return serve ? u.href : null;
-  } catch {
-    return null;
-  }
+  return typeof bruto === 'string' ? lerLink(bruto)?.href ?? null : null;
 }
 
 export interface ReceptorIpc { handle(canal: string, fn: (e: { sender: unknown }, ...args: unknown[]) => unknown): void }

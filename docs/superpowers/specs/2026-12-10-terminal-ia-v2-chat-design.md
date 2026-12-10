@@ -93,7 +93,9 @@ histórico desses chats iniciados".
 
 - Resposta é texto não confiável: só `textContent` e elementos criados pelo app. Nada de `innerHTML`, imagens remotas ou HTML vindo da
   resposta.
-- Abrir link: canal próprio no main, só `https:` e `http:`, sem usuário e senha no endereço, e só com clique da pessoa.
+- Abrir link: canal próprio no main, só `https:` e `http:`, sem usuário e senha no endereço, e só com clique da pessoa. O endereço já
+  normalizado tem no máximo 2.081 caracteres, o que o Windows abre. A tela e o main usam a mesma regra (`src/shared/link.ts`); o que
+  não passa por ela aparece como texto.
 - Todo canal só atende a página da janela do app, valida os argumentos no main e responde `{ ok, dados | erro }`. Ids são UUID. Pergunta de até 50.000 caracteres.
 - Conversas não vão para log. Nada é escrito em `~/.claude` pelo app.
 

@@ -1,5 +1,6 @@
 // O que vai dentro de uma linha de Markdown (puro, sem DOM): negrito, itálico, código, links e endereços soltos. O texto
 // não é confiável: o tempo é proporcional ao tamanho e a profundidade tem limite, qualquer que seja ele.
+import { lerLink } from '../../shared/link.ts';
 
 export type Trecho =
   | { tipo: 'texto'; texto: string }
@@ -11,22 +12,19 @@ export type Trecho =
 
 /** Negrito dentro de itálico dentro de negrito…: daqui em diante as marcas somem e o texto continua. */
 const MAX_ENFASE = 6;
-const MAX_ENDERECO = 4096;
 
 /**
- * Endereço que pode virar link: só http e https, sem usuário e senha. Volta como o navegador o entende, só com ASCII (site
- * em punycode, o resto com %): o que se mostra é o que se abre, sem caractere invisível nem de direção no meio.
+ * Endereço que pode virar link. Volta como o navegador o entende, só com ASCII (site em punycode, o resto com %): o que se
+ * mostra é o que se abre, sem caractere invisível nem de direção no meio.
  */
 export function enderecoSeguro(cru: string): { url: string; host: string } | null {
-  if (cru.length > MAX_ENDERECO || !/^https?:\/\//i.test(cru) || !URL.canParse(cru)) return null;
-  const u = new URL(cru);
-  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username !== '' || u.password !== '' || u.host === '') return null;
-  return { url: u.href, host: u.host };
+  const u = lerLink(cru);
+  return u && { url: u.href, host: u.host };
 }
 
 /** null se o texto do link já começa pelo site de destino, letra por letra ("git-scm.com/docs"). */
 function destinoAVista(texto: string, host: string): string | null {
-  const t = texto.slice(0, MAX_ENDERECO).toLowerCase().replace(/^https?:\/\//, '');
+  const t = texto.slice(0, host.length + 9).toLowerCase().replace(/^https?:\/\//, ''); // até uma letra depois do site
   return t.startsWith(host) && /^(?:$|[/?#])/.test(t.slice(host.length)) ? null : host;
 }
 
@@ -87,8 +85,7 @@ export function buscaDeCrases(t: string): (tamanho: number, depois: number) => n
 function lerDestino(t: string, i: number): { cru: string; fim: number } | 'metade' | null {
   const inicio = i;
   let fundo = 0;
-  const limite = Math.min(t.length, i + MAX_ENDERECO + 2);
-  for (; i < limite; i++) {
+  for (; i < t.length; i++) { // para no colchete seguinte: cada letra é lida uma vez só, por mais links que haja
     const c = t[i]!;
     if (c === '(') fundo++;
     else if (c === ')') { if (fundo === 0) break; fundo--; }
@@ -191,7 +188,7 @@ export function lerTrechos(texto: string, aberto: boolean, dentroDeLink = false)
         i = t.length;
       }
     } else if (c === '<') {
-      const fim = /[^\s<>]{0,4096}>/y;
+      const fim = /[^\s<>]*>/y;
       fim.lastIndex = i + 1;
       const cru = /^<https?:/i.test(t.slice(i, i + 7)) ? fim.exec(t)?.[0].slice(0, -1) : undefined;
       const e = cru === undefined || dentroDeLink ? null : enderecoSeguro(cru);
