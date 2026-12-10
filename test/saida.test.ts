@@ -1,0 +1,91 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { criarSaida } from '../src/main/saida.ts';
+
+function montar(o: { semChat?: boolean; falha?: 'lança' | 'rejeita'; passo?: () => void } = {}) {
+  const feito: string[] = [];
+  let terminar: () => void = () => {};
+  const encerrar = (): Promise<void> => {
+    feito.push('chat');
+    if (o.falha === 'lança') throw new Error('x');
+    return o.falha === 'rejeita' ? Promise.reject(new Error('x')) : new Promise((r) => { terminar = r; });
+  };
+  const saida = criarSaida({
+    chat: () => (o.semChat ? null : { encerrar }),
+    depois: [() => { feito.push('cpu'); }, () => { feito.push('terminais'); o.passo?.(); }, () => { feito.push('banco'); }],
+    sair: () => { feito.push('sair'); }, reabrir: () => { feito.push('reabrir'); },
+  });
+  /** Um pedido de saída. Verdadeiro: o app foi segurado. */
+  const pedir = (): boolean => { let segurou = false; saida.aoSair({ preventDefault: () => { segurou = true; } }); return segurou; };
+  return { feito, saida, pedir, terminar: async () => { terminar(); await new Promise((r) => { setImmediate(r); }); } };
+}
+
+test('a saída espera o Chat em todos os pedidos, e só depois encerra CPU, terminais e banco, uma vez só', async () => {
+  const s = montar();
+  assert.deepEqual([s.pedir(), s.pedir(), s.pedir()], [true, true, true], 'o segundo pedido também espera');
+  assert.deepEqual(s.feito, ['chat'], 'o banco continua aberto enquanto o Chat grava e encerra');
+  await s.terminar();
+  assert.deepEqual(s.feito, ['chat', 'sair']);
+  assert.equal(s.pedir(), false);
+  assert.equal(s.pedir(), false);
+  assert.deepEqual(s.feito, ['chat', 'sair', 'cpu', 'terminais', 'banco']);
+});
+
+test('Chat que falha ao encerrar e passo que falha não prendem o app', async () => {
+  for (const falha of ['lança', 'rejeita'] as const) {
+    const s = montar({ falha, passo: () => { throw new Error('x'); } });
+    assert.equal(s.pedir(), true);
+    await s.terminar();
+    assert.equal(s.pedir(), false);
+    assert.deepEqual(s.feito, ['chat', 'sair', 'cpu', 'terminais', 'banco']);
+  }
+});
+
+test('sem Chat (o app nem abriu), a saída não espera', () => {
+  const s = montar({ semChat: true });
+  assert.equal(s.pedir(), false);
+  assert.deepEqual(s.feito, ['cpu', 'terminais', 'banco']);
+});
+
+test('abrir o app durante a espera: nenhuma janela aparece, e ele abre de novo no fim, uma vez', async () => {
+  const s = montar();
+  assert.equal(s.saida.reabrir(), false, 'sem saída em andamento, a janela aparece');
+  s.pedir();
+  assert.deepEqual([s.saida.reabrir(), s.saida.reabrir()], [true, true]);
+  assert.deepEqual(s.feito, ['chat']);
+  await s.terminar();
+  assert.deepEqual(s.feito, ['chat', 'reabrir', 'sair']);
+  assert.equal(s.saida.reabrir(), true);
+  assert.equal(s.feito.filter((x) => x === 'reabrir').length, 1);
+  const tarde = montar();
+  tarde.pedir();
+  await tarde.terminar();
+  assert.equal(tarde.saida.reabrir(), true, 'entre o fim do Chat e a saída');
+  assert.deepEqual(tarde.feito, ['chat', 'sair', 'reabrir']);
+});
+
+test('durante a espera vale o último pedido da pessoa: sair ou abrir', async () => {
+  for (const [pedidos, reabre] of [['sair', false], ['sair abrir', true], ['sair abrir sair', false], ['sair abrir sair abrir', true], ['sair abrir sair sair', false]] as const) {
+    const s = montar();
+    for (const p of pedidos.split(' ')) assert.equal(p === 'sair' ? s.pedir() : s.saida.reabrir(), true, pedidos);
+    await s.terminar();
+    // O app.quit() do fim também gera um will-quit. Ele não é um pedido da pessoa.
+    assert.equal(s.pedir(), false);
+    assert.deepEqual(s.feito, ['chat', ...(reabre ? ['reabrir'] : []), 'sair', 'cpu', 'terminais', 'banco'], pedidos);
+  }
+});
+
+test('o main usa a regra: will-quit passa por ela, e quem abre a janela pergunta antes', () => {
+  const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /app\.on\('will-quit', \(ev\) => saida\.aoSair\(ev\)\);/);
+  // Fechar os terminais encerra os subagentes deles, o que ainda vai para o banco.
+  assert.match(main, /depois: \[\(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => subagentes\?\.parar\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \}\]/);
+  assert.match(main, /app\.on\('second-instance', abrir\);/);
+  // Sair pela bandeja é só mais um pedido: nada é encerrado antes do Chat, nem duas vezes.
+  assert.match(main, /criarBandeja\(abrir, \(\) => \{ saindo = true; app\.quit\(\); \}\);/);
+  assert.equal(main.match(/encerrarTodos\(/g)?.length, 1, 'os terminais só fecham num passo da saída');
+  assert.equal(main.match(/\.parar\(\)/g)?.length, 2, 'CPU e subagentes param só na saída');
+  assert.doesNotMatch(main, /\bapp\.exit\((?!1\))/, 'nenhuma saída pula os passos');
+  assert.match(main, /if \(!saida\.reabrir\(\) && gerenciador\) mostrar\(gerenciador\);/);
+});

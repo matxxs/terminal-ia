@@ -201,7 +201,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 12. Atalhos
 
 - [ ] Abra "Atalhos", em "MINHA CONTA".
-  Esperado: 13 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
+  Esperado: 14 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
 - [ ] De dentro de um terminal e, depois, de outra tela (ex.: "Configurações"), aperte `Ctrl+Shift+N`.
   Esperado: aparece a tela de terminais do projeto com o "+" aberto e o foco na primeira opção; `Esc` fecha. Sem projeto aberto, um aviso pede para abrir uma pasta ou escolher um projeto.
 - [ ] Com um Codex à vista, aperte `Ctrl+Shift+T` e depois `Ctrl+Shift+W`, segurando a tecla nos dois.
@@ -210,6 +210,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: passa pelas abas, dando a volta no fim, sempre com o foco no terminal que aparece. Com a tecla segurada, continua passando.
 - [ ] Aperte `Ctrl+Shift+O`, `Ctrl+Shift+B` e `Ctrl+,` de dentro de um terminal.
   Esperado: abrir pasta, recolher ou expandir a barra lateral e "Configurações". Nada é escrito no terminal.
+- [ ] De dentro de um terminal, aperte `Ctrl+Shift+L`. No Chat, abra uma conversa do histórico, escreva algo sem enviar e aperte de novo.
+  Esperado: abre o Chat numa conversa nova, com o cursor no campo, e nada é escrito no terminal. Na segunda vez, ao voltar à conversa do histórico, o que você escreveu continua lá.
 - [ ] Em "Atalhos", clique em "Alterar" em "Novo terminal" e aperte `Ctrl+Shift+Y`. Volte aos terminais.
   Esperado: vale na hora, e `Ctrl+Shift+N` deixa de abrir o "+". A dica do "+" passa a "Novo terminal (Ctrl+Shift+Y)". A linha fica marcada "Personalizado" e ganha "Restaurar".
 - [ ] Altere "Novo terminal" para `Ctrl+Shift+T`, que já é de outra ação; depois altere "Copiar no terminal" para `Ctrl+C`.
@@ -234,13 +236,38 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Saia por completo e abra de novo; depois desmarque a opção.
   Esperado: ao reabrir ela continua marcada. Desmarcada, a CPU some do rodapé. Se aparecer "CPU indisponível", os terminais continuam funcionando; desmarcar e marcar tenta de novo.
 
+## 14. Chat
+
+Precisa do Claude Code instalado e com a sua conta. Cada pergunta usa um pouco do seu plano. Comece pelo primeiro item: se ele falhar, pare e avise, porque os outros dependem dele.
+
+- [ ] Abra "Chat", logo abaixo de "Início", e pergunte "O que faz git stash?".
+  Esperado: aparece "Pensando…" e, em alguns segundos, a resposta vai chegando aos poucos, em português. A conversa entra no histórico, em "Hoje", com a pergunta como nome.
+- [ ] Na mesma conversa, pergunte "Qual foi a minha primeira pergunta?".
+  Esperado: ele sabe.
+- [ ] Pergunte "Qual é a versão LTS atual do Node.js? Pesquise e mostre de onde tirou.".
+  Esperado: aparece "Pesquisando:" com o que ele procura, sem pedir permissão. Os links mostram ao lado o site para onde levam e abrem no navegador quando você clica.
+- [ ] Pergunte "Quais ferramentas, servidores MCP e instruções minhas você tem?".
+  Esperado: ele só fala da pesquisa na internet. Não conhece os seus arquivos, as suas instruções nem os seus servidores.
+- [ ] Peça um texto longo ("Explique o Git em 20 tópicos") e, enquanto ele chega, selecione um trecho com o mouse. Depois clique em "Ir para o fim", em "Parar" e em "Tentar de novo".
+  Esperado: com o trecho selecionado, a tela não sai do lugar. "Parar" deixa o que já veio, com "Resposta interrompida". "Tentar de novo" refaz a resposta sem repetir a pergunta.
+- [ ] Peça um comando pronto ("Mostre o comando para listar os arquivos de uma pasta no PowerShell"), clique em "Copiar" no bloco de código e cole num terminal.
+  Esperado: cola só o comando, sem as marcas em volta.
+- [ ] Peça outro texto longo e, no meio dele, saia por completo (bandeja > "Sair"). Abra o app de novo, volte à conversa e escreva "continue".
+  Esperado: a resposta aparece interrompida, com o que já tinha chegado, e o Claude continua o mesmo assunto.
+- [ ] Desligue a internet e pergunte algo. Anote quanto demora. Ligue de novo e clique em "Tentar de novo".
+  Esperado: em até um minuto (um minuto e meio se ele estiver pesquisando) aparece uma explicação em português. Com a internet de volta, a resposta vem.
+- [ ] No histórico, passe o mouse numa conversa e use "⋯" para renomear. Depois busque uma palavra da resposta, sem acento.
+  Esperado: o nome muda na hora. A busca acha pelo nome e pelo texto das mensagens.
+- [ ] Apague essa conversa e busque a mesma palavra.
+  Esperado: o app pergunta antes de apagar. Depois, a busca não acha mais nada dela.
+
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## Se algo estiver errado
 
 Anote e envie:
 
-- A tela (boas-vindas, terminais, aparência e temas, atalhos, configurações) e o passo deste checklist.
+- A tela (boas-vindas, chat, terminais, aparência e temas, atalhos, configurações) e o passo deste checklist.
 - O que era esperado e o que aconteceu (print ajuda).
 - O tema ativo no momento (principalmente em problema de legibilidade).
 - A CLI envolvida (Claude Code, Codex, terminal comum...) e a versão, em problemas de digitação ou de status.

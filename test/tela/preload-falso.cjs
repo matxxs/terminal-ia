@@ -2,12 +2,31 @@
 // tela pediu.
 const { contextBridge } = require('electron');
 
-const { projetos, terminais, instaladas, demoras, config } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
+// Antes de qualquer script da página: copiar, recortar e colar nunca chegam à área de transferência de verdade, que é a do
+// usuário. Nem pelo execCommand (o que o app usa), nem por navigator.clipboard. O que seria copiado fica em window.copiados.
+contextBridge.executeInMainWorld({
+  func: () => {
+    window.copiados = [];
+    window.copiarFalha = false;
+    const comando = (nome) => {
+      if (window.copiarFalha) return false;
+      const e = new ClipboardEvent(nome, { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+      (document.activeElement ?? document.body).dispatchEvent(e);
+      window.copiados.push([nome, e.clipboardData.getData('text/plain')]);
+      return true;
+    };
+    Object.defineProperty(Document.prototype, 'execCommand', { configurable: true, writable: true, value: comando });
+    const api = { writeText: async (t) => { window.copiados.push(['writeText', String(t)]); }, write: async () => { window.copiados.push(['write', '']); }, readText: async () => '', read: async () => [] };
+    Object.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: () => api });
+  },
+});
+
+const { projetos, terminais, instaladas, demoras, chat, config } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [] };
 const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
-const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set() };
+const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set() };
 const subagentes = []; // em andamento, como os guarda src/main/subagentes/central.ts
 let motivoSemPaineis = null;
 const ouvir = (conjunto) => (cb) => { conjunto.add(cb); return () => { conjunto.delete(cb); }; };
@@ -15,6 +34,79 @@ const registro = ({ estado, ...r }) => r;
 const demora = (qual) => new Promise((r) => { setTimeout(r, esperas[qual]); });
 const falhas = new Set(); // o que responde com erro
 const erro = { ok: false, erro: 'Falhou.' };
+
+// Chat: conversas em memória. O texto só chega quando o teste manda (window.falso.chat), e cada resposta de chamada pode
+// demorar (demorar('chat.enviar', ms)): assim os eventos vêm antes, depois ou no meio dela.
+const conversas = new Map((chat.conversas ?? []).map((c) => [c.id, structuredClone(c)]));
+const semAcento = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const recusas = {}; // nome da chamada -> texto do erro, ou true para o canal quebrar
+let situacaoChat = chat.disponivel ?? { disponivel: true, motivo: null };
+let proximo = 1;
+const resumo = ({ mensagens, ...c }) => ({ ...c, respondendo: mensagens.at(-1)?.estado === 'escrevendo' });
+const eventoChat = (e) => { for (const cb of ouvintes.chat) cb(structuredClone(e)); };
+const mudouConversa = (c) => eventoChat({ tipo: 'conversa', conversa: resumo(c) });
+/** Faz na hora, como o main, e responde com uma cópia depois da demora pedida. */
+const chamadaChat = (nome, fazer) => async (...args) => {
+  pedidos.chat.push([nome, ...args]);
+  const recusa = recusas[nome];
+  const r = recusa === undefined ? structuredClone(fazer(...args)) : recusa;
+  await new Promise((f) => { setTimeout(f, esperas[`chat.${nome}`] ?? 0); });
+  if (recusa === true) throw new Error('canal fechado');
+  return recusa === undefined ? ok(r) : { ok: false, erro: recusa };
+};
+const mensagem = (c, papel, texto, estado) => {
+  const m = { id: `m${proximo++}`, conversaId: c.id, papel, texto, estado, erro: null, criadaEm: Date.now() };
+  c.mensagens.push(m);
+  c.atualizadaEm = m.criadaEm;
+  return m;
+};
+const respondendo = (id) => conversas.get(id).mensagens.findLast((m) => m.estado === 'escrevendo');
+/** `inicio` menor que o texto: o Claude refez dali em diante. */
+const textoChat = (id, texto, inicio = respondendo(id).texto.length) => {
+  const m = respondendo(id);
+  m.texto = m.texto.slice(0, inicio) + texto;
+  eventoChat({ tipo: 'texto', conversaId: id, mensagemId: m.id, inicio, texto });
+};
+const fimChat = (id, fim = {}, salva = true) => {
+  const m = respondendo(id);
+  if (!m) return;
+  Object.assign(m, { estado: 'completa' }, fim);
+  eventoChat({ tipo: 'mensagem', mensagem: m, salva });
+  mudouConversa(conversas.get(id));
+};
+const apiChat = {
+  disponivel: chamadaChat('disponivel', () => situacaoChat),
+  listar: chamadaChat('listar', (busca = '') => [...conversas.values()]
+    .filter((c) => semAcento([c.titulo, ...c.mensagens.map((m) => m.texto)].join('\n')).includes(semAcento(busca)))
+    .sort((a, b) => b.atualizadaEm - a.atualizadaEm).map(resumo)),
+  abrir: chamadaChat('abrir', (id) => ({ conversa: resumo(conversas.get(id)), mensagens: conversas.get(id).mensagens })),
+  enviar: chamadaChat('enviar', (id, texto) => {
+    const agora = Date.now();
+    const c = conversas.get(id) ?? { id: `n${proximo++}`, titulo: texto.trim().split('\n')[0].slice(0, 60), criadaEm: agora, atualizadaEm: agora, mensagens: [] };
+    conversas.set(c.id, c);
+    const pergunta = mensagem(c, 'pessoa', texto, 'completa');
+    const resposta = mensagem(c, 'claude', '', 'escrevendo');
+    mudouConversa(c);
+    return { conversa: resumo(c), pergunta, resposta };
+  }),
+  tentarDeNovo: chamadaChat('tentarDeNovo', (id) => {
+    const c = conversas.get(id);
+    const [pergunta, resposta] = c.mensagens.slice(-2);
+    Object.assign(resposta, { texto: '', estado: 'escrevendo', erro: null }); // o mesmo id, como no main
+    mudouConversa(c);
+    return { conversa: resumo(c), pergunta, resposta };
+  }),
+  parar: chamadaChat('parar', (id) => { setTimeout(() => fimChat(id, { estado: 'parada' }), esperas['chat.fimDaParada'] ?? 0); return null; }),
+  renomear: chamadaChat('renomear', (id, titulo) => {
+    const c = conversas.get(id);
+    c.titulo = titulo;
+    mudouConversa(c);
+    return resumo(c);
+  }),
+  apagar: chamadaChat('apagar', (id) => { conversas.delete(id); eventoChat({ tipo: 'apagada', conversaId: id }); return null; }),
+  abrirLink: chamadaChat('abrirLink', () => null),
+  aoEvento: (cb) => { ouvintes.chat.add(cb); return () => { ouvintes.chat.delete(cb); }; },
+};
 
 contextBridge.exposeInMainWorld('api', {
   config: {
@@ -38,6 +130,7 @@ contextBridge.exposeInMainWorld('api', {
     },
   },
   caminhoDoArquivo: () => '',
+  chat: apiChat,
   terminais: {
     criar: async (projetoId, tipo) => {
       pedidos.criar.push([projetoId, tipo]);
@@ -96,6 +189,15 @@ contextBridge.exposeInMainWorld('falso', {
   pedidos: () => structuredClone(pedidos),
   assinaturas: () => Object.values(ouvintes).reduce((n, o) => n + o.size, 0),
   demorar: (qual, ms) => { esperas[qual] = ms; },
+  chat: {
+    ouvintes: () => ouvintes.chat.size,
+    texto: textoChat,
+    atividade: (id, atividade) => eventoChat({ tipo: 'atividade', conversaId: id, mensagemId: respondendo(id).id, atividade }),
+    fim: fimChat,
+    evento: eventoChat,
+    recusar: (nome, erro) => { if (erro === null) delete recusas[nome]; else recusas[nome] = erro; },
+    disponivel: (disponivel, motivo = null) => { situacaoChat = { disponivel, motivo }; },
+  },
   falhar: (qual, sim) => { if (sim) falhas.add(qual); else falhas.delete(qual); },
   medir: (porTerminal) => { for (const cb of ouvintes.cpu) cb(porTerminal ? { disponivel: true, porTerminal } : { disponivel: false }); },
   dados: (id, texto) => { for (const cb of ouvintes.dados) cb(id, texto); },

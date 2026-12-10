@@ -80,6 +80,9 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
   let janela: JanelaFalsa | null = null;
   let aberto = true;
   let saiu = false;
+  let marcarSaida = (): void => {};
+  const saida = new Promise<void>((r) => { marcarSaida = r; });
+  let reaberto = 0;
   let api: Api | null = null;
   // Como no Electron, tudo o que passa entre main e página é copiado.
   const copiar = <T>(v: T): T => structuredClone(v);
@@ -106,7 +109,19 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     getPath(nome: string) { const p = caminhos[nome]; assert.ok(p, `app.getPath('${nome}') não existe no electron falso`); return p; },
     requestSingleInstanceLock: () => !o.segundaInstancia,
     whenReady: () => Promise.resolve(),
-    quit() { if (saiu) return; saiu = true; app.emit('before-quit'); app.emit('will-quit'); aberto = false; },
+    // Como no Electron: quem ouve o before-quit ou o will-quit pode adiar a saída; ela vem no próximo quit() que ninguém adiar.
+    quit() {
+      if (saiu) return;
+      for (const nome of ['before-quit', 'will-quit']) {
+        let adiado = false;
+        app.emit(nome, { preventDefault: () => { adiado = true; } });
+        if (adiado) return;
+      }
+      saiu = true;
+      aberto = false;
+      marcarSaida();
+    },
+    relaunch() { reaberto++; },
     exit() { aberto = false; }, // falha ao abrir; o quit() da limpeza ainda fecha o que o processo, ao morrer, fecharia
   });
   const electron = {
@@ -165,6 +180,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     try {
       writeFileSync(pastas.painelAberto, ''); // solta um Claude falso que ainda espere
       app.quit();
+      await Promise.race([saida, new Promise((r) => setTimeout(r, 15_000))]); // o Chat encerra antes dos outros passos
       await new Promise((r) => setTimeout(r, 100)); // a saída dos processos chega depois do banco fechado e não pode lançar
     } finally {
       modulo._load = carregarAntes;
@@ -202,7 +218,13 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     /** Pedido da página sem passar pelo preload. */
     pedir: (canal: string, ...args: unknown[]): Promise<unknown> => electron.ipcRenderer.invoke(canal, ...args),
     caminhoBanco: path.join(dados, 'terminal-ia.db'),
-    sair: (): void => { app.quit(); },
+    /** Pede para sair e espera o app sair de fato (o Chat encerra antes, sem pressa). */
+    sair: (): Promise<void> => { app.quit(); return saida; },
+    /** A última janela fechou (aqui não há bandeja). */
+    fecharJanela: (): void => { app.emit('window-all-closed'); },
+    /** Quantas vezes o main pediu para abrir o app de novo depois de sair. */
+    get reaberto(): number { return reaberto; },
+    get saiu(): boolean { return saiu; },
   };
 }
 export type AppFalso = Awaited<ReturnType<typeof abrirApp>>;
