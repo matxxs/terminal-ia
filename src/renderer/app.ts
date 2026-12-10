@@ -3,6 +3,7 @@ import type { Tema } from '../shared/temas.ts';
 import { aplicarTema } from './tema.ts';
 import { irPara, aoMudarTela, type Tela } from './roteador.ts';
 import { montarLateral } from './componentes/lateral.ts';
+import { CHAVE_LATERAL, lerRecolhida, salvarRecolhida } from './componentes/lateral-estado.ts';
 import { avisar } from './componentes/avisos.ts';
 import { decidirAbertura, mesclarProjeto } from './projetos-lista.ts';
 import { nomeDaConfig } from '../shared/nome.ts';
@@ -51,6 +52,7 @@ async function iniciar(): Promise<void> {
   aplicarTema(temaInicial);
 
   let nome = nomeDaConfig(await window.api.config.obter<unknown>('usuario.nome', ''));
+  let lateralRecolhida = lerRecolhida(await window.api.config.obter<unknown>(CHAVE_LATERAL, '0'));
   let projetos: Projeto[] = await window.api.projetos.listar();
   const contagem: Record<number, number> = {};
   const recontar = async (): Promise<void> => {
@@ -65,6 +67,14 @@ async function iniciar(): Promise<void> {
     get projetoAtivo() { return ativo; },
     aoEscolherPasta: () => { void adicionar(); },
     aoEscolherProjeto: (id: number) => { void abrirDaLateral(id); },
+    get recolhida() { return lateralRecolhida; },
+    // A barra muda na hora; se a gravação falhar, avisa e o estado vale até fechar o app.
+    aoAlternarLateral: () => {
+      lateralRecolhida = !lateralRecolhida;
+      redesenhar();
+      void salvarRecolhida(lateralRecolhida, (k, v) => window.api.config.salvar(k, v))
+        .then((erro) => { if (erro) avisar(erro, 'erro'); });
+    },
   };
   const redesenhar = montarLateral(estado);
 

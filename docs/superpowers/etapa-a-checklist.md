@@ -128,6 +128,19 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Redimensione a janela para 900x600, com 1, 2, 3 e 4 terminais.
   Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. Em cabeçalho de cartão estreito, o título encolhe com reticências antes do status, e os dois aparecem inteiros na dica do mouse.
 
+## 10. Barra lateral recolhível
+
+- [ ] Clique no botão do topo da barra lateral, ao lado de "Terminal IA" (ícone de painel, dica "Recolher barra lateral").
+  Esperado: a barra fica estreita (cerca de 56px) e mostra só ícones; o botão vai para o topo e passa a se chamar "Expandir barra lateral"; os terminais ganham a largura e o texto deles se reajusta. Parando o mouse em cada ícone aparece o nome inteiro (ex.: "api-pedidos, 3 terminais", "Orquestrar (em breve)", "Abrir pasta…"). Os contadores de terminais continuam como um selo pequeno com o número; o rodapé mostra só as iniciais; os títulos das seções ("PROJETOS (PASTAS)", "EM <projeto>", "MINHA CONTA") viram divisórias finas. Nenhum texto aparece cortado pela metade, nem durante a animação.
+- [ ] Repita só com o teclado: `Tab` a partir do link "pular" leva ao botão de recolher (primeira parada da barra); `Enter` ou `Espaço` alterna.
+  Esperado: o foco continua no botão depois de alternar, com o contorno de foco visível nos dois estados. Com o Narrador, ele fala "Recolher barra lateral, botão, expandido" ou "Expandir barra lateral, botão, recolhido", e cada ícone da barra recolhida tem nome falado (projeto com a quantidade de terminais; "em breve" quando ainda não existe).
+- [ ] Persistência: deixe a barra recolhida, saia por completo (bandeja > "Sair") e abra de novo com `npm start`.
+  Esperado: o app abre com a barra recolhida. Expanda, saia e abra de novo: ela volta expandida.
+- [ ] Com "Efeitos de animação" desligado no Windows (seção 9), alterne a barra.
+  Esperado: a largura muda na hora, sem animação.
+- [ ] Com a barra recolhida, abra Início e Aparência e temas.
+  Esperado: as telas usam a largura extra normalmente; o item da tela atual continua destacado na barra.
+
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## Se algo estiver errado

@@ -32,6 +32,7 @@
   --alvo-min: 32px;
   --foco-anel: 2px solid var(--acento-texto);
   --largura-lateral: 260px;
+  --largura-lateral-recolhida: 56px;
 }
 
 @media (prefers-reduced-motion: reduce) {

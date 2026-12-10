@@ -1,6 +1,7 @@
 import type { Projeto } from '../../main/db.ts';
 import { iniciais } from '../../shared/nome.ts';
 import { irPara, aoMudarTela, type Tela } from '../roteador.ts';
+import { rotuloAlternarLateral, rotuloItemLateral, rotuloProjetoLateral, textoTerminais } from './lateral-estado.ts';
 
 export interface EstadoLateral {
   nome: string;
@@ -9,6 +10,9 @@ export interface EstadoLateral {
   projetoAtivo: number | null;
   aoEscolherPasta: () => void;
   aoEscolherProjeto: (id: number) => void;
+  /** Recolhida: só ícones (nome acessível em aria-label e dica em title). */
+  recolhida: boolean;
+  aoAlternarLateral: () => void;
 }
 
 interface Item { tela: Tela; rotulo: string; breve?: boolean }
@@ -35,9 +39,17 @@ const ICONES = {
   clis: 'M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   uso: 'M4 20h16M7 20v-7M12 20V6M17 20v-10',
   aparencia: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2s0-2 1.5-2h2a3 3 0 003-3c0-6-4-11-8-11z',
+  recolherLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M16 10l-2 2 2 2',
+  expandirLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M13 10l2 2-2 2',
 };
 
-function criarItem(i: Item, atual: Tela | null): HTMLElement {
+/** Só ícone à vista: o texto inteiro vira o nome acessível e a dica do mouse. */
+function rotularSoIcone(b: HTMLElement, texto: string): void {
+  b.setAttribute('aria-label', texto);
+  b.title = texto;
+}
+
+function criarItem(i: Item, atual: Tela | null, recolhida: boolean): HTMLElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'nav-item';
@@ -57,20 +69,34 @@ function criarItem(i: Item, atual: Tela | null): HTMLElement {
     b.addEventListener('click', () => irPara(i.tela));
     if (atual === i.tela) b.setAttribute('aria-current', 'page');
   }
+  if (recolhida) rotularSoIcone(b, rotuloItemLateral(i.rotulo, !!i.breve));
   return b;
 }
 
+// Recolhida: o texto da seção fica só para leitor de tela e a seção vira uma divisória fina.
 function secao(titulo: string, mono?: string): HTMLElement {
   const h = document.createElement('div');
   h.className = 'nav-secao';
-  h.textContent = titulo;
+  const t = document.createElement('span');
+  t.className = 'nav-secao-texto';
+  t.textContent = titulo;
   if (mono) {
     const m = document.createElement('span');
     m.className = 'nav-mono';
     m.textContent = mono;
-    h.append(m);
+    t.append(m);
   }
+  h.append(t);
   return h;
+}
+
+// Largura animada só sem "reduzir movimento"; durante a animação os textos somem (nada pela metade).
+let timerAnimacao: ReturnType<typeof setTimeout> | null = null;
+function animarLargura(app: HTMLElement): void {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  app.classList.add('lateral-animando');
+  if (timerAnimacao) clearTimeout(timerAnimacao);
+  timerAnimacao = setTimeout(() => { timerAnimacao = null; app.classList.remove('lateral-animando'); }, 200);
 }
 
 export function montarLateral(estado: EstadoLateral): () => void {
@@ -78,6 +104,12 @@ export function montarLateral(estado: EstadoLateral): () => void {
   let atual: Tela | null = null;
 
   const desenhar = (): void => {
+    const recolhida = estado.recolhida;
+    const app = document.getElementById('app');
+    app?.classList.toggle('lateral-recolhida', recolhida);
+    // Redesenhar troca os botões: o foco volta ao equivalente novo (mesmo data-foco).
+    const comFoco = document.activeElement;
+    const focoAntes = comFoco instanceof HTMLElement && raiz.contains(comFoco) ? comFoco.dataset.foco : undefined;
     const filhos: Node[] = [];
 
     const marca = document.createElement('div');
@@ -88,12 +120,24 @@ export function montarLateral(estado: EstadoLateral): () => void {
     const nome = document.createElement('span');
     nome.className = 'marca-nome';
     nome.textContent = 'Terminal IA';
-    marca.append(logo, nome);
+    const alternar = document.createElement('button');
+    alternar.type = 'button';
+    alternar.className = 'btn-icone lateral-alternar';
+    alternar.dataset.foco = 'lateral-alternar';
+    alternar.setAttribute('aria-expanded', String(!recolhida));
+    alternar.setAttribute('aria-controls', 'lateral');
+    rotularSoIcone(alternar, rotuloAlternarLateral(recolhida));
+    alternar.append(icone(recolhida ? ICONES.expandirLateral : ICONES.recolherLateral));
+    alternar.addEventListener('click', () => {
+      if (app) animarLargura(app);
+      estado.aoAlternarLateral();
+    });
+    marca.append(logo, nome, alternar);
     filhos.push(marca);
 
     const nav = document.createElement('nav');
     nav.setAttribute('aria-label', 'Principal');
-    nav.append(criarItem({ tela: 'inicio', rotulo: 'Início' }, atual));
+    nav.append(criarItem({ tela: 'inicio', rotulo: 'Início' }, atual, recolhida));
 
     nav.append(secao('PROJETOS (PASTAS)'));
     for (const p of estado.projetos) {
@@ -113,9 +157,10 @@ export function montarLateral(estado: EstadoLateral): () => void {
       num.textContent = String(n);
       const leitor = document.createElement('span');
       leitor.className = 'so-leitor';
-      leitor.textContent = `${n} ${n === 1 ? 'terminal' : 'terminais'}`;
+      leitor.textContent = textoTerminais(n);
       c.append(num, leitor);
       b.append(t, c);
+      if (recolhida) rotularSoIcone(b, rotuloProjetoLateral(p.nome, n));
       if (p.id === estado.projetoAtivo) b.setAttribute('aria-current', 'true');
       b.addEventListener('click', () => estado.aoEscolherProjeto(p.id));
       nav.append(b);
@@ -129,20 +174,21 @@ export function montarLateral(estado: EstadoLateral): () => void {
     at.className = 'nav-rotulo';
     at.textContent = 'Abrir pasta…';
     abrir.append(at);
+    if (recolhida) rotularSoIcone(abrir, 'Abrir pasta…');
     abrir.addEventListener('click', estado.aoEscolherPasta);
     nav.append(abrir);
 
     const ativo = estado.projetos.find((p) => p.id === estado.projetoAtivo);
     nav.append(ativo ? secao('EM ', ativo.nome) : secao('NO PROJETO'));
-    nav.append(criarItem({ tela: 'terminais', rotulo: 'Terminais' }, atual));
-    nav.append(criarItem({ tela: 'orquestrar', rotulo: 'Orquestrar', breve: true }, atual));
-    nav.append(criarItem({ tela: 'memoria', rotulo: 'Memória e conhecimento', breve: true }, atual));
-    nav.append(criarItem({ tela: 'permissoes', rotulo: 'Permissões', breve: true }, atual));
+    nav.append(criarItem({ tela: 'terminais', rotulo: 'Terminais' }, atual, recolhida));
+    nav.append(criarItem({ tela: 'orquestrar', rotulo: 'Orquestrar', breve: true }, atual, recolhida));
+    nav.append(criarItem({ tela: 'memoria', rotulo: 'Memória e conhecimento', breve: true }, atual, recolhida));
+    nav.append(criarItem({ tela: 'permissoes', rotulo: 'Permissões', breve: true }, atual, recolhida));
 
     nav.append(secao('MINHA CONTA'));
-    nav.append(criarItem({ tela: 'clis', rotulo: 'CLIs e modelos', breve: true }, atual));
-    nav.append(criarItem({ tela: 'uso', rotulo: 'Uso e custos', breve: true }, atual));
-    nav.append(criarItem({ tela: 'aparencia', rotulo: 'Aparência e temas' }, atual));
+    nav.append(criarItem({ tela: 'clis', rotulo: 'CLIs e modelos', breve: true }, atual, recolhida));
+    nav.append(criarItem({ tela: 'uso', rotulo: 'Uso e custos', breve: true }, atual, recolhida));
+    nav.append(criarItem({ tela: 'aparencia', rotulo: 'Aparência e temas' }, atual, recolhida));
     filhos.push(nav);
 
     const rodape = document.createElement('div');
@@ -161,9 +207,11 @@ export function montarLateral(estado: EstadoLateral): () => void {
     s.textContent = 'Perfil local';
     dados.append(n, s);
     rodape.append(av, dados);
+    if (recolhida) rodape.title = estado.nome || 'Seu nome'; // à vista só as iniciais
     filhos.push(rodape);
 
     raiz.replaceChildren(...filhos);
+    if (focoAntes) raiz.querySelector<HTMLElement>(`[data-foco="${CSS.escape(focoAntes)}"]`)?.focus();
   };
 
   aoMudarTela((t) => { atual = t; desenhar(); });
