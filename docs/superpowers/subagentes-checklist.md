@@ -11,8 +11,10 @@ Abra o app (`npm start` na pasta do projeto), abra um Claude numa pasta com algu
   Esperado: em cerca de 1 segundo abre um painel ao lado do Claude, com o nome do subagente. O texto aparece aos poucos: a tarefa, o que ele faz e a resposta. Quando ele termina, o painel fecha sozinho e o Claude segue normal.
 - [ ] "Use dois subagentes em paralelo: um lista os arquivos de configuração e o outro resume o README"
   Esperado: dois painéis, um para cada subagente, cada um com o seu texto. Cada painel fecha quando o seu subagente termina.
-- [ ] Repita o primeiro pedido e aperte `Esc` no Claude enquanto o subagente trabalha.
-  Isto ainda não foi visto com o Claude de verdade. Anote: o painel fecha? Em quanto tempo? Se ele ficar aberto, o X o fecha.
+- [ ] Repita o primeiro pedido e aperte `Esc` no Claude enquanto o subagente trabalha em segundo plano (o normal: o Claude diz que ele roda em segundo plano e volta a aceitar mensagens).
+  Esperado: o subagente continua trabalhando depois do `Esc`, e o painel dele também, até ele terminar.
+- [ ] Peça "Use um subagente em primeiro plano, sem rodar em segundo plano, para contar os arquivos" e aperte `Esc` enquanto ele trabalha.
+  Esperado: a última linha do painel diz "Interrompido", e o painel fecha em cerca de 2 segundos.
 
 ## 2. No dia a dia
 
@@ -31,14 +33,20 @@ Abra o app (`npm start` na pasta do projeto), abra um Claude numa pasta com algu
 - [ ] Com o foco no painel, digite e aperte `Ctrl+Shift+V`.
   Esperado: nada acontece, nem no painel nem no Claude. O painel é só para ler.
 
-## 3. O que ainda não foi visto com o Claude de verdade
+## 3. Quando a conversa muda
 
-Aqui não há resposta certa conhecida: anote o que acontece.
-
-- [ ] Use `/clear` e peça um subagente novo. O painel abre?
-- [ ] Use `/resume` para voltar a uma conversa antiga e peça um subagente novo. O painel abre?
-- [ ] Peça um subagente que chame outro subagente. Quantos painéis abrem?
-- [ ] Feche a aba do Claude com um subagente trabalhando. Os painéis somem junto?
+- [ ] Com um subagente trabalhando em segundo plano, use `/clear`.
+  Esperado: o painel fecha, porque a conversa foi limpa, mesmo que o subagente ainda termine o trabalho dele no Claude. Peça um subagente novo: o painel dele abre.
+- [ ] Use `/resume` para voltar a uma conversa antiga e peça um subagente novo.
+  Esperado: o painel abre.
+- [ ] Depois que um subagente terminar, peça ao Claude: "mande ao subagente que acabou de terminar mais uma tarefa".
+  Esperado: o painel dele abre de novo, só com o texto novo, e fecha quando ele termina outra vez.
+- [ ] Peça um subagente que chame outro subagente.
+  Esperado: um painel para cada um. Se o primeiro termina antes do outro, o painel dele fecha e abre de novo, só com o texto novo, quando o segundo termina e ele volta a trabalhar.
+- [ ] Com subagentes em segundo plano, aperte `Ctrl+C` uma vez no Claude.
+  Esperado: os subagentes param, e os painéis fecham em cerca de 2 segundos.
+- [ ] Feche a aba do Claude, ou saia com `/exit`, com um subagente trabalhando.
+  Esperado: os painéis somem junto.
 
 ## 4. Teclado e leitor de tela
 
@@ -62,7 +70,7 @@ Aqui não há resposta certa conhecida: anote o que acontece.
 
   Esperado: os mesmos códigos. Se você mudou alguma opção dentro do Claude nesse meio tempo, é normal mudar.
 - [ ] Se você tem hooks próprios, principalmente o `SubagentStop`, use um subagente num Claude aberto pelo app.
-  Esperado: os seus hooks continuam rodando.
+  Esperado: os seus hooks continuam rodando. Se o seu `SubagentStop` manda o subagente continuar, o painel continua aberto até ele terminar de verdade.
 
 ## 6. Se os painéis falharem, o Claude continua
 
