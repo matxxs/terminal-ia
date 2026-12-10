@@ -9,17 +9,23 @@ import type { MedidaCpu } from '../src/shared/api.ts';
 
 // Teste real, só no Windows: um node (a "raiz do terminal") abre outro node que queima um núcleo por alguns segundos.
 // Mede com o auxiliar PowerShell de verdade. Tudo é encerrado por pid no fim e por prazos próprios se o teste morrer.
-// O queimador vive 50 s (e é parado pelo teste por pid): os auxiliares podem levar de 3 a 8 s para iniciar numa máquina ocupada.
+// O queimador vive 50 s (e é parado pela raiz de teste, que o abriu, por uma linha na entrada dela): os auxiliares podem levar de 3 a 8 s para iniciar numa máquina ocupada.
 const QUEIMA_S = 50;
 const FONTE_RAIZ = `
 const { spawn } = require('node:child_process');
 const fonte = 'const f = Date.now() + ${QUEIMA_S * 1000}; while (Date.now() < f) {}';
 const c = spawn(process.execPath, ['-e', fonte], { stdio: 'ignore' });
 console.log('FILHO ' + c.pid);
+// A raiz é dona do queimador: para o filho (pelo objeto, não por pid) quando recebe uma linha ou quando a entrada fecha.
+const parar = () => { try { c.kill(); } catch {} };
+process.stdin.on('data', parar);
+process.stdin.on('end', () => { parar(); process.exit(0); });
 setTimeout(() => process.exit(0), 80000);
 `;
 const vivo = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const matar = (pid: number | undefined) => { if (pid) { try { process.kill(pid); } catch { /* já saiu */ } } };
+// Só mata o que o teste mesmo iniciou e ainda não terminou (um pid antigo pode já ser de outro programa).
+const rodando = (c: ChildProcess | null | undefined): c is ChildProcess => !!c && c.exitCode === null && c.signalCode === null;
+const matar = (c: ChildProcess | null | undefined) => { if (rodando(c)) { try { c.kill(); } catch { /* já saiu */ } } };
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function ate(cond: () => boolean, ms: number): Promise<boolean> {
   const fim = Date.now() + ms;
@@ -33,9 +39,9 @@ test('CPU real: o filho que queima um núcleo conta na raiz e some quando termin
   let raiz: ChildProcess | null = null;
   let filhoPid = 0;
   const servico: { s: ServicoCpu | null } = { s: null };
-  const timerDuro = setTimeout(() => { matar(raiz?.pid); matar(filhoPid); }, 100_000);
+  const timerDuro = setTimeout(() => { matar(raiz); }, 100_000);
   try {
-    raiz = spawn(process.execPath, ['-e', FONTE_RAIZ], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    raiz = spawn(process.execPath, ['-e', FONTE_RAIZ], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     let saida = '';
     raiz.stdout?.setEncoding('utf8');
     raiz.stdout?.on('data', (d: string) => { saida += d; });
@@ -72,7 +78,7 @@ test('CPU real: o filho que queima um núcleo conta na raiz e some quando termin
     const mediana = queimando[Math.floor(queimando.length / 2)]!;
     assert.ok(mediana > 0 && mediana <= esperado * 2.2, `mediana ${mediana} fora de ${esperado} (${nucleos} núcleos): ${JSON.stringify(medidas)}`);
     for (const m of medidas) assert.ok(Number.isFinite(m.v) && m.v >= 0 && m.v <= 100);
-    matar(filhoPid); // já medido: o queimador para agora, por pid
+    raiz.stdin?.write('PARAR\n'); // já medido: a raiz de teste para o queimador que ela abriu
 
     // Depois que o filho termina, volta a ~0.
     assert.ok(await ate(() => !vivo(filhoPid), 15_000), 'o filho não terminou');
@@ -83,17 +89,17 @@ test('CPU real: o filho que queima um núcleo conta na raiz e some quando termin
   } finally {
     clearTimeout(timerDuro);
     servico.s?.parar();
-    matar(filhoPid);
-    matar(raiz?.pid);
+    try { raiz?.stdin?.end(); } catch { /* ignora */ }
+    matar(raiz);
   }
 });
 
 test('auxiliar real: ligar e desligar a cada 100 ms, 12 vezes, nunca deixa dois vivos (conta só os que o teste iniciou)', { skip: process.platform !== 'win32', timeout: 90_000 }, async () => {
-  const pids: number[] = [];
-  const iniciar = ((...a: Parameters<typeof spawn>) => { const c = spawn(...a); if (c.pid) pids.push(c.pid); return c; }) as typeof spawn;
+  const filhos: ChildProcess[] = [];
+  const iniciar = ((...a: Parameters<typeof spawn>) => { const c = spawn(...a); filhos.push(c); return c; }) as typeof spawn;
   const coordenador = criarCoordenador();
   let maximo = 0;
-  const amostrar = setInterval(() => { maximo = Math.max(maximo, pids.filter(vivo).length); }, 15);
+  const amostrar = setInterval(() => { maximo = Math.max(maximo, filhos.filter(rodando).length); }, 15);
   const leituras: Array<Promise<unknown>> = [];
   const leitores: LeitorProcessos[] = [];
   try {
@@ -105,12 +111,12 @@ test('auxiliar real: ligar e desligar a cada 100 ms, 12 vezes, nunca deixa dois 
       l.parar();
     }
     await Promise.all(leituras);
-    assert.ok(await ate(() => pids.filter(vivo).length === 0, 15_000), 'sobrou auxiliar vivo');
+    assert.ok(await ate(() => filhos.filter(rodando).length === 0, 15_000), 'sobrou auxiliar vivo');
     assert.ok(maximo <= 1, `auxiliares vivos ao mesmo tempo: ${maximo}`);
-    assert.ok(pids.length >= 1);
+    assert.ok(filhos.length >= 1);
   } finally {
     clearInterval(amostrar);
     for (const l of leitores) l.parar();
-    for (const pid of pids) matar(pid);
+    for (const c of filhos) matar(c);
   }
 });

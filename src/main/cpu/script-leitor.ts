@@ -14,8 +14,8 @@
  *     Tudo em microssegundos (hora do sistema desde 1970, para caber em um número exato do JavaScript).
  * O PowerShell lido pela entrada padrão (-Command -) só executa instruções completas em uma linha: por isso o código C# é
  * colapsado em uma linha e o laço e o try/catch ficam em uma linha cada.
- * A linha do laço é a última e termina em "; exit 0": se o fim de uma linha cair num limite de bloco de 1024 bytes da entrada, o
- * PowerShell não a executa; por isso nada vem depois dela (test/cpu-leitor.test.ts guarda esse formato).
+ * A linha do laço é a última e termina em "; exit 0": o que viesse depois dela poderia ficar na entrada padrão, e o laço o leria
+ * como um pedido (test/cpu-leitor.test.ts guarda esse formato).
  * Quando a entrada padrão fecha (inclusive se o app cair), o laço termina e o PowerShell sai sozinho.
  */
 const CSHARP = `using System;

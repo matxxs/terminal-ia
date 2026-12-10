@@ -27,6 +27,15 @@ export interface OpcoesCpu {
   janela: () => JanelaCpu | null;
   /** Padrão: o ServicoCpu de verdade com o auxiliar PowerShell. */
   fabricarServico?: (deps: DepsServico) => ServicoLigavel;
+  /** Para testes: padrão é o `node:os`. */
+  os?: { cpus(): unknown[]; availableParallelism(): number };
+}
+
+/** Núcleos lógicos do computador (availableParallelism segue a afinidade do processo e pode dar menos). */
+export function contarNucleos(s: { cpus(): unknown[]; availableParallelism(): number }): number {
+  let n = 0;
+  try { n = s.cpus().length; } catch { /* usa o outro */ }
+  return n >= 1 ? n : Math.max(1, s.availableParallelism());
 }
 
 /**
@@ -49,8 +58,7 @@ export function registrarCpu(o: OpcoesCpu): { parar(): void } {
     aoMedir: (m: MedidaCpu) => {
       if (dono && !dono.isDestroyed()) dono.send('cpu:medida', m);
     },
-    // Núcleos lógicos do computador (availableParallelism segue a afinidade do processo e pode dar menos).
-    nucleos: os.cpus().length || os.availableParallelism(),
+    nucleos: contarNucleos(o.os ?? os),
     agendar: (fn, ms) => {
       const t = setTimeout(fn, ms);
       return () => clearTimeout(t);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { registrarCpu } from '../src/main/cpu/ipc-cpu.ts';
+import { contarNucleos, registrarCpu } from '../src/main/cpu/ipc-cpu.ts';
 import type { JanelaCpu, WebContentsCpu } from '../src/main/cpu/ipc-cpu.ts';
 import type { DepsServico } from '../src/main/cpu/servico.ts';
 
@@ -16,7 +16,7 @@ const janelaDe = (wc: WebContentsFalso): JanelaCpu & { visivel: boolean } => ({
   isDestroyed: () => wc.destruido, isVisible() { return this.visivel; }, isMinimized: () => false,
 });
 
-function montar() {
+function montar(os?: { cpus(): unknown[]; availableParallelism(): number }) {
   const canais = new Map<string, (e: { sender: unknown }, ...a: unknown[]) => unknown>();
   const chamadas: Array<boolean | 'parar'> = [];
   let deps: DepsServico | null = null;
@@ -27,6 +27,7 @@ function montar() {
     ipcMain: { handle: (c, f) => { canais.set(c, f); } },
     gerenciador: { processos: () => [{ id: 't', pid: 5 }] },
     janela: () => estado.atual,
+    ...(os ? { os } : {}),
     fabricarServico: (d) => { deps = d; return { ligar: (b) => { chamadas.push(b); }, parar: () => { chamadas.push('parar'); } }; },
   });
   const invocar = (wc: WebContentsFalso, v: unknown) => canais.get('cpu:ligar')!({ sender: wc }, v);
@@ -110,4 +111,12 @@ test('as dependências do serviço: terminais, visibilidade, envio só ao dono e
   assert.deepEqual(c.wcB.enviados, []);
   c.r.parar();
   assert.equal(c.chamadas.at(-1), 'parar');
+});
+
+test('núcleos: conta os do computador (cpus), não os da afinidade do processo', () => {
+  assert.equal(contarNucleos({ cpus: () => new Array(16).fill({}), availableParallelism: () => 4 }), 16);
+  assert.equal(contarNucleos({ cpus: () => [], availableParallelism: () => 4 }), 4);
+  assert.equal(contarNucleos({ cpus: () => { throw new Error('x'); }, availableParallelism: () => 0 }), 1);
+  const c = montar({ cpus: () => new Array(12).fill({}), availableParallelism: () => 2 });
+  assert.equal(c.deps().nucleos, 12);
 });

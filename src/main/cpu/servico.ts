@@ -19,6 +19,8 @@ export interface DepsServico {
 }
 
 export const INTERVALO_PADRAO_MS = 3000;
+/** Valores seguidos que provam que o auxiliar voltou a funcionar (cerca de 30 s). */
+export const VALORES_PARA_ZERAR = 10;
 export const ATRASOS_PADRAO_MS = [1000, 3000, 9000];
 
 /**
@@ -34,6 +36,8 @@ export class ServicoCpu {
   private anterior: Snapshot | null = null;
   private membros: Membros | undefined;
   private falhas = 0;
+  /** Valores seguidos desde a última falha: só uma sequência longa prova que o auxiliar voltou a funcionar. */
+  private valoresSeguidos = 0;
   /** Muda a cada pausa: o que uma leitura antiga traz depois da pausa é descartado. */
   private geracao = 0;
   private cancelar: (() => void) | null = null;
@@ -109,6 +113,7 @@ export class ServicoCpu {
     this.lendo = false;
     this.descartarLeitor();
     this.falhas = 0;
+    this.valoresSeguidos = 0;
   }
 
   private descartarLeitor(): void {
@@ -154,6 +159,7 @@ export class ServicoCpu {
   private falhar(): void {
     this.descartarLeitor();
     this.falhas++;
+    this.valoresSeguidos = 0;
     const espera = this.atrasos[this.falhas - 1];
     if (espera === undefined) {
       this.indisponivel = true;
@@ -170,7 +176,8 @@ export class ServicoCpu {
     try { raizes = this.d.terminais(); } catch { /* sem lista: só zeros */ }
     const r = calcularCpu(anterior, atual, raizes, this.d.nucleos, this.membros);
     if (r) {
-      this.falhas = 0; // só um valor de verdade zera: um auxiliar que responde uma vez e morre não reinicia para sempre
+      // Só uma sequência de valores zera as falhas: um auxiliar que dá um ou poucos valores e morre não reinicia para sempre.
+      if (++this.valoresSeguidos >= VALORES_PARA_ZERAR) this.falhas = 0;
       this.membros = r.membros;
       this.anterior = atual;
       const porTerminal: Record<string, number> = {};

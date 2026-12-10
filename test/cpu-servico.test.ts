@@ -324,9 +324,9 @@ test('auxiliar que responde uma vez e morre não reinicia para sempre: acaba em 
   assert.equal(relogio.pendentes(), 0);
 });
 
-test('o contador de falhas só zera com um valor de verdade', async () => {
-  // 3 falhas, um leitor que dá valor e cai, 2 falhas, depois leitor bom: nunca chega a "indisponível".
-  const { relogio, medidas, s } = montarComRoteiros([['erro'], ['erro'], ['erro'], ['ok', 'ok', 'erro'], ['erro'], ['erro']]);
+test('o contador de falhas só zera depois de uma sequência de valores', async () => {
+  // 3 falhas, um leitor que dá 11 valores seguidos e cai, 2 falhas, depois leitor bom: nunca chega a "indisponível".
+  const { relogio, medidas, s } = montarComRoteiros([['erro'], ['erro'], ['erro'], [...Array.from({ length: 12 }, () => 'ok' as const), 'erro'], ['erro'], ['erro']]);
   s.ligar(true);
   await relogio.avancar(120_000);
   assert.ok(!medidas.some((m) => !m.disponivel), 'sem indisponível');
@@ -341,8 +341,19 @@ test('uma leitura atrasada que chega depois de desligar não deixa timer nem val
   const l = leitores[0]!;
   s.ligar(false);
   l.pendentes[0]!.ok(snapshotEm(relogio.agora));
+  await livre();
+  assert.equal(relogio.pendentes(), 0, 'a leitura atrasada não agenda nada');
   await relogio.avancar(60_000);
   assert.deepEqual(medidas, []);
   assert.equal(relogio.pendentes(), 0);
   assert.ok(l.parou);
+});
+
+test('auxiliar que cai a cada dois valores também acaba "indisponível"', async () => {
+  const { relogio, medidas, leitores, s } = montarComRoteiros(Array.from({ length: 600 }, () => ['ok', 'ok', 'ok', 'erro'] as Array<'ok' | 'erro'>));
+  s.ligar(true);
+  await relogio.avancar(3_600_000);
+  assert.equal(leitores.length, 4);
+  assert.equal(medidas.filter((m) => !m.disponivel).length, 1);
+  assert.equal(relogio.pendentes(), 0);
 });
