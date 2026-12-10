@@ -280,6 +280,8 @@ Precisa do Codex 0.175.0 ou mais novo, já entrado na sua conta (`codex login`).
 - [ ] Saia por completo (bandeja > "Sair") e abra de novo.
   Esperado: Configurações mostra a IA que você deixou marcada, e os nomes acima das respostas continuam os mesmos.
 
+Sabido: se você voltar para uma versão anterior do app e usar "Tentar de novo" numa resposta do Codex, a resposta refeita (pelo Claude) continua com "Codex" em cima quando você voltar para esta versão.
+
 ## Se algo estiver errado
 
 Anote e envie:
