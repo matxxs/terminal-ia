@@ -60,7 +60,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: pede confirmação; ao confirmar, o foco vai para o cartão seguinte, ou o anterior; fechando o último, o foco vai para o botão "Novo terminal". Terminal encerrado fecha sem confirmar.
 
 - [ ] Renomear: clique no lápis do cabeçalho de um cartão (dica "Renomear 1 · Claude Code"), digite "revisor de PR" e aperte `Enter`.
-  Esperado: abre a janela "Renomear 1 · Claude Code" com o campo "Nome do terminal" já preenchido e selecionado (até 40 caracteres). Ao salvar, o cabeçalho passa a "#1 · revisor de PR", as dicas dos botões usam o nome novo na hora, e o foco vai para dentro do terminal.
+  Esperado: abre a janela "Renomear 1 · Claude Code" com o campo "Nome do terminal" já preenchido e selecionado (até 40 caracteres). Ao salvar, o cabeçalho passa a "#1 · revisor de PR", as dicas dos botões e a barra lateral usam o nome novo na hora, e o foco vai para dentro do terminal.
 - [ ] Abra de novo com clique duplo no título e aperte `Esc`; depois abra, apague o texto e salve.
   Esperado: `Esc` desiste sem mudar nada. Salvar vazio volta ao nome padrão da CLI ("#1 · Claude Code").
 - [ ] Dê um nome a um terminal, saia por completo (bandeja > "Sair") e abra de novo.
@@ -147,6 +147,19 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: a largura muda na hora, sem animação.
 - [ ] Com a barra recolhida, abra Início e Aparência e temas.
   Esperado: as telas usam a largura extra normalmente; o item da tela atual continua destacado na barra.
+
+## 11. Terminais agrupados na barra lateral
+
+- [ ] Num projeto, crie dois Claude Code e um Codex e olhe a barra lateral, abaixo de "Terminais".
+  Esperado: uma linha por CLI, com logo, nome e quantidade ("Claude Code 2", "Codex 1"). Os grupos começam fechados.
+- [ ] Clique em "Claude Code".
+  Esperado: o grupo abre e lista "#1 · Claude Code" e "#3 · Claude Code", cada um com o status em texto logo abaixo, que muda sozinho. Outro clique fecha. O grupo continua como você deixou ao trocar de tela ou de projeto, até fechar o app.
+- [ ] Clique num terminal da lista: com ele recolhido, com outro cartão maximizado e a partir da tela "Aparência e temas".
+  Esperado: a tela de terminais abre (se não estava), o cartão expande, o maximizado que o escondia é restaurado e o foco vai para dentro daquele terminal: dá para digitar na hora.
+- [ ] Crie, feche e renomeie terminais com o foco dentro de um terminal.
+  Esperado: a quantidade e a lista acompanham na hora, e o foco não pula para a barra lateral.
+- [ ] Recolha a barra lateral.
+  Esperado: cada grupo vira o logo da CLI com a quantidade num selo (dica "Claude Code, 2 terminais"). Clicar nele expande a barra com o grupo já aberto e o foco no nome do grupo.
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 

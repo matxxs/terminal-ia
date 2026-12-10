@@ -13,8 +13,9 @@ export interface Transicao { id: string; anterior: EstadoTerminal | null; novo: 
 /**
  * Último estado conhecido de cada terminal. Guarda também ids que ainda não têm cartão
  * (o evento pode chegar antes da resposta de terminal:criar ou antes de a tela montar).
+ * `aoMudar` é chamado só nas transições.
  */
-export function criarRegistroEstados() {
+export function criarRegistroEstados(aoMudar?: (t: Transicao) => void) {
   const mapa = new Map<string, EstadoTerminal>();
   return {
     aplicar(e: Evento): Transicao | null {
@@ -22,7 +23,9 @@ export function criarRegistroEstados() {
       const anterior = mapa.get(e.terminalId) ?? null;
       if (anterior === e.estado) return null;
       mapa.set(e.terminalId, e.estado);
-      return { id: e.terminalId, anterior, novo: e.estado };
+      const t = { id: e.terminalId, anterior, novo: e.estado };
+      aoMudar?.(t);
+      return t;
     },
     obter(id: string): EstadoTerminal | null { return mapa.get(id) ?? null; },
     esquecer(id: string): void { mapa.delete(id); },
@@ -150,6 +153,19 @@ export function estadoAoMontar(atual: EstadoTerminal | null, instantaneo: Estado
 /** Texto do ramo git no cabeçalho do projeto; qualquer falha (canal, leitura) vira "sem git", sem aviso. */
 export function textoRamo(r: Resp<string | null> | null): string {
   return r && r.ok && r.dados ? `ramo ${r.dados}` : 'sem git';
+}
+
+/**
+ * Ir a um terminal (clique na barra lateral): expande o cartão recolhido e sai do modo maximizado quando
+ * outro cartão maximizado o esconde; o próprio terminal maximizado continua assim.
+ */
+export function acoesParaFocar(alvo: string, s: { recolhido: boolean; maximizado: string | null }): { expandir: boolean; restaurar: boolean } {
+  return { expandir: s.recolhido, restaurar: s.maximizado !== null && s.maximizado !== alvo };
+}
+
+/** Muda quando um terminal é criado, fechado ou renomeado (a barra lateral só redesenha nesses casos). */
+export function assinaturaTerminais(ts: { id: string; nome: string | null }[]): string {
+  return JSON.stringify(ts.map((t) => [t.id, t.nome ?? null]));
 }
 
 export function rotuloRecolher(titulo: string, recolhido: boolean): string {

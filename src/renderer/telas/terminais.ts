@@ -8,29 +8,33 @@ import { avisar } from '../componentes/avisos.ts';
 import { montarCartao, type Cartao } from '../componentes/cartao-terminal.ts';
 import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
 import { irPara } from '../roteador.ts';
+import { registroGlobal } from '../estados-terminais.ts';
 import { tituloExibicao } from '../../shared/nome-terminal.ts';
 import {
-  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, DICA_F6_RODAPE, layoutGrade, posicaoDeInsercao,
-  proximoFoco, textoRamo, textoRodape, type LocalFoco, type RegistroEstados,
+  acoesParaFocar, anuncioDeTransicao, assinaturaTerminais, contarEmExecucao, destinoF6, DICA_F6_RODAPE, layoutGrade,
+  posicaoDeInsercao, proximoFoco, textoRamo, textoRodape, type LocalFoco,
 } from './terminais-logica.ts';
 import type { Resp } from '../../shared/api.ts';
 
 export interface ContextoTerminais {
-  /** Quantidade de terminais do projeto mudou (contador da barra lateral). */
-  aoMudarQuantidade?: (n: number) => void;
+  /** Terminais do projeto mudaram (criado, fechado ou renomeado): contador e grupos da barra lateral. */
+  aoMudarTerminais?: (regs: TerminalReg[]) => void;
   aoFecharProjeto?: () => void;
 }
 
-// Último estado conhecido de cada terminal, durante toda a vida da janela: os eventos que chegam com a
-// tela fechada (ou antes de o cartão existir) não se perdem ao voltar para ela.
-let registro: RegistroEstados | null = null;
-function registroGlobal(): RegistroEstados {
-  if (!registro) {
-    const r = criarRegistroEstados();
-    window.api.aoEvento((e) => { r.aplicar(e); });
-    registro = r;
-  }
-  return registro;
+// Pedido de foco num terminal (clique na barra lateral): atendido pela tela aberta ou, se ela ainda
+// não está aberta ou não carregou, assim que a lista chegar.
+let focoPendente: string | null = null;
+let irNaTelaAberta: ((id: string) => void) | null = null;
+
+/**
+ * Leva o foco ao xterm de um terminal do projeto ativo, expandindo o cartão e saindo do maximizado que
+ * o esconder. Devolve false se a tela de terminais não está aberta: quem chamou abre a tela, que atende.
+ */
+export function pedirFocoTerminal(id: string): boolean {
+  if (irNaTelaAberta) { irNaTelaAberta(id); return true; }
+  focoPendente = id;
+  return false;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -102,7 +106,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   let montada = true;
   let carregado = false;
   let maximizado: string | null = null;
-  let quantidadeAvisada = -1;
+  let assinaturaAvisada: string | null = null;
 
   const secao = el('section', 'tt');
   secao.setAttribute('aria-labelledby', 'tt-titulo');
@@ -178,9 +182,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     rotularIcone(btnRecolherTodos, expandir ? 'Expandir todos' : 'Recolher todos', expandir ? ICONE_EXPANDIR_TODOS : ICONE_RECOLHER_TODOS);
     grade.classList.toggle('tt-max', maximizado !== null);
     aplicarLayout();
-    if (carregado && total !== quantidadeAvisada) {
-      quantidadeAvisada = total;
-      ctx.aoMudarQuantidade?.(total);
+    // Só quando a lista muda: mudança de estado não redesenha a barra lateral.
+    const regs = todos.map((i) => i.reg);
+    const assinatura = assinaturaTerminais(regs);
+    if (carregado && assinatura !== assinaturaAvisada) {
+      assinaturaAvisada = assinatura;
+      ctx.aoMudarTerminais?.(regs);
     }
   };
 
@@ -277,9 +284,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     let r: Awaited<ReturnType<typeof api.terminais.criar>>;
     try { r = await api.terminais.criar(projeto.id, tipo); } catch { r = { ok: false, erro: 'Não foi possível criar o terminal.' }; }
     if (!montada) {
-      // A tela saiu antes da resposta: o terminal existe no main, o contador da lateral precisa saber.
+      // A tela saiu antes da resposta: o terminal existe no main, a barra lateral precisa saber.
       if (r.ok) {
-        void api.terminais.listar(projeto.id).then((l) => ctx.aoMudarQuantidade?.(l.length), () => {});
+        void api.terminais.listar(projeto.id).then((l) => ctx.aoMudarTerminais?.(l), () => {});
       }
       return;
     }
@@ -289,6 +296,18 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     atualizar();
     item?.cartao.focarTerminal(); // digita-se direto no terminal novo
   }
+
+  const irAoTerminal = (idTerm: string): void => {
+    if (!carregado) { focoPendente = idTerm; return; } // a lista ainda não chegou: o carregamento atende
+    focoPendente = null;
+    const item = itens.get(idTerm);
+    if (!item) return;
+    const a = acoesParaFocar(idTerm, { recolhido: item.cartao.recolhido(), maximizado });
+    if (a.restaurar) definirMaximizado(null);
+    if (a.expandir) definirRecolhido(idTerm, false, false);
+    item.cartao.focarTerminal();
+  };
+  irNaTelaAberta = irAoTerminal;
 
   let escolhendo = false;
   const novoTerminal = (): void => {
@@ -372,6 +391,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     carregado = true;
     lista.removeAttribute('aria-busy');
     atualizar();
+    if (focoPendente) irAoTerminal(focoPendente);
   })();
 
   atualizar();
@@ -379,6 +399,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   return () => {
     if (!montada) return;
     montada = false;
+    if (irNaTelaAberta === irAoTerminal) irNaTelaAberta = null;
     document.removeEventListener('keydown', aoTeclarF6);
     pararDados();
     pararEventos();

@@ -29,7 +29,7 @@ h2 { font-size: var(--fs-base); }
 .marca-nome { flex: 1; min-width: 0; font-weight: 600; font-size: var(--fs-base); white-space: nowrap; }
 .lateral-alternar { margin-right: -6px; }
 
-nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow-y: auto; padding: 4px; margin: -4px; } /* folga para o anel de foco (2px + 2px de offset) não ser cortado */
+nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 4px; margin: -4px; } /* folga para o anel de foco (2px + 2px de offset) não ser cortado */
 .marca, .rodape-lateral { flex: none; }
 .nav-secao { margin: 16px 8px 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; color: var(--suave); }
 .nav-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
@@ -40,6 +40,25 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; o
 .nav-rotulo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nav-mono { font-family: var(--fonte-mono); font-size: var(--fs-sm); }
 .nav-breve { font-size: var(--fs-xs); color: var(--suave); }
+/* Terminais do projeto ativo em grupos por CLI, recuados sob "Terminais". O status é texto; o ponto só reforça. */
+.lt-grupo { display: flex; flex-direction: column; }
+.lt-cab { min-height: 36px; padding-left: 22px; }
+.lt-logo-caixa { flex: none; display: grid; place-items: center; width: 18px; height: 18px; }
+.lt-logo { display: block; width: 16px; height: 16px; }
+.lt-seta { width: 14px; height: 14px; color: var(--suave); }
+.lt-cab[aria-expanded="true"] .lt-seta { transform: rotate(90deg); }
+.lt-lista { list-style: none; margin: 2px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.lt-lista[hidden] { display: none; }
+.lt-item { display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 40px; padding: 4px 10px 4px 50px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
+.lt-item:hover { background: var(--painel); }
+.lt-nome { max-width: 100%; font-size: var(--fs-sm); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lt-estado { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); line-height: 1.3; color: var(--suave); }
+.lt-ponto { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.lt-estado-pergunta { color: var(--texto); font-weight: 600; }
+.lt-estado-ocupado .lt-ponto { color: var(--acento-texto); }
+.lt-estado-ocioso .lt-ponto { color: var(--verde); }
+.lt-estado-pergunta .lt-ponto { color: var(--amarelo); }
+.lt-estado-indisponivel .lt-ponto { color: var(--vermelho); }
 .nav-abrir { border: 1px dashed var(--borda); font-weight: 600; }
 .icone { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .nav-projeto .icone { color: var(--acento-texto); }
@@ -51,7 +70,7 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; o
 .lateral-recolhida .marca { justify-content: center; padding: 0 0 8px; }
 .lateral-recolhida .marca-logo { display: none; } /* o botão de expandir fica no lugar do logo */
 .lateral-recolhida .lateral-alternar { margin: 0; }
-.lateral-recolhida nav { gap: 2px; scrollbar-width: thin; }
+.lateral-recolhida nav { gap: 2px; }
 .lateral-recolhida .nav-item { position: relative; justify-content: center; gap: 0; min-height: 36px; padding: 4px 0; }
 .lateral-recolhida .contador { position: absolute; top: -3px; right: -4px; min-width: 18px; padding: 0 4px; line-height: 16px; }
 .nav-iniciais { flex: none; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; line-height: 18px; color: var(--acento-texto); }
@@ -63,7 +82,7 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; o
 .lateral-recolhida .nav-secao { height: 0; margin: 4px 6px; border-top: 1px solid var(--borda); }
 .lateral-recolhida .rodape-lateral { justify-content: center; padding: 8px 0 0; margin-top: 8px; }
 /* Enquanto a largura anima, os textos saem do fluxo (nada aparece cortado pela metade). */
-.lateral-animando #lateral :is(.marca-nome, .nav-rotulo, .nav-breve, .nav-secao-texto, .perfil, .contador) { display: none; }
+.lateral-animando #lateral :is(.marca-nome, .nav-rotulo, .nav-breve, .nav-secao-texto, .perfil, .contador, .lt-seta, .lt-lista) { display: none; }
 .avatar { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--borda); color: var(--texto); font-size: var(--fs-sm); font-weight: 600; }
 .perfil { display: flex; flex-direction: column; min-width: 0; }
 .perfil-nome { font-weight: 600; font-size: var(--fs-sm); }
