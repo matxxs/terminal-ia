@@ -12,7 +12,8 @@ import { abrirModal } from './modal.ts';
 import { avisar } from './avisos.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
-  aposReproducao, deveRedimensionar, notaDoEstado, precisaConfirmarFechar, rotuloMensagem, type Tamanho,
+  aposReproducao, deveRedimensionar, ehRespostaAutomatica, estadoAoMontar, notaDoEstado, precisaConfirmarFechar,
+  rotuloMensagem, rotuloRecolher, type Tamanho,
 } from '../telas/terminais-logica.ts';
 
 export { textoDoEstado } from './estado-texto.ts';
@@ -23,6 +24,8 @@ export interface GanchosCartao {
   novo?: boolean;
   aoPedirRecolher?: (recolher: boolean) => void;
   aoPedirMaximizar?: (maximizar: boolean) => void;
+  /** O estado lido junto com a reprodução (ao montar) mudou o estado do cartão. */
+  aoSincronizarEstado?: (anterior: EstadoTerminal | null, novo: EstadoTerminal) => void;
 }
 
 export interface Cartao {
@@ -49,6 +52,7 @@ const ICONES = {
   fechar: 'M6 6l12 12M18 6L6 18',
 };
 const ATRASO_AJUSTE_MS = 100;
+export const DICA_F6 = 'Pressione F6 para sair do terminal e ir à caixa de mensagem.';
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
 function trocarIcone(b: HTMLButtonElement, d: string): void {
@@ -119,7 +123,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
 
   const botoes = document.createElement('div');
   botoes.className = 'ct-botoes';
-  const btnRecolher = botaoIcone(`Recolher ${t.titulo}`, ICONES.recolher);
+  const btnRecolher = botaoIcone(rotuloRecolher(t.titulo, false), ICONES.recolher);
   btnRecolher.setAttribute('aria-expanded', 'true');
   btnRecolher.setAttribute('aria-controls', `${base}-corpo`);
   const btnMax = botaoIcone(`Maximizar ${t.titulo}`, ICONES.maximizar);
@@ -138,7 +142,13 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   area.className = 'ct-xterm';
   area.setAttribute('role', 'group');
   area.setAttribute('aria-label', `Terminal ${t.titulo}`);
-  caixaXterm.append(area);
+  // O xterm fica com Tab (as CLIs precisam dele); a saída por teclado é F6, anunciada ao entrar.
+  const dica = document.createElement('span');
+  dica.className = 'so-leitor';
+  dica.id = `${base}-dica`;
+  dica.textContent = DICA_F6;
+  area.setAttribute('aria-describedby', dica.id);
+  caixaXterm.append(dica, area);
   const msg = document.createElement('div');
   msg.className = 'ct-msg';
   const label = document.createElement('label');
@@ -197,6 +207,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     corpo.hidden = v;
     el.classList.toggle('ct-recolhido', v);
     btnRecolher.setAttribute('aria-expanded', String(!v));
+    btnRecolher.setAttribute('aria-label', rotuloRecolher(t.titulo, v));
     trocarIcone(btnRecolher, v ? ICONES.expandir : ICONES.recolher);
     if (!v) agendarAjuste();
   };
@@ -281,7 +292,14 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
       novoTerm.loadAddon(f);
       novoTerm.open(area);
       novoTerm.textarea?.setAttribute('aria-label', `Entrada do terminal ${t.titulo}`);
-      novoTerm.onData((d) => { if (!ignorarRespostas) api.terminais.escrever(t.id, d); });
+      novoTerm.textarea?.setAttribute('aria-describedby', dica.id);
+      // F6/Shift+F6 não vão para o PTY: a tela move o foco (ouvinte de teclado no documento).
+      novoTerm.attachCustomKeyEventHandler((ev) => ev.key !== 'F6');
+      novoTerm.onData((d) => {
+        // Durante a reprodução de um terminal antigo, só as respostas automáticas do xterm são descartadas.
+        if (ignorarRespostas && ehRespostaAutomatica(d)) return;
+        api.terminais.escrever(t.id, d);
+      });
       term = novoTerm;
       fit = f;
     } catch {
@@ -290,8 +308,22 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     }
     ajustar();
     let reproducao = '';
-    try { reproducao = await api.terminais.reproduzir(t.id); } catch { reproducao = ''; }
+    let instantaneo: EstadoTerminal | null = null;
+    try {
+      const r = await api.terminais.reproduzir(t.id);
+      reproducao = typeof r?.dados === 'string' ? r.dados : '';
+      instantaneo = r?.estado ?? null;
+    } catch { reproducao = ''; }
     if (destruido) return; // destruir() já descartou o xterm
+    // Estado lido no main junto com os dados: corrige "sem status" após recarregar a janela e marca
+    // como encerrado o terminal sem PTY (app reaberto).
+    const anterior = estadoAtual;
+    const sincronizado = estadoAoMontar(anterior, instantaneo);
+    if (sincronizado && sincronizado !== anterior) {
+      estadoAtual = sincronizado;
+      pintarEstado();
+      ganchos.aoSincronizarEstado?.(anterior, sincronizado);
+    }
     if (reproducao) {
       // Reprodução de um terminal antigo pode conter perguntas ao terminal (ex.: posição do cursor) já
       // respondidas: o xterm responderia de novo e o texto apareceria como digitado na CLI.

@@ -5,7 +5,7 @@ import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { Banco, Projeto } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
-import type { CliInfo, Resp } from '../shared/api.ts';
+import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
 import { TIPOS_CLI } from '../shared/eventos.ts';
 import type { Evento, TipoCli } from '../shared/eventos.ts';
 import { detectarClis } from './clis.ts';
@@ -106,11 +106,11 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: 
     banco.removerTerminal(id);
     return ok(null);
   }));
-  ipcMain.handle('terminal:reproduzir', (_e, id: unknown): string => {
+  ipcMain.handle('terminal:reproduzir', (_e, id: unknown): Reproducao => {
     try {
-      return typeof id === 'string' ? gerenciador.reproduzir(id) : '';
+      return typeof id === 'string' ? gerenciador.reproduzir(id) : { dados: '', estado: 'encerrado' };
     } catch {
-      return '';
+      return { dados: '', estado: null };
     }
   });
   ipcMain.on('terminal:escrever', (_e, id: unknown, dados: unknown) => {

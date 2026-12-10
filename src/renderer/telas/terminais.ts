@@ -2,13 +2,14 @@
 // Os PTYs vivem no main: sair da tela só desmonta os xterm, nunca mata terminais.
 import type { Projeto, TerminalReg } from '../../main/db.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
+import { eventoValido } from '../../shared/eventos.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { montarCartao, type Cartao } from '../componentes/cartao-terminal.ts';
 import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
 import { irPara } from '../roteador.ts';
 import {
-  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, posicaoDeInsercao, proximoFoco, textoRodape,
-  type RegistroEstados,
+  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, posicaoDeInsercao, proximoFoco, textoRodape,
+  type LocalFoco, type RegistroEstados,
 } from './terminais-logica.ts';
 
 export interface ContextoTerminais {
@@ -133,7 +134,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const rodape = el('footer', 'tt-rodape');
   const contagem = el('p', 'tt-contagem', 'Carregando terminais…');
   const dica = el('p', 'tt-dica', 'Os terminais continuam rodando se você fechar o app');
-  rodape.append(contagem, dica);
+  const dicaF6 = el('p', 'tt-dica', 'F6 sai do terminal para a caixa de mensagem');
+  rodape.append(contagem, dica, dicaF6);
 
   secao.append(cabeca, lista, vazio, rodape);
   raiz.replaceChildren(secao);
@@ -212,6 +214,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
         if (v && itens.get(reg.id)?.cartao.recolhido()) definirRecolhido(reg.id, false, true);
         definirMaximizado(v ? reg.id : null);
       },
+      aoSincronizarEstado: (_anterior, novo) => {
+        estados.aplicar({ tipo: 'terminal.estado', terminalId: reg.id, estado: novo, ts: Date.now() });
+        atualizar();
+      },
     });
     const item = { cartao, reg };
     itens.set(reg.id, item);
@@ -226,7 +232,13 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   async function criar(tipo: TipoCli): Promise<void> {
     let r: Awaited<ReturnType<typeof api.terminais.criar>>;
     try { r = await api.terminais.criar(projeto.id, tipo); } catch { r = { ok: false, erro: 'Não foi possível criar o terminal.' }; }
-    if (!montada) return;
+    if (!montada) {
+      // A tela saiu antes da resposta: o terminal existe no main, o contador da lateral precisa saber.
+      if (r.ok) {
+        void api.terminais.listar(projeto.id).then((l) => ctx.aoMudarQuantidade?.(l.length), () => {});
+      }
+      return;
+    }
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
     const item = adicionar(r.dados, true);
     if (maximizado) definirMaximizado(null);
@@ -258,10 +270,38 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     definirMaximizado(null);
   });
 
+  // F6 / Shift+F6 (no documento, só com o foco nesta tela): sai do xterm, que fica com Tab, e anda
+  // entre cabeçalho da página, cabeçalho e caixa de mensagem de cada cartão visível.
+  const localDoFoco = (alvo: Element): LocalFoco => {
+    if (cabeca.contains(alvo)) return { tipo: 'pagina' };
+    const cartao = alvo.closest<HTMLElement>('.ct');
+    const idTerm = cartao?.dataset.terminal;
+    if (!cartao || !idTerm) return { tipo: 'fora' };
+    if (alvo.closest('.ct-xterm')) return { tipo: 'xterm', id: idTerm };
+    if (alvo.closest('.ct-msg')) return { tipo: 'msg', id: idTerm };
+    return { tipo: 'cab', id: idTerm };
+  };
+  const aoTeclarF6 = (e: KeyboardEvent): void => {
+    if (e.key !== 'F6' || e.ctrlKey || e.altKey || e.metaKey) return;
+    const ativo = document.activeElement;
+    const naTela = ativo instanceof Element && (secao.contains(ativo) || ativo === raiz);
+    if (!naTela || !lista.isConnected) return;
+    e.preventDefault();
+    const visiveis = ordemDom()
+      .filter((k) => !maximizado || k === maximizado || itens.get(k)?.cartao.recolhido())
+      .map((k) => ({ id: k, recolhido: itens.get(k)?.cartao.recolhido() ?? false }));
+    const destino = destinoF6(visiveis, ativo === raiz ? { tipo: 'fora' } : localDoFoco(ativo), e.shiftKey);
+    if (destino.tipo === 'pagina') { (vazio.hidden ? btnNovo : btnNovoVazio).focus(); return; }
+    const item = itens.get(destino.id);
+    if (!item) return;
+    if (destino.tipo === 'msg') item.cartao.focarMensagem(); else item.cartao.focarRecolher();
+  };
+  document.addEventListener('keydown', aoTeclarF6);
+
   // Uma assinatura de saída para a tela inteira, roteada por id; e uma de eventos para status.
   const pararDados = api.aoDados((idTerm, dados) => { itens.get(idTerm)?.cartao.receberDados(dados); });
   const pararEventos = api.aoEvento((e) => {
-    if (!e || e.tipo !== 'terminal.estado') return;
+    if (!eventoValido(e) || e.tipo !== 'terminal.estado') return;
     const item = itens.get(e.terminalId);
     if (!item) return; // outro projeto ou sem cartão ainda: o registro global guarda
     const anterior = item.cartao.estado();
@@ -288,6 +328,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   return () => {
     if (!montada) return;
     montada = false;
+    document.removeEventListener('keydown', aoTeclarF6);
     pararDados();
     pararEventos();
     for (const { cartao } of itens.values()) cartao.destruir();

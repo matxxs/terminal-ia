@@ -7,6 +7,7 @@ import { ObservadorSessoes } from './leitores/observador.ts';
 import { acharNoPath, comandoPadrao } from './clis.ts';
 import { aparar } from './replay.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
+import type { Reproducao } from '../shared/api.ts';
 
 interface Entrada {
   pty: IPty | null;
@@ -155,8 +156,10 @@ export class GerenciadorPty {
     e.status.liberar();
   }
 
-  reproduzir(id: string): string {
-    return this.terminais.get(id)?.buffer ?? '';
+  /** Dados e estado no mesmo instante; id sem entrada (PTY fechado ou de uma execução anterior) = encerrado. */
+  reproduzir(id: string): Reproducao {
+    const e = this.terminais.get(id);
+    return e ? { dados: e.buffer, estado: e.ultimoEstado } : { dados: '', estado: 'encerrado' };
   }
 
   quantosVivos(): number {

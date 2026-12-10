@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, deveRedimensionar, notaDoEstado,
-  opcoesNovoTerminal, posicaoDeInsercao, precisaConfirmarFechar, proximoFoco, rotuloMensagem, textoRodape,
+  anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
+  ehRespostaAutomatica, estadoAoMontar, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao, precisaConfirmarFechar,
+  proximoFoco, rotuloMensagem, rotuloRecolher, textoRodape,
 } from '../src/renderer/telas/terminais-logica.ts';
-import { temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
+import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
+import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
 import type { Evento } from '../src/shared/eventos.ts';
 
 const estado = (terminalId: string, e: 'ocupado' | 'ocioso' | 'pergunta' | 'encerrado' | 'indisponivel'): Evento =>
@@ -77,7 +79,8 @@ test('confirmar ao fechar só quando o terminal pode estar vivo', () => {
 
 test('notaDoEstado explica só terminal encerrado ou indisponível', () => {
   assert.match(notaDoEstado('indisponivel') ?? '', /CLI está instalada/);
-  assert.match(notaDoEstado('encerrado') ?? '', /processo terminou/);
+  assert.match(notaDoEstado('encerrado') ?? '', /processo terminou ou o app foi fechado/);
+  assert.match(notaDoEstado('encerrado') ?? '', /Abra um novo terminal/);
   for (const e of ['ocupado', 'ocioso', 'pergunta', null] as const) assert.equal(notaDoEstado(e), null);
 });
 
@@ -149,4 +152,102 @@ test('temaXterm usa os tokens do tema e corrige branco/preto em tema claro', () 
   const vazio = temaXterm(() => '', false);
   assert.equal(vazio.background, undefined);
   assert.equal(vazio.selectionBackground, undefined);
+});
+
+test('estadoAoMontar: o instantâneo do main vence; null (ainda sem estado) mantém o atual', () => {
+  assert.equal(estadoAoMontar(null, 'encerrado'), 'encerrado');
+  assert.equal(estadoAoMontar('ocupado', 'pergunta'), 'pergunta');
+  assert.equal(estadoAoMontar('ocupado', null), 'ocupado');
+  assert.equal(estadoAoMontar(null, null), null);
+});
+
+test('terminal sem PTY (encerrado) fecha sem confirmar e explica como continuar', () => {
+  const e = estadoAoMontar(null, 'encerrado');
+  assert.equal(precisaConfirmarFechar(e), false);
+  assert.match(notaDoEstado(e) ?? '', /novo terminal/);
+});
+
+test('rotuloRecolher acompanha o estado do cartão', () => {
+  assert.equal(rotuloRecolher('1 · Codex', false), 'Recolher 1 · Codex');
+  assert.equal(rotuloRecolher('1 · Codex', true), 'Expandir 1 · Codex');
+});
+
+test('ehRespostaAutomatica reconhece só respostas do terminal, não digitação', () => {
+  for (const r of ['\x1b[24;1R', '\x1b[?1;2c', '\x1b[>0;276;0c', '\x1b[0n', '\x1b[?2004;2$y', '\x1b[?0u',
+    '\x1b]11;rgb:1e1e/1f1f/2323\x1b\\', '\x1b]10;rgb:ffff/ffff/ffff\x07', '\x1b[24;1R\x1b[?1;2c']) {
+    assert.equal(ehRespostaAutomatica(r), true, JSON.stringify(r));
+  }
+  for (const d of ['', 'a', '\r', 'ls\r', '\x1b', '\x1b[A', '\x1b[15~', '\x1b[24;1Rx', '\x1b[200~colado\x1b[201~']) {
+    assert.equal(ehRespostaAutomatica(d), false, JSON.stringify(d));
+  }
+});
+
+const abertos = (...ids: string[]) => ids.map((id) => ({ id, recolhido: false }));
+
+test('destinoF6 com 3 cartões: xterm -> mensagem -> próximo cabeçalho, com volta ao cabeçalho da página', () => {
+  const c = abertos('a', 'b', 'c');
+  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'a' }, false), { tipo: 'msg', id: 'a' });
+  assert.deepEqual(destinoF6(c, { tipo: 'msg', id: 'a' }, false), { tipo: 'cab', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, false), { tipo: 'msg', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'b' }, false), { tipo: 'msg', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'msg', id: 'c' }, false), { tipo: 'pagina' }); // última: volta ao topo
+  assert.deepEqual(destinoF6(c, { tipo: 'pagina' }, false), { tipo: 'cab', id: 'a' });
+});
+
+test('destinoF6 com Shift: caminho inverso', () => {
+  const c = abertos('a', 'b', 'c');
+  assert.deepEqual(destinoF6(c, { tipo: 'xterm', id: 'b' }, true), { tipo: 'cab', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'msg', id: 'b' }, true), { tipo: 'cab', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, true), { tipo: 'msg', id: 'a' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'a' }, true), { tipo: 'pagina' });
+  assert.deepEqual(destinoF6(c, { tipo: 'pagina' }, true), { tipo: 'msg', id: 'c' });
+});
+
+test('destinoF6 pula a caixa de mensagem de cartão recolhido', () => {
+  const c = [{ id: 'a', recolhido: false }, { id: 'b', recolhido: true }, { id: 'c', recolhido: false }];
+  assert.deepEqual(destinoF6(c, { tipo: 'msg', id: 'a' }, false), { tipo: 'cab', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, false), { tipo: 'cab', id: 'c' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'c' }, true), { tipo: 'cab', id: 'b' });
+  assert.deepEqual(destinoF6(c, { tipo: 'cab', id: 'b' }, true), { tipo: 'msg', id: 'a' });
+});
+
+test('destinoF6 com cartão maximizado (só ele visível) e com um cartão só', () => {
+  const max = abertos('b');
+  assert.deepEqual(destinoF6(max, { tipo: 'msg', id: 'b' }, false), { tipo: 'pagina' });
+  assert.deepEqual(destinoF6(max, { tipo: 'pagina' }, false), { tipo: 'cab', id: 'b' });
+  // foco num cartão escondido pela maximização conta como fora da lista
+  assert.deepEqual(destinoF6(max, { tipo: 'cab', id: 'a' }, false), { tipo: 'cab', id: 'b' });
+  const um = abertos('a');
+  assert.deepEqual(destinoF6(um, { tipo: 'xterm', id: 'a' }, false), { tipo: 'msg', id: 'a' });
+  assert.deepEqual(destinoF6(um, { tipo: 'msg', id: 'a' }, false), { tipo: 'pagina' });
+  assert.deepEqual(destinoF6(um, { tipo: 'pagina' }, true), { tipo: 'msg', id: 'a' });
+});
+
+test('destinoF6 sem cartões e com foco fora das paradas', () => {
+  assert.deepEqual(destinoF6([], { tipo: 'pagina' }, false), { tipo: 'pagina' });
+  assert.deepEqual(destinoF6([], { tipo: 'fora' }, true), { tipo: 'pagina' });
+  assert.deepEqual(destinoF6(abertos('a', 'b'), { tipo: 'fora' }, false), { tipo: 'cab', id: 'a' });
+  assert.deepEqual(destinoF6(abertos('a', 'b'), { tipo: 'fora' }, true), { tipo: 'msg', id: 'b' });
+});
+
+const kebab = (s: string): string => s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+
+test('cores ANSI definidas pelo app têm contraste >= 4,5:1 sobre o fundo do terminal nos 10 temas', () => {
+  for (const t of TEMAS) {
+    const valores = t as unknown as Record<string, string>;
+    const ler = (token: string): string => {
+      const chave = Object.keys(valores).find((k) => '--' + kebab(k) === token);
+      return chave ? valores[chave]! : '';
+    };
+    const tema = temaXterm(ler, !t.escuro) as Record<string, string | undefined>;
+    assert.equal(tema.background, t.fundo, t.id);
+    assert.ok(razaoContraste(tema.foreground!, t.fundo) >= 4.5, `${t.id} foreground`);
+    const definidas = CORES_ANSI.filter((k) => tema[k] !== undefined);
+    // claro: as 16 cores; escuro: todas menos preto/branco/branco-claro (padrão do xterm, feitas para fundo escuro)
+    assert.equal(definidas.length, t.escuro ? 13 : 16, `${t.id}: ${definidas.join(',')}`);
+    for (const k of definidas) {
+      const r = razaoContraste(tema[k]!, t.fundo);
+      assert.ok(r >= 4.5, `${t.id} ${k} ${tema[k]} ${r.toFixed(2)}`);
+    }
+  }
 });
