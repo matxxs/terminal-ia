@@ -1,0 +1,16 @@
+---
+slug: node-top-level-await-timeout
+vezes: 1
+ultima: 2026-12-10
+---
+## O que aconteceu
+Em 2026-12-10, às 11:17, `node` rodou `scratchpad/cpu/proto.ts` a partir de `/c/GitHub/terminal_ia_v2_cpu` e falhou com `ERR_UNSUPPORTED_ESM_URL_SCHEME`, porque o import usava caminho `C:/...` sem `file://`.
+Às 11:18, depois de trocar o caminho por `file:///`, o script estourou o `timeout` (exit 124, sinal 143) com o aviso `Detected unsettled top-level await` na linha 19 (`await prox()`); a linha `pronto?` nunca apareceu.
+
+## Causa
+A promessa aguardada com `await` de topo nunca resolveu, então o processo ficou pendente até o timeout. O erro de URL do caminho cru foi um problema separado, do próprio import ESM.
+
+## O que fazer da próxima vez
+Ao rodar script ESM com `await` de topo pelo Bash, use `timeout` e confirme que a promessa aguardada termina (resolve ou rejeita) antes de rodar.
+Se aparecer `Detected unsettled top-level await` com exit 124, corrija a promessa (evento, listener ou limite interno) em vez de só aumentar o `timeout`.
+Para importar módulo no Windows, use URL `file:///` (por exemplo com `pathToFileURL` do `node:url`), não caminho `C:/` cru.
