@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validarNome, iniciais, saudacao, nomeDaConfig } from '../src/shared/nome.ts';
+import { validarNome, iniciais, saudacao, nomeDaConfig, temTextoVisivel } from '../src/shared/nome.ts';
 
 test('validarNome', () => {
   assert.deepEqual(validarNome('  Ana   Souza '), { ok: true, nome: 'Ana Souza' });
@@ -33,4 +33,15 @@ test('nomeDaConfig aceita só texto (config editada à mão não derruba o iníc
   assert.equal(nomeDaConfig(null), '');
   assert.equal(nomeDaConfig({ nome: 'Ana' }), '');
   assert.equal(nomeDaConfig(undefined), '');
+});
+test('nome só com caracteres que não aparecem na tela é como um nome vazio', () => {
+  // largura zero, hífen suave, marca de direção, preenchimento hangul, braille vazio, seletor de variação, controle
+  for (const s of ['\u200b', '\u200b \u200d', '\u00ad', '\u202e\u2066', '\u3164', '\u115f\uffa0', '\u2800', '\ufe0f', '\u0007', '\ufeff', '\u00a0\u3000', '']) {
+    const codigos = [...s].map((c) => c.codePointAt(0)!.toString(16)).join(' ');
+    assert.equal(temTextoVisivel(s), false, codigos);
+    assert.deepEqual(validarNome(s), { ok: false, erro: 'Digite seu nome.' }, codigos);
+    assert.equal(nomeDaConfig(s), '', codigos);
+  }
+  for (const s of ['A', '日本', '👩‍💻', '-', '1', 'A\u200b']) assert.equal(temTextoVisivel(s), true, s);
+  assert.deepEqual(validarNome('👩‍💻'), { ok: true, nome: '👩‍💻' }); // o conector do emoji fica
 });

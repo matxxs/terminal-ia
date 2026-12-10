@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  CHAVE_LATERAL, iniciaisProjeto, lerRecolhida, rotuloAlternarLateral, rotuloItemLateral, rotuloProjetoLateral,
+  CHAVE_LATERAL, corDoProjeto, iniciaisProjeto, lerRecolhida, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral,
   salvarRecolhida, textoTerminais, valorRecolhida,
 } from '../src/renderer/componentes/lateral-estado.ts';
 import type { Resp } from '../src/shared/api.ts';
@@ -30,6 +30,15 @@ test('nomes acessíveis dos itens com a barra recolhida (só ícones)', () => {
   assert.equal(rotuloProjetoLateral('site', 1), 'site, 1 terminal');
   assert.equal(rotuloItemLateral('Orquestrar', true), 'Orquestrar (em breve)');
   assert.equal(rotuloItemLateral('Terminais', false), 'Terminais');
+});
+
+test('perfil no pé da barra: o nome acessível começa pelo texto à vista e diz o que o botão faz', () => {
+  assert.equal(rotuloPerfil('Ana Souza'), 'Ana Souza, Perfil local: abrir configurações');
+  assert.equal(rotuloPerfil(''), 'Seu nome, Perfil local: abrir configurações');
+});
+
+test('cor da pasta: a mesma sempre para o mesmo projeto, e diferente da dos vizinhos', () => {
+  assert.deepEqual([1, 2, 3, 4].map(corDoProjeto), ['acento', 'azul', 'magenta', 'acento']);
 });
 
 test('salvarRecolhida grava "1"/"0" na chave sidebar.recolhida e devolve null quando deu certo', async () => {

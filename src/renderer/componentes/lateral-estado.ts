@@ -35,6 +35,16 @@ export function rotuloItemLateral(rotulo: string, breve: boolean): string {
   return breve ? `${rotulo} (em breve)` : rotulo;
 }
 
+/** O perfil no pé da barra abre Configurações. Começa pelo que está escrito nele. */
+export function rotuloPerfil(nome: string): string {
+  return `${nome || 'Seu nome'}, Perfil local: abrir configurações`;
+}
+
+/** Cor da pasta: fixa para cada projeto, em rodízio. */
+export function corDoProjeto(id: number): 'acento' | 'azul' | 'magenta' {
+  return (['magenta', 'acento', 'azul'] as const)[id % 3]!;
+}
+
 const FALHA_SALVAR = 'Não foi possível salvar a preferência da barra lateral. Ela vale só até fechar o app.';
 
 /** Grava o estado; devolve a mensagem para o aviso se falhar (a tela mantém o estado na sessão). */
