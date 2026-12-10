@@ -179,7 +179,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 10. Barra lateral recolhível
 
 - [ ] Com a barra aberta, pare o mouse em "Orquestrar" e depois chegue nele com `Tab`.
-  Esperado: um relógio pequeno à direita do nome; a dica diz "Em breve" nos dois casos. Todos os nomes aparecem inteiros ("Memória e conhecimento" em duas linhas).
+  Esperado: um relógio pequeno à direita do nome; a dica diz "Em breve" nos dois casos. Todos os nomes aparecem inteiros ("Memória e conhecimento" em duas linhas). Se os itens não couberem na altura da janela, aparece à direita deles uma barra de rolagem fina, sem setas, e nenhum item sai do lugar.
 - [ ] Clique no botão do topo da barra lateral, ao lado de "Terminal IA" (ícone de painel, dica "Recolher barra lateral").
   Esperado: a barra fica estreita (cerca de 56px) e mostra só ícones; o botão vai para o topo e passa a se chamar "Expandir barra lateral"; os terminais ganham a largura e o texto deles se reajusta. Cada projeto aparece pelas iniciais (ex.: "AP" para api-pedidos), com o contador de terminais num selo pequeno; os itens "em breve" ganham borda tracejada; o pé da barra mostra só as iniciais do seu nome e continua abrindo "Configurações"; os títulos das seções ("PROJETOS (PASTAS)", "EM <projeto>", "MINHA CONTA") viram divisórias finas. Parando o mouse em cada ícone aparece o nome inteiro (ex.: "api-pedidos, 3 terminais", "Orquestrar (em breve)", "Abrir pasta…"). Nenhum texto aparece cortado pela metade, nem durante a animação.
 - [ ] Repita só com o teclado: `Tab` a partir do link "pular" leva ao botão de recolher (primeira parada da barra); `Enter` ou `Espaço` alterna.
@@ -224,7 +224,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 13. Consumo de CPU
 
 - [ ] Em "Configurações", marque "Mostrar consumo de CPU dos terminais" e volte aos terminais (com um Claude, um Codex e um terminal comum).
-  Esperado: a opção vem desmarcada. Marcada, o rodapé mostra à direita "CPU: medindo…" e, em até 7 segundos, algo como "CPU: Claude Code 8% · Codex 4% · Terminal 2%", atualizado a cada 3 segundos. Parando o mouse em cima aparece o valor de cada terminal, pelo nome. Ao mudar de 8% para 12%, nada anda no rodapé.
+  Esperado: a opção vem desmarcada. Marcada, o rodapé mostra à direita "CPU: medindo…" e, em até 7 segundos, algo como "CPU: Claude Code 8% · Codex 4% · Terminal 2%", atualizado a cada 3 segundos. Parando o mouse em cima aparece o valor de cada terminal, pelo nome. Quando um valor passa de 8% para 12%, o texto à esquerda dele anda só a largura de um algarismo; o resto do rodapé não se mexe.
 - [ ] No terminal comum, rode algo que ocupe um núcleo (ex.: `node -e "while(true);"`) e compare com o Gerenciador de Tarefas; depois pare com `Ctrl+C`.
   Esperado: "Terminal" sobe para perto de 100 dividido pelo número de processadores lógicos (ex.: 6% com 16) e volta ao parar.
 - [ ] Reduza a janela.

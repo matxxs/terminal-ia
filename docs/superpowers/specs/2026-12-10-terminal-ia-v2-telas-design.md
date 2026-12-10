@@ -55,8 +55,8 @@ Igual à página 9 do PDF em estrutura, proporções, textos e estados. As cores
 - Com a opção ligada, a barra de baixo da tela de terminais mostra "CPU: Claude Code 8% · Codex 4%": por CLI, a soma de cada
   terminal do projeto aberto e de todos os processos que ele abriu, com o terminal comum ("Terminal 2%"). A dica (`title`) e o
   texto acessível dão o valor por terminal, pelo nome. Nenhuma soma passa de 100%. Não é lido em voz alta a cada medida.
-- Faltando espaço, só a soma: "CPU 12%". "N precisam da sua resposta" tem a preferência. A barra não muda de altura, e nada
-  anda nela quando um valor muda.
+- Faltando espaço, só a soma: "CPU 12%". "N precisam da sua resposta" tem a preferência. A barra não muda de altura, e o
+  espaço da CPU não muda de tamanho quando um valor ganha um algarismo.
 - Até o primeiro valor (3,6 a 7 s) aparece "CPU: medindo…", nunca 0%. Um terminal novo conta quando o valor dele chega. Sem
   terminal rodando no projeto, não aparece nada. Nenhum evento avisa que as medidas pararam: a tela esquece a última depois
   de 10 s ou quando a janela é escondida.
