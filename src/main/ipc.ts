@@ -115,7 +115,8 @@ export function registrarIpc(
   }));
   ipcMain.handle('terminal:renomear', proteger('Não foi possível renomear o terminal.',
     (_e: unknown, id: unknown, nome: unknown) => tratarRenomear(banco, id, nome)));
-  ipcMain.handle('terminal:colar', proteger('Não foi possível colar no terminal.', (e: IpcMainInvokeEvent) => tratarColar(janela(), e.sender)));
+  ipcMain.handle('terminal:colar', proteger('Não foi possível colar no terminal.',
+    (e: IpcMainInvokeEvent, ...argumentos: unknown[]) => tratarColar(janela(), e.sender, argumentos)));
   ipcMain.handle('terminal:reproduzir', (_e, id: unknown): Reproducao => {
     try {
       return typeof id === 'string' ? gerenciador.reproduzir(id) : { dados: '', estado: 'encerrado' };

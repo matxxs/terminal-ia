@@ -6,10 +6,11 @@ import { GerenciadorPty } from '../src/main/pty-manager.ts';
 import type { TipoCli } from '../src/shared/eventos.ts';
 
 // PTY falso: sem processo real; kill() dispara o onExit como o node-pty faz (assíncrono).
-function ptyFalso() {
+function ptyFalso(pid = 0) {
   let aoSair: ((e: { exitCode: number }) => void) | null = null;
   let aoDados: ((d: string) => void) | null = null;
   const pty = {
+    pid,
     onData(cb: (d: string) => void) { aoDados = cb; return { dispose() {} }; },
     onExit(cb: (e: { exitCode: number }) => void) { aoSair = cb; return { dispose() {} }; },
     write() {}, resize() {},
@@ -20,7 +21,7 @@ function ptyFalso() {
 
 const proximoCiclo = () => new Promise((r) => setImmediate(r));
 
-function montar() {
+function montar(pids: number[] = []) {
   const estados: string[] = [];
   const envs: Record<string, string | undefined>[] = [];
   const falsos: ReturnType<typeof ptyFalso>[] = [];
@@ -28,7 +29,7 @@ function montar() {
     resolverComando: (tipo: TipoCli) => (tipo === 'comum' ? 'cmd.exe' : `${tipo}.cmd`),
     spawn: ((_arquivo: string, _args: string[], opcoes: { env?: Record<string, string | undefined> }) => {
       envs.push(opcoes.env ?? {});
-      const f = ptyFalso();
+      const f = ptyFalso(pids.shift());
       falsos.push(f);
       return f.pty;
     }) as never,
@@ -47,6 +48,21 @@ test('fechar() não emite "encerrado" quando o processo morto pelo app sai depoi
     await proximoCiclo();
     assert.equal(estados.includes('encerrado'), false, estados.join(','));
   } finally { g.encerrarTodos(); }
+});
+
+test('processos(): o pid de cada terminal que roda, para a medição de CPU; sai quem terminou, foi fechado ou ficou sem pid', async () => {
+  const { g, falsos } = montar([101, 102, 0, 104]);
+  try {
+    assert.deepEqual(g.processos(), []);
+    for (const id of ['a', 'b', 'semPid', 'c']) g.criar({ id, tipo: 'comum', cwd: tmpdir(), cols: 80, rows: 24 });
+    assert.deepEqual(g.processos(), [{ id: 'a', pid: 101 }, { id: 'b', pid: 102 }, { id: 'c', pid: 104 }]);
+    falsos[0]!.sair();
+    assert.deepEqual(g.processos(), [{ id: 'b', pid: 102 }, { id: 'c', pid: 104 }]);
+    g.fechar('b');
+    assert.deepEqual(g.processos(), [{ id: 'c', pid: 104 }]);
+  } finally { g.encerrarTodos(); }
+  await proximoCiclo();
+  assert.deepEqual(g.processos(), []);
 });
 
 test('processo que termina sozinho (sem fechar) ainda vira "encerrado"', () => {
