@@ -1,4 +1,5 @@
 import type { Resp } from './api.ts';
+import { ROTULO_CLI } from './nome-terminal.ts';
 
 // Contrato do Chat entre o main (processo do Claude e banco) e a tela. Desenho em
 // docs/superpowers/specs/2026-12-10-terminal-ia-v2-chat-design.md.
@@ -14,10 +15,10 @@ export type EstadoMensagem = 'escrevendo' | 'completa' | 'parada' | 'erro';
 /** Quem responde no Chat. Desenho em docs/superpowers/specs/2026-12-10-terminal-ia-v2-chat-ias-design.md. */
 export type IaChat = 'claude' | 'codex';
 export const IAS_CHAT: readonly IaChat[] = ['claude', 'codex'];
-/** Nome acima de cada resposta. */
-export const NOME_IA: Readonly<Record<IaChat, string>> = { claude: 'Claude', codex: 'Codex' };
-/** Nome do programa, em Configurações. */
-export const PROGRAMA_IA: Readonly<Record<IaChat, string>> = { claude: 'Claude Code', codex: 'Codex' };
+/** Nome acima de cada resposta (o do Claude, como sempre foi no Chat). */
+export const NOME_IA: Readonly<Record<IaChat, string>> = { claude: 'Claude', codex: ROTULO_CLI.codex };
+/** Nome do programa, em Configurações: o mesmo das abas de terminal. */
+export const PROGRAMA_IA: Readonly<Record<IaChat, string>> = { claude: ROTULO_CLI.claude, codex: ROTULO_CLI.codex };
 /** Chave da escolha no banco (tabela config). Valor que não se entende vale o Claude. */
 export const CHAVE_IA_CHAT = 'chat.ia';
 export const iaDoChat = (valor: unknown): IaChat => (valor === 'codex' ? 'codex' : 'claude');
