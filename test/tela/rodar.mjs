@@ -9,8 +9,8 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { construirRenderer } from '../../scripts/build.mjs';
 
-// 420 s antes dos painéis de subagente (+180 s) e do Chat (+480 s).
-const LIMITE_MS = 1_080_000;
+// 420 s antes dos painéis de subagente (+180 s), do Chat (+480 s) e de lado a lado (+160 s: os 19 cenários levam 82 s).
+const LIMITE_MS = 1_240_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.
