@@ -1,205 +1,404 @@
-// Processo principal do teste da tela (quem chama é rodar.mjs). Só comportamento: mouse e teclado entram pelo
-// Chromium (sendInputEvent), e cada teste abre a sua janela, que nunca aparece.
-const { app, BrowserWindow, Menu } = require('electron');
+// Processo principal do teste da tela (quem chama é rodar.mjs). Só comportamento; as janelas vêm de apoio.cjs.
+const { app, Menu } = require('electron');
 const assert = require('node:assert/strict');
-const { appendFileSync } = require('node:fs');
-const path = require('node:path');
+const { abrir, aba, escrever, esperar, MAIS, projeto, PROJETO, term, X } = require('./apoio.cjs');
 
-const PASTA = process.env.TELA_PASTA;
-app.setPath('userData', path.join(PASTA, 'dados'));
-app.setPath('sessionData', path.join(PASTA, 'dados'));
-app.commandLine.appendSwitch('force-device-scale-factor', '1');
-app.on('window-all-closed', () => {}); // entre um teste e outro não há janela
-
-const escrever = (texto) => appendFileSync(process.env.TELA_SAIDA, texto + '\n');
-const esperar = (ms) => new Promise((r) => { setTimeout(r, ms); });
-const NOMES = { claude: 'Claude Code', codex: 'Codex', comum: 'Terminal' };
-const term = (n, tipo, estado = 'ocioso') =>
-  ({ id: `t${n}`, projetoId: 1, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome: null, criadoEm: n, estado });
-
-const TITULO = '.ct-btn-titulo';
-const RECOLHER = '.ct-btn[aria-expanded]';
-const MAXIMIZAR = '.ct-btn[aria-pressed]';
-const FECHAR = '.ct-btn[aria-label^="Fechar"]';
-const em = (tipo, seletor) => `[data-painel="${tipo}"] ${seletor}`;
-const aba = (id) => `[data-aba="${id}"]`;
-
-async function abrir(terminais, largura = 1640) {
-  const w = new BrowserWindow({
-    width: largura, height: 800, useContentSize: true, show: false,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false,
-      additionalArguments: ['--terminais=' + encodeURIComponent(JSON.stringify(terminais))],
-    },
-  });
-  const pagina = w.webContents;
-  const js = (codigo) => pagina.executeJavaScript(codigo);
-  const j = {
-    js,
-    pedidos: () => js('window.falso.pedidos()'),
-    estado: (id, e) => js(`window.falso.estado('${id}', '${e}')`),
-    nome: (id, nome) => js(`window.falso.nome('${id}', ${JSON.stringify(nome)})`),
-    /** Janela oculta só desenha quando pedem: sem isso o ResizeObserver não dispara. Cobre a espera do ajuste do xterm. */
-    async assentar() { for (let i = 0; i < 3; i++) { await pagina.capturePage(); await esperar(80); } },
-    async ate(codigo, oQue) {
-      for (let i = 0; i < 100; i++) { if (await js(codigo)) return; await esperar(50); }
-      assert.fail(`não aconteceu em 5 s: ${oQue}`);
-    },
-    meio: (seletor) => js(`(() => { const b = document.querySelector(${JSON.stringify(seletor)}).getBoundingClientRect();
-      return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`),
-    apertar({ x, y }, clickCount = 1) {
-      for (const type of ['mouseDown', 'mouseUp']) pagina.sendInputEvent({ type, x, y, button: 'left', clickCount });
-    },
-    async clicar(seletor) { j.apertar(await j.meio(seletor)); await esperar(150); },
-    async tecla(keyCode) {
-      pagina.sendInputEvent({ type: 'keyDown', keyCode });
-      if (keyCode === 'Enter') pagina.sendInputEvent({ type: 'char', keyCode: '\r' });
-      if (keyCode.length === 1) pagina.sendInputEvent({ type: 'char', keyCode });
-      pagina.sendInputEvent({ type: 'keyUp', keyCode });
-      await esperar(100);
-    },
-    /** Terminal com o corpo à vista no painel. */
-    vista: (tipo) => js(`[...document.querySelectorAll('${em(tipo, '.ct-corpo')}')].filter((c) => getComputedStyle(c).visibility === 'visible').map((c) => c.id).join()`),
-    foco: () => js(`document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent.trim()`),
-    avisos: () => js(`[...document.querySelectorAll('.aviso')].map((a) => a.textContent)`),
-    fechar: () => w.destroy(),
-  };
-  await w.loadFile(path.join(PASTA, 'renderer', 'index.html'));
-  await j.ate(`document.querySelectorAll('.xterm-screen').length === ${terminais.length}`, 'xterms abertos');
-  await j.assentar();
-  pagina.focus();
-  return j;
-}
+const doze = () => Array.from({ length: 12 }, (_v, i) => term(i + 1, ['claude', 'codex', 'comum'][i % 3]));
+const encerrados = (...ns) => ns.map((n) => term(n, 'claude', { estado: 'encerrado' }));
+const novos = async (j, antes) => (await j.pedidos()).redimensionar.slice(antes);
 
 const testes = {
-  async 'trocar de terminal, abrir a fila e mudar o status não redimensiona nenhum PTY'(abre) {
-    const j = await abre([term(1, 'claude'), term(2, 'claude'), term(3, 'claude'), term(4, 'codex')]);
+  async 'trocar de aba, abrir menus, nomes e status não redimensionam nenhum PTY, com 12 terminais e saída contínua'(abre) {
+    const j = await abre(doze());
     const inicio = (await j.pedidos()).redimensionar;
-    const tamanhos = new Map(inicio.map(([id, ...t]) => [id, t.join('x')]));
-    assert.equal(tamanhos.size, 4);
-    assert.equal(new Set(['t1', 't2', 't3'].map((id) => tamanhos.get(id))).size, 1);
-    await j.clicar(em('claude', TITULO));
-    for (const id of ['t1', 't2', 't3']) {
-      await j.clicar(aba(id));
-      assert.equal(await j.vista('claude'), `ct-${id}-corpo`);
-    }
-    for (const e of ['ocupado', 'pergunta', 'ocioso']) { await j.estado('t3', e); await j.estado('t1', e); await j.assentar(); }
-    await j.clicar(em('claude', TITULO));
+    assert.equal(new Set(inicio.map(([id]) => id)).size, 12);
+    assert.equal(new Set(inicio.map(([, ...t]) => t.join('x'))).size, 1, 'todos com o tamanho do que está à vista');
+    await j.js(`window.saida = setInterval(() => { for (let n = 1; n <= 12; n++) window.falso.dados('t' + n, 'linha de saída\\r\\n'); }, 20)`);
+    await j.focar(aba('t12'));
+    for (let i = 0; i < 12; i++) await j.tecla('Right');
+    for (const id of ['t11', 't10', 't12']) { await j.clicar(aba(id)); assert.equal(await j.vista(), id); }
+    for (const b of [MAIS, PROJETO]) { await j.clicar(b); assert.ok(await j.menu()); await j.assentar(); await j.tecla('Escape'); }
+    for (const e of ['ocupado', 'pergunta', 'encerrado', 'indisponivel', 'ocioso']) { await j.estado('t1', e); await j.estado('t12', e); await j.assentar(); }
+    await j.nome('t1', 'Corrigir login do app'); await j.nome('t10', 'x'.repeat(80));
     await j.assentar();
-    assert.deepEqual((await j.pedidos()).redimensionar.slice(inicio.length), []);
+    assert.deepEqual(await novos(j, inicio.length), []);
   },
 
-  async 'terminal fora da vista: não recebe teclado nem foco, e a saída dele aparece quando volta'(abre) {
+  async 'janela que muda de tamanho: um pedido por terminal, também aos escondidos, e nenhum ao mostrá-los depois'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'comum')]);
+    let antes = (await j.pedidos()).redimensionar.length;
+    j.janela.setContentSize(1000, 620);
+    await j.assentar(); await j.assentar();
+    const pedidos = await novos(j, antes);
+    assert.deepEqual(pedidos.map(([id]) => id).sort(), ['t1', 't2', 't3']);
+    assert.equal(new Set(pedidos.map(([, ...t]) => t.join('x'))).size, 1);
+    antes += pedidos.length;
+    for (const id of ['t1', 't2', 't3']) { await j.clicar(aba(id)); await j.assentar(); }
+    assert.deepEqual(await novos(j, antes), []);
+    assert.ok((await j.pedidos()).redimensionar.every(([, c, l]) => c > 1 && l > 1), 'nunca um tamanho medido sem espaço');
+  },
+
+  async 'barra: 40px com 0, 1 e 12 abas; com 12, rola de lado e o "+" e o "⋯" continuam à vista'(abre) {
+    const medidas = [];
+    for (const terminais of [[], [term(1, 'claude')], doze()]) {
+      const j = await abre(terminais, { largura: 884, altura: 561 });
+      medidas.push([(await j.caixa('.tt-barra')).altura, (await j.caixa('.tt-area')).altura]);
+      for (const b of [MAIS, PROJETO]) { const c = await j.caixa(b); assert.ok(c.direita <= 884 && c.largura >= 32 && c.altura >= 32, b); }
+      if (terminais.length < 12) { j.fechar(); continue; }
+      const visivel = async (id) => {
+        const [a, t] = [await j.caixa(aba(id)), await j.caixa('.ab-trilho')];
+        assert.ok(a.x >= t.x - 0.5 && a.direita <= t.direita + 0.5 && a.largura >= 120 && a.largura <= 240, `${id} ${JSON.stringify([a, t])}`);
+      };
+      await visivel('t12');
+      await j.focar(aba('t12'));
+      await j.tecla('Home'); await j.assentar(); await visivel('t1');
+      for (const id of ['t2', 't3', 't4', 't5', 't6']) { await j.tecla('Right'); await j.assentar(); await visivel(id); }
+      const antes = await j.js(`document.querySelector('.ab-trilho').scrollLeft`);
+      j.pagina.sendInputEvent({ type: 'mouseWheel', ...(await j.meio('.ab')), deltaX: 0, deltaY: -120, canScroll: true });
+      await j.ate(`document.querySelector('.ab-trilho').scrollLeft > ${antes}`, 'a roda do mouse rola a barra');
+    }
+    assert.deepEqual(medidas, Array(3).fill([40, 561 - 40 - 28]));
+  },
+
+  async 'status e nome não tiram as abas do lugar; o X aparece sem mudar a largura'(abre) {
+    const j = await abre(doze().slice(0, 5));
+    const lugares = () => j.js(`[...document.querySelectorAll('.ab-item, .ab-logo, .ab-status')].map((a) => { const b = a.getBoundingClientRect(); return [b.left, b.width]; })`);
+    const antes = await lugares();
+    for (const e of ['ocupado', 'pergunta', 'encerrado', 'indisponivel']) {
+      for (const id of ['t1', 't5']) await j.estado(id, e);
+      await j.assentar();
+      assert.deepEqual(await lugares(), antes, e);
+    }
+    await j.nome('t1', 'Um nome de conversa bem comprido, que não cabe');
+    await j.mouse(aba('t1'));
+    await j.assentar();
+    assert.deepEqual(await lugares(), antes);
+    const x = (id) => j.js(`getComputedStyle(document.querySelector('${X(id)}')).visibility`);
+    assert.deepEqual([await x('t1'), await x('t2'), await x('t5')], ['visible', 'hidden', 'visible']);
+  },
+
+  async 'terminal fora da vista: sem teclado nem foco; a saída, a rolagem e as respostas automáticas continuam'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'claude')]);
-    assert.deepEqual(await j.js(`[...document.querySelectorAll('.ct-corpo')].map((c) => [c.id, c.inert])`), [['ct-t1-corpo', true], ['ct-t2-corpo', false]]);
-    await j.clicar(em('claude', '#ct-t2-corpo .xterm-screen'));
+    const linhas = () => j.js(`document.querySelector('#ct-t1-corpo .xterm-rows').textContent.replace(/\\u00a0/g, ' ')`);
+    const roda = async (deltaY) => { // o xterm conta os passos da roda, não os pixels
+      j.pagina.sendInputEvent({ type: 'mouseWheel', ...(await j.meio('#ct-t1-corpo .xterm-screen')), deltaX: 0, deltaY, wheelTicksY: deltaY / 120, canScroll: true });
+      await esperar(300); await j.assentar();
+    };
+    await j.clicar(aba('t1'));
+    await j.js(`for (let i = 0; i < 200; i++) window.falso.dados('t1', 'linha ' + i + '.\\r\\n')`);
+    await j.assentar();
+    await roda(1200);
+    const rolado = await linhas();
+    assert.ok(rolado.includes('linha ') && !rolado.includes('linha 199.'), 'rolou para cima');
+    await j.clicar(aba('t2'));
     await j.js(`document.querySelector('#ct-t1-corpo textarea').focus()`);
     await j.tecla('a');
     assert.deepEqual((await j.pedidos()).escrever, [['t2', 'a']]);
-    await j.js(`window.falso.dados('t1', 'chegou escondido')`);
-    await j.clicar(em('claude', TITULO));
-    await j.clicar(aba('t1'));
-    await j.assentar();
-    await j.ate(`document.querySelector('#ct-t1-corpo .xterm-rows').textContent.replace(/\\u00a0/g, ' ').includes('chegou escondido')`, 'saída do terminal escondido');
-    assert.equal(await j.foco(), 'Entrada do terminal Claude Code #1');
+    await j.js(`window.falso.dados('t1', 'chegou escondido\\x1b[6n')`);
+    await esperar(200);
+    assert.deepEqual((await j.pedidos()).escrever.slice(1).map(([id, d]) => [id, /^\x1b\[\d+;\d+R$/.test(d)]), [['t1', true]]);
+    await j.clicar(aba('t1')); await j.assentar();
+    assert.equal(await linhas(), rolado);
+    await roda(-20000);
+    assert.ok((await linhas()).includes('chegou escondido'), 'saída do terminal escondido');
   },
 
-  async 'painel recolhido ou atrás de um maximizado não manda tamanho ao PTY'(abre) {
-    const j = await abre([term(1, 'claude'), term(2, 'codex')]);
-    const doClaude = async () => (await j.pedidos()).redimensionar.filter(([id]) => id === 't1').length;
-    const antes = await doClaude();
-    await j.clicar(em('claude', RECOLHER));
-    await j.assentar();
-    assert.equal(await doClaude(), antes, 'recolhido');
-    await j.clicar(em('claude', RECOLHER));
-    await j.assentar();
-    await j.clicar(em('codex', MAXIMIZAR));
-    await j.assentar();
-    assert.equal(await doClaude(), antes, 'atrás do maximizado');
-  },
-
-  async 'X fecha o terminal à vista, mostra o seguinte e deixa o foco no cabeçalho'(abre) {
-    const j = await abre([1, 2, 3, 4].map((n) => term(n, 'claude', 'encerrado')).concat(term(5, 'codex', 'encerrado')));
-    await j.clicar(em('claude', TITULO));
+  async 'teclado: setas, Home e End mostram e deixam o foco na aba; Enter, Espaço e clique vão ao terminal; F6 volta à aba'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'comum')]);
+    await j.focar(aba('t3'));
+    const claude = 'Claude Code, Aguardando';
+    for (const [tecla, id, nome] of [['Right', 't1', claude], ['Left', 't3', 'Terminal'], ['Home', 't1', claude], ['Right', 't2', 'Codex, Aguardando'], ['End', 't3', 'Terminal']]) {
+      await j.tecla(tecla);
+      assert.deepEqual([await j.vista(), await j.foco()], [id, nome], tecla);
+    }
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.ab-aba, .ab-x')].filter((e) => e.tabIndex === 0).map((e) => e.getAttribute('aria-label'))`), ['Terminal', 'Fechar Terminal']);
+    for (const tecla of ['Enter', 'Space']) {
+      await j.tecla(tecla);
+      assert.equal(await j.foco(), 'Entrada do terminal Terminal', tecla);
+      await j.tecla('F6');
+      assert.equal(await j.foco(), 'Terminal', 'F6');
+    }
+    for (const nome of ['Fechar Terminal', 'Novo terminal', 'Opções do projeto']) { await j.tecla('Tab'); assert.equal(await j.foco(), nome); }
+    await j.tecla('F6'); assert.equal(await j.foco(), 'Entrada do terminal Terminal');
     await j.clicar(aba('t2'));
-    await j.clicar(em('claude', FECHAR));
-    assert.deepEqual((await j.pedidos()).fechar, ['t2']);
-    assert.equal(await j.vista('claude'), 'ct-t3-corpo');
-    assert.equal(await j.foco(), 'Claude Code, 3 terminais');
-    await j.clicar(em('codex', FECHAR)); // último do painel: o painel some
-    assert.equal(await j.js(`document.querySelector('[data-painel="codex"]')`), null);
-    assert.equal(await j.foco(), 'Claude Code, 3 terminais');
+    assert.equal(await j.foco(), 'Entrada do terminal Codex');
+    assert.deepEqual((await j.pedidos()).escrever, [], 'nada foi digitado nos terminais');
+    assert.match(await j.js(`document.getElementById(document.activeElement.getAttribute('aria-describedby')).textContent`), /F6 sai do terminal para a aba dele/);
   },
 
-  async 'clique duplo no X fecha um terminal só; cliques separados e teclado fecham cada um o seu'(abre) {
-    const j = await abre([1, 2, 3, 4].map((n) => term(n, 'claude', 'encerrado')).concat(term(5, 'codex', 'encerrado')));
+  async 'leitor de tela: a lista de abas só tem abas, e cada X fica fora dela'(abre) {
+    const j = await abre([term(1, 'claude', { nome: 'Corrigir login do app' }), term(2, 'codex'), term(3, 'comum')]);
+    j.pagina.debugger.attach();
+    const { nodes } = await j.pagina.debugger.sendCommand('Accessibility.getFullAXTree');
+    const porId = new Map(nodes.map((n) => [n.nodeId, n]));
+    const papel = (n) => n.role?.value;
+    const descer = (n) => n.childIds.map((id) => porId.get(id)).filter(Boolean).flatMap((f) => (f.ignored || papel(f) === 'generic' ? descer(f) : [f]));
+    const lista = nodes.find((n) => papel(n) === 'tablist');
+    assert.equal(lista.name.value, 'Terminais de exemplo');
+    assert.deepEqual(descer(lista).map((n) => [papel(n), n.name.value]), [['tab', 'Claude Code - Corrigir login do app, Aguardando'], ['tab', 'Codex, Aguardando'], ['tab', 'Terminal']]);
+    assert.ok(nodes.some((n) => papel(n) === 'button' && n.name?.value === 'Fechar Terminal'));
+    assert.deepEqual(nodes.filter((n) => papel(n) === 'tabpanel' && !n.ignored).map((n) => n.name.value), ['Terminal']);
+    assert.equal(await j.js(`[...document.querySelectorAll('[role="tab"]')].every((a) => document.getElementById(a.getAttribute('aria-controls')).getAttribute('aria-labelledby') === a.id)`), true);
+  },
+
+  async 'fechar: mostra a da direita, senão a da esquerda; com o mouse o foco fica no terminal, com Delete fica nas abas'(abre) {
+    const j = await abre(encerrados(1, 2, 3, 4, 5));
+    const entrada = 'Entrada do terminal Claude Code #3';
+    await j.clicar(aba('t2'));
+    await j.clicar(X('t2'));
+    assert.deepEqual([await j.vista(), await j.foco()], ['t3', entrada]);
+    await j.mouse(aba('t1'));
+    await j.clicar(X('t1')); // fora da vista: a vista e o foco não mudam
+    assert.deepEqual([await j.vista(), await j.foco()], ['t3', entrada]);
+    await j.clicar(aba('t5'), 'middle');
+    assert.deepEqual([(await j.pedidos()).fechar, await j.vista(), await j.foco()], [['t2', 't1', 't5'], 't3', entrada]);
+    await j.tecla('F6'); await j.tecla('End'); await j.tecla('Delete'); // a última: mostra a da esquerda
+    assert.deepEqual([await j.vista(), await j.foco()], ['t3', 'Claude Code, Encerrado']);
+    await j.tecla('Delete');
+    assert.deepEqual([(await j.pedidos()).fechar, await j.vista(), await j.foco()], [['t2', 't1', 't5', 't4', 't3'], '', 'Claude Code']);
+    assert.equal(await j.js(`document.activeElement.closest('.tt-vazio') !== null`), true);
+  },
+
+  async 'clique duplo no X fecha um terminal só; cliques separados fecham cada um o seu'(abre) {
+    const j = await abre(encerrados(1, 2, 3, 4, 5, 6).concat(term(7, 'codex', { estado: 'encerrado' })));
     const fechados = async () => (await j.pedidos()).fechar.join();
-    let x = await j.meio(em('codex', FECHAR));
-    j.apertar(x, 1); await esperar(140); await j.assentar(); // o painel some e o X do vizinho cai debaixo do mouse
-    assert.equal(await j.js(`document.elementFromPoint(${x.x}, ${x.y}).closest('button')?.getAttribute('aria-label')`), 'Fechar Claude Code #4');
+    await j.clicar(aba('t1'));
+    await j.cliqueDuplo(X('t1')); // as abas alargam: o segundo clique cai na aba vizinha
+    assert.deepEqual([await fechados(), await j.vista(), await j.modal()], ['t1', 't2', null]);
+    await j.cliqueDuplo(X('t2'));
+    assert.deepEqual([await fechados(), await j.vista(), await j.modal()], ['t1,t2', 't3', null]);
+    for (const id of ['t3', 't4']) await j.clicar(X(id));
+    assert.equal(await fechados(), 't1,t2,t3,t4');
+    // três abas de 240px: não alargam mais, e o X da vizinha fica debaixo do mouse
+    const x = await j.meio(X('t5'));
+    j.apertar(x, 1); await esperar(140); await j.assentar();
+    assert.equal(await j.js(`document.elementFromPoint(${x.x}, ${x.y}).closest('button').getAttribute('aria-label')`), 'Fechar Claude Code');
     j.apertar(x, 2); await esperar(200);
-    assert.equal(await fechados(), 't5');
-    x = await j.meio(em('claude', FECHAR));
-    j.apertar(x, 1); await esperar(140); j.apertar(x, 2); await esperar(200);
-    assert.equal(await fechados(), 't5,t4');
-    j.apertar(x, 1); await esperar(200);
-    assert.equal(await fechados(), 't5,t4,t3');
-    await j.js(`document.querySelector('${em('claude', FECHAR)}').focus()`);
-    await j.tecla('Enter');
-    assert.equal(await fechados(), 't5,t4,t3,t2');
+    assert.equal(await fechados(), 't1,t2,t3,t4,t5');
+    const meio = await j.meio(aba('t6')); // botão do meio: a mesma regra
+    j.apertar(meio, 1, 'middle'); await esperar(140); await j.assentar(); j.apertar(meio, 2, 'middle'); await esperar(200);
+    assert.deepEqual([await fechados(), await j.abas()], ['t1,t2,t3,t4,t5,t6', ['Codex']]);
   },
 
-  async 'avisa quando um terminal fora da vista termina; vários juntos num aviso só; o da vista não'(abre) {
-    const j = await abre([1, 2, 3, 4, 5].map((n) => term(n, 'claude')).concat(term(6, 'codex'), term(7, 'comum')));
-    await j.estado('t5', 'encerrado'); // à vista
+  async 'fechar um terminal vivo pergunta por ele; se demora, não tira a vista nem o foco de onde o usuário foi'(abre) {
+    const j = await abre([term(1, 'claude', { nome: 'Corrigir login' }), term(2, 'codex'), term(3, 'codex')]);
+    await j.clicar(aba('t1'));
+    await j.mouse(aba('t2'));
+    await j.clicar(X('t2'));
+    assert.equal(await j.modal(), 'Fechar Codex #2?');
+    await j.tecla('Escape');
+    assert.deepEqual([await j.modal(), await j.vista(), await j.foco(), (await j.pedidos()).fechar], [null, 't1', 'Entrada do terminal Claude Code - Corrigir login', []]);
+    await j.demorar('fechar', 900);
+    await j.clicar(X('t1'));
+    assert.equal(await j.modal(), 'Fechar Claude Code - Corrigir login?');
+    await j.clicar('#modal-acoes .btn-primario');
+    await j.clicar(aba('t3'));
+    assert.deepEqual([await j.vista(), (await j.abas()).length], ['t3', 3]);
+    await j.ate(`document.querySelectorAll('.ab-aba').length === 2`, 'fechou');
+    assert.deepEqual([await j.vista(), await j.foco()], ['t3', 'Entrada do terminal Codex #3']);
+  },
+
+  async '"+" com o mouse: abre abaixo dele, cria com um clique no fim da barra, já à vista e com o foco'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex')], { instaladas: ['claude', 'codex'] });
+    await j.clicar(aba('t1'));
+    await j.cliqueDuplo(MAIS); // o segundo clique não fecha o que o primeiro abriu
+    assert.deepEqual(await j.menu(), ['Claude Code', 'Codex', 'Gemini, não encontrada', 'OpenCode, não encontrada', 'Terminal']);
+    const [b, m] = [await j.caixa(MAIS), await j.caixa('#tt-menu-novo')];
+    assert.ok(m.y >= b.baixo && m.y <= b.baixo + 8 && Math.abs(m.x - b.x) <= 1, JSON.stringify([b, m]));
+    await j.clicar('#tt-menu-novo .op:nth-child(3)'); // não encontrada: nada acontece
+    assert.deepEqual([(await j.pedidos()).criar, (await j.menu())?.length], [[], 5]);
+    await j.clicar('#tt-menu-novo .op:nth-child(1)');
+    await j.ate(`document.activeElement.getAttribute('aria-label')?.startsWith('Entrada do terminal')`, 'foco no terminal novo');
+    assert.deepEqual([await j.menu(), await j.abas(), await j.vista(), (await j.pedidos()).criar], [null, ['Claude Code #1', 'Codex', 'Claude Code #3'], 'p1n3', [[1, 'claude']]]);
+    await j.tecla('x');
+    assert.deepEqual((await j.pedidos()).escrever, [['p1n3', 'x']]);
+    await j.clicar(MAIS); await j.clicar('#ct-p1n3-corpo .xterm-screen'); // clique fora
+    assert.equal(await j.menu(), null);
+    await j.clicar(MAIS); await j.clicar(MAIS);
+    assert.equal(await j.menu(), null, 'o botão também fecha');
+  },
+
+  async '"+" com o teclado: setas, Home, End, Esc e Tab; Enter cria'(abre) {
+    const j = await abre([term(1, 'claude')], { instaladas: ['codex'] });
+    const expandido = () => j.js(`document.querySelector('${MAIS}').getAttribute('aria-expanded')`);
+    await j.focar(MAIS);
+    await j.tecla('Enter');
+    assert.deepEqual([await expandido(), await j.foco()], ['true', 'Codex']); // a primeira que pode ser criada
+    await j.tecla('Up'); assert.equal(await j.foco(), 'Claude Code, não encontrada');
+    await j.tecla('Up'); assert.equal(await j.foco(), 'Terminal');
+    await j.tecla('Home'); assert.equal(await j.foco(), 'Claude Code, não encontrada');
+    await j.tecla('End'); assert.equal(await j.foco(), 'Terminal');
+    await j.tecla('Escape');
+    assert.deepEqual([await expandido(), await j.menu(), await j.foco()], ['false', null, 'Novo terminal']);
+    await j.tecla('Up'); assert.equal(await j.foco(), 'Terminal'); // a seta para cima abre pelo fim
+    await j.tecla('Tab'); assert.deepEqual([await j.menu(), await j.foco()], [null, 'Opções do projeto']);
+    await j.focar(MAIS); await j.tecla('Down'); await j.tecla('F6');
+    assert.deepEqual([await j.menu(), await j.foco()], [null, 'Entrada do terminal Claude Code']);
+    await j.focar(MAIS); await j.tecla('Space'); await j.tecla('End'); await j.tecla('Enter');
+    await j.ate(`document.activeElement.getAttribute('aria-label') === 'Entrada do terminal Terminal'`, 'terminal novo com o foco');
+    assert.deepEqual([(await j.pedidos()).criar, (await j.pedidos()).escrever], [[[1, 'comum']], []]);
+  },
+
+  async '"+" abre na hora com a procura pelas CLIs em andamento, e perto da borda fica dentro da janela'(abre) {
+    const j = await abre(doze(), { largura: 884, altura: 561, instaladas: ['claude'], demoras: { detectar: 4000 } });
+    await j.clicar(MAIS);
+    assert.deepEqual(await j.menu(), ['Claude Code', 'Codex', 'Gemini', 'OpenCode', 'Terminal']);
+    const m = await j.caixa('#tt-menu-novo');
+    assert.ok(m.x >= 0 && m.direita <= 884 && m.baixo <= 561, JSON.stringify(m));
+    await j.ate(`document.querySelectorAll('#tt-menu-novo [aria-disabled="true"]').length === 3`, 'CLIs ausentes marcadas com o menu aberto');
+    assert.equal(await j.foco(), 'Claude Code');
+    assert.deepEqual(await j.caixa('#tt-menu-novo'), m);
+  },
+
+  async '"⋯": caminho da pasta, renomear o terminal à vista (menos no Claude) e fechar o projeto'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex')]);
+    await j.clicar(PROJETO);
+    assert.deepEqual([await j.menu(), await j.js(`document.querySelector('.menu:popover-open .menu-texto').textContent`)], [['Renomear terminal', 'Fechar projeto'], 'C:\\projetos\\exemplo']);
+    assert.equal(await j.js(`[...document.querySelectorAll('.menu [role="menuitem"]')].every((i) => i.tagName === 'BUTTON')`), true);
+    await j.tecla('Enter');
+    assert.equal(await j.modal(), 'Renomear Codex');
+    for (const c of 'abc') await j.tecla(c);
+    await j.tecla('Enter');
+    assert.deepEqual([await j.abas(), await j.rotulo('t2'), await j.foco()], [['Claude Code', 'abc'], 'Codex - abc, Aguardando', 'Entrada do terminal Codex - abc']);
+    await j.clicar(aba('t1'));
+    await j.clicar(PROJETO);
+    assert.deepEqual(await j.menu(), ['Fechar projeto']);
+    await j.tecla('Enter');
+    assert.equal(await j.js(`document.querySelector('.tt')`), null);
+  },
+
+  async 'renomear com clique duplo ou F2 na aba; no Claude nenhum dos dois faz nada'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'gemini')]);
+    await j.cliqueDuplo(aba('t2'));
+    assert.equal(await j.modal(), 'Renomear Codex');
+    await j.tecla('Escape');
+    assert.equal(await j.vista(), 't2');
+    await j.focar(aba('t2')); await j.tecla('F2');
+    assert.equal(await j.modal(), 'Renomear Codex');
+    await j.tecla('Escape');
+    assert.equal(await j.foco(), 'Codex, Aguardando');
+    await j.cliqueDuplo(aba('t1'));
+    assert.deepEqual([await j.modal(), await j.vista(), await j.foco()], [null, 't1', 'Entrada do terminal Claude Code']);
+    await j.tecla('F6'); await j.tecla('F2');
+    assert.equal(await j.modal(), null);
+  },
+
+  async 'nome novo do Claude chega à aba e não muda o rótulo do terminal em que se digita'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'claude')]);
+    const antes = (await j.pedidos()).redimensionar.length;
+    await j.clicar(aba('t1'));
+    assert.deepEqual(await j.abas(), ['Claude Code #1', 'Claude Code #2']);
+    await j.nome('t1', 'Corrigir login do app');
+    await j.assentar();
+    const rotulo = 'Claude Code - Corrigir login do app, Aguardando';
+    assert.deepEqual([await j.abas(), await j.rotulo('t1')], [['Claude - Corrigir login do app', 'Claude Code'], rotulo]);
+    assert.equal(await j.js(`document.querySelector('${aba('t1')}').title`), rotulo);
+    assert.deepEqual([await j.foco(), await j.avisos()], ['Entrada do terminal Claude Code #1', []]);
+    await j.tecla('F6'); await j.tecla('Enter');
+    assert.equal(await j.foco(), 'Entrada do terminal Claude Code - Corrigir login do app');
+    await j.nome('t1', null);
+    await j.assentar();
+    assert.deepEqual(await j.abas(), ['Claude Code #1', 'Claude Code #2']);
+    assert.deepEqual(await novos(j, antes), []);
+  },
+
+  async 'terminal comum não tem status: nem sinal, nem texto, nem aviso, nem contagem; só o corpo diz que acabou'(abre) {
+    const j = await abre([term(1, 'comum'), term(2, 'claude', { estado: 'ocupado' })]);
+    assert.equal(await j.js(`document.querySelector('${aba('t1')} .ab-status')`), null);
+    for (const e of ['ocupado', 'pergunta', 'encerrado']) {
+      await j.estado('t1', e);
+      assert.deepEqual([await j.rotulo('t1'), await j.rodape()], ['Terminal', 'exemplo · ramo main · 2 terminais · 1 trabalhando'], e);
+    }
     await esperar(1300);
     assert.deepEqual(await j.avisos(), []);
-    await j.nome('t1', 'Corrigir login do app');
-    await j.estado('t1', 'encerrado');
-    await j.ate(`document.querySelector('.aviso')`, 'aviso');
-    assert.deepEqual(await j.avisos(), ['Claude Code #1 - Corrigir login do app foi encerrado']);
-    await j.clicar(em('codex', RECOLHER)); // recolhido
-    await j.clicar(em('claude', MAXIMIZAR)); // o comum fica atrás do maximizado
-    await j.js(`for (const id of ['t2', 't6', 't7']) window.falso.estado(id, 'encerrado')`);
+    await j.clicar(aba('t1'));
+    assert.match(await j.js(`document.querySelector('#ct-t1-corpo .ct-nota:not([hidden])').textContent`), /foi encerrado/);
+  },
+
+  async 'fora da vista: avisa quem pede resposta e quem termina, sem nunca trocar de aba; vários juntos num aviso só'(abre) {
+    const nome = 'Corrigir login do app';
+    const j = await abre([term(1, 'claude', { nome }), term(2, 'claude'), term(3, 'codex'), term(4, 'codex')], { largura: 884, altura: 561 });
+    await j.estado('t4', 'encerrado'); // à vista: o corpo já diz
+    await esperar(1300);
+    assert.deepEqual(await j.avisos(), []);
+    await j.estado('t1', 'pergunta');
+    assert.deepEqual(await j.avisos(), [`Claude Code - ${nome} precisa da sua resposta`]);
+    assert.equal(await j.js(`document.querySelector('${aba('t1')} .ab-status').dataset.estado`), 'pergunta');
+    assert.equal(await j.rodape(), 'exemplo · ramo main · 4 terminais · 1 precisa da sua resposta');
+    const [p, r] = [await j.caixa('.tt-pedindo'), await j.caixa('.tt-rodape')];
+    assert.ok(p.direita <= r.direita && p.largura > 100, 'a contagem cabe na janela mínima');
+    await j.js(`for (const id of ['t1', 't2', 't3']) window.falso.estado(id, 'encerrado')`);
     await j.ate(`document.querySelectorAll('.aviso').length > 1`, 'segundo aviso');
     await esperar(1300);
-    assert.deepEqual((await j.avisos()).slice(1), ['Claude Code #2, Codex e Terminal foram encerrados']);
+    assert.deepEqual((await j.avisos()).slice(1), [`Claude Code - ${nome}, Claude Code e Codex #3 foram encerrados`]);
+    assert.equal(await j.vista(), 't4');
   },
 
-  async 'Esc no título ou na fila fecha só a fila; o seguinte restaura o painel maximizado'(abre) {
-    const j = await abre([term(1, 'claude'), term(2, 'claude'), term(3, 'codex')]);
-    const tela = () => j.js(`[document.querySelector('${em('claude', TITULO)}').getAttribute('aria-expanded'), document.querySelector('.tt-max') !== null]`);
-    await j.clicar(em('claude', MAXIMIZAR));
-    await j.clicar(em('claude', TITULO));
-    assert.deepEqual(await tela(), ['true', true]);
-    await j.tecla('Escape');
-    assert.deepEqual([await tela(), await j.foco()], [['false', true], 'Claude Code, 2 terminais']);
-    await j.tecla('Enter'); await j.tecla('Tab');
-    assert.equal(await j.foco(), 'Claude Code #2, Aguardando');
-    await j.tecla('Escape');
-    assert.deepEqual([await tela(), await j.foco()], [['false', true], 'Claude Code, 2 terminais']);
-    await j.tecla('Escape');
-    assert.deepEqual(await tela(), ['false', false]);
+  async 'ir a outro projeto e voltar: a aba à vista é mantida, e o aviso de encerrado não aparece no outro'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'comum'), term(4, 'codex', { projetoId: 2 })], { projetos: [projeto(1, 'exemplo'), projeto(2, 'outro')] });
+    const ir = async (id, abas) => {
+      await j.clicar(`[data-foco="projeto-${id}"]`);
+      await j.ate(`document.querySelectorAll('.ab-aba').length === ${abas} && document.querySelectorAll('.xterm-screen').length === ${abas}`, `projeto ${id}`);
+    };
+    await j.clicar(aba('t2'));
+    await j.estado('t1', 'encerrado');
+    await ir(2, 1);
+    assert.deepEqual([await j.abas(), await j.vista(), await j.rodape()], [['Codex'], 't4', 'outro · ramo main · 1 terminal']);
+    await esperar(1300);
+    assert.deepEqual(await j.avisos(), []);
+    await ir(1, 3);
+    assert.deepEqual([await j.vista(), await j.rotulo('t1')], ['t2', 'Claude Code, Encerrado']);
+    await j.clicar('[data-foco="nav-aparencia"]');
+    await j.clicar('[data-foco="nav-terminais"]');
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 3`, 'de volta da outra tela');
+    assert.equal(await j.vista(), 't2');
   },
 
-  async 'status do terminal à vista não tira os itens da fila de baixo do mouse'(abre) {
-    // painel de 509px em que os itens não cabem todos, com o último à vista: o espaço do status os empurraria
-    const j = await abre([1, 2, 3, 4, 5].map((n) => term(n, 'claude')).concat(term(6, 'codex')), 1280);
-    await j.clicar(em('claude', TITULO));
-    const itens = () => j.js(`[...document.querySelectorAll('.ct-aba')].map((a) => { const b = a.getBoundingClientRect(); return [b.left, b.width]; })`);
-    await j.ate(`document.querySelector('.ct-trilho').getAnimations().length === 0`, 'fim da animação de abrir'); // ela desloca os itens
-    const antes = await itens();
-    for (const e of ['ocupado', 'pergunta', 'encerrado', 'indisponivel']) {
-      await j.estado('t5', e);
+  async 'sem terminais: as opções do "+" como botões, e um clique cria o primeiro'(abre) {
+    const j = await abre([], { instaladas: ['claude'] });
+    assert.equal(await j.js(`document.querySelector('.ab').hidden`), true);
+    assert.equal(await j.rodape(), 'exemplo · ramo main · Nenhum terminal');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.tt-vazio .op')].map((o) => [o.querySelector('.op-nome').textContent, o.getAttribute('aria-disabled')])`),
+      [['Claude Code', null], ['Codex', 'true'], ['Gemini', 'true'], ['OpenCode', 'true'], ['Terminal', null]]);
+    await j.demorar('criar', 600);
+    await j.cliqueDuplo('.tt-vazio .op'); // a resposta demora: o segundo clique não cria outro
+    await j.ate(`document.activeElement.getAttribute('aria-label') === 'Entrada do terminal Claude Code'`, 'foco no terminal');
+    assert.deepEqual([(await j.pedidos()).criar, await j.abas()], [[[1, 'claude']], ['Claude Code']]);
+  },
+
+  async 'criar e fechar, ou trocar de projeto, muitas vezes não deixa ouvintes nem assinaturas para trás'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex', { projetoId: 2 })], { projetos: [projeto(1, 'exemplo'), projeto(2, 'outro')] });
+    j.pagina.debugger.attach();
+    const cdp = (m) => j.pagina.debugger.sendCommand(m);
+    const contar = async () => {
       await j.assentar();
-      assert.deepEqual(await itens(), antes, e);
-    }
+      for (let i = 0; i < 3; i++) { await cdp('HeapProfiler.collectGarbage'); await esperar(50); }
+      return { ouvintes: (await cdp('Memory.getDOMCounters')).jsEventListeners, assinaturas: await j.js('window.falso.assinaturas()') };
+    };
+    const volta = async () => {
+      await j.focar(MAIS); await j.tecla('Enter'); await j.tecla('Enter');
+      await j.ate(`document.querySelectorAll('.xterm-screen').length === 2 && !!document.activeElement.closest('.ct-corpo')`, 'criado');
+      await j.js(`window.falso.estado(document.activeElement.closest('.ct-corpo').id.slice(3, -6), 'encerrado')`);
+      await j.tecla('F6'); await j.tecla('Delete');
+      await j.ate(`document.querySelectorAll('.ab-aba').length === 1`, 'fechado');
+      for (const [id, nome] of [[2, 'outro'], [1, 'exemplo']]) {
+        await j.clicar(`[data-foco="projeto-${id}"]`);
+        await j.ate(`document.querySelector('.tt-rodape p').textContent === '${nome}' && !!document.querySelector('.xterm-screen')`, `projeto ${id}`);
+      }
+    };
+    for (let i = 0; i < 3; i++) await volta();
+    const antes = await contar();
+    for (let i = 0; i < 12; i++) await volta();
+    const depois = await contar();
+    escrever(`       ouvintes e assinaturas: ${JSON.stringify(antes)}; 12 voltas depois: ${JSON.stringify(depois)}`);
+    assert.equal(depois.assinaturas, antes.assinaturas);
+    assert.ok(depois.ouvintes <= antes.ouvintes + 5, JSON.stringify([antes, depois]));
   },
 };
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
-  const nomes = Object.keys(testes);
+  const nomes = Object.keys(testes).filter((n) => n.includes(process.env.TELA_SO ?? '')); // TELA_SO="clique duplo": só esses
   let passaram = 0;
   for (const nome of nomes) {
     let j;
@@ -208,7 +407,7 @@ app.whenReady().then(async () => {
       passaram++;
       escrever(`ok     ${nome}`);
     } catch (e) {
-      escrever(`FALHOU ${nome}\n       ${String(e?.stack ?? e).split('\n').slice(0, 14).join('\n       ')}`);
+      escrever(`FALHOU ${nome}\n       ${String(e?.stack ?? e).split('\n').slice(0, 24).join('\n       ')}`);
     } finally { j?.fechar(); }
   }
   escrever(`fim: ${passaram} de ${nomes.length} passaram`);
