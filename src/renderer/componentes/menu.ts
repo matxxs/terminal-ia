@@ -2,7 +2,7 @@
 // (botão, clique fora, Esc) e devolve o foco ao botão; o CSS o prende ao botão e o mantém dentro da janela. Ele fica por
 // cima da tela: abrir e fechar não muda o tamanho de nada.
 import { indiceDaTecla } from '../a11y.ts';
-import { el } from './pecas.ts';
+import { el } from './dom.ts';
 
 export interface OpcoesMenu {
   id: string;

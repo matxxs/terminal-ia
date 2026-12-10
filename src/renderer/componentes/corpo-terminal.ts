@@ -8,7 +8,7 @@ import type { EstadoTerminal } from '../../shared/eventos.ts';
 import type { TerminalReg } from '../../main/db.ts';
 import { nomeAutomatico, tituloCompleto } from '../../shared/nome-terminal.ts';
 import { temaXterm } from './xterm-tema.ts';
-import { abrirModal } from './modal.ts';
+import { confirmar } from './confirmar.ts';
 import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
 import { idDaAba, idDoCorpo } from './barra-abas.ts';
@@ -171,18 +171,11 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   async function pedirFechar(): Promise<void> {
     if (fechando || destruido) return;
     if (precisaConfirmarFechar(estadoAtual)) {
-      let confirmou = false;
-      const corpoModal = document.createElement('p');
-      corpoModal.className = 'ct-confirmar';
-      corpoModal.textContent = 'O processo deste terminal será encerrado e o que estiver rodando nele para.';
-      await abrirModal({
-        titulo: `Fechar ${titulo}?`, corpo: corpoModal,
-        acoes: [
-          { rotulo: 'Cancelar', aoClicar: () => {} },
-          { rotulo: 'Fechar terminal', primaria: true, aoClicar: () => { confirmou = true; } },
-        ],
+      const sim = await confirmar({
+        titulo: `Fechar ${titulo}?`, texto: 'O processo deste terminal será encerrado e o que estiver rodando nele para.',
+        sim: 'Fechar terminal',
       });
-      if (!confirmou || destruido) return;
+      if (!sim || destruido) return;
     }
     fechando = true;
     let r: Awaited<ReturnType<Api['terminais']['fechar']>>;

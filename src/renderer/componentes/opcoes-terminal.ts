@@ -1,8 +1,9 @@
 // O que um terminal novo pode ser, um botão por opção: os mesmos no menu "+" e na tela sem terminais.
 import type { TipoCli } from '../../shared/eventos.ts';
 import type { OpcaoTerminal } from '../telas/terminais-logica.ts';
+import { el } from './dom.ts';
 import { logoCli } from './logo-cli.ts';
-import { botao, el } from './pecas.ts';
+import { botao } from './pecas.ts';
 
 export interface OpcoesTerminal {
   botoes: HTMLButtonElement[];

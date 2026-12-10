@@ -3,8 +3,9 @@
 // As abas que continuam nunca são recriadas: status, nome, criar e fechar não tiram o foco nem perdem um clique.
 import { indiceDaTecla } from '../a11y.ts';
 import { restoDasAbas, rotuloDaAba, temStatus, type Aba } from '../telas/abas-logica.ts';
+import { el } from './dom.ts';
 import { logoCli } from './logo-cli.ts';
-import { botao, el, ICONES, rotular } from './pecas.ts';
+import { botao, ICONES, rotular } from './pecas.ts';
 
 export interface GanchosBarra {
   /** Clique, Enter ou Espaço levam o foco ao terminal; as setas o mostram com o foco na aba. */

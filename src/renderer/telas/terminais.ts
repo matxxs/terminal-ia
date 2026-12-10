@@ -8,10 +8,11 @@ import { nomeAutomatico } from '../../shared/nome-terminal.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { montarBarra } from '../componentes/barra-abas.ts';
 import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
+import { el } from '../componentes/dom.ts';
 import { montarMenu } from '../componentes/menu.ts';
 import { modalAberto } from '../componentes/modal.ts';
 import { montarOpcoes } from '../componentes/opcoes-terminal.ts';
-import { botao, el, ICONES, rotular } from '../componentes/pecas.ts';
+import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { irPara } from '../roteador.ts';
 import { contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
 import {

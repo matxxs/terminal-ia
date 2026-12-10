@@ -247,7 +247,6 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ct-falha { margin: 0; color: var(--vermelho); }
 .ct-nota { flex: none; margin: 0; padding: 4px 10px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); line-height: 1.35; }
 .ct-nota[hidden] { display: none; }
-.ct-confirmar { margin: 0; color: var(--suave); }
 /* Modal "Renomear" */
 .rn { display: flex; flex-direction: column; gap: 6px; }
 .rn label { font-size: var(--fs-sm); font-weight: 600; }
