@@ -8,7 +8,7 @@ import { ARGUMENTOS, acharClaude, ambienteDoChat, lerVersao, montarComando, vers
 import { ProcessoClaude } from '../src/main/chat/processo.ts';
 import type { FimProcesso } from '../src/main/chat/processo.ts';
 import { Montador } from '../src/main/chat/montador.ts';
-import { JEITOS, ate, espera, montarCena, vivo } from './apoio/chat.ts';
+import { JEITOS, ate, espera, montarCena } from './apoio/chat.ts';
 import type { Cena, Jeito } from './apoio/chat.ts';
 
 const win = process.platform === 'win32';
@@ -65,6 +65,9 @@ test('ambiente: mantém o login da pessoa, tira a sessão do Claude que abriu o 
   assert.equal(e.CLAUDE_CODE_DISABLE_CLAUDE_MDS, '1');
   assert.equal(e.ENABLE_CLAUDEAI_MCP_SERVERS, 'false');
   assert.equal(e.NoDefaultCurrentDirectoryInExePath, '1');
+  // Prazos da conexão: os do Chat, se a pessoa não definiu os dela.
+  assert.deepEqual([e.API_TIMEOUT_MS, e.CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS, e.CLAUDE_CODE_MAX_RETRIES], ['30000', '30000', '3']);
+  assert.equal(ambienteDoChat({ API_TIMEOUT_MS: '900000' }).API_TIMEOUT_MS, '900000');
 });
 
 test('versão mínima: a primeira em que o texto da pessoa não abre arquivo', () => {
@@ -104,9 +107,9 @@ for (const jeito of JEITOS) {
     assert.equal(cwd.toLowerCase(), c.pasta.toLowerCase());
     assert.ok(env.includes('CLAUDE_CODE_DISABLE_AUTO_MEMORY'));
     assert.deepEqual(readdirSync(c.pasta), [], 'a pasta de trabalho continua vazia');
-    assert.equal(c.pids().length, 1);
+    assert.equal(c.abertos(), 1);
     await l.p.encerrar();
-    assert.equal(vivo(c.pids()[0]!), false);
+    await ate(() => c.vivos() === 0, 'nenhum vivo', 1000);
     assert.equal(l.fins.length, 1);
   });
 
@@ -130,12 +133,12 @@ for (const jeito of JEITOS) {
     const c = cena();
     const l = ligar(c, 300);
     l.p.perguntar('NETO', null);
-    await ate(() => c.pids().length === 2 && l.m.texto !== '', 'neto');
-    assert.ok(c.pids().every(vivo));
+    await ate(() => c.abertos() === 2 && l.m.texto !== '', 'neto');
+    assert.equal(c.vivos(), 2);
     const t0 = Date.now();
     await l.p.encerrar();
     assert.ok(Date.now() - t0 >= 250, 'primeiro pede');
-    await ate(() => !c.pids().some(vivo), 'árvore encerrada', 3000);
+    await ate(() => c.vivos() === 0, 'árvore encerrada', 3000);
     assert.equal(l.fins.length, 1);
   });
 
@@ -145,7 +148,7 @@ for (const jeito of JEITOS) {
     l.p.perguntar('SURDO', null);
     await ate(() => l.m.texto !== '', 'texto');
     await Promise.all([l.p.encerrar(), l.p.encerrar(0)]);
-    await ate(() => !c.pids().some(vivo), 'encerrado', 1500);
+    await ate(() => c.vivos() === 0, 'encerrado', 1500);
     await l.p.encerrar();
     assert.equal(l.fins.length, 1);
   });
@@ -183,7 +186,7 @@ for (const jeito of JEITOS) {
     for (let i = 0; i < 20; i++) e.p.perguntar('x'.repeat(50_000), null); // EPIPE não derruba o app
     await espera(100);
     await e.p.encerrar();
-    assert.ok(!c.pids().some(vivo));
+    await ate(() => c.vivos() === 0, 'nenhum vivo', 1000);
   });
 
   teste('Claude antigo demais para as opções: diz isso', async (_t, cena) => {
@@ -201,8 +204,8 @@ for (const jeito of JEITOS) {
     const travada = cena({ FALSO_VERSAO: 'travada' });
     assert.equal(await ler(travada, 1000), null);
     assert.ok(Date.now() - t0 < 5000);
-    assert.equal(travada.pids().length, 1);
-    await ate(() => !travada.pids().some(vivo), 'encerrado', 1000);
+    assert.equal(travada.abertos(), 1);
+    await ate(() => travada.vivos() === 0, 'encerrado', 1000);
   });
 }
 

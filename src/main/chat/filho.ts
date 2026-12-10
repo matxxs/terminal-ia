@@ -26,7 +26,9 @@ const saiu = (f: ChildProcessWithoutNullStreams): boolean => f.pid === undefined
 
 /**
  * Mata o processo e os filhos: com o claude.cmd do npm, o primeiro é um cmd.exe, e matar só ele deixaria o Claude órfão.
- * Termina quando o taskkill termina. O PID não pode ser de outro programa: o Node segura o processo até ver a saída dele.
+ * O taskkill recebe um número, e o Windows reaproveita números depressa. Enquanto o Node não vê a saída do filho ele segura o
+ * processo, e o número é só dele; por isso o taskkill só começa com o filho vivo e é cancelado no instante em que ele sai.
+ * Medido: a árvore já morreu inteira quando o filho sai, e quem só tem um pai morto com o mesmo número não é atingido.
  */
 export function matarArvore(f: ChildProcessWithoutNullStreams): Promise<void> {
   return new Promise((pronto) => {
@@ -39,6 +41,7 @@ export function matarArvore(f: ChildProcessWithoutNullStreams): Promise<void> {
     try {
       const t = spawn(doSistema('taskkill.exe', process.env), ['/PID', String(f.pid), '/T', '/F'],
         { stdio: 'ignore', windowsHide: true, timeout: PRAZO_TASKKILL });
+      f.once('exit', () => { t.kill(); pronto(); });
       t.once('error', direto);
       t.once('exit', (codigo) => { if (codigo === 0) pronto(); else direto(); });
     } catch {

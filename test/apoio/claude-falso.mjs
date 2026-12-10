@@ -1,18 +1,29 @@
 // Claude simulado: fala o formato de mensagens do Claude Code, sem rede, sem conta e sem custo. Roda como processo de verdade.
-// FALSO_PASTA: recebe pids.txt, args.json e entrada.jsonl. FALSO_VERSAO: resposta de --version.
+// FALSO_PASTA: recebe args.json e entrada.jsonl. FALSO_VERSAO: resposta de --version.
+// FALSO_CANO: o cano nomeado do teste. Enquanto a ligação está aberta, o processo está vivo; se o teste a fecha, ele sai.
 // A pergunta escolhe o modo pela primeira palavra: "LENTO oi", "PESQUISA x"... Sem modo, ecoa a pergunta.
 import { spawn } from 'node:child_process';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { connect } from 'node:net';
+
+/** Só segue depois que o teste registrou a ligação. Em 40 s sai de qualquer jeito. Também é o programa inteiro do neto. */
+const prender = (ligar) => new Promise((pronto) => {
+  const s = ligar(process.env.FALSO_CANO);
+  s.once('data', pronto);
+  s.on('error', () => process.exit(9));
+  s.on('close', () => process.exit(9));
+  setTimeout(() => process.exit(8), 40_000);
+});
 
 const pasta = process.env.FALSO_PASTA;
 const args = process.argv.slice(2);
 if (args[0] === '--version') {
-  if (process.env.FALSO_VERSAO === 'travada') { appendFileSync(join(pasta, 'pids.txt'), `${process.pid}\n`); setInterval(() => {}, 1000); }
+  if (process.env.FALSO_VERSAO === 'travada') await prender(connect);
   else { console.log(`${process.env.FALSO_VERSAO ?? '2.1.341'} (Claude Code)`); process.exit(0); }
 } else {
-  appendFileSync(join(pasta, 'pids.txt'), `${process.pid}\n`);
+  await prender(connect);
   writeFileSync(join(pasta, 'args.json'), JSON.stringify({ args, cwd: process.cwd(), env: Object.keys(process.env) }));
   if (process.env.FALSO_SEM_OPCAO) { console.error("error: unknown option '--safe-mode'"); process.exit(1); }
   conversar();
@@ -38,12 +49,16 @@ function conversar() {
     await ev({ type: 'message_start', message: { id, role: 'assistant', content: [] } });
     await ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
     for (const p of pedacos) {
-      if (t.parada && !surdo) return false;
+      if (t.parada && !surdo) { // como o de verdade: confirma o pedaço que já escreveu
+        await completa(id, [{ type: 'text', text: pedacos.slice(0, pedacos.indexOf(p)).join('') }]);
+        return false;
+      }
       await ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: p } });
       if (ms) await espera(ms);
     }
     await completa(id, [{ type: 'text', text: pedacos.join('') }]);
     await ev({ type: 'content_block_stop', index: 0 });
+    await ev({ type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null } });
     await ev({ type: 'message_stop' });
     return true;
   };
@@ -59,11 +74,25 @@ function conversar() {
     switch (modo) {
       case 'LENTO': await escrever(t, Array.from({ length: 200 }, (_, i) => `p${i} `), 25); break;
       case 'SURDO': surdo = true; await escrever(t, Array.from({ length: 2000 }, (_, i) => `s${i} `), 25); break;
+      case 'MUDO': // o servidor se cala no meio; o Claude Code inventa pings enquanto insiste
+        await ev({ type: 'message_start', message: { id: 'mudo', role: 'assistant', content: [] } });
+        await ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'até aqui' } });
+        await ev({ type: 'message_stop' });
+        while (!t.parada) { await espera(100); await ev({ type: 'ping' }); }
+        break;
+      case 'QUEDA':
+        await ev({ type: 'message_start', message: { id: 'q1', role: 'assistant', content: [] } });
+        await ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+        await ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Versão antiga que caiu no mei' } });
+        await ev({ type: 'content_block_stop', index: 0 });
+        await ev({ type: 'message_stop' });
+        await linha({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 3, retry_delay_ms: 50, error_status: null, error: 'unknown' });
+        await escrever(t, ['Versão ', 'nova.']);
+        break;
       case 'CALADO': surdo = true; await new Promise(() => {}); break;
       case 'NETO': { // um filho que também ignora tudo: só morre junto com a árvore
         surdo = true;
-        const neto = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
-        appendFileSync(join(pasta, 'pids.txt'), `${neto.pid}\n`);
+        spawn(process.execPath, ['-e', `(${prender})(require('net').connect)`], { stdio: 'ignore', windowsHide: true });
         await escrever(t, ['com neto']);
         await new Promise(() => {});
         break;

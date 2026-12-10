@@ -5,16 +5,17 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Banco } from '../src/main/db.ts';
 import { ServicoChat } from '../src/main/chat/servico.ts';
-import { ERRO_GENERICO, ERRO_LOGIN } from '../src/main/chat/erros.ts';
+import { ERRO_DEMORA, ERRO_GENERICO, ERRO_LOGIN } from '../src/main/chat/erros.ts';
 import type { EnvioChat, EventoChat, MensagemChat } from '../src/shared/chat.ts';
 import type { Resp } from '../src/shared/api.ts';
-import { JEITOS, ate, montarCena, vivo } from './apoio/chat.ts';
+import { JEITOS, ate, montarCena } from './apoio/chat.ts';
 import type { Jeito } from './apoio/chat.ts';
 
 function dados<T>(r: Resp<T>): T { assert.ok(r.ok, r.ok ? '' : r.erro); return r.dados; }
 
-function montar(t: TestContext, jeito: Jeito, tempos = { ocioso: 60_000, parar: 400, gravar: 50, fechar: 400 }) {
+function montar(t: TestContext, jeito: Jeito, extra = {}) {
   const c = montarCena(t, jeito);
+  const tempos = { ocioso: 60_000, parar: 400, gravar: 50, fechar: 400, silencio: 10_000, pesquisa: 10_000, ...extra };
   const banco = new Banco(path.join(c.base, 'teste.db'));
   const eventos: EventoChat[] = [];
   const abrir = () => new ServicoChat({ historico: banco.chat, pasta: c.pasta, emitir: (e) => { eventos.push(e); }, env: c.env, acharClaude: () => c.caminho, comando: c.comando, tempos });
@@ -44,9 +45,9 @@ for (const jeito of JEITOS) {
     const p = await c.final(await c.enviar(e.conversa.id, 'PESQUISA preço do café'));
     assert.equal(p.texto, 'Achei: preço do café');
     assert.ok(c.eventos.some((x) => x.tipo === 'atividade' && x.atividade?.tipo === 'pesquisando' && x.atividade.termo === 'preço do café'));
-    assert.equal(c.pids().length, 1, 'mesmo processo');
+    assert.equal(c.abertos(), 1, 'mesmo processo');
     await c.s.encerrar();
-    assert.ok(!c.pids().some(vivo));
+    await ate(() => c.vivos() === 0, 'nenhum vivo', 1000);
     const s = c.abrir();
     c.aoLimpar.unshift(() => s.encerrar());
     const r = await c.final(dados(await s.enviar(e.conversa.id, 'CONTEXTO')));
@@ -66,12 +67,12 @@ for (const jeito of JEITOS) {
     assert.equal(m.estado, 'parada');
     assert.ok(m.texto.startsWith('p0 ') && !m.texto.includes('p199'));
     assert.equal((await c.final(await c.enviar(e.conversa.id, 'segue'))).texto, 'Você disse: segue.');
-    assert.equal(c.pids().length, 1);
+    assert.equal(c.abertos(), 1);
     const f = await c.enviar(null, 'SURDO');
     await c.escrito(f);
     c.s.parar(f.conversa.id);
     assert.equal((await c.final(f)).estado, 'parada');
-    await ate(() => !vivo(c.pids()[1]!), 'processo surdo morto', 3000);
+    await ate(() => c.vivos() === 1, 'processo surdo morto', 3000);
     assert.equal((await c.final(await c.enviar(f.conversa.id, 'e agora?'))).texto, 'Você disse: e agora?.');
   });
 
@@ -90,18 +91,18 @@ for (const jeito of JEITOS) {
     }
     assert.equal((await c.final(await c.enviar(null, 'LIXO'))).texto, 'ação 👩‍💻 ok');
     assert.equal((await c.final(await c.enviar(null, 'SEMLINHA'))).texto, 'fim sem linha');
-    await ate(() => c.pids().filter(vivo).length <= 1, 'só o processo do LIXO pode ficar', 3000);
+    await ate(() => c.vivos() <= 1, 'só o processo do LIXO pode ficar', 3000);
   });
 
   test(`${jeito}: no máximo 3 vivos, e inatividade encerra também quem não sai sozinho`, async (t) => {
-    const c = montar(t, jeito, { ocioso: 700, parar: 400, gravar: 50, fechar: 300 });
+    const c = montar(t, jeito, { ocioso: 700, fechar: 300 });
     let maximo = 0;
-    const relogio = setInterval(() => { maximo = Math.max(maximo, c.pids().filter(vivo).length); }, 15);
+    const relogio = setInterval(() => { maximo = Math.max(maximo, c.vivos()); }, 15);
     c.aoLimpar.push(() => clearInterval(relogio));
     for (const q of ['TEIMOSO a', 'b', 'c', 'd', 'e']) await c.final(await c.enviar(null, q));
     assert.ok(maximo <= 3 && maximo > 0, String(maximo));
-    assert.equal(c.pids().length, 5);
-    await ate(() => !c.pids().some(vivo), 'todos encerrados por inatividade', 6000);
+    assert.equal(c.abertos(), 5);
+    await ate(() => c.vivos() === 0, 'todos encerrados por inatividade', 6000);
   });
 
   test(`${jeito}: sair do app com 3 respostas em andamento não deixa órfão e guarda o que veio`, async (t) => {
@@ -109,11 +110,11 @@ for (const jeito of JEITOS) {
     const es = [await c.enviar(null, 'LENTO'), await c.enviar(null, 'SURDO'), await c.enviar(null, 'NETO')];
     for (const e of es) await c.escrito(e);
     assert.equal((await c.s.enviar(null, 'quarta')).ok, false);
-    await ate(() => c.pids().length === 4, 'neto aberto');
+    await ate(() => c.abertos() === 4, 'neto aberto');
     const t0 = Date.now();
     await c.s.encerrar();
     assert.ok(Date.now() - t0 < 4000);
-    await ate(() => !c.pids().some(vivo), 'nenhum órfão', 1000);
+    await ate(() => c.vivos() === 0, 'nenhum órfão', 1000);
     for (const e of es) {
       const m = c.banco.chat.mensagens(e.conversa.id)[1]!;
       assert.equal(m.estado, 'parada');
@@ -121,12 +122,23 @@ for (const jeito of JEITOS) {
     }
   });
 
+  test(`${jeito}: servidor que se cala vira explicação, e a conexão que cai é refeita`, async (t) => {
+    const c = montar(t, jeito, { silencio: 900 });
+    const e = await c.enviar(null, 'MUDO');
+    const m = await c.final(e);
+    assert.deepEqual([m.texto, m.estado, m.erro], ['até aqui', 'erro', ERRO_DEMORA]);
+    await ate(() => c.vivos() === 0, 'processo encerrado', 3000);
+    const q = await c.final(await c.enviar(e.conversa.id, 'QUEDA'));
+    assert.deepEqual([q.texto, q.estado], ['Versão nova.', 'completa']);
+    assert.equal(c.pedacos(q.id), q.texto, 'cortando em `inicio`, a tela não mistura as duas tentativas');
+  });
+
   test(`${jeito}: apagar no meio da resposta encerra o processo e não deixa texto`, async (t) => {
     const c = montar(t, jeito);
     const e = await c.enviar(null, 'LENTO segredo');
     await c.escrito(e);
     dados(c.s.apagar(e.conversa.id));
-    await ate(() => !c.pids().some(vivo), 'encerrado', 3000);
+    await ate(() => c.vivos() === 0, 'encerrado', 3000);
     assert.equal(c.eventos.at(-1)!.tipo, 'apagada');
     assert.deepEqual(dados(c.s.listar('')), []);
   });
