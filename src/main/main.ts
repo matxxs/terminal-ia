@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, Notification, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, session, shell } from 'electron';
 import type { Tray } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +9,8 @@ import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
 import { criarBandeja } from './bandeja.ts';
+import { registrarIpcChat } from './chat/ipc.ts';
+import { ServicoChat } from './chat/servico.ts';
 
 app.setName('terminal-ia-v2');
 app.setAppUserModelId('terminal-ia-v2');
@@ -59,6 +61,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   let banco: Banco | null = null;
   let gerenciador: GerenciadorPty | null = null;
+  let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
   app.on('second-instance', () => { if (gerenciador) mostrar(gerenciador); });
   const caminhoBanco = (): string => path.join(app.getPath('userData'), 'terminal-ia.db');
   app.whenReady().then(() => {
@@ -74,6 +77,9 @@ if (!app.requestSingleInstanceLock()) {
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes });
     gerenciador = g;
     registrarIpc(b, g, nomes, () => win);
+    const c = new ServicoChat({ historico: b.chat, pasta: path.join(app.getPath('userData'), 'chat'), emitir: cb.aoEventoChat });
+    chat = c;
+    registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url));
     bandeja = criarBandeja(() => mostrar(g), () => { saindo = true; g.encerrarTodos(); app.quit(); });
     win = criarJanela(g);
   }).catch((erro: unknown) => {
@@ -86,7 +92,15 @@ if (!app.requestSingleInstanceLock()) {
     app.exit(1);
   });
   app.on('before-quit', () => { saindo = true; });
-  app.on('will-quit', () => {
+  app.on('will-quit', (ev) => {
+    // Antes de fechar o banco, o Chat grava o que já veio e espera os processos do Claude saírem. Segura a saída uma vez só.
+    if (chat) {
+      ev.preventDefault();
+      const c = chat;
+      chat = null;
+      c.encerrar().catch(() => { /* sai mesmo assim */ }).finally(() => app.quit());
+      return;
+    }
     try { gerenciador?.encerrarTodos(); } catch { /* ignora */ }
     try { banco?.fechar(); } catch { /* ignora */ }
     banco = null;

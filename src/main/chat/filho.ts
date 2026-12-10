@@ -19,6 +19,9 @@ export function abrirFilho(c: Comando, pasta: string): ChildProcessWithoutNullSt
   return spawn(c.arquivo, c.args, { cwd: pasta, env: c.env, windowsHide: true, windowsVerbatimArguments: c.literal, stdio: 'pipe' });
 }
 
+/** Medido: uns 0,2 s. Travado, não pode prender a saída do app. */
+const PRAZO_TASKKILL = 5_000;
+
 const saiu = (f: ChildProcessWithoutNullStreams): boolean => f.pid === undefined || f.exitCode !== null || f.signalCode !== null;
 
 /**
@@ -34,7 +37,8 @@ export function matarArvore(f: ChildProcessWithoutNullStreams): Promise<void> {
     if (saiu(f)) { pronto(); return; }
     if (process.platform !== 'win32') { direto(); return; }
     try {
-      const t = spawn(doSistema('taskkill.exe', process.env), ['/PID', String(f.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      const t = spawn(doSistema('taskkill.exe', process.env), ['/PID', String(f.pid), '/T', '/F'],
+        { stdio: 'ignore', windowsHide: true, timeout: PRAZO_TASKKILL });
       t.once('error', direto);
       t.once('exit', (codigo) => { if (codigo === 0) pronto(); else direto(); });
     } catch {
