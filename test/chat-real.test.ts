@@ -119,6 +119,12 @@ test('real: sinal de vida é só o que vem da API', (t) => {
 
 test('as linhas reais guardadas não têm caminho, conta, chave nem endereço deste computador', () => {
   const arquivos = readdirSync(PASTA);
-  assert.equal(arquivos.length, 21);
+  assert.equal(arquivos.length, 24);
   for (const f of arquivos) assert.doesNotMatch(readFileSync(new URL(f, PASTA), 'utf8'), /[a-z]:\\|users|appdata|sk-ant|127\.0\.0\.1|[0-9a-f]{8}-[0-9a-f]{4}-/i, f);
+});
+
+test('real: bloco de texto vazio e tentativa nova com o mesmo id não duplicam a resposta', () => {
+  for (const [nome, texto] of [['bloco-vazio-antes', 'Oi tudo'], ['bloco-vazio-meio', 'Oi tudo bem?'], ['mesmo-id', 'Segunda']] as const) {
+    assert.deepEqual(ler(nome).map((r) => [r.m.texto, r.m.fim!.ok]), [[texto, true]], nome);
+  }
 });
