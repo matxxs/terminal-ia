@@ -1,7 +1,8 @@
 'use strict';
 // Simula o Claude Code para o teste ponta a ponta (Task 8): lê --settings, roda os hooks configurados como o
 // Claude faz (shell, JSON no stdin) e escreve um transcript de subagente aos poucos, com as linhas reais
-// anonimizadas. Pasta de projetos: FAKE_RAIZ_PROJETOS (nunca o ~/.claude real).
+// anonimizadas. Pasta de projetos: FAKE_RAIZ_PROJETOS (nunca o ~/.claude real). O subagente só termina depois que
+// FAKE_PAINEL_ABERTO existe (o teste o cria ao receber "iniciado"), ou depois de 20 s.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,6 +40,9 @@ for (let i = 2; i < linhas.length; i += 5) {
   dormir(150);
   fs.appendFileSync(transcriptSub, linhas.slice(i, i + 5).join('\n') + '\n');
 }
+const limite = Date.now() + 20000;
+while (!fs.existsSync(process.env.FAKE_PAINEL_ABERTO) && Date.now() < limite) dormir(20);
+process.stdout.write(`painel aberto antes do fim: ${fs.existsSync(process.env.FAKE_PAINEL_ABERTO) ? 'sim' : 'nao'}\r\n`);
 hook('SubagentStop', 'hook-subagent-stop.json');
 fs.writeFileSync(path.join(pastaSub, `agent-${agente}.meta.json`), JSON.stringify({ agentType: inicio.agent_type, finished: true }));
 hook('SessionEnd', 'hook-session-end.json');

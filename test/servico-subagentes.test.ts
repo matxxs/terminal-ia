@@ -102,6 +102,7 @@ test('shim que não repassa argumentos: .cmd fica sem extras e indisponível; .e
     assert.equal(m.servico.extrasClaude({ terminalId: 't2', comando: 'C:\\x\\claude.cmd', cwd: m.tmp }), null);
     assert.equal(m.servico.estado().disponivel, false);
     assert.match(m.servico.estado().motivo ?? '', /\.cmd/);
+    assert.ok(m.logs.some((l) => /neste lançamento - .*não aceita argumentos/.test(l)), m.logs.join('\n'));
   } finally { m.limpar(); }
 });
 
@@ -330,7 +331,6 @@ test('arquivos apagados com o app aberto: cada lançamento os refaz, e só regra
     assert.deepEqual(extras?.args, ['--settings', settings]);
     assert.equal(existsSync(settings), true);
     assert.equal(readFileSync(hook, 'utf8'), readFileSync(FONTE, 'utf8'));
-    // A fonte do hook some: este lançamento abre sem painéis, com motivo em português; voltando, volta tudo.
   } finally { m.limpar(); }
 });
 
@@ -387,6 +387,16 @@ test('pasta de projetos relativa ou de rede: indisponível com motivo (todo sina
   }
 });
 
+test('pasta de projetos que nem é texto: criar o serviço não lança e o estado diz que está indisponível', () => {
+  const m = montar({ raizProjetos: undefined as never });
+  try {
+    assert.equal(m.servico.estado().disponivel, false);
+    assert.match(m.servico.estado().motivo ?? '', /código ERR_INVALID_ARG_TYPE/);
+    assert.equal(m.servico.extrasClaude({ terminalId: 't1', comando: 'claude.exe', cwd: m.tmp }), null);
+    assert.doesNotThrow(() => m.servico.aoTerminalEncerrado('t1'));
+  } finally { m.limpar(); }
+});
+
 test('falha passageira ao iniciar a fila: o próximo lançamento tenta de novo e passa a funcionar', () => {
   const falha = mock.method(ObservadorFila.prototype, 'iniciar', () => { throw Object.assign(new Error('C:\\Users\\Pessoa\\x bloqueado'), { code: 'EPERM' }); });
   const m = montar();
@@ -429,6 +439,22 @@ test('parar cancela a segunda limpeza pendente', () => {
   try {
     m.servico.aoTerminalEncerrado('t1');
     m.servico.parar();
+    appendFileSync(m.fila('t1'), 'x\n');
+    mock.timers.tick(10000);
+    assert.equal(existsSync(m.fila('t1')), true, 'nada roda depois de parar');
+  } finally { m.limpar(); mock.timers.reset(); }
+});
+
+test('parar de dentro do aviso "encerrado" não deixa a segunda limpeza marcada', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const tipos: string[] = [];
+  let parar = (): void => {};
+  const m = montar({ aoEvento: (e) => { tipos.push(e.tipo); if (e.tipo === 'subagente.encerrado') parar(); } });
+  parar = () => m.servico.parar();
+  try {
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, 'sessao-dentro', 'agenteD'));
+    m.servico.aoTerminalEncerrado('t1'); // lê a fila, abre o agente e o encerra: tudo nesta chamada
+    assert.deepEqual(tipos, ['subagente.iniciado', 'subagente.encerrado']);
     appendFileSync(m.fila('t1'), 'x\n');
     mock.timers.tick(10000);
     assert.equal(existsSync(m.fila('t1')), true, 'nada roda depois de parar');

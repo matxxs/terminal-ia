@@ -86,12 +86,12 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
       falhaInicio(`Não foi possível preparar os hooks (código ${codigoDe(e)}).`);
       return;
     }
-    // Raiz que a central recusaria (relativa, de rede): todo sinal seria descartado e o estado diria "disponível".
-    if (!caminhoTranscriptSubagente(path.join(o.raizProjetos, 'p', 's.jsonl'), 's', 'a', o.raizProjetos, process.platform)) {
-      falhaInicio(MOTIVO_RAIZ);
-      return;
-    }
     try {
+      // Raiz que a central recusaria (relativa, de rede): todo sinal seria descartado e o estado diria "disponível".
+      if (!caminhoTranscriptSubagente(path.join(o.raizProjetos, 'p', 's.jsonl'), 's', 'a', o.raizProjetos, process.platform)) {
+        falhaInicio(MOTIVO_RAIZ);
+        return;
+      }
       const c = new CentralSubagentes({
         raizProjetos: o.raizProjetos, aoEvento: o.aoEvento, aoDados: o.aoDados, intervaloLeitorMs: o.intervaloLeitorMs,
         aoDescartar: (m) => registrar(m),
@@ -123,6 +123,7 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
         const ext = path.extname(ctx.comando).toLowerCase();
         if (!shimOk && (ext === '.cmd' || ext === '.bat')) {
           motivoLancamento = MOTIVO_SHIM_SEM_ARGUMENTOS;
+          registrar(`painéis de subagente indisponíveis neste lançamento - ${MOTIVO_SHIM_SEM_ARGUMENTOS}`);
           return null;
         }
         // O app pode ficar dias aberto: uma limpeza ou um antivírus pode ter apagado os arquivos. Só regrava o que mudou.
@@ -152,7 +153,7 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
       try { fila?.varrerAgora(); } catch (e) { registrar(`falha ao ler a fila (código ${codigoDe(e)})`); }
       try { central?.encerrarTerminal(id); } catch (e) { registrar(`falha ao encerrar o terminal (código ${codigoDe(e)})`); }
       try { fila?.esquecerTerminal(id); } catch (e) { registrar(`falha ao limpar a fila (código ${codigoDe(e)})`); }
-      if (!fila) return;
+      if (!fila || parado) return; // os avisos acima podem ter chamado parar()
       const t = setTimeout(() => {
         limpezas.delete(t);
         try { fila?.esquecerTerminal(id); } catch { /* ignora */ }
