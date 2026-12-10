@@ -89,7 +89,7 @@ export function montarFila(id: string, rotuladaPor: string, ganchos: GanchosFila
     const ponto = span('ct-ponto');
     const nome = span('ct-aba-nome');
     const marca = span('ct-marca', '!');
-    b.append(ponto, nome, marca);
+    b.append(ponto, marca, nome);
     return { el: b, ponto, nome, marca, pintada: '' };
   };
 
@@ -98,7 +98,8 @@ export function montarFila(id: string, rotuladaPor: string, ganchos: GanchosFila
     a.el.setAttribute('aria-label', rotulo);
     a.el.title = rotulo;
     a.ponto.className = `ct-ponto ct-estado-${t.estado ?? 'nenhum'}`;
-    a.marca.hidden = t.estado !== 'pergunta';
+    a.ponto.hidden = t.estado === 'pergunta'; // o "!" toma o lugar do ponto: o item não muda de largura
+    a.marca.hidden = !a.ponto.hidden;
     pintarNome(a.nome, t.numero, t.nome);
   };
 

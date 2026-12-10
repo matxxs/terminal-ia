@@ -63,6 +63,14 @@ export function anuncioDeTransicao(titulo: string, anterior: EstadoTerminal | nu
   return null;
 }
 
+/** Aviso dos terminais fora da vista que terminaram sozinhos quase juntos: um só, com os nomes se forem poucos. */
+export function avisoDeEncerrados(titulos: string[]): string | null {
+  if (titulos.length === 0) return null;
+  if (titulos.length === 1) return `${titulos[0]} foi encerrado`;
+  const quais = titulos.length <= 3 ? new Intl.ListFormat('pt-BR').format(titulos) : `${titulos.length} terminais`;
+  return `${quais} foram encerrados`;
+}
+
 /** Explicação mostrada acima do xterm quando o terminal não roda mais (ele ficaria em branco ou parado). */
 export function notaDoEstado(e: EstadoTerminal | null): string | null {
   if (e === 'indisponivel') {

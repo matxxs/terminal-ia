@@ -4,7 +4,7 @@ import {
   aceitaEntrada, anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
   ehRespostaAutomatica, estadoAoMontar, layoutGrade, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao,
   precisaConfirmarFechar, proximoFoco, rotuloRecolher, textoRamo, textoRodape, atalhoAreaTransferencia, dicaDoTerminal,
-  DICA_F6_RODAPE,
+  DICA_F6_RODAPE, avisoDeEncerrados,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -55,6 +55,14 @@ test('textoRodape com plural e singular, sem o nome do projeto (o h1 já mostra)
   assert.equal(textoRodape({ total: 1, emExecucao: 0, recolhidos: 0 }), '1 terminal · 0 em execução · 0 painéis recolhidos');
   assert.equal(textoRodape({ total: 4, emExecucao: 4, recolhidos: 2 }), '4 terminais · 4 em execução · 2 painéis recolhidos');
   assert.equal(textoRodape({ total: 0, emExecucao: 0, recolhidos: 0 }), 'Nenhum terminal');
+});
+
+test('avisoDeEncerrados: um aviso só, com os nomes ou, se forem muitos, a quantidade', () => {
+  assert.equal(avisoDeEncerrados([]), null);
+  assert.equal(avisoDeEncerrados(['1 · Claude Code']), '1 · Claude Code foi encerrado');
+  assert.equal(avisoDeEncerrados(['1 · Claude Code', '3 · testes']), '1 · Claude Code e 3 · testes foram encerrados');
+  assert.equal(avisoDeEncerrados(['1 · a', '2 · b', '3 · c']), '1 · a, 2 · b e 3 · c foram encerrados');
+  assert.equal(avisoDeEncerrados(['1 · a', '2 · b', '3 · c', '4 · d']), '4 terminais foram encerrados');
 });
 
 test('DICA_F6_RODAPE diz para onde o F6 leva', () => {

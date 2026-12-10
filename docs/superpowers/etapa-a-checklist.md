@@ -55,7 +55,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 5. Painéis
 
 - [ ] Com dois Claude Code e um Codex, clique em "Claude Code x2".
-  Esperado: os terminais abrem para a direita, no mesmo cabeçalho, no lugar do número: "#1" e "#3", cada um com o ponto de cor do seu status. O da vista tem uma barra embaixo, e o texto do status dele continua ao lado. O terminal não muda de tamanho nem de lugar. No Codex, com um terminal só, o nome é texto simples, sem "x1".
+  Esperado: os terminais abrem para a direita, no mesmo cabeçalho, no lugar do número: "#1" e "#3", cada um com o sinal do seu status, que muda de cor e de forma: triângulo (Trabalhando), círculo (Aguardando), "!" (Precisa da sua resposta), quadrado vazado (Encerrado) e X (Indisponível). O da vista tem uma barra embaixo, e o texto do status dele continua ao lado. O terminal não muda de tamanho nem de lugar. No Codex, com um terminal só, o nome é texto simples, sem "x1".
 - [ ] Clique em "#1" e depois em "#3".
   Esperado: o painel mostra o terminal escolhido e o foco vai para dentro dele: dá para digitar na hora. A fila continua aberta. O texto do outro está todo lá quando você volta, inclusive o que chegou enquanto ele estava fora da vista, na mesma posição de rolagem. Trocar não faz a CLI se redesenhar nem muda o status.
 - [ ] Clique de novo em "Claude Code x2"; depois abra a fila, troque de tela ou de projeto e volte.
@@ -64,6 +64,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: `Enter` ou `Espaço` abre e fecha; `Tab` entra na fila pelo terminal à vista; setas, `Home` e `End` só andam; `Enter` ou `Espaço` escolhe. `Esc` na fila a fecha e devolve o foco a "Claude Code x2".
 - [ ] Faça um Claude que está fora da vista pedir uma resposta (ex.: uma permissão).
   Esperado: aparece o aviso "1 · Claude Code precisa da sua resposta" e o título do painel ganha um "!" ("Claude Code x2 !"; na dica do mouse e no leitor de tela, "Claude Code, 2 terminais, 1 precisa da sua resposta"). Na fila aberta, o item dele também tem o "!". O terminal à vista não troca sozinho.
+- [ ] Faça um terminal terminar fora da vista: num terminal comum, digite `Start-Sleep 5; exit`, aperte `Enter` e mostre outro terminal do painel (ou recolha o painel) antes do fim.
+  Esperado: aparece o aviso "2 · Terminal foi encerrado" (um só, se vários terminarem juntos). Não há aviso para o terminal que está à vista nem para o que você fecha no X.
 - [ ] Crie Claudes até ter 8 ou mais, alguns com nome comprido, e abra a fila.
   Esperado: nomes compridos terminam em reticências (inteiros na dica do mouse). O que não cabe rola de lado dentro do cabeçalho (roda do mouse ou setas do teclado), com "‹" e "›" nas pontas quando há mais. O cabeçalho não cresce e os botões da direita não saem do lugar.
 - [ ] "Recolher" / "Expandir" em um painel; "Recolher todos" / "Expandir todos".
@@ -147,7 +149,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Windows: Configurações > Acessibilidade > Efeitos visuais > desligue "Efeitos de animação". Reabra o app.
   Esperado: nada anima nem pisca (transições, fila de terminais, indicadores de status, avisos).
 - [ ] Ligue o Narrador (`Win+Ctrl+Enter`) e percorra a interface.
-  Esperado: dos status dos terminais, ele anuncia só "<terminal> precisa da sua resposta" e "Não foi possível iniciar <terminal>" (Indisponível); as outras mudanças (Trabalhando, Aguardando, Encerrado) ficam no texto do painel, sem anúncio. Ele também anuncia as mensagens de erro (ex.: nome inválido, tema recusado, pasta removida dos recentes) e "Tema <nome> aplicado." ao trocar de tema; botões e campos têm nome falado.
+  Esperado: dos status dos terminais, ele anuncia só "<terminal> precisa da sua resposta", "Não foi possível iniciar <terminal>" (Indisponível) e, para um terminal fora da vista, "<terminal> foi encerrado"; as outras mudanças (Trabalhando, Aguardando) ficam no texto do painel, sem anúncio. Ele também anuncia as mensagens de erro (ex.: nome inválido, tema recusado, pasta removida dos recentes) e "Tema <nome> aplicado." ao trocar de tema; botões e campos têm nome falado.
 - [ ] Reduza a janela ao tamanho mínimo (arraste o canto até parar), com a barra lateral aberta e 1, 2, 3 e 4 painéis, um deles com vários terminais e um terminal em "Precisa da sua resposta".
   Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. O nome da CLI, a quantidade e o número ("Claude Code x2", "#3") ficam sempre à vista no cabeçalho; nome de terminal longo termina em reticências (inteiro na dica do mouse). O status aparece inteiro, nunca com reticências: em painel estreito o cabeçalho tem duas linhas. Numa mesma largura de painel, a altura do cabeçalho não muda quando o status muda nem ao abrir a fila (só ao passar de um para dois terminais), e um terminal parado não fica alternando entre "Trabalhando" e "Aguardando".
 

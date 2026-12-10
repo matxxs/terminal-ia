@@ -12,8 +12,8 @@ import { irPara } from '../roteador.ts';
 import { tituloExibicao } from '../../shared/nome-terminal.ts';
 import { chavePainel, modeloPaineis, ordemDoPainel, vistaAposFechar, type ModeloPainel } from './paineis-logica.ts';
 import {
-  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, DICA_F6_RODAPE, layoutGrade, posicaoDeInsercao,
-  proximoFoco, textoRamo, textoRodape, type LocalFoco, type RegistroEstados,
+  anuncioDeTransicao, avisoDeEncerrados, contarEmExecucao, criarRegistroEstados, destinoF6, DICA_F6_RODAPE, layoutGrade,
+  posicaoDeInsercao, proximoFoco, textoRamo, textoRodape, type LocalFoco, type RegistroEstados,
 } from './terminais-logica.ts';
 import type { Resp } from '../../shared/api.ts';
 
@@ -38,6 +38,8 @@ function registroGlobal(): RegistroEstados {
 // Por projeto e CLI (chavePainel), até fechar o app: o terminal à vista e as filas de terminais abertas.
 const vistos = new Map<string, string>();
 const filasAbertas = new Set<string>();
+
+const ESPERA_ENCERRADOS_MS = 1000;
 
 const NS = 'http://www.w3.org/2000/svg';
 function icone(d: string, classe = 'icone'): SVGElement {
@@ -400,6 +402,19 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
 
   // Uma assinatura de saída para a tela inteira, roteada por id; e uma de eventos para status.
   const pararDados = api.aoDados((idTerm, dados) => { terminais.get(idTerm)?.receberDados(dados); });
+  // Terminal fora da vista que termina sozinho (o main não manda "encerrado" quando é o usuário que fecha): avisa.
+  // Os que terminam quase juntos esperam um pouco e saem num aviso só.
+  const encerrados = new Set<string>();
+  let timerEncerrados: ReturnType<typeof setTimeout> | undefined;
+  const aVista = (id: string, tipo: TipoCli): boolean =>
+    vistos.get(chavePainel(projeto.id, tipo)) === id && !paineis.get(tipo)!.recolhido() && (maximizado === null || maximizado === tipo);
+  const avisarEncerrados = (): void => {
+    clearTimeout(timerEncerrados);
+    const regs = [...encerrados].flatMap((id) => terminais.get(id)?.reg() ?? []); // sem os que já foram fechados
+    encerrados.clear();
+    const fala = avisoDeEncerrados(regs.map(tituloExibicao));
+    if (fala) avisar(fala);
+  };
   const pararEventos = api.aoEvento((e) => {
     if (!eventoValido(e) || e.tipo !== 'terminal.estado') return;
     const terminal = terminais.get(e.terminalId);
@@ -409,6 +424,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     terminal.atualizarEstado(e.estado);
     const fala = anuncioDeTransicao(tituloExibicao(terminal.reg()), anterior, e.estado);
     if (fala) avisar(fala);
+    if (e.estado === 'encerrado' && !aVista(e.terminalId, terminal.reg().tipo)) {
+      if (encerrados.size === 0) timerEncerrados = setTimeout(avisarEncerrados, ESPERA_ENCERRADOS_MS);
+      encerrados.add(e.terminalId);
+    }
     atualizar();
   });
 
@@ -439,6 +458,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     document.removeEventListener('keydown', aoTeclarF6);
     pararDados();
     pararEventos();
+    avisarEncerrados(); // o aviso que ainda esperava não se perde com a tela
     for (const p of paineis.values()) p.destruir();
     paineis.clear();
     terminais.clear();
