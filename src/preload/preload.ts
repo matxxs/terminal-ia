@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api } from '../shared/api.ts';
+import type { EventoChat } from '../shared/chat.ts';
 import type { Evento } from '../shared/eventos.ts';
 
 const api: Api = {
@@ -23,6 +24,22 @@ const api: Api = {
     fechar: (id) => ipcRenderer.invoke('terminal:fechar', id),
     renomear: (id, nome) => ipcRenderer.invoke('terminal:renomear', id, nome),
     reproduzir: (id) => ipcRenderer.invoke('terminal:reproduzir', id),
+  },
+  chat: {
+    disponivel: () => ipcRenderer.invoke('chat:disponivel'),
+    listar: (busca) => ipcRenderer.invoke('chat:listar', busca ?? ''),
+    abrir: (conversaId) => ipcRenderer.invoke('chat:abrir', conversaId),
+    enviar: (conversaId, texto) => ipcRenderer.invoke('chat:enviar', conversaId, texto),
+    tentarDeNovo: (conversaId) => ipcRenderer.invoke('chat:tentarDeNovo', conversaId),
+    parar: (conversaId) => ipcRenderer.invoke('chat:parar', conversaId),
+    renomear: (conversaId, titulo) => ipcRenderer.invoke('chat:renomear', conversaId, titulo),
+    apagar: (conversaId) => ipcRenderer.invoke('chat:apagar', conversaId),
+    abrirLink: (url) => ipcRenderer.invoke('chat:abrirLink', url),
+    aoEvento: (cb) => {
+      const h = (_e: unknown, ev: EventoChat) => cb(ev);
+      ipcRenderer.on('chat:evento', h);
+      return () => { ipcRenderer.removeListener('chat:evento', h); };
+    },
   },
   caminhoDoArquivo: (arquivo) => webUtils.getPathForFile(arquivo),
   aoEvento: (cb) => {

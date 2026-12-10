@@ -1,0 +1,92 @@
+# Chat: dúvidas rápidas sem abrir um projeto
+
+Data: 2026-12-10. Aprovado pelo usuário no chat ("tela de mensagens").
+
+Pedido: "não dá para criar terminais avulsos, crie um botão para chat, assim consigo tirar dúvidas rápidas; se puder, salve o
+histórico desses chats iniciados".
+
+## O que o usuário vê
+
+```
+| Início           | + Nova conversa     |          Você: como desfaço o último commit? |
+| Chat   ←         | Buscar conversa...  |                                               |
+|                  | Hoje                | Claude: Use git reset --soft HEAD~1.          |
+| PROJETOS         |  Desfazer commit    | Ele desfaz o commit e mantém os arquivos.     |
+|  aurora-studio   |  Regex de e-mail    |                                               |
+|  api-pedidos     | Ontem               |-----------------------------------------------|
+|                  |  Porta 3000 em uso  | Escreva sua pergunta...              [Enviar] |
+```
+
+1. **"Chat" no menu lateral**, logo abaixo de Início, também no menu recolhido. Não precisa de projeto aberto.
+2. **Abrir o Chat** mostra uma conversa nova, vazia, com o cursor no campo. Ela só entra no histórico quando a primeira pergunta
+   é enviada. Voltar de outra tela mostra a conversa em que a pessoa estava, com o rascunho.
+3. **Enviar:** Enter envia, Shift+Enter pula linha, e o Enter que confirma um acento ou composição (IME) não envia. O campo cresce
+   até umas 8 linhas. Com resposta em andamento dá para escrever, mas não para enviar.
+4. **Resposta ao vivo**, enquanto é escrita, com "Pensando…" ou "Pesquisando: <termo>" antes do texto. "Parar" interrompe e mantém o
+   que já veio, marcado "Resposta interrompida".
+5. **Texto formatado:** parágrafos, títulos, negrito, itálico, código, listas, citações, tabelas e links. Bloco de código tem a
+   linguagem e "Copiar". Cada resposta tem "Copiar". Link mostra o destino e abre no navegador do computador, só com clique.
+6. **Histórico** à esquerda: Hoje, Ontem, Últimos 7 dias, Mais antigas. O nome vem da primeira pergunta (primeira linha, até 60
+   caracteres). Cada conversa pode ser renomeada e apagada (com confirmação). A busca olha nome e mensagens. Um ponto mostra
+   a conversa que ainda está respondendo, também com outra aberta.
+7. **Reabrir** mostra todas as mensagens, e a próxima pergunta leva o contexto da conversa.
+8. **Janela estreita:** o histórico vira um botão "Conversas" que abre a lista por cima.
+
+## Limites, de propósito
+
+- Só conversa e pesquisa na internet (`WebSearch`). O Chat não lê nem altera arquivos, não roda comandos, não usa MCP, hooks,
+  plugins nem CLAUDE.md da pessoa.
+- Só o Claude. Usa o login e o modelo padrão que a pessoa já tem no Claude Code, e gasta do mesmo plano.
+- Sem anexos, imagens, pastas de conversas nem exportação nesta etapa.
+
+## Como funciona por dentro
+
+- **Um processo do Claude por conversa ativa**, no modo de mensagens: `claude -p --input-format stream-json --output-format
+  stream-json --include-partial-messages --verbose --no-session-persistence`, com só `WebSearch` disponível e permitido, sem
+  configurações da pessoa (sem hooks, MCP, plugins e memória) e com uma instrução própria e curta. Medido em 2026-12-10 com
+  2.1.341, sem login: a primeira linha sai em 0,6 s e o mesmo processo aceita várias perguntas.
+- **A pergunta vai pela entrada padrão**, em JSON. Nenhum texto da pessoa entra na linha de comando.
+- **Pasta de trabalho neutra:** `<userData>/chat`, vazia.
+- **O histórico é do app**, no banco local, e é a única fonte. O Claude não guarda cópia da sessão. Por isso, apagar apaga mesmo.
+- **Contexto ao reabrir:** quando não há processo vivo da conversa (app reaberto, resposta parada à força, processo que caiu ou foi
+  encerrado por inatividade), a primeira mensagem do processo novo leva a conversa anterior, do banco, seguida da pergunta. Até
+  60.000 caracteres, cortando pelas mais antigas e dizendo que houve corte. Um caminho só para todos os casos.
+- **Processos:** no máximo 3 vivos. Parado há 5 minutos, encerra. Um quarto encerra o mais antigo sem resposta em andamento; se os 3
+  estão respondendo, a pergunta é recusada com explicação. Todos encerram com o app, e nenhum fica órfão.
+- **Gravação:** a pergunta é gravada antes de ir ao Claude. A resposta é gravada ao terminar e, durante a escrita, a cada 2 s. Ao
+  abrir o app, resposta que ficou "escrevendo" vira "parada".
+- **Parar:** pede a interrupção pelo protocolo; se não vier em 3 s, encerra o processo.
+- **Banco:** versão 3, com `chat_conversas` e `chat_mensagens` (apagar a conversa apaga as mensagens). Quem já usa o app não perde
+  nada.
+
+## Erros, em português e dentro da conversa
+
+| Situação | O que aparece |
+|---|---|
+| Claude não instalado | "O Chat usa o Claude Code, que não foi encontrado neste computador." Campo desligado |
+| Sem login | "Entre na sua conta do Claude: abra um terminal do Claude Code, digite /login e tente de novo." |
+| Limite do plano | O texto do próprio Claude, com a hora de renovação quando ele der |
+| Sem internet, processo que caiu, resposta inválida | "Não foi possível responder." e "Tentar de novo", que reenvia a mesma pergunta sem repeti-la |
+| Banco falhou ao gravar | A resposta continua na tela, com aviso de que não foi salva |
+
+## Segurança
+
+- Resposta é texto não confiável: só `textContent` e elementos criados pelo app. Nada de `innerHTML`, imagens remotas ou HTML vindo da
+  resposta.
+- Abrir link: canal próprio no main, só `https:` e `http:`, sem usuário e senha no endereço, e só com clique da pessoa.
+- Todo canal valida os argumentos no main e responde `{ ok, dados | erro }`. Ids são UUID. Pergunta de até 50.000 caracteres.
+- Conversas não vão para log. Nada é escrito em `~/.claude` pelo app.
+
+## Acessibilidade
+
+Mensagens em uma lista com autor em texto. Leitor de tela ouve "Claude está respondendo" e, no fim, a resposta uma vez, não cada
+pedaço. Foco fica no campo depois de enviar. Rolagem acompanha o texto só se a pessoa já estava no fim; senão, aparece "Ir para o
+fim". Valem as regras do app: cor por `var(--…)`, texto de 12px ou mais, alvos de 32px ou mais, AA nos 12 temas,
+`prefers-reduced-motion`, sem dependência nova.
+
+## Pronto quando
+
+1. Dá para perguntar, ver a resposta chegando, parar, continuar a conversa, fechar o app, reabrir e seguir de onde parou.
+2. Renomear, apagar e buscar funcionam, e apagar não deixa texto no banco.
+3. Nenhum teste gasta o plano da pessoa: os testes usam um Claude simulado que fala o mesmo formato.
+4. `npm test`, `npm run typecheck`, `npm run build` e `npm run test:tela` passam.
