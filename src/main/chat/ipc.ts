@@ -25,12 +25,16 @@ export function linkSeguro(bruto: unknown): string | null {
   }
 }
 
-export interface ReceptorIpc { handle(canal: string, fn: (e: unknown, ...args: unknown[]) => unknown): void }
+export interface ReceptorIpc { handle(canal: string, fn: (e: { sender: unknown }, ...args: unknown[]) => unknown): void }
+/** Só o que se usa da janela do Electron. */
+export interface JanelaChat { isDestroyed(): boolean; webContents: unknown }
 
-export function registrarIpcChat(ipc: ReceptorIpc, chat: ServicoChat, abrirNoNavegador: (url: string) => Promise<void>): void {
+export function registrarIpcChat(ipc: ReceptorIpc, chat: ServicoChat, abrirNoNavegador: (url: string) => Promise<void>, janela: () => JanelaChat | null): void {
   const canal = (nome: string, erro: string, fn: (...args: unknown[]) => Resp<unknown> | Promise<Resp<unknown>>): void => {
-    ipc.handle(`chat:${nome}`, async (_e, ...args) => {
+    ipc.handle(`chat:${nome}`, async (e, ...args) => {
       try {
+        const j = janela();
+        if (!j || j.isDestroyed() || j.webContents !== e.sender) return falha('Janela inválida.');
         return await fn(...args);
       } catch {
         return falha(erro);

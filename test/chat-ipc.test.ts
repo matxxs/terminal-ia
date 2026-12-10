@@ -8,12 +8,15 @@ import { MAX_PERGUNTA, MAX_TITULO_CONVERSA } from '../src/shared/chat.ts';
 type Resposta = { ok: boolean; dados?: unknown; erro?: string };
 const ID = '3b99e208-cc27-48a4-8882-31ee5703efbc';
 
-function montar(chat: Record<string, unknown> = {}, abrir: (u: string) => Promise<void> = async () => {}) {
-  const canais = new Map<string, (...a: unknown[]) => unknown>();
+const pagina = {};
+const janelaBoa = { isDestroyed: () => false, webContents: pagina as unknown };
+
+function montar(chat: Record<string, unknown> = {}, abrir: (u: string) => Promise<void> = async () => {}, janela: typeof janelaBoa | null = janelaBoa) {
+  const canais = new Map<string, (e: { sender: unknown }, ...a: unknown[]) => unknown>();
   const chamadas: unknown[][] = [];
   const servico = new Proxy({}, { get: (_o, nome: string) => chat[nome] ?? ((...a: unknown[]) => { chamadas.push([nome, ...a]); return { ok: true, dados: null }; }) });
-  registrarIpcChat({ handle: (canal, fn) => { canais.set(canal, fn); } }, servico as ServicoChat, abrir);
-  return { canais, chamadas, chamar: async (canal: string, ...a: unknown[]) => (await canais.get(canal)!({}, ...a)) as Resposta };
+  registrarIpcChat({ handle: (canal, fn) => { canais.set(canal, fn); } }, servico as ServicoChat, abrir, () => janela);
+  return { canais, chamadas, chamar: async (canal: string, ...a: unknown[]) => (await canais.get(canal)!({ sender: pagina }, ...a)) as Resposta };
 }
 
 test('todo canal do Chat que o preload usa existe no main', () => {
@@ -86,4 +89,17 @@ test('conversas não vão para log: nenhum console no código do Chat', () => {
   for (const f of ['comando', 'contexto', 'erros', 'filho', 'historico', 'ipc', 'linhas', 'montador', 'processo', 'protocolo', 'servico']) {
     assert.doesNotMatch(readFileSync(new URL(`../src/main/chat/${f}.ts`, import.meta.url), 'utf8'), /console\.|appendFile|writeFile|createWriteStream/, f);
   }
+});
+
+test('só a página da janela do app usa os canais do Chat', async () => {
+  const abertos: string[] = [];
+  for (const janela of [null, { ...janelaBoa, isDestroyed: () => true }, { ...janelaBoa, webContents: {} }]) {
+    const c = montar({}, async (u) => { abertos.push(u); }, janela);
+    for (const canal of c.canais.keys()) {
+      const a = canal === 'chat:enviar' ? [null, 'oi'] : canal === 'chat:abrirLink' ? ['https://exemplo.com'] : [ID, 'nome'];
+      assert.deepEqual(await c.chamar(canal, ...a), { ok: false, erro: 'Janela inválida.' }, canal);
+    }
+    assert.deepEqual(c.chamadas, []);
+  }
+  assert.deepEqual(abertos, []);
 });

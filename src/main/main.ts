@@ -9,6 +9,7 @@ import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
 import { criarBandeja } from './bandeja.ts';
+import { criarSaida } from './saida.ts';
 import { registrarIpcChat } from './chat/ipc.ts';
 import { ServicoChat } from './chat/servico.ts';
 
@@ -62,7 +63,13 @@ if (!app.requestSingleInstanceLock()) {
   let banco: Banco | null = null;
   let gerenciador: GerenciadorPty | null = null;
   let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
-  app.on('second-instance', () => { if (gerenciador) mostrar(gerenciador); });
+  const saida = criarSaida({
+    chat: () => chat,
+    depois: [() => gerenciador?.encerrarTodos(), () => { banco?.fechar(); banco = null; }],
+    sair: () => app.quit(), reabrir: () => app.relaunch(),
+  });
+  const abrir = (): void => { if (!saida.reabrir() && gerenciador) mostrar(gerenciador); };
+  app.on('second-instance', abrir);
   const caminhoBanco = (): string => path.join(app.getPath('userData'), 'terminal-ia.db');
   app.whenReady().then(() => {
     // Sem menu (nenhum atalho de menu, como Ctrl+Shift+I, chega ao renderer) e nenhuma permissão web
@@ -79,8 +86,8 @@ if (!app.requestSingleInstanceLock()) {
     registrarIpc(b, g, nomes, () => win);
     const c = new ServicoChat({ historico: b.chat, pasta: path.join(app.getPath('userData'), 'chat'), emitir: cb.aoEventoChat });
     chat = c;
-    registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url));
-    bandeja = criarBandeja(() => mostrar(g), () => { saindo = true; g.encerrarTodos(); app.quit(); });
+    registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url), () => win);
+    bandeja = criarBandeja(abrir, () => { saindo = true; g.encerrarTodos(); app.quit(); });
     win = criarJanela(g);
   }).catch((erro: unknown) => {
     // Sem esta caixa o app só sumiria (ex.: banco corrompido ou travado por outro processo).
@@ -92,19 +99,7 @@ if (!app.requestSingleInstanceLock()) {
     app.exit(1);
   });
   app.on('before-quit', () => { saindo = true; });
-  app.on('will-quit', (ev) => {
-    // Antes de fechar o banco, o Chat grava o que já veio e espera os processos do Claude saírem. Segura a saída uma vez só.
-    if (chat) {
-      ev.preventDefault();
-      const c = chat;
-      chat = null;
-      c.encerrar().catch(() => { /* sai mesmo assim */ }).finally(() => app.quit());
-      return;
-    }
-    try { gerenciador?.encerrarTodos(); } catch { /* ignora */ }
-    try { banco?.fechar(); } catch { /* ignora */ }
-    banco = null;
-  });
+  app.on('will-quit', (ev) => saida.aoSair(ev));
   // Oculta na bandeja o app segue vivo; sem bandeja ou sem terminais vivos, sai ao fechar a janela.
   app.on('window-all-closed', () => { if (!bandeja || !gerenciador || gerenciador.quantosVivos() === 0) app.quit(); });
 }
