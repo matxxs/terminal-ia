@@ -31,7 +31,7 @@ module.exports = {
     await ir(j, 'configuracoes');
     assert.deepEqual(await j.js(`(() => { const c = document.querySelector('${CAIXA}');
       return [c.checked, c.labels[0].textContent, document.getElementById(c.getAttribute('aria-describedby')).textContent]; })()`),
-    [false, 'Mostrar consumo de CPU dos terminais', 'Aparece na barra de baixo da tela de terminais.']);
+    [false, 'Mostrar consumo de CPU e RAM', 'Aparece na barra de baixo e em cada pasta do menu.']);
     assert.ok((await j.caixa('.cf-opcao')).altura >= 32);
     await j.clicar('.cf-opcao');
     assert.deepEqual([(await j.pedidos()).cpu, await gravadas(j)], [[[true, 1]], [true]]);

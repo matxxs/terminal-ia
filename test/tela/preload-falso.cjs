@@ -182,7 +182,8 @@ contextBridge.exposeInMainWorld('falso', {
     disponivel: (disponivel, motivo = null) => { situacaoChat = { disponivel, motivo }; },
   },
   falhar: (qual, sim) => { if (sim) falhas.add(qual); else falhas.delete(qual); },
-  medir: (porTerminal) => { for (const cb of ouvintes.cpu) cb(porTerminal ? { disponivel: true, porTerminal } : { disponivel: false }); },
+  /** `extra`: o resto da medida (RAM, pasta de cada terminal, computador), como o main manda; sem ele, só a CPU. */
+  medir: (porTerminal, extra) => { for (const cb of ouvintes.cpu) cb(porTerminal ? { disponivel: true, porTerminal, ...extra } : { disponivel: false }); },
   dados: (id, texto) => { for (const cb of ouvintes.dados) cb(id, texto); },
   estado: (terminalId, estado) => {
     const t = terminais.find((x) => x.id === terminalId);
