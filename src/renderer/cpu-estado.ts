@@ -60,6 +60,11 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
   let extras: Extras = SEM_EXTRAS;
   /** Pasta de cada terminal vivo, pela última medida: fica quando os números envelhecem e sai ao desligar. */
   let projetoDe: Record<string, number> = {};
+  /**
+   * A última medida trazia o computador (o main de hoje sempre traz). Sem números dele (ao abrir, ao ligar, com os velhos), a
+   * barra de baixo fica na forma do Computador, com reticências; só uma medida sem ele a leva de volta à CPU por IA.
+   */
+  let comComputador = true;
   /** Terminais que terminaram: uma medida atrasada não os traz de volta (o id nunca é reaproveitado). */
   const encerrados = new Set<string>();
   let cancelar = (): void => {};
@@ -107,7 +112,10 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
 
   return {
     estado: () => estado,
-    consumo: () => ({ ligada: opcoes.pastas, indisponivel: estado.indisponivel, cpu: estado.porTerminal, ram: extras.ram, projetoDe, computador: extras.computador }),
+    consumo: () => ({
+      ligada: opcoes.pastas, indisponivel: estado.indisponivel, cpu: estado.porTerminal, ram: extras.ram, projetoDe,
+      computador: extras.computador ?? (medindo() && comComputador && !estado.indisponivel ? {} : null),
+    }),
     aoMudar(cb) { ouvintes.add(cb); return () => { ouvintes.delete(cb); }; },
     async iniciar() {
       try {
@@ -116,7 +124,9 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
           if (!m.disponivel) { projetoDe = {}; mudar({ indisponivel: true }); return; }
           projetoDe = filtrar(m.projetoPorTerminal, Number.isInteger);
           for (const id of encerrados) delete projetoDe[id];
-          mudar({ indisponivel: false, porTerminal: m.porTerminal }, extrasDe(m));
+          const novos = extrasDe(m);
+          comComputador = novos.computador !== null;
+          mudar({ indisponivel: false, porTerminal: m.porTerminal }, novos);
           cancelar = agendar(() => { mudar({}); }, VALIDADE_MS);
         });
         api().aoEvento?.((e) => {

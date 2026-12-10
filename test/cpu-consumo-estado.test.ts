@@ -38,7 +38,8 @@ const MEDIDA: MedidaCpu = {
 test('consumo: a medida inteira, com a pasta de cada terminal; o estado do rodapé continua o mesmo', async () => {
   const c = montar();
   await c.cpu.iniciar();
-  assert.deepEqual(c.cpu.consumo(), { ligada: true, indisponivel: false, cpu: {}, ram: {}, projetoDe: {}, computador: null });
+  // Antes da primeira medida: o computador sendo medido (vazio), não "sem computador" (null).
+  assert.deepEqual(c.cpu.consumo(), { ligada: true, indisponivel: false, cpu: {}, ram: {}, projetoDe: {}, computador: {} });
   c.medir(MEDIDA);
   assert.deepEqual(c.cpu.estado(), { ligada: true, indisponivel: false, porTerminal: { a: 40, b: 2 } });
   assert.deepEqual(c.cpu.consumo(), {
@@ -54,7 +55,7 @@ test('valor velho ou janela escondida: os números saem, as pastas com terminal 
   await c.cpu.iniciar();
   c.medir(MEDIDA);
   c.passarTempo();
-  assert.deepEqual(c.cpu.consumo(), { ligada: true, indisponivel: false, cpu: {}, ram: {}, projetoDe: { a: 1, b: 2 }, computador: null });
+  assert.deepEqual(c.cpu.consumo(), { ligada: true, indisponivel: false, cpu: {}, ram: {}, projetoDe: { a: 1, b: 2 }, computador: {} });
   c.medir(MEDIDA);
   c.cpu.esquecer();
   assert.deepEqual(c.cpu.consumo().projetoDe, { a: 1, b: 2 });

@@ -88,13 +88,24 @@ test('a dica do Computador traz o total do projeto, igual ao da faixa da pasta, 
   assert.match(textoCpu([CLAUDE, CODEX], ligada({ a: 70, b: 50 }), COMPUTADOR)!.dica, /^CPU neste projeto: 100% /m);
 });
 
-test('computador sem a CPU (só há uma leitura) ou sem a RAM: reticências, nunca 0%; sem o computador, a barra de antes', () => {
+test('computador sem a CPU (só há uma leitura) ou sem a RAM: reticências, nunca 0%; sem o computador (null), a barra de antes', () => {
   assert.equal(sem(textoCpu([CLAUDE], ligada({ a: 3 }), { ramUsada: 4 * GB, ramTotal: 16 * GB })!.completa), 'Computador: CPU … · RAM 25%');
   assert.equal(sem(textoCpu([CLAUDE], ligada({ a: 3 }), { cpu: 7 })!.soma), 'CPU 7% · RAM …');
-  for (const k of [null, {}]) {
-    const r = textoCpu([CLAUDE, CODEX], ligada({ a: 8, b: 4 }), k)!;
-    assert.deepEqual([sem(r.completa), r.foco], ['CPU: Claude Code 8% · Codex 4%', false], JSON.stringify(k));
+  const r = textoCpu([CLAUDE, CODEX], ligada({ a: 8, b: 4 }), null)!;
+  assert.deepEqual([sem(r.completa), r.foco], ['CPU: Claude Code 8% · Codex 4%', false]);
+});
+
+test('medindo o computador (ao abrir, depois de mexer numa caixa ou com os números velhos): a forma do Computador, com reticências, e o foco fica', () => {
+  for (const porTerminal of [{}, { a: 8 }] as Record<string, number>[]) {
+    const r = textoCpu([CLAUDE, CODEX], ligada(porTerminal), {})!;
+    assert.deepEqual([r.completa, r.soma, r.foco], ['Computador: CPU … · RAM …', 'CPU … · RAM …', true], JSON.stringify(porTerminal));
+    assert.equal(r.dica.split('\n')[0], 'Computador inteiro: CPU medindo… · memória medindo…');
   }
+  const r = textoCpu([CLAUDE, CODEX], ligada(), {})!;
+  assert.deepEqual(r.dica.split('\n'), ['Computador inteiro: CPU medindo… · memória medindo…', 'CPU neste projeto: medindo…',
+    'Claude Code - Corrigir login: medindo…', 'Codex: medindo…']);
+  assert.equal(r.leitor, 'Computador inteiro: CPU medindo…, RAM medindo…. CPU neste projeto: medindo…; Claude Code - Corrigir login: medindo…; Codex: medindo…');
+  assert.ok(!/\d/.test(r.soma), 'nenhum número velho');
 });
 
 test('com o computador: indisponível e "nenhum terminal rodando" continuam como antes', () => {

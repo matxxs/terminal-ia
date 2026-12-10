@@ -127,3 +127,23 @@ test('mexer numa caixa com a outra medindo: as faixas e a barra ficam com os nú
   await c.cpu.definirPastas(true);
   assert.deepEqual([c.cpu.consumo(), c.ligados()], [antes, ['ligar true']]);
 });
+
+test('medindo, sem os números do computador (ao abrir, depois de ligar ou com os velhos): o computador vem vazio, não null', async () => {
+  const c = montar({ [CHAVE_CPU]: true });
+  await c.cpu.iniciar();
+  assert.deepEqual(c.cpu.consumo().computador, {}, 'ao abrir');
+  c.medir(MEDIDA);
+  assert.deepEqual(c.cpu.consumo().computador, { cpu: 40 });
+  c.cpu.esquecer();
+  assert.deepEqual(c.cpu.consumo().computador, {}, 'números velhos');
+  await c.cpu.definirPastas(false);
+  await c.cpu.definir(false);
+  assert.equal(c.cpu.consumo().computador, null, 'nada é medido');
+  await c.cpu.definir(true);
+  assert.deepEqual(c.cpu.consumo().computador, {}, 'ligou de novo');
+  // Medida sem o computador (auxiliar antigo ou de teste): a barra de antes, também com os números velhos.
+  c.medir({ disponivel: true, porTerminal: { a: 8 } });
+  assert.equal(c.cpu.consumo().computador, null);
+  c.cpu.esquecer();
+  assert.equal(c.cpu.consumo().computador, null);
+});

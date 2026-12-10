@@ -28,8 +28,19 @@ export function montarCpuRodape(abas: () => Aba[]): { el: HTMLElement; pintar():
   dica.ariaHidden = 'true';
   dica.hidden = true;
   document.body.append(dica);
-  /** Com valor no nome acessível: enquanto o foco está aqui, só muda se os números deixam de valer (não repete a cada medida). */
-  let leitorComValor = false;
+  /**
+   * O que o nome acessível diz: "valor" (números) ou o próprio texto (medindo, indisponível). Com o foco aqui, ele só muda quando
+   * isso muda: não repete a cada medida, e um número velho nunca fica como se fosse atual.
+   */
+  let chaveLeitor = '';
+  /** O texto precisa do foco (a CPU por IA está só na dica). Se deixa de precisar com o foco nele, continua focável até sair. */
+  let focavel = false;
+  const tirarFoco = (): void => {
+    raiz.removeAttribute('tabindex');
+    raiz.removeAttribute('role');
+    raiz.removeAttribute('aria-labelledby');
+    leitor.ariaHidden = null;
+  };
 
   const mostrarDica = (): void => {
     if (!raiz.title || !raiz.matches(':focus-visible')) { dica.hidden = true; return; }
@@ -42,7 +53,7 @@ export function montarCpuRodape(abas: () => Aba[]): { el: HTMLElement; pintar():
   const esconder = (): void => { dica.hidden = true; };
   const tecla = (e: KeyboardEvent): void => { if (e.key === 'Escape') esconder(); };
   raiz.addEventListener('focus', mostrarDica);
-  raiz.addEventListener('blur', esconder);
+  raiz.addEventListener('blur', () => { esconder(); if (!focavel) tirarFoco(); });
   document.addEventListener('keydown', tecla);
 
   const pintar = (): void => {
@@ -51,22 +62,19 @@ export function montarCpuRodape(abas: () => Aba[]): { el: HTMLElement; pintar():
     escrever(soma, t?.soma);
     escrever(completa, t?.completa);
     const focado = document.activeElement === raiz;
-    const comValor = !!t && /\d/.test(t.soma);
-    if (!focado || !leitor.textContent || comValor !== leitorComValor) { leitor.textContent = t?.leitor ?? ''; leitorComValor = comValor; }
+    const chave = t && /\d/.test(t.soma) ? 'valor' : (t?.leitor ?? '');
+    if (!focado || !leitor.textContent || chave !== chaveLeitor) { leitor.textContent = t?.leitor ?? ''; chaveLeitor = chave; }
     raiz.title = t?.dica ?? '';
-    if (t?.foco) {
+    focavel = t?.foco ?? false;
+    if (focavel) {
       raiz.tabIndex = 0;
       raiz.setAttribute('role', 'group');
       raiz.setAttribute('aria-labelledby', leitor.id);
       leitor.ariaHidden = 'true'; // já é o nome do grupo: não lê duas vezes
-    } else {
-      if (focado) raiz.blur();
-      raiz.removeAttribute('tabindex');
-      raiz.removeAttribute('role');
-      raiz.removeAttribute('aria-labelledby');
-      leitor.ariaHidden = null;
+    } else if (!focado) {
+      tirarFoco(); // com o foco nele, só ao sair (o blur): tirar o foco de quem está lendo o perderia
     }
-    if (raiz.hidden || !t?.foco) esconder();
+    if (raiz.hidden || !raiz.title) esconder();
     else if (focado && !dica.hidden) mostrarDica(); // números de agora na dica à vista
   };
   pintar();

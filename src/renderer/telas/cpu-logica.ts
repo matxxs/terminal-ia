@@ -61,8 +61,9 @@ export function textoRam(bytes: number): string {
 }
 
 /**
- * null: nada a mostrar (desligada, ou nenhum terminal rodando no projeto). Com `computador` (CPU ou RAM dele na medida), à
- * direita fica o computador inteiro e a CPU por IA do projeto vai para a dica; sem ele, a CPU por IA fica à vista.
+ * null: nada a mostrar (desligada, ou nenhum terminal rodando no projeto). Com `computador`, à direita fica o computador
+ * inteiro e a CPU por IA do projeto vai para a dica; vazio (`{}`) é o computador ainda sendo medido, com reticências. Só com
+ * `computador` null (a medida não o traz) a CPU por IA fica à vista, como antes.
  */
 export function textoCpu(
   terminais: readonly Pick<Aba, 'id' | 'tipo' | 'titulo' | 'estado'>[], e: EstadoCpu, computador: Computador | null = null,
@@ -86,7 +87,7 @@ export function textoCpu(
   });
   const k = computador;
   const temRam = valido(k?.ramUsada) && valido(k?.ramTotal) && k.ramTotal > 0;
-  if (k && (valido(k.cpu) || temRam)) {
+  if (k) {
     const cpu = valido(k.cpu) ? inteiro(k.cpu) : undefined;
     const ram = temRam ? inteiro((100 * k.ramUsada!) / k.ramTotal!) : undefined;
     const memoria = temRam ? `${textoRam(k.ramUsada!)} de ${textoRam(k.ramTotal!)}` : undefined;

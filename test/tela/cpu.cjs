@@ -40,7 +40,7 @@ module.exports = {
     await j.clicar(OPCAO);
     assert.deepEqual([(await j.pedidos()).cpu, await gravadas(j)], [[[true, 1]], [true]]);
     await ir(j, 'terminais');
-    assert.equal(await visto(j), 'CPU: medindo…');
+    assert.equal(await visto(j), 'Computador: CPU … · RAM …', 'antes da primeira medida, a forma do Computador');
     await j.cpu({ t1: 8, t2: 4 });
     assert.equal(await visto(j), 'CPU: Claude Code 8% · Codex 4%');
     await ir(j, 'configuracoes');
@@ -57,7 +57,7 @@ module.exports = {
   async 'CPU: valores que faltam, que atrasam e de terminais que terminaram'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'comum'), term(4, 'claude')], LIGADA);
     assert.deepEqual((await j.pedidos()).cpu, [[true, 1]], 'ouve antes de ligar');
-    assert.equal(await visto(j), 'CPU: medindo…');
+    assert.equal(await visto(j), 'Computador: CPU … · RAM …');
     await j.cpu({ t1: 5.5, t3: 2 });
     assert.equal(await visto(j), 'CPU: Claude Code 6% · Codex medindo… · Terminal 2%');
     assert.equal(await j.dica('.tt-cpu'), 'Claude Code #1: 5,5%\nCodex: medindo…\nTerminal: 2%\nClaude Code #4: medindo…');
@@ -102,7 +102,7 @@ module.exports = {
     j.pagina.reload();
     await pronta;
     await j.ate(`!!document.querySelector('.xterm-screen')`, 'tela de volta');
-    assert.deepEqual([(await j.pedidos()).cpu, await visto(j)], [[[true, 1]], 'CPU: medindo…']);
+    assert.deepEqual([(await j.pedidos()).cpu, await visto(j)], [[[true, 1]], 'Computador: CPU … · RAM …']);
   },
 
   async 'CPU no rodapé: o espaço dela não anda nem muda de tamanho, nenhum terminal é redimensionado, e o pedido de resposta tem a preferência'(abre) {

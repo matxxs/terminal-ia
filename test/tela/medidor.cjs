@@ -151,7 +151,8 @@ module.exports = {
     const j = await abre(TERMINAIS, { projetos: PROJETOS, config: LIGADA });
     const hoje = await linhas(j);
     assert.deepEqual(hoje.map((l) => l.consumo), [false, false, false, false], 'antes da primeira medida, o menu de hoje');
-    assert.equal(await visto(j), 'CPU: medindo…', 'sem o computador na medida, a barra de antes');
+    assert.equal(await visto(j), 'Computador: CPU … · RAM …', 'antes da primeira medida: a forma do Computador, com reticências');
+    assert.equal(await j.js(`document.querySelector('.tt-cpu').tabIndex`), 0, 'e já recebe o foco');
     await j.consumo(MEDIDA);
     await j.assentar();
     const agora = await linhas(j);
@@ -290,8 +291,24 @@ module.exports = {
     await esperar(400); await j.assentar();
     assert.deepEqual((await linhas(j)).map((l) => [l.numero, l.cheio, l.nivel]), [['…', '0', null], ['…', '0', null], [null, null, null], ['…', '0', null]]);
     assert.equal(await leitor(), ', CPU medindo. RAM medindo', 'com o foco, o número velho não fica como se fosse atual');
-    assert.equal(await visto(j), 'CPU: medindo…');
+    assert.equal(await visto(j), 'Computador: CPU … · RAM …', 'a forma do Computador fica, com reticências');
     assert.deepEqual([await alturas(), await lugares()], hoje);
+    // A barra de baixo com o foco do teclado: os números envelhecem e o foco fica; indisponível, também, até sair dela.
+    const barra = () => j.js(`(() => { const b = document.querySelector('.tt-cpu');
+      return [document.activeElement === b, b.getAttribute('tabindex'), b.getAttribute('role')]; })()`);
+    await j.consumo(MEDIDA);
+    await j.tecla('Shift');
+    await j.focar('.tt-cpu');
+    assert.deepEqual([await barra(), await visto(j)], [[true, '0', 'group'], 'Computador: CPU 71% · RAM 84%']);
+    await esperar(400); await j.assentar();
+    assert.deepEqual([await barra(), await visto(j)], [[true, '0', 'group'], 'Computador: CPU … · RAM …'], 'números velhos: o foco não se perde');
+    assert.equal((await nomesAcessiveis(j)).find(([papel]) => papel === 'group')?.[1].split('.')[0], 'Computador inteiro: CPU medindo…, RAM medindo…');
+    await j.cpu(null);
+    assert.deepEqual([await barra(), await visto(j)], [[true, '0', 'group'], 'CPU indisponível'], 'indisponível: o foco fica');
+    await j.js(`document.activeElement.blur()`);
+    assert.deepEqual(await barra(), [false, null, null], 'saindo dela, deixa de ser parada do Tab');
+    await j.consumo(MEDIDA);
+    await esperar(400); await j.assentar();
     // Com movimento reduzido, a faixa não anima.
     j.pagina.debugger.attach();
     await j.pagina.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
