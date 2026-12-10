@@ -70,6 +70,7 @@ export function copiarTexto(texto: string): boolean {
   const aoCopiar = (e: ClipboardEvent): void => {
     e.clipboardData?.setData('text/plain', texto);
     e.preventDefault();
+    e.stopImmediatePropagation(); // o xterm trocaria o texto pelo da seleção dele
   };
   document.addEventListener('copy', aoCopiar, true);
   try { return document.execCommand('copy'); } catch { return false; /* sem área de transferência */ }

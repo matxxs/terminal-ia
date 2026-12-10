@@ -84,12 +84,13 @@ test('dica do painel: as teclas configuradas, para onde cada uma leva, e nada so
     `${inicio} F8 vai ao próximo painel ou, do último, à aba do Claude. F9 vai ao painel anterior ou, do primeiro, ao terminal do Claude. ${rolar}`);
 });
 
-test('teclas no painel: só rolar; o resto não fica com o xterm', () => {
+test('teclas no painel: rolar e Ctrl+C, que só copia; o resto não fica com o xterm', () => {
   const tecla = (key: string, mod = '') => teclaDoPainel({
     key, ctrlKey: mod.includes('c'), shiftKey: mod.includes('s'), altKey: false, metaKey: false,
   });
   for (const k of ['PageUp', 'PageDown']) assert.equal(tecla(k, 's'), 'rolar', k);
-  for (const [k, mod] of [['Tab', ''], ['Tab', 's'], ['Tab', 'c'], ['F6', ''], ['F6', 's'], ['a', ''], ['Enter', ''], ['V', 'cs'], ['c', 'c'], ['PageUp', 'c']] as const) {
+  for (const k of ['c', 'C']) assert.equal(tecla(k, 'c'), 'copiar', k); // com Caps Lock vem 'C'
+  for (const [k, mod] of [['Tab', ''], ['Tab', 's'], ['Tab', 'c'], ['F6', ''], ['F6', 's'], ['a', ''], ['Enter', ''], ['V', 'cs'], ['C', 'cs'], ['c', ''], ['v', 'c'], ['PageUp', 'c']] as const) {
     assert.equal(tecla(k, mod), null, `${mod} ${k}`);
   }
 });
@@ -153,6 +154,21 @@ test('receptor: "encerrado" que chegou antes do retrato vale, com o subagente no
   r.evento(encerrado('a'));
   r.repor(retrato(ativo('a', 'x'), ativo('b', 'y')));
   assert.deepEqual([...abertos], [[P('b'), 'y']]);
+});
+
+test('receptor: se o main não guardou todo o texto, uma linha "[…]" marca o que falta', () => {
+  const a = (texto: string, entregues: number) => ({ terminalId: 't1', sessionId: 's', agentId: 'a', agentType: 'Explore', texto, entregues, iniciadoEm: 1 });
+  const mostrar = (texto: string, entregues: number): string => {
+    let visto = '';
+    const r = criarReceptor({ temTerminal: () => true, abrir: () => {}, escrever: (_id, t) => { visto += t; }, fechar: () => {} }, new Set());
+    r.repor({ disponivel: true, motivo: null, ativos: [a(texto, entregues)] });
+    r.dados({ terminalId: 't1', agentId: 'a', texto: 'novo\r\n', inicio: entregues });
+    return visto;
+  };
+  assert.equal(mostrar('um\r\n', 4), 'um\r\nnovo\r\n');
+  assert.equal(mostrar('um\r\n', 50), 'um\r\n[…]\r\nnovo\r\n');
+  assert.equal(mostrar('um', 50), 'um\r\n[…]\r\nnovo\r\n', 'cortado no meio de uma linha');
+  assert.equal(mostrar('', 50), '[…]\r\nnovo\r\n');
 });
 
 test('receptor: sem resposta do main, vale o que chegou por mensagem', () => {

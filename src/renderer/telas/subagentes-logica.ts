@@ -86,8 +86,12 @@ export function destinoF6(paineis: string[], atual: string, voltando: boolean): 
 
 export interface TeclaInfo { key: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }
 
-/** Num painel não há o que digitar: o xterm dele só rola. Os atalhos do app não chegam aqui, e o resto (Tab) passa direto. */
-export function teclaDoPainel(ev: TeclaInfo): 'rolar' | null {
+/**
+ * Num painel não há o que digitar nem interromper: o xterm dele só rola, e Ctrl+C copia. Os atalhos do app não chegam aqui,
+ * e o resto (Tab) passa direto.
+ */
+export function teclaDoPainel(ev: TeclaInfo): 'rolar' | 'copiar' | null {
+  if (ev.key.toLowerCase() === 'c' && ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey) return 'copiar';
   const pagina = ev.key === 'PageUp' || ev.key === 'PageDown';
   return pagina && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey ? 'rolar' : null;
 }
@@ -129,7 +133,9 @@ export function criarReceptor(g: GanchosReceptor, dispensados: Set<string>): Rec
     if (jaTem.has(id) || dispensados.has(id) || !g.temTerminal(a.terminalId)) return;
     jaTem.set(id, a.entregues);
     g.abrir(id, a, aoVivo);
-    if (a.texto) g.escrever(id, a.texto);
+    // O main guarda até 200 KB de cada um: se passou disso, uma linha marca o que falta entre o guardado e o que vem agora.
+    const falta = a.entregues > a.texto.length ? `${a.texto === '' || a.texto.endsWith('\n') ? '' : '\r\n'}[…]\r\n` : '';
+    if (a.texto + falta) g.escrever(id, a.texto + falta);
   };
   const fechar = (id: string): void => { if (jaTem.delete(id)) g.fechar(id); };
 

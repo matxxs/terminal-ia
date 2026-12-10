@@ -69,6 +69,7 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
   raiz.append(cabeca, caixa);
 
   const marcado = (): string => (term ? textoMarcado(term) : '');
+  const copiar = (): void => { if (copiarTexto(marcado())) term?.clearSelection(); };
   // O copiar do navegador (Ctrl+Insert) não passa pelos atalhos, e o xterm copiaria as quebras da tela ou uma seleção em branco.
   caixa.addEventListener('copy', (e) => {
     e.stopPropagation();
@@ -140,7 +141,12 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
       novo.unicode.register(LARGURAS);
       novo.unicode.activeVersion = LARGURAS.version;
       novo.open(area);
-      novo.attachCustomKeyEventHandler((ev) => atalhos.filtroXterm(ev) && teclaDoPainel(ev) === 'rolar');
+      novo.attachCustomKeyEventHandler((ev) => {
+        if (!atalhos.filtroXterm(ev)) return false;
+        const tecla = teclaDoPainel(ev);
+        if (tecla === 'copiar') { ev.preventDefault(); if (ev.type === 'keydown') copiar(); }
+        return tecla === 'rolar';
+      });
       novo.textarea?.setAttribute('aria-describedby', dica.id);
       novo.textarea?.addEventListener('blur', pintarSaida);
       pintarSaida();
@@ -178,7 +184,7 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
     },
     focoNoTexto: () => caixa.contains(document.activeElement),
     temSelecao: () => marcado().trim() !== '',
-    copiar() { if (copiarTexto(marcado())) term?.clearSelection(); },
+    copiar,
     destruir() {
       destruido = true;
       pararDicas();
