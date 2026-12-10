@@ -14,7 +14,7 @@ import type { EnvioChat, EventoChat, MensagemChat } from '../src/shared/chat.ts'
 import type { Resp } from '../src/shared/api.ts';
 import { ate, espera } from './apoio/chat.ts';
 
-const TEMPOS_TESTE = { ocioso: 60_000, parar: 60, gravar: 20, fechar: 50, silencio: 60_000, pesquisa: 60_000, saida: 300 };
+const TEMPOS_TESTE = { ocioso: 60_000, parar: 60, gravar: 20, fechar: 50, silencio: 60_000, pesquisa: 60_000, semStream: 60_000, saida: 300 };
 
 /** Processo na memória: o teste dita o que o Claude responde e quando ele sai. */
 class Simulado implements ProcessoDoChat {
@@ -487,7 +487,7 @@ test('sem sinal da API pelo tempo limite: explica, guarda o que veio e encerra o
 });
 
 test('enquanto a API dá sinal, espera; o motivo da última tentativa explica a demora', async (t) => {
-  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 150 } });
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 150, semStream: 200 } });
   await c.enviar(null, 'pensa muito');
   const p = await c.proc(0);
   p.item({ tipo: 'resposta', id: 'a' });
@@ -715,4 +715,69 @@ test('busca nova derruba a anterior; a lista comum não; e o resto do app roda n
   const saindo = c.s.listar('agulha');
   await c.s.encerrar();
   assert.equal(erro(await saindo), 'O aplicativo está fechando.');
+});
+
+// ---- revisão 2
+
+test('sobrecarga no meio: enquanto o Claude refaz a resposta num pedido só, mostra "pensando" e espera mais', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 150, semStream: 700 } });
+  await c.enviar(null, 'um');
+  const p = await c.proc(0);
+  p.item({ tipo: 'resposta', id: 'a' });
+  p.texto('Antes da ');
+  p.item({ tipo: 'fim-resposta', cortada: false });
+  assert.deepEqual(c.eventos.at(-1), { ...c.eventos.at(-1), tipo: 'atividade', atividade: { tipo: 'pensando' } }, 'o texto não fica parado sem explicação');
+  p.item({ tipo: 'sinal' });
+  await espera(400);
+  assert.equal(c.finais().length, 0, 'passou do limite comum');
+  p.item({ tipo: 'completa', id: 'b', uuid: 'u', substitui: [], blocos: [{ tipo: 'texto', texto: 'Inteira.', termo: null }] });
+  const t0 = Date.now();
+  await ate(() => c.finais().length === 1, 'calou depois dela', 2000);
+  assert.ok(Date.now() - t0 < 280, `o limite comum volta na hora: ${Date.now() - t0} ms`);
+  assert.equal(c.finais()[0]!.mensagem.texto, 'Inteira.');
+});
+
+test('o pedido só também tem limite', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 60, semStream: 250 } });
+  await c.enviar(null, 'um');
+  const p = await c.proc(0);
+  const t0 = Date.now();
+  p.item({ tipo: 'resposta', id: 'a' });
+  p.item({ tipo: 'fim-resposta', cortada: false });
+  for (let i = 0; i < 40 && c.finais().length === 0; i++) { p.item({ tipo: 'sinal' }); await espera(20); }
+  assert.ok(Date.now() - t0 >= 240, String(Date.now() - t0));
+  assert.deepEqual(c.finais().map((x) => x.mensagem.erro), [ERRO_DEMORA], 'os pings do Claude Code não renovam o prazo');
+});
+
+test('computador que dormiu: o limite de silêncio recomeça, em vez de cortar a resposta ao acordar', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 200 } });
+  await c.enviar(null, 'um');
+  const p = await c.proc(0);
+  p.texto('metade');
+  const agora = Date.now;
+  t.after(() => { Date.now = agora; });
+  Date.now = () => agora() + 3_600_000;
+  const t0 = agora();
+  await espera(300);
+  assert.equal(c.finais().length, 0, 'o relógio tocou uma hora depois do previsto');
+  await ate(() => c.finais().length === 1, 'o segundo período vale', 2000);
+  assert.ok(agora() - t0 < 900, String(agora() - t0));
+  assert.equal(c.finais()[0]!.mensagem.erro, ERRO_DEMORA);
+});
+
+test('apagar esquece a resposta que o banco tinha recusado: o texto não volta a ser gravado', async (t) => {
+  const c = montar(t);
+  const gravar = c.banco.chat.gravarResposta.bind(c.banco.chat);
+  const fica = await c.enviar(null, 'fica');
+  const e = await c.enviar(null, 'some');
+  const [p, q] = [await c.proc(0), await c.proc(1)];
+  c.banco.chat.gravarResposta = () => { throw new Error('disco cheio'); };
+  p.responder('texto que fica');
+  q.responder('segredo');
+  const gravados: string[] = [];
+  c.banco.chat.gravarResposta = (m) => { gravados.push(m.texto); gravar(m); };
+  dados(c.s.apagar(e.conversa.id));
+  await c.s.encerrar();
+  assert.deepEqual(gravados, ['texto que fica']);
+  assert.equal(c.banco.chat.mensagens(fica.conversa.id)[1]!.texto, 'texto que fica');
 });

@@ -61,11 +61,12 @@ const DA_SESSAO_DE_FORA = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|AI_AGENT|ELECTR
 export function ambienteDoChat(env: Ambiente = process.env): Ambiente {
   const limpo = Object.fromEntries(Object.entries(env).filter(([k]) => !DA_SESSAO_DE_FORA.test(k)));
   return {
-    // Os padrões são 10 tentativas e até 10 minutos de espera em cada uma. Com estes, uma conexão morta ainda tem uma segunda
-    // chance antes do limite de silêncio do Chat (servico.ts).
+    // O padrão é de 10 tentativas, com minutos de espera em cada uma. Com 30 s sem nenhum byte (na API direta, vale também para o
+    // começo da resposta), uma conexão morta ainda tem uma segunda chance antes do limite de silêncio do Chat (servico.ts).
     CLAUDE_CODE_MAX_RETRIES: '3',
-    API_TIMEOUT_MS: '30000',
     CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS: '30000',
+    // Este limita a resposta inteira no pedido sem stream, que o Claude Code faz depois de uma sobrecarga: menor, corta resposta boa.
+    API_TIMEOUT_MS: '300000',
     ...limpo,
     NoDefaultCurrentDirectoryInExePath: '1',
     // Reforço documentado do --safe-mode e do --strict-mcp-config.

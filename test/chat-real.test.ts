@@ -117,9 +117,33 @@ test('real: sinal de vida é só o que vem da API', (t) => {
   assert.deepEqual(sinais('erro-500'), []);
 });
 
+test('real: sobrecarga no meio, e a resposta inteira 45 s depois; servidor que já estava calado não ganha esse prazo', (t) => {
+  const r = ler('sobrecarga-demorada')[0]!;
+  assert.deepEqual([r.m.texto, r.m.fim!.ok], ['Resposta inteira depois de 45 s.', true]);
+  assert.deepEqual(r.passos, ['texto', 'pensando', 'texto']);
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  /** Se, no ping de fora da resposta, o Montador diz que é o pedido sem stream. `calado`: ms de silêncio antes da interrupção. */
+  const semStream = (nome: string, calado: number): boolean[] => {
+    const m = new Montador();
+    const vistos: boolean[] = [];
+    for (const l of readFileSync(new URL(`${nome}.jsonl`, PASTA), 'utf8').trim().split('\n')) {
+      const tipo = (JSON.parse(l) as { event?: { type?: string } }).event?.type;
+      if (tipo === 'message_stop') t.mock.timers.setTime(Date.now() + calado);
+      if (tipo === 'ping') t.mock.timers.setTime(Date.now() + 30_000);
+      for (const i of interpretarLinha(l)) m.receber(i);
+      if (tipo === 'ping') vistos.push(m.semStream);
+    }
+    assert.equal(m.semStream, false, 'acaba com a resposta');
+    return vistos;
+  };
+  assert.deepEqual(semStream('sobrecarga-demorada', 50), [true]);
+  assert.deepEqual(semStream('sobrecarga-demorada', 30_000), [false]);
+  assert.ok(semStream('raciocinio-longo', 50).every((x) => !x), 'ping dentro da resposta é outra coisa');
+});
+
 test('as linhas reais guardadas não têm caminho, conta, chave nem endereço deste computador', () => {
   const arquivos = readdirSync(PASTA);
-  assert.equal(arquivos.length, 24);
+  assert.equal(arquivos.length, 25);
   for (const f of arquivos) assert.doesNotMatch(readFileSync(new URL(f, PASTA), 'utf8'), /[a-z]:\\|users|appdata|sk-ant|127\.0\.0\.1|[0-9a-f]{8}-[0-9a-f]{4}-/i, f);
 });
 
