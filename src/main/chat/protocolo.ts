@@ -12,6 +12,12 @@ export type ItemClaude =
   | { tipo: 'texto'; indice: number; texto: string }
   | { tipo: 'entrada'; indice: number; json: string }
   | { tipo: 'fim-bloco'; indice: number }
+  /** `cortada`: pelo tamanho máximo; a resposta seguinte continua do mesmo ponto. */
+  | { tipo: 'fim-resposta'; cortada: boolean }
+  /** A API está viva (ping, raciocínio), sem nada para mostrar. */
+  | { tipo: 'sinal' }
+  /** O pedido falhou e o Claude Code vai repeti-lo. */
+  | { tipo: 'tentativa'; categoria: string | null; status: number | null }
   /** Um ou mais blocos completos, que também podem ter vindo aos pedaços. */
   | { tipo: 'completa'; id: string | null; uuid: string | null; substitui: string[]; blocos: BlocoClaude[] }
   /** Texto do próprio Claude Code, e não do modelo: falta de login, limite do plano, falha da API. */
@@ -19,7 +25,7 @@ export type ItemClaude =
   | { tipo: 'resultado-pesquisa' }
   | { tipo: 'limite'; renovaEm: number | null }
   /** Fim da pergunta: o processo espera a próxima. */
-  | { tipo: 'fim'; ok: boolean; texto: string; status: number | null };
+  | { tipo: 'fim'; ok: boolean; texto: string; status: number | null; recusada: boolean };
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : null);
@@ -51,11 +57,15 @@ function doEvento(e: Obj): ItemClaude[] {
   if (e.type === 'message_start') return [{ tipo: 'resposta', id: txtOuNull(obj(e.message)?.id) }];
   if (e.type === 'content_block_start') return [{ tipo: 'bloco', indice, bloco: bloco(e.content_block) }];
   if (e.type === 'content_block_stop') return [{ tipo: 'fim-bloco', indice }];
+  if (e.type === 'ping') return [{ tipo: 'sinal' }];
+  // O motivo vem no message_delta, e o message_stop vem mesmo quando a conexão cai: cada um fecha a resposta.
+  if (e.type === 'message_delta') return [{ tipo: 'fim-resposta', cortada: obj(e.delta)?.stop_reason === 'max_tokens' }];
+  if (e.type === 'message_stop') return [{ tipo: 'fim-resposta', cortada: false }];
   if (e.type !== 'content_block_delta') return [];
   const d = obj(e.delta);
   if (d?.type === 'text_delta' && txt(d.text) !== '') return [{ tipo: 'texto', indice, texto: txt(d.text) }];
   if (d?.type === 'input_json_delta') return [{ tipo: 'entrada', indice, json: txt(d.partial_json) }];
-  return [];
+  return [{ tipo: 'sinal' }];
 }
 
 function doAssistente(l: Obj): ItemClaude[] {
@@ -87,8 +97,9 @@ export function interpretarLinha(linha: string): ItemClaude[] {
   }
   if (!l) return [];
   if (l.type === 'result') {
-    return [{ tipo: 'fim', ok: l.subtype === 'success' && l.is_error !== true, texto: txt(l.result), status: num(l.api_error_status) }];
+    return [{ tipo: 'fim', ok: l.subtype === 'success' && l.is_error !== true, texto: txt(l.result), status: num(l.api_error_status), recusada: l.stop_reason === 'refusal' }];
   }
+  if (l.type === 'system' && l.subtype === 'api_retry') return [{ tipo: 'tentativa', categoria: txtOuNull(l.error), status: num(l.error_status) }];
   if (l.type === 'rate_limit_event') return doLimite(l);
   if (txtOuNull(l.parent_tool_use_id) !== null) return []; // de dentro de uma ferramenta, não da conversa
   if (l.type === 'stream_event') return doEvento(obj(l.event) ?? {});

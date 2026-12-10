@@ -9,10 +9,12 @@ import { ServicoChat } from '../src/main/chat/servico.ts';
 import type { OpcoesChat } from '../src/main/chat/servico.ts';
 import type { OpcoesProcesso, ProcessoDoChat } from '../src/main/chat/processo.ts';
 import type { ItemClaude } from '../src/main/chat/protocolo.ts';
-import { ERRO_GENERICO, ERRO_LOGIN, ERRO_SEM_CLAUDE } from '../src/main/chat/erros.ts';
+import { ERRO_DEMORA, ERRO_GENERICO, ERRO_LOGIN, ERRO_OCUPADO, ERRO_SEM_CLAUDE } from '../src/main/chat/erros.ts';
 import type { EnvioChat, EventoChat, MensagemChat } from '../src/shared/chat.ts';
 import type { Resp } from '../src/shared/api.ts';
 import { ate, espera } from './apoio/chat.ts';
+
+const TEMPOS_TESTE = { ocioso: 60_000, parar: 60, gravar: 20, fechar: 50, silencio: 60_000, pesquisa: 60_000 };
 
 /** Processo na memória: o teste dita o que o Claude responde e quando ele sai. */
 class Simulado implements ProcessoDoChat {
@@ -41,7 +43,7 @@ class Simulado implements ProcessoDoChat {
   }
   item(i: ItemClaude): void { this.o.aoItem(i); }
   texto(t: string): void { this.item({ tipo: 'texto', indice: 0, texto: t }); }
-  fim(x: Partial<Extract<ItemClaude, { tipo: 'fim' }>> = {}): void { this.item({ tipo: 'fim', ok: true, texto: '', status: null, ...x }); }
+  fim(x: Partial<Extract<ItemClaude, { tipo: 'fim' }>> = {}): void { this.item({ tipo: 'fim', ok: true, texto: '', status: null, recusada: false, ...x }); }
   responder(t: string): void { this.item({ tipo: 'resposta', id: null }); this.texto(t); this.fim(); }
 }
 
@@ -57,7 +59,7 @@ function montar(t: TestContext, extra: Partial<OpcoesChat> = {}) {
     historico: banco.chat, pasta: path.join(base, 'dados', 'chat'), emitir: (e) => { eventos.push(structuredClone(e)); },
     acharClaude: () => claude, lerVersao: async () => '2.1.341',
     criarProcesso: (o) => { const p = new Simulado(o); procs.push(p); maximo = Math.max(maximo, procs.filter((x) => x.vivo).length); return p; },
-    tempos: { ocioso: 60_000, parar: 60, gravar: 20, fechar: 50 }, ...extra,
+    ...extra, tempos: { ...TEMPOS_TESTE, ...extra.tempos },
   };
   const s = new ServicoChat(opcoes);
   t.after(async () => {
@@ -128,7 +130,7 @@ test('segunda pergunta usa o mesmo processo, sem repetir o contexto; pesquisa vi
 });
 
 test('parado há muito tempo, o processo encerra; a próxima pergunta leva a conversa anterior a um processo novo', async (t) => {
-  const c = montar(t, { tempos: { ocioso: 40, parar: 60, gravar: 20, fechar: 50 } });
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, ocioso: 40 } });
   const e = await c.conversar(null, 'um', 0);
   await ate(() => !c.procs[0]!.vivo, 'encerrado por inatividade', 2000);
   assert.deepEqual(c.procs[0]!.prazos, [undefined], 'pede antes de matar');
@@ -463,4 +465,77 @@ test('quem recebe os eventos pode falhar sem derrubar a resposta; pasta que não
   await d.enviar(null, 'um');
   await ate(() => d.finais().length === 1, 'erro', 1000);
   assert.equal(d.finais()[0]!.mensagem.erro, ERRO_GENERICO);
+});
+
+// ---- servidor calado
+
+test('sem sinal da API pelo tempo limite: explica, guarda o que veio e encerra o processo', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 80 } });
+  const e = await c.enviar(null, 'nada vem');
+  const t0 = Date.now();
+  await ate(() => c.finais().length === 1, 'fim por demora', 2000);
+  assert.ok(Date.now() - t0 < 1000);
+  assert.deepEqual([c.finais()[0]!.mensagem.estado, c.finais()[0]!.mensagem.erro], ['erro', ERRO_DEMORA]);
+  await ate(() => !c.procs[0]!.vivo, 'processo encerrado', 1000);
+  const n = dados(await c.s.tentarDeNovo(e.conversa.id));
+  const p = await c.proc(1);
+  p.item({ tipo: 'resposta', id: 'a' });
+  p.texto('metade');
+  await ate(() => c.finais().length === 2, 'calou no meio', 2000);
+  const m = c.finais()[1]!.mensagem;
+  assert.deepEqual([m.id, m.texto, m.estado, m.erro], [n.resposta.id, 'metade', 'erro', ERRO_DEMORA]);
+});
+
+test('enquanto a API dá sinal, espera; o motivo da última tentativa explica a demora', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 150 } });
+  await c.enviar(null, 'pensa muito');
+  const p = await c.proc(0);
+  p.item({ tipo: 'resposta', id: 'a' });
+  for (let i = 0; i < 12; i++) { await espera(30); p.item({ tipo: 'sinal' }); }
+  assert.equal(c.finais().length, 0, 'mais que o dobro do limite, com sinal');
+  p.item({ tipo: 'fim-resposta', cortada: false });
+  p.item({ tipo: 'tentativa', categoria: 'rate_limit', status: 429 });
+  const t0 = Date.now();
+  for (let i = 0; i < 20 && c.finais().length === 0; i++) { await espera(30); p.item({ tipo: 'sinal' }); }
+  assert.ok(Date.now() - t0 < 500, 'sinal fora de uma resposta não conta');
+  assert.deepEqual([c.finais()[0]!.mensagem.estado, c.finais()[0]!.mensagem.erro], ['erro', ERRO_OCUPADO]);
+});
+
+test('durante a pesquisa o limite é maior, e depois dela volta ao comum', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 100, pesquisa: 400 } });
+  await c.enviar(null, 'pesquisa');
+  const p = await c.proc(0);
+  p.item({ tipo: 'resposta', id: 'a' });
+  p.item({ tipo: 'completa', id: 'a', uuid: 'u', substitui: [], blocos: [{ tipo: 'pesquisa', texto: '', termo: 'x' }] });
+  p.item({ tipo: 'fim-resposta', cortada: false });
+  await espera(250);
+  assert.equal(c.finais().length, 0);
+  p.item({ tipo: 'resultado-pesquisa' });
+  const t0 = Date.now();
+  await ate(() => c.finais().length === 1, 'calou depois da pesquisa', 1000);
+  assert.ok(Date.now() - t0 < 350, String(Date.now() - t0));
+});
+
+test('o limite de silêncio não transforma em erro uma resposta que a pessoa mandou parar', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 100, pesquisa: 100, parar: 300 } });
+  const e = await c.enviar(null, 'x');
+  const p = await c.proc(0);
+  p.item({ tipo: 'bloco', indice: 0, bloco: { tipo: 'pesquisa', texto: '', termo: null } });
+  c.s.parar(e.conversa.id);
+  p.item({ tipo: 'resultado-pesquisa' }); // o Claude devolve a pesquisa cancelada antes de terminar
+  await ate(() => c.finais().length === 1, 'fim', 2000);
+  assert.deepEqual([c.finais()[0]!.mensagem.estado, c.finais()[0]!.mensagem.erro], ['parada', null]);
+});
+
+test('parar e terminar desligam o limite de silêncio', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, silencio: 120 } });
+  const e = await c.conversar(null, 'rápida', 0);
+  const f = await c.enviar(null, 'parada');
+  await c.proc(1);
+  c.s.parar(f.conversa.id);
+  c.procs[1]!.fim({ ok: false });
+  await espera(250);
+  assert.deepEqual(c.finais().map((x) => x.mensagem.estado), ['completa', 'parada']);
+  assert.ok(c.procs[0]!.vivo && c.procs[1]!.vivo, 'processos seguem para a próxima pergunta');
+  assert.ok(e);
 });

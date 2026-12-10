@@ -172,7 +172,7 @@ test('sem login (linhas medidas no Claude 2.1.341): erro, e o aviso não vira re
     { duration_api_ms: 0, stop_reason: 'stop_sequence', terminal_reason: 'api_error', is_error: true, subtype: 'success', api_error_status: null, result: 'Not logged in · Please run /login', type: 'result' });
   assert.equal(r.m.texto, '');
   assert.equal(r.tela, '');
-  assert.deepEqual(r.m.fim, { ok: false, categoria: 'authentication_failed', mensagem: 'Not logged in · Please run /login', status: null, renovaEm: null });
+  assert.deepEqual(r.m.fim, { ok: false, categoria: 'authentication_failed', mensagem: 'Not logged in · Please run /login', status: null, renovaEm: null, recusada: false, demorou: false });
 });
 
 test('limite do plano: guarda o aviso do Claude, a hora de renovação e o texto que já tinha vindo', () => {
@@ -181,7 +181,7 @@ test('limite do plano: guarda o aviso do Claude, a hora de renovação e o texto
     { ...assistente('e', texto("You've hit your session limit · resets 3:45pm")), error: 'rate_limit', message: { id: 'e', model: '<synthetic>', content: texto("You've hit your session limit · resets 3:45pm") } },
     fim({ is_error: true, api_error_status: 429, terminal_reason: 'api_error', result: "You've hit your session limit · resets 3:45pm" }));
   assert.equal(r.m.texto, 'Começo');
-  assert.deepEqual(r.m.fim, { ok: false, categoria: 'rate_limit', mensagem: "You've hit your session limit · resets 3:45pm", status: 429, renovaEm: 1796940000_000 });
+  assert.deepEqual(r.m.fim, { ok: false, categoria: 'rate_limit', mensagem: "You've hit your session limit · resets 3:45pm", status: 429, renovaEm: 1796940000_000, recusada: false, demorou: false });
 });
 
 test('aviso de uso perto do limite não é erro', () => {
@@ -201,4 +201,10 @@ test('fim com sucesso mas sem texto nenhum não conta como resposta', () => {
   assert.equal(rodar(fim({ result: '' })).m.fim?.ok, false);
   assert.equal(rodar(fim({ result: '  \n' })).m.fim?.ok, false);
   assert.equal(rodar({ type: 'result' }).m.fim?.ok, false);
+});
+
+test('o motivo de uma tentativa que deu certo não explica um silêncio posterior', () => {
+  const falhou = { type: 'system', subtype: 'api_retry', attempt: 1, error: 'rate_limit', error_status: 429 };
+  assert.deepEqual([rodar(falhou).m.desistir().categoria, rodar(falhou).m.desistir().status], ['rate_limit', 429]);
+  assert.equal(rodar(falhou, inicio('m1')).m.desistir().categoria, null);
 });

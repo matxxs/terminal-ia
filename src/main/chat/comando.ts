@@ -61,8 +61,11 @@ const DA_SESSAO_DE_FORA = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|AI_AGENT|ELECTR
 export function ambienteDoChat(env: Ambiente = process.env): Ambiente {
   const limpo = Object.fromEntries(Object.entries(env).filter(([k]) => !DA_SESSAO_DE_FORA.test(k)));
   return {
-    // Sem internet, as 10 tentativas padrão levam minutos; aqui a pessoa tem o "Tentar de novo".
+    // Os padrões são 10 tentativas e até 10 minutos de espera em cada uma. Com estes, uma conexão morta ainda tem uma segunda
+    // chance antes do limite de silêncio do Chat (servico.ts).
     CLAUDE_CODE_MAX_RETRIES: '3',
+    API_TIMEOUT_MS: '30000',
+    CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS: '30000',
     ...limpo,
     NoDefaultCurrentDirectoryInExePath: '1',
     // Reforço documentado do --safe-mode e do --strict-mcp-config.

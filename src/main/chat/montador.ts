@@ -14,6 +14,10 @@ export interface FimResposta {
   status: number | null;
   /** Hora em que o limite do plano renova, em milissegundos. */
   renovaEm: number | null;
+  /** Pelas regras de uso do Claude: tentar de novo não adianta. */
+  recusada: boolean;
+  /** O Chat desistiu de esperar. */
+  demorou: boolean;
 }
 
 interface Trecho {
@@ -34,23 +38,36 @@ export class Montador {
   texto = '';
   atividade: AtividadeChat | null = { tipo: 'pensando' };
   fim: FimResposta | null = null;
+  /** Quando a API deu o último sinal de vida (no começo, quando a pergunta foi feita). */
+  ultimoSinal = Date.now();
   private trechos: Trecho[] = [];
   private pesquisas = new Map<number, { json: string; termo: string | null }>();
   private resposta: string | null = null;
   private transmitidas = new Set<string>();
   private vistas = new Set<string>();
   private separar = false;
+  /** Uma resposta da API está chegando. */
+  private aberta = false;
+  private cortada = false;
+  /** Pesquisas pedidas e ainda sem resultado. */
+  private buscas = 0;
+  private falha: { categoria: string | null; status: number | null } | null = null;
   private aviso: { categoria: string | null; texto: string } | null = null;
   private renovaEm: number | null = null;
 
   receber(i: ItemClaude): Mudanca[] {
+    if (this.ehSinal(i)) this.ultimoSinal = Date.now();
     switch (i.tipo) {
       case 'resposta':
+        this.aberta = true;
+        this.falha = null;
+        this.buscas = 0;
         this.resposta = i.id;
         if (i.id !== null) this.transmitidas.add(i.id);
         this.abandonar(i.id);
         this.pesquisas.clear();
-        this.separar = true;
+        this.separar = !this.cortada;
+        this.cortada = false;
         return this.refazerTexto();
       case 'bloco':
         if (i.bloco.tipo === 'texto') {
@@ -68,18 +85,41 @@ export class Montador {
         return [];
       }
       case 'fim-bloco': return this.fecharPesquisa(i.indice);
+      case 'fim-resposta':
+        this.aberta = false;
+        this.cortada ||= i.cortada;
+        return [];
+      case 'sinal': return [];
+      case 'tentativa':
+        this.falha = { categoria: i.categoria, status: i.status };
+        return this.mudar({ tipo: 'pensando' });
       case 'completa': return this.confirmar(i);
       case 'aviso':
         this.aviso = { categoria: i.categoria, texto: i.texto };
         return [];
       case 'resultado-pesquisa':
         this.separar = true;
-        return this.mudar({ tipo: 'pensando' });
+        if (this.buscas > 0) this.buscas--;
+        return this.buscas > 0 ? [] : this.mudar({ tipo: 'pensando' });
       case 'limite':
         this.renovaEm = i.renovaEm;
         return [];
       case 'fim': return this.terminar(i);
     }
+  }
+
+  /**
+   * Fora de uma resposta, o ping é do próprio Claude Code, que espera um pedido sem stream, e vem mesmo com o servidor mudo.
+   * O aviso de que a pesquisa continua (tool_progress) também, e nem chega aqui.
+   */
+  private ehSinal(i: ItemClaude): boolean {
+    if (i.tipo === 'sinal') return this.aberta;
+    return ['resposta', 'bloco', 'texto', 'entrada', 'completa', 'resultado-pesquisa'].includes(i.tipo);
+  }
+
+  /** Como a resposta termina quando o Chat desiste de esperar: com o motivo da última tentativa, se houve. */
+  desistir(): FimResposta {
+    return { ok: false, categoria: this.falha?.categoria ?? null, status: this.falha?.status ?? null, mensagem: null, renovaEm: this.renovaEm, recusada: false, demorou: true };
   }
 
   private mudar(a: AtividadeChat | null): Mudanca[] {
@@ -146,7 +186,9 @@ export class Montador {
         continue;
       }
       if (!transmitida) this.separar = true;
-      if (b.tipo === 'pesquisa') mudancas.push(...this.mudar({ tipo: 'pesquisando', termo: b.termo }));
+      if (b.tipo !== 'pesquisa') continue;
+      this.buscas++;
+      mudancas.push(...this.mudar({ tipo: 'pesquisando', termo: b.termo }));
     }
     return mudancas;
   }
@@ -190,7 +232,7 @@ export class Montador {
     const mensagem = ok ? null : (this.aviso?.texto || i.texto || null);
     this.fim = {
       ok, categoria: ok ? null : (this.aviso?.categoria ?? null), mensagem, status: i.status,
-      renovaEm: ok ? null : this.renovaEm,
+      renovaEm: ok ? null : this.renovaEm, recusada: !ok && i.recusada, demorou: false,
     };
     return mudancas;
   }

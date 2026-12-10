@@ -27,8 +27,12 @@ interface Tempos {
   gravar: number;
   /** Quanto esperar o processo sair sozinho. */
   fechar: number;
+  /** Quanto esperar sem sinal de vida da API. */
+  silencio: number;
+  /** O mesmo durante uma pesquisa, em que o Claude Code não repassa os sinais. */
+  pesquisa: number;
 }
-const TEMPOS: Tempos = { ocioso: 5 * 60_000, parar: 3_000, gravar: 2_000, fechar: 2_000 };
+const TEMPOS: Tempos = { ocioso: 5 * 60_000, parar: 3_000, gravar: 2_000, fechar: 2_000, silencio: 60_000, pesquisa: 90_000 };
 
 export interface OpcoesChat {
   historico: HistoricoChat;
@@ -53,6 +57,7 @@ interface Turno {
   parar: boolean;
   relogioParar: NodeJS.Timeout | null;
   relogioGravar: NodeJS.Timeout | null;
+  relogioSilencio: NodeJS.Timeout | null;
 }
 
 /** Conversa com resposta em andamento, com processo vivo, ou os dois. */
@@ -240,7 +245,7 @@ export class ServicoChat {
 
   private comecar(c: ConversaReg, pergunta: MensagemChat, resposta: MensagemChat, anteriores: MensagemChat[], caminho: string): EnvioChat {
     const a: Ativa = this.ativas.get(c.id) ?? { conversa: c, turno: null, processo: null, relogioOcioso: null, uso: 0 };
-    const t: Turno = { resposta, montador: new Montador(), enviada: false, parar: false, relogioParar: null, relogioGravar: null };
+    const t: Turno = { resposta, montador: new Montador(), enviada: false, parar: false, relogioParar: null, relogioGravar: null, relogioSilencio: null };
     this.ativas.set(c.id, a);
     a.conversa = c;
     a.turno = t;
@@ -276,7 +281,26 @@ export class ServicoChat {
       this.abrirProcesso(a, caminho);
     }
     t.enviada = true;
+    t.montador.ultimoSinal = Date.now();
+    this.vigiar(a, t);
     a.processo?.perguntar(pergunta, contexto);
+  }
+
+  /**
+   * Servidor que não responde: o Claude Code insiste por minutos sem dizer nada. Com o limite, a pessoa recebe uma explicação
+   * e o "Tentar de novo". Raciocínio longo não é silêncio: a API manda sinais enquanto pensa.
+   */
+  private vigiar(a: Ativa, t: Turno): void {
+    t.relogioSilencio = limpar(t.relogioSilencio);
+    if (t.parar) return; // o "Parar" tem o prazo dele
+    const limite = t.montador.atividade?.tipo === 'pesquisando' ? this.tempos.pesquisa : this.tempos.silencio;
+    const falta = t.montador.ultimoSinal + limite - Date.now();
+    if (falta > 0) {
+      t.relogioSilencio = setTimeout(() => this.vigiar(a, t), falta);
+      return;
+    }
+    this.soltar(a);
+    this.concluir(a, t, 'erro', explicarErro(t.montador.desistir()));
   }
 
   private aoItem(a: Ativa, i: ItemClaude): void {
@@ -287,6 +311,8 @@ export class ServicoChat {
       this.emitir({ ...de, ...m });
       if (m.tipo === 'texto') t.relogioGravar ??= setTimeout(() => this.gravarParcial(a, t), this.tempos.gravar);
     }
+    // O limite da pesquisa é maior: sem isto, o relógio dela valeria para o que vem depois.
+    if (i.tipo === 'resultado-pesquisa') this.vigiar(a, t);
     const fim = t.montador.fim;
     if (!fim) return;
     if (fim.ok) {
@@ -312,6 +338,7 @@ export class ServicoChat {
   private pararRelogios(t: Turno): void {
     t.relogioParar = limpar(t.relogioParar);
     t.relogioGravar = limpar(t.relogioGravar);
+    t.relogioSilencio = limpar(t.relogioSilencio);
   }
 
   private concluir(a: Ativa, t: Turno, estado: 'completa' | 'parada' | 'erro', erro: string | null): void {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_CONTEXTO, montarContexto } from '../src/main/chat/contexto.ts';
-import { ERRO_GENERICO, ERRO_LOGIN, explicarErro } from '../src/main/chat/erros.ts';
+import { ERRO_DEMORA, ERRO_GENERICO, ERRO_LOGIN, ERRO_OCUPADO, explicarErro } from '../src/main/chat/erros.ts';
 import type { FimResposta } from '../src/main/chat/montador.ts';
 import type { EstadoMensagem, MensagemChat, PapelChat } from '../src/shared/chat.ts';
 
@@ -74,7 +74,7 @@ test('uma mensagem maior que o limite fica com o final dela, sem partir emoji', 
 
 // ---- erros em português
 
-const fim = (x: Partial<FimResposta>): FimResposta => ({ ok: false, categoria: null, mensagem: null, status: null, renovaEm: null, ...x });
+const fim = (x: Partial<FimResposta>): FimResposta => ({ ok: false, categoria: null, mensagem: null, status: null, renovaEm: null, recusada: false, demorou: false, ...x });
 
 test('sem login: manda entrar na conta, venha como vier', () => {
   for (const f of [fim({ categoria: 'authentication_failed', mensagem: 'Not logged in · Please run /login' }), fim({ categoria: 'authentication_failure' }),
@@ -87,14 +87,23 @@ test('limite do plano: o texto do Claude, e a hora de renovação quando ele nã
   const hoje = new Date(2026, 11, 10, 15, 45).getTime();
   assert.equal(explicarErro(fim({ categoria: 'rate_limit', mensagem: "You've hit your session limit", renovaEm: hoje }), hoje - 3_600_000), "You've hit your session limit (renova às 15:45)");
   assert.equal(explicarErro(fim({ mensagem: "You've hit your weekly limit", renovaEm: hoje }), hoje - 3 * 86_400_000), "You've hit your weekly limit (renova em 10/12 às 15:45)");
-  assert.equal(explicarErro(fim({ categoria: 'billing_error', mensagem: 'Credit balance is too low' })), 'Credit balance is too low');
+  assert.equal(explicarErro(fim({ categoria: 'billing_error', mensagem: 'You are out of usage credits' })), 'You are out of usage credits');
   assert.equal(explicarErro(fim({ categoria: 'rate_limit' })), 'O limite de uso do seu plano do Claude foi atingido.');
   const sujo = explicarErro(fim({ categoria: 'rate_limit', mensagem: 'a\n\u0007\u202eb' + 'x'.repeat(5000) }));
   assert.ok(sujo.startsWith('a b') && sujo.length <= 400);
 });
 
 test('o resto é "Não foi possível responder.", sem texto técnico', () => {
-  for (const f of [fim({}), fim({ categoria: 'server_error', mensagem: 'API Error: 500 {"x":1}', status: 500 }), fim({ categoria: 'overloaded', status: 529 }),
+  for (const f of [fim({}), fim({ categoria: 'server_error', mensagem: 'API Error: 500 {"x":1}', status: 500 }),
     fim({ categoria: 'unknown', mensagem: 'Unable to connect to API. Check your internet connection' })]) assert.equal(explicarErro(f), ERRO_GENERICO);
   assert.equal(ERRO_GENERICO, 'Não foi possível responder.');
+});
+
+test('demora: diz o motivo que o Claude deu na última tentativa, ou manda conferir a internet', () => {
+  assert.equal(explicarErro(fim({ demorou: true })), ERRO_DEMORA);
+  assert.equal(explicarErro(fim({ demorou: true, categoria: 'unknown' })), ERRO_DEMORA);
+  assert.equal(explicarErro(fim({ demorou: true, categoria: 'server_error', status: 500 })), ERRO_DEMORA);
+  assert.equal(explicarErro(fim({ demorou: true, categoria: 'authentication_failed', status: 401 })), ERRO_LOGIN);
+  for (const x of [{ categoria: 'rate_limit', status: 429 }, { categoria: 'overloaded', status: 529 }]) assert.equal(explicarErro(fim({ demorou: true, ...x })), ERRO_OCUPADO);
+  assert.match(explicarErro(fim({ demorou: true, categoria: 'rate_limit', renovaEm: Date.now() })), /^O limite de uso do seu plano/);
 });
