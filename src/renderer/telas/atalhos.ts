@@ -20,7 +20,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, classe?: string, text
 function botao(rotulo: string, aoClicar: () => void, classe = 'btn at-btn'): HTMLButtonElement {
   const b = el('button', classe, rotulo);
   b.type = 'button';
-  b.addEventListener('click', aoClicar);
+  // Do clique duplo só vale o primeiro: ele pode mudar a tela, e o segundo cairia em outro botão. Pelo teclado, detail é 0.
+  b.addEventListener('click', (e) => { if (e.detail < 2) aoClicar(); });
   return b;
 }
 
@@ -64,8 +65,11 @@ type Mudanca = (atual: MapaAtalhos) => { mapa?: MapaAtalhos; aviso: string } | n
 // No módulo, e não na tela: a fila continua a mesma para quem sai e volta durante uma gravação.
 let fila: Promise<void> = Promise.resolve();
 
-/** Grava e só depois põe em vigor; se falhar, nada muda. Uma gravação por vez, na ordem em que foram pedidas. */
-function gravar(mudar: Mudanca): Promise<void> {
+/**
+ * Grava e só depois põe em vigor; se falhar, nada muda. Uma gravação por vez, na ordem em que foram pedidas.
+ * `id` é a ação citada no aviso de falha; sem ele, a mudança é de todos os atalhos.
+ */
+function gravar(mudar: Mudanca, id?: IdAcao): Promise<void> {
   const vez = fila.then(async () => {
     const m = mudar(atalhos.mapa());
     if (!m) return;
@@ -75,7 +79,10 @@ function gravar(mudar: Mudanca): Promise<void> {
         const valor = valorParaGravar(m.mapa, await window.api.config.obter<unknown>(CHAVE_ATALHOS, {}));
         ok = (await window.api.config.salvar(CHAVE_ATALHOS, valor)).ok;
       } catch { /* avisado abaixo */ }
-      if (!ok) { avisar('Não foi possível salvar. Os atalhos continuam como estavam.', 'erro'); return; }
+      if (!ok) {
+        avisar(id ? `Não foi possível salvar o atalho de ${citar(id)}. Ele continua como estava.` : 'Não foi possível salvar. Os atalhos continuam como estavam.', 'erro');
+        return;
+      }
       atalhos.definir(m.mapa);
     }
     avisar(m.aviso);
@@ -328,8 +335,11 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
     async function concluir(c: Combinacao, aceita: Proposta): Promise<void> {
       if (salvando()) return;
       const minha = abertaSalvando = fecharAberta;
-      await gravar(mudarPara(c, aceita));
-      if (minha && fecharAberta === minha) minha(true);
+      try {
+        await gravar(mudarPara(c, aceita), a.id);
+      } finally { // mesmo com um erro inesperado, a linha não fica presa em "Salvando…"
+        if (minha && fecharAberta === minha) minha(true);
+      }
     }
 
     function aoRemover(): void {
@@ -337,14 +347,14 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
       void gravar((atual) => {
         const r = remover(atual, a.id);
         return r.ok && atual[a.id] !== null ? { mapa: r.mapa, aviso: `${citar(a.id)} ficou sem atalho.` } : null;
-      });
+      }, a.id);
     }
 
     function aoRestaurar(): void {
       const p = propor(atalhos.mapa(), a.id, a.padrao);
       if (p.tipo === 'conflito' || p.tipo === 'bloqueada') { perguntar(a.padrao, p); return; }
       fecharAberta?.(false);
-      void gravar(mudarPara(a.padrao, p));
+      void gravar(mudarPara(a.padrao, p), a.id);
     }
 
     return { id: a.id, el: li, pintar };

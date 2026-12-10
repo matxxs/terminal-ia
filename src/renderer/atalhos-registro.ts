@@ -81,7 +81,10 @@ export function criarRegistro({ localDoFoco, bloqueado = () => false }: Opcoes):
       return () => { registros.set(id, (registros.get(id) ?? []).filter((r) => r !== registro)); };
     },
     mapa: () => mapa,
-    definir(novo) { mapa = novo; for (const cb of [...ouvintes]) cb(); },
+    definir(novo) {
+      mapa = novo;
+      for (const cb of [...ouvintes]) try { cb(); } catch (e) { reportError(e); } // um que falha não impede os outros
+    },
     aoMudar(cb) { ouvintes.add(cb); return () => { ouvintes.delete(cb); }; },
     suspender() {
       const s = Symbol('suspensão');

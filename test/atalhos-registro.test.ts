@@ -143,6 +143,22 @@ test('atalho trocado vale na hora, e a tecla antiga volta para o terminal', () =
   assert.equal(avisos, 1);
 });
 
+test('quem ouve a troca do mapa e falha não impede os outros, e o erro não some', (t) => {
+  const { reg } = montar();
+  const g = globalThis as unknown as Record<string, unknown>; // reportError só existe no navegador
+  const antes = g.reportError;
+  const erros: unknown[] = [];
+  g.reportError = (e: unknown) => { erros.push(e); };
+  t.after(() => { g.reportError = antes; });
+  const falha = new Error('falhou');
+  const ouviram: string[] = [];
+  reg.aoMudar(() => { ouviram.push('a'); });
+  reg.aoMudar(() => { throw falha; });
+  reg.aoMudar(() => { ouviram.push('c'); });
+  reg.definir(mapaEfetivo({ 'terminal.novo': 'F9' }));
+  assert.deepEqual([ouviram, erros, reg.mapa()['terminal.novo']], [['a', 'c'], [falha], 'F9']);
+});
+
 test('suspenso: nada vira atalho até todos os que suspenderam liberarem', () => {
   const { reg, chegou, evento } = montar();
   let vezes = 0;
