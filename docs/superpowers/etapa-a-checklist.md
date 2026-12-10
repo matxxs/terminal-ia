@@ -26,12 +26,12 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 
 ## 3. Abrir pasta (projeto) e recentes
 
-- [ ] Clique em "Abrir pasta…" e escolha uma pasta no diálogo nativo do Windows.
+- [ ] No menu, clique no "+" ao lado de "PASTAS" ("Abrir pasta…") e escolha uma pasta no diálogo nativo do Windows.
   Esperado: o projeto aparece na lateral e a tela de terminais abre. No alto há uma barra fina só com o "+" e, na ponta direita, o "⋯"; no meio, "Nenhum terminal neste projeto" e um botão para cada opção do "+". O rodapé, de uma linha, mostra o nome do projeto, "ramo <nome do ramo>" (ex.: "ramo main") se a pasta for um repositório git, ou "sem git" se não for, e "Nenhum terminal". Em HEAD destacado aparecem os 7 primeiros caracteres do commit. Nome do projeto ou ramo longos terminam em reticências; parando o mouse em cima aparece o texto inteiro.
 - [ ] Abra também uma pasta que seja um worktree do git (o `.git` dela é um arquivo).
   Esperado: o ramo do worktree aparece normalmente.
 - [ ] Clique no "⋯".
-  Esperado: abre logo abaixo um menu com o caminho da pasta (texto) e "Fechar projeto"; "Renomear terminal" só aparece quando o terminal à vista pode ser renomeado (seção 5).
+  Esperado: abre logo abaixo um menu com o caminho da pasta (texto), "Fechar projeto" e "Remover do app…" (seção 16); "Renomear terminal" só aparece quando o terminal à vista pode ser renomeado (seção 5).
 - [ ] Feche o projeto ("⋯" > "Fechar projeto") e arraste outra pasta do Explorer para a zona "Arraste uma pasta aqui ou".
   Esperado: ao soltar, a pasta abre como projeto, igual ao botão. Soltar um arquivo (não pasta) mostra um aviso, sem quebrar.
 - [ ] Pasta que sumiu: com o app aberto, renomeie no Explorer a pasta de um projeto já aberto antes. No Início, clique nesse projeto em "Recentes".
@@ -279,6 +279,21 @@ Precisa do Claude Code instalado e com a sua conta. Cada pergunta usa um pouco d
   Esperado: estreita, aparece só o lado em uso, como se estivesse sozinho; larga, os dois voltam.
 - [ ] Saia do app e abra de novo; depois desmarque a opção.
   Esperado: os mesmos dois projetos, a mesma largura e o mesmo lado em uso. Desmarcada, fica só o projeto do lado em uso, como antes.
+
+## 16. Organizar e remover pastas
+
+- [ ] No menu, clique em "PASTAS"; depois, com o foco nele, aperte `Enter`. Saia do app e abra de novo.
+  Esperado: o grupo fecha (seta para o lado) e as pastas somem do menu; "EM <projeto>" continua. `Enter` abre de novo. Ao reabrir, o grupo está como você deixou.
+- [ ] Clique no "⋯" ao lado de "PASTAS". Mude a ordem arrastando pelo ⠿, pelos botões ↑ ↓ e com `Alt+↑` / `Alt+↓` com o foco numa linha.
+  Esperado: abre "Organizar pastas". Cada mudança vale na hora: o menu segue junto, e os terminais abertos não piscam. `Esc` no meio de um arraste desfaz o arraste.
+- [ ] Clique em "Ordenar por nome", saia do app e abra de novo.
+  Esperado: ordem alfabética, sem separar maiúsculas de minúsculas nem acentos ("ábaco" junto de "abelha"). Ao reabrir, a ordem continua; uma pasta aberta depois entra no fim.
+- [ ] Clique com o botão direito numa pasta do menu; depois, com o foco em outra pasta, aperte `Shift+F10`.
+  Esperado: um menu com o caminho da pasta, "Remover do app…" e "Organizar pastas…". `Esc` fecha e o foco volta à pasta.
+- [ ] Numa pasta com terminais, um deles trabalhando, escolha "Remover do app…" (pelo botão direito, na tela "Organizar pastas" ou no "⋯" do projeto). Aperte "Cancelar"; depois repita e aperte "Remover".
+  Esperado: sempre pergunta antes, com o foco em "Cancelar", e diz quantos terminais vão fechar e quantos estão trabalhando. "Cancelar" não muda nada. "Remover" fecha os terminais e tira a pasta do menu; a pasta e os arquivos continuam no computador (confira no Explorer).
+- [ ] Com dois projetos lado a lado, remova o que está em uso; depois, sozinho na tela, remova o projeto aberto.
+  Esperado: no primeiro caso, o outro lado fica com a largura toda, com os mesmos terminais. No segundo, o app volta ao Início.
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
