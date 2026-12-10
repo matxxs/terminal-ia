@@ -120,11 +120,12 @@ export function estaNoFim(m: MedidaRolagem): boolean {
 
 /**
  * A tela acompanha o texto que chega? Subir, mesmo pouco, para de acompanhar: senão o próximo pedaço puxaria a pessoa de
- * volta. `antes`: a rolagem no último evento.
+ * volta. `antes`: a rolagem na última medida. Se ela não mudou, quem mudou foi o conteúdo, que pode ter encurtado (trecho
+ * refeito) e deixado no fim quem lia mais acima: isso não é pedir para acompanhar.
  */
 export function seguirDepoisDeRolar(seguia: boolean, antes: number, m: MedidaRolagem): boolean {
   if (m.rolagem < antes - 0.5) return faltaParaOFim(m) <= 2;
-  return seguia || estaNoFim(m);
+  return seguia || (m.rolagem > antes + 0.5 && estaNoFim(m));
 }
 
 const MAX_TERMO = 120;

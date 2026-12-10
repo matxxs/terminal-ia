@@ -280,3 +280,21 @@ test('resposta de verdade, letra por letra: o que está à vista só cresce, e n
   }
   assert.deepEqual(analisar(RESPOSTA, true), fim, 'nada muda quando a resposta termina');
 });
+
+test('texto que encurta ou muda no meio (trecho refeito): o leitor dá o mesmo que ler tudo de novo', () => {
+  const leitor = criarLeitor();
+  let semente = 3;
+  const sorte = (n: number): number => { semente = (semente * 1103515245 + 12345) % 2147483648; return Math.floor(semente / 65536) % n; };
+  const partes = ['texto ', '\n\n', '# T\n', '- a\n', '  - b\n', '```js\n', 'x = 1\n', '```\n', '| a | b |\n', '|---|---|\n', '> q\n', '**f', '** ', '[l](https://a.com)', '1. um\n'];
+  let texto = '';
+  let antes: Bloco[] = [];
+  for (let i = 0; i < 3000; i++) {
+    if (sorte(8) === 0) texto = texto.slice(0, sorte(texto.length + 1));
+    texto += partes[sorte(partes.length)]!;
+    if (texto.length > 400) texto = texto.slice(0, 30);
+    const { blocos, mudouDe } = leitor.ler(texto, true);
+    assert.deepEqual(blocos, analisar(texto, true), JSON.stringify(texto));
+    assert.deepEqual(blocos.slice(0, mudouDe), antes.slice(0, mudouDe), 'o que ele diz que não mudou não mudou');
+    antes = blocos;
+  }
+});

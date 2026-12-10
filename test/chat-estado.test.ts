@@ -84,7 +84,7 @@ test('eventos antes da resposta de enviar, até o fim inteiro, não se perdem ne
   assert.deepEqual(e.aberta().mensagens![1]!.atividade, { tipo: 'pesquisando', termo: 'git' });
   evento(texto('a', 'r1', 0, 'Olá '));
   evento(texto('a', 'r1', 2, 'á mundo'));
-  assert.equal(vista(e)[1], 'claude:Olá mundo:escrevendo', 'só entra o que falta');
+  assert.equal(vista(e)[1], 'claude:Olá mundo:escrevendo', 'o que se repete não entra duas vezes');
   assert.equal(e.aberta().mensagens![1]!.atividade, null, 'voltou a escrever');
 
   evento(fim(msg('a', 'r1', { texto: 'Olá mundo!' })));
@@ -116,6 +116,63 @@ test('abrir no meio de uma resposta: junta o que veio do banco com os pedaços, 
   assert.equal(await aberta([], { texto: 'abcdefghi!', estado: 'completa' }, [p1, p2, p3]), 'claude:abcdefghi!:completa', 'pedaços atrasados de uma resposta que já acabou');
   assert.equal(await aberta([p1, fim(msg('a', 'r', { texto: 'pronto' }))], { texto: 'abc' }, []), 'claude:pronto:completa');
   assert.equal(await aberta([], { texto: 'ab' }, [p3]), 'claude:ab:escrevendo', 'com um buraco, espera o texto inteiro');
+});
+
+test('trecho refeito pelo Claude: o pedaço que começa dentro do texto corta o que havia dali em diante', async () => {
+  const { e, evento } = await comConversa('a', [msg('a', 'r', { estado: 'escrevendo' })]);
+  evento(texto('a', 'r', 0, 'Olá mundo')); evento(texto('a', 'r', 9, ', tudo bem?'));
+  evento(texto('a', 'r', 4, 'gente'));
+  assert.equal(vista(e)[0], 'claude:Olá gente:escrevendo', 'mais curto que antes');
+  evento(texto('a', 'r', 9, '!'));
+  assert.equal(vista(e)[0], 'claude:Olá gente!:escrevendo');
+  evento(texto('a', 'r', 0, 'Oi'));
+  assert.equal(vista(e)[0], 'claude:Oi:escrevendo', 'refeito do começo');
+});
+
+test('trecho refeito antes ou depois da resposta de abrir, com o que veio do banco mais velho ou mais novo', async () => {
+  const aberta = async (antes: EventoChat[], doBanco: string, depois: EventoChat[]): Promise<string | undefined> => {
+    const { e, ultima, evento } = montar();
+    e.abrir('a');
+    antes.forEach(evento);
+    await ultima('abrir').responder(ok({ conversa: conversa('a'), mensagens: [msg('a', 'r', { estado: 'escrevendo', texto: doBanco })] }));
+    depois.forEach(evento);
+    return vista(e)[0]?.split(':')[1];
+  };
+  const [p1, p2, refeito] = [texto('a', 'r', 0, 'abc'), texto('a', 'r', 3, 'def'), texto('a', 'r', 2, 'XY')];
+  assert.equal(await aberta([p1, p2, refeito], 'abcdef', []), 'abXY', 'o banco respondeu antes de refazer');
+  assert.equal(await aberta([p1, p2], 'abXY', [refeito]), 'abXY', 'o banco já tinha o refeito');
+  assert.equal(await aberta([], 'abcdef', [refeito]), 'abXY', 'a tela só conhecia o banco');
+  assert.equal(await aberta([], 'abcXY', [texto('a', 'r', 3, 'XY'), texto('a', 'r', 5, 'Z')]), 'abcXYZ', 'pedaço que o banco já tinha');
+  assert.equal(await aberta([texto('a', 'r', 3, 'def')], 'abcdef', [texto('a', 'r', 1, 'Z')]), 'aZ', 'refeito antes do primeiro pedaço visto');
+});
+
+test('em qualquer ordem entre eventos e resposta, a tela termina com o texto do main', async () => {
+  let semente = 7;
+  const sorte = (n: number): number => { semente = (semente * 1103515245 + 12345) % 2147483648; return Math.floor(semente / 65536) % n; };
+  for (let vez = 0; vez < 400; vez++) {
+    const { e, ultima, evento } = montar();
+    // O main escreve, refaz de um ponto ou só encurta (o que não gera evento). Guarda o texto depois de cada passo.
+    let doMain = '';
+    const passos: { ev: EventoChat | null; texto: string }[] = [{ ev: null, texto: '' }];
+    for (let i = 0; i < 12; i++) {
+      const acao = sorte(6);
+      if (acao === 0 && doMain !== '') { doMain = doMain.slice(0, sorte(doMain.length)); passos.push({ ev: null, texto: doMain }); continue; }
+      const inicio = acao <= 2 && doMain !== '' ? sorte(doMain.length) : doMain.length;
+      const pedaco = 'abcdefghij'.slice(sorte(5), 6 + sorte(4));
+      doMain = doMain.slice(0, inicio) + pedaco;
+      passos.push({ ev: texto('a', 'r', inicio, pedaco), texto: doMain });
+    }
+    const foto = sorte(passos.length); // o instante do que abrir() traz
+    const ouveDesde = sorte(foto + 1); // a janela pode ter começado a ouvir no meio
+    const chegou = ouveDesde + sorte(passos.length - ouveDesde); // eventos que chegam antes da resposta
+    passos.slice(ouveDesde, 1 + chegou).forEach((p) => { if (p.ev) evento(p.ev); });
+    e.abrir('a');
+    await ultima('abrir').responder(ok({ conversa: conversa('a'), mensagens: [msg('a', 'r', { estado: 'escrevendo', texto: passos[foto]!.texto })] }));
+    passos.slice(1 + chegou).forEach((p) => { if (p.ev) evento(p.ev); });
+    const ultimo = passos.findLastIndex((p) => p.ev !== null);
+    if (foto > ultimo) continue; // encurtou sem evento depois do último pedaço: quem corrige é o fim
+    assert.equal(e.aberta().mensagens![0]!.texto, passos[ultimo]!.texto, `vez ${vez}: foto ${foto}, ouve desde ${ouveDesde}, chegou ${chegou}, ${JSON.stringify(passos)}`);
+  }
 });
 
 test('emoji partido entre dois pedaços: a posição conta unidades UTF-16', async () => {
@@ -404,4 +461,8 @@ test('Claude ausente: o motivo aparece e nada é enviado; falha ao conferir não
   outro.e.conferir();
   await outro.ultima('disponivel').quebrar();
   assert.equal(outro.e.indisponivel(), null);
+  const conferindo = outro.e.conferir();
+  await outro.ultima('disponivel').responder(ok({ disponivel: false, motivo: 'Atualize com o comando claude update e tente de novo.' }));
+  await conferindo;
+  assert.equal(outro.e.indisponivel(), 'Atualize com o comando claude update e tente de novo.', 'o motivo como veio');
 });

@@ -120,6 +120,7 @@ test('rolagem: subir um pouco já para de acompanhar; texto que cresce não; vol
   assert.equal(seguirDepoisDeRolar(true, 500, m(500, 1200)), true, 'o texto cresceu antes do evento de rolagem');
   assert.equal(seguirDepoisDeRolar(false, 100, m(300)), false);
   assert.equal(seguirDepoisDeRolar(false, 100, m(470)), true);
+  assert.equal(seguirDepoisDeRolar(false, 200, m(200, 600)), false, 'o conteúdo encolheu até o fim chegar a quem lia mais acima');
   assert.equal(seguirDepoisDeRolar(true, 500, m(200, 600)), true, 'o conteúdo encolheu e o navegador ajustou: continua no fim');
 });
 

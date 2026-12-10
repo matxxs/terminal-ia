@@ -4,6 +4,10 @@
 // Os eventos vêm em ordem entre si, mas não em relação às respostas das chamadas: um pedaço, ou até o fim da resposta, pode
 // chegar antes de enviar() responder, e o que abrir() traz do banco pode ser mais velho ou mais novo que os pedaços. Por
 // isso o que veio por eventos (`vivos`) fica separado do que veio das chamadas (`base`), e combinar() junta os dois.
+//
+// Um pedaço que começa dentro do texto pode ser um trecho refeito pelo Claude, ou um que abrir() já trazia. Não é preciso
+// saber qual: cada pedaço corta no seu `inicio` e continua dali, e os eventos, que vêm todos e em ordem, refazem o mesmo
+// texto que o main tem. Do que veio da chamada só se usa o que está antes do menor `inicio`, que nenhum deles mudou.
 import type { Resp } from '../../shared/api.ts';
 import type { ApiChat, AtividadeChat, ConversaChat, EnvioChat, EventoChat, MensagemChat } from '../../shared/chat.ts';
 import { TITULO_VAZIO, juntarRascunho, prepararPergunta, situacaoDoEnvio, tituloDaPergunta, type SituacaoEnvio } from './chat-logica.ts';
@@ -49,8 +53,8 @@ interface Conversa {
   /** Enviadas por esta janela enquanto a conversa era lida do banco: entram se a leitura não as trouxer. */
   aguardando: Interna[];
 }
-/** O que os eventos disseram de uma resposta: um trecho contínuo do texto, a atividade e o fim. */
-interface Vivo { conversaId: string; inicio: number; texto: string; atividade: AtividadeChat | null; final: { mensagem: MensagemChat; salva: boolean } | null; anunciado: boolean }
+/** O que os eventos disseram de uma resposta: o texto do menor `inicio` em diante, a atividade e o fim. */
+interface Vivo { conversaId: string; trecho: { inicio: number; texto: string } | null; atividade: AtividadeChat | null; final: { mensagem: MensagemChat; salva: boolean } | null; anunciado: boolean }
 
 const ESPERA_BUSCA_MS = 300;
 
@@ -62,8 +66,9 @@ function combinar(base: MensagemChat, vivo: Vivo | undefined): Pick<MensagemTela
   const { texto, estado, erro } = base;
   // Já terminou no banco: os pedaços que ainda chegam são de antes.
   if (!vivo || estado !== 'escrevendo') return { texto, estado, erro, atividade: null, salva: true };
-  const emenda = vivo.inicio <= texto.length && vivo.inicio + vivo.texto.length > texto.length;
-  return { texto: emenda ? texto.slice(0, vivo.inicio) + vivo.texto : texto, estado, erro, atividade: vivo.atividade, salva: true };
+  const t = vivo.trecho;
+  const emenda = t !== null && t.inicio <= texto.length;
+  return { texto: emenda ? texto.slice(0, t.inicio) + t.texto : texto, estado, erro, atividade: vivo.atividade, salva: true };
 }
 
 async function pedir<T>(fn: () => Promise<Resp<T>>, falha: string): Promise<Resp<T>> {
@@ -337,7 +342,7 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
   function vivoDe(id: string, conversaId: string): Vivo {
     let v = vivos.get(id);
     // Os eventos vêm em ordem: depois do fim, o que chega é de outra tentativa com o mesmo id.
-    if (!v || v.final) { v = { conversaId, inicio: 0, texto: '', atividade: null, final: null, anunciado: false }; vivos.set(id, v); }
+    if (!v || v.final) { v = { conversaId, trecho: null, atividade: null, final: null, anunciado: false }; vivos.set(id, v); }
     return v;
   }
   function terminou(v: Vivo): void {
@@ -357,12 +362,10 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
       case 'texto': {
         const v = vivoDe(e.mensagemId, conversaId);
         const m = internas.get(e.mensagemId)?.m;
-        const fim = v.inicio + v.texto.length;
-        if (v.texto === '' || e.inicio > fim || e.inicio < v.inicio) {
-          if (m && e.inicio > 0) m.base = { ...m.base, texto: m.texto }; // um pedaço se perdeu: o que já está na tela fica
-          v.inicio = e.inicio;
-          v.texto = e.texto;
-        } else v.texto += e.texto.slice(fim - e.inicio);
+        const t = v.trecho;
+        if (t === null || e.inicio < t.inicio) v.trecho = { inicio: e.inicio, texto: e.texto };
+        else if (e.inicio <= t.inicio + t.texto.length) t.texto = t.texto.slice(0, e.inicio - t.inicio) + e.texto;
+        // Senão, um pedaço se perdeu: fica o que já está na tela, e o fim traz o texto inteiro.
         v.atividade = null;
         if (m) { recalcular(m); mudou('texto'); }
         return;
@@ -377,7 +380,7 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
       case 'mensagem': {
         const v = vivoDe(e.mensagem.id, conversaId);
         v.final = { mensagem: e.mensagem, salva: e.salva };
-        v.texto = '';
+        v.trecho = null;
         const m = internas.get(e.mensagem.id)?.m;
         if (m) recalcular(m);
         marcar(conversaId, { respondendo: false });
@@ -435,14 +438,13 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
       return null;
     },
     /** O Claude está neste computador? Se não der para saber, fica o que se sabia: o envio dirá. */
-    conferir(): void {
-      void pedir(() => api.disponivel(), '').then((r) => {
-        if (!r.ok) return;
-        const novo = r.dados.disponivel ? null : r.dados.motivo ?? 'O Chat usa o Claude Code, que não foi encontrado neste computador.';
-        if (novo === motivo) return;
-        motivo = novo;
-        mudou();
-      });
+    async conferir(): Promise<void> {
+      const r = await pedir(() => api.disponivel(), '');
+      if (!r.ok) return;
+      const novo = r.dados.disponivel ? null : r.dados.motivo ?? 'O Chat usa o Claude Code, que não foi encontrado neste computador.';
+      if (novo === motivo) return;
+      motivo = novo;
+      mudou();
     },
   };
 }
