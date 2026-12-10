@@ -2,3 +2,4 @@
 - [pdf-sem-renderizador](licoes/pdf-sem-renderizador.md): Ao precisar ler um PDF, não use Read com `pages` nem `import fitz`, pois poppler e PyMuPDF não estão instalados; peça ao usuário as telas em imagem PNG/JPG ou a instalação do poppler.
 - [scratch-navtest-saida-ausente](licoes/scratch-navtest-saida-ausente.md): Ao editar script de teste com `sed -i` cheio de aspas e crases, confira o arquivo com Read e rode o script antes de `cat saida.json`; se der `exit=127`, ache o comando que falhou.
 - [superpowers-ignorado-pelo-git](licoes/superpowers-ignorado-pelo-git.md): Ao versionar relatórios em `.superpowers/`, lembre que a pasta está no `.gitignore` e `git add` falha com `Exit code 1`; separe a gravação do `git add` e só use `git add -f` se o usuário quiser versionar.
+- [projeto-errado-no-prompt](licoes/projeto-errado-no-prompt.md): Ao receber um pedido, confirme o projeto alvo (caminho e nome) antes de editar ou executar comandos, e cite esse caminho na resposta.
