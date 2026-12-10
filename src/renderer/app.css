@@ -455,6 +455,59 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 .cf-bloco-t { font-size: var(--fs-nome); }
 .cf-bloco .tela-sub { margin: -8px 0 0; font-size: var(--fs-sm); }
 
+/* Tela Atalhos: um cartão por grupo, uma linha por ação. relative: os textos .so-leitor (absolute) rolam com a tela. */
+.at { position: relative; max-width: 1240px; margin: 0 auto; padding-bottom: 8px; container: at / inline-size; }
+.at [hidden] { display: none; }
+.at-cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 20px; }
+.at-textos { flex: 1 1 320px; min-width: 0; }
+.at-cabeca h1 { font-size: 22px; line-height: 1.25; }
+.at-sub { margin: 4px 0 0; color: var(--suave); }
+.at-todos { gap: 10px; font-size: var(--fs-sm); }
+.at-todos .icone { width: 16px; height: 16px; }
+.at-filtro { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 18px; }
+.at-busca { flex: 1 1 200px; max-width: 346px; min-width: 0; min-height: 34px; }
+.at-busca::placeholder, .at-campo::placeholder { color: var(--suave); opacity: 1; }
+.at-contagem { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+.at-vazio, .at-modal { margin: 0; color: var(--suave); }
+.at-grupo { margin-bottom: 16px; border: 1px solid var(--borda); border-radius: 14px; background: var(--painel); }
+.at-grupo-t { padding: 14px 16px 10px; font-size: var(--fs-md); }
+.at-lista { list-style: none; margin: 0; padding: 0; }
+.at-linha { display: grid; grid-template-columns: minmax(0, 1fr) 260px 284px; grid-template-areas: "nome teclas acoes" "detalhe detalhe detalhe"; align-items: center; column-gap: 16px; padding: 9px 16px; border-top: 1px solid var(--borda); }
+.at-linha:last-child { border-radius: 0 0 13px 13px; }
+.at-nome { grid-area: nome; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.at-nota { flex: 1 1 100%; color: var(--suave); font-size: var(--fs-xs); }
+.at-selo { padding: 0 8px; border: 1px solid var(--borda-campo); border-radius: 999px; font-size: var(--fs-xs); line-height: 18px; white-space: nowrap; }
+.at-teclas { grid-area: teclas; min-width: 0; }
+.at-combinacao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.at-tecla { display: inline-grid; place-items: center; min-width: 28px; min-height: 26px; padding: 0 8px; border: 1px solid var(--borda-campo); border-bottom-width: 2px; border-radius: 6px; background: var(--fundo); color: var(--texto); font-family: var(--fonte-ui); font-size: var(--fs-sm); font-weight: 600; }
+.at-mais, .at-sem { color: var(--suave); font-size: var(--fs-sm); }
+.at-campo { width: 100%; min-height: 34px; border-color: var(--acento-texto); font-weight: 600; }
+.at-campo::placeholder { font-weight: 400; }
+/* Um lugar fixo para cada botão: os que não aparecem deixam o espaço, e as colunas ficam alinhadas entre as linhas. */
+.at-acoes { grid-area: acoes; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.at-acoes > :nth-child(2) { grid-column: 2; }
+.at-acoes > :is(:nth-child(3), :only-child) { grid-column: 3; }
+.at-btn { min-height: 34px; padding: 4px 12px; font-size: var(--fs-sm); }
+.at-btn:not(.btn-primario), .at-todos { background: var(--principal); }
+.at-btn:not(.btn-primario):hover, .at-todos:not([aria-disabled="true"]):hover { border-color: var(--acento-texto); }
+.at-btn.btn-primario { font-weight: 600; }
+.at .btn[aria-disabled="true"] { background: transparent; color: var(--suave); cursor: default; }
+/* Linha aberta: escutando a nova combinação ou perguntando. A barra à esquerda e o texto marcam, não só a cor. */
+.at-aberta { background: var(--acento-suave); box-shadow: inset 3px 0 0 var(--acento-texto); }
+.at-aberta :is(.at-nota, .at-mais, .at-sem) { color: var(--texto); } /* --suave sobre a mancha de acento fica abaixo de 4,5:1 (Gruvbox) */
+.at-detalhe { grid-area: detalhe; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 0 4px; }
+.at-msg { flex: 1 1 320px; margin: 0; color: var(--texto); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.at-msg-erro { padding-left: 10px; border-left: 3px solid var(--vermelho); }
+.at-opcoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+/* Sem largura para três colunas: as teclas descem para baixo do nome. */
+@container at (max-width: 799px) {
+  .at-linha { grid-template-columns: minmax(0, 1fr) 284px; grid-template-areas: "nome acoes" "teclas acoes" "detalhe detalhe"; row-gap: 6px; }
+}
+@container at (max-width: 479px) {
+  .at-linha { grid-template-columns: minmax(0, 1fr); grid-template-areas: "nome" "teclas" "acoes" "detalhe"; }
+  .at-acoes { display: flex; flex-wrap: wrap; }
+}
+
 /* Valores de reserva; o JS sobrescreve cada --t-* com as cores do tema do cartão. */
 .ap-tema {
   --t-fundo: var(--fundo); --t-painel: var(--painel); --t-principal: var(--principal); --t-borda: var(--borda); --t-bordaCampo: var(--borda-campo);

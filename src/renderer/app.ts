@@ -5,9 +5,12 @@ import { CHAVE_LATERAL, lerRecolhida, salvarRecolhida } from './componentes/late
 import { avisar } from './componentes/avisos.ts';
 import { decidirAbertura, mesclarProjeto, trocarProjeto } from './projetos-lista.ts';
 import { nomeDaConfig } from '../shared/nome.ts';
+import { CHAVE_ATALHOS, mapaEfetivo } from '../shared/atalhos.ts';
 import type { Resp } from '../shared/api.ts';
+import { atalhos } from './atalhos-registro.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
+import { montarAtalhos } from './telas/atalhos.ts';
 import { montarConfiguracoes } from './telas/configuracoes.ts';
 import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
 import { montarSemProjeto, montarTerminais } from './telas/terminais.ts';
@@ -16,7 +19,7 @@ import type { Projeto } from '../main/db.ts';
 const TITULOS: Record<Tela, string> = {
   inicio: 'Início', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
   memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', uso: 'Uso e custos',
-  configuracoes: 'Configurações',
+  atalhos: 'Atalhos', configuracoes: 'Configurações',
 };
 
 type Boas = Parameters<typeof montarBoasVindas>[2];
@@ -32,6 +35,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   if (tela === 'inicio') { montarBoasVindas(principal, m.aoConcluir, m.boasVindas()); return; }
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
   if (tela === 'aparencia') { limparTela = m.aparencia(principal); return; }
+  if (tela === 'atalhos') { limparTela = montarAtalhos(principal); return; }
   if (tela === 'configuracoes') { m.configuracoes(principal); return; }
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
@@ -59,6 +63,7 @@ async function iniciar(): Promise<void> {
     projetos.forEach((p, i) => { contagem[p.id] = n[i]!; });
   };
   await recontar();
+  atalhos.definir(mapaEfetivo(await window.api.config.obter<unknown>(CHAVE_ATALHOS, {})));
 
   const estado = {
     get nome() { return nome; }, projetos, contagem,
@@ -75,6 +80,9 @@ async function iniciar(): Promise<void> {
     },
   };
   const redesenhar = montarLateral(estado);
+  atalhos.registrar('app.abrirPasta', estado.aoEscolherPasta);
+  atalhos.registrar('app.lateral', estado.aoAlternarLateral);
+  atalhos.instalar(window);
 
   // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade).
   async function removerRecente(id: number, aviso: string): Promise<void> {
