@@ -42,6 +42,14 @@ async function abrir(terminais, {
     app.exit(1);
   });
   const js = (codigo) => pagina.executeJavaScript(codigo);
+  // Com o processo de desenho ainda abrindo (a primeira janela), a captura pode falhar com UnknownVizError: tenta de novo.
+  const capturar = async (vezes = 20) => {
+    try { return await pagina.capturePage(); } catch (e) {
+      if (vezes === 0) throw e;
+      await esperar(100);
+      return capturar(vezes - 1);
+    }
+  };
   const j = {
     js, pagina, janela: w,
     pedidos: () => js('window.falso.pedidos()'),
@@ -53,7 +61,7 @@ async function abrir(terminais, {
      * ResizeObserver não dispara.
      */
     async assentar() {
-      for (let i = 0; i < 3; i++) { await pagina.capturePage(); await esperar(80); }
+      for (let i = 0; i < 3; i++) { await capturar(); await esperar(80); }
       await j.ate(`document.getAnimations().every((a) => a.playState !== 'running')`, 'fim das animações');
     },
     async ate(codigo, oQue) {
