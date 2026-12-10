@@ -1,10 +1,11 @@
 ---
 slug: bash-spike-heredoc-exit-1
-vezes: 3
+vezes: 4
 ultima: 2026-12-10
 ---
 ## O que aconteceu
 Em 2026-12-10, quatro comandos Bash com `Exit code 1` misturavam `cd`, variáveis, `node` e heredoc `cat > arquivo <<'EOF'` numa mesma chamada: 09:07 e 09:08 (`scratchpad/spike-hooks`), 10:10 (heredoc longo para `scratchpad/plano/t11.md`) e 10:13 (`scratchpad/rv`, heredoc de `fake.js` seguido de `node scripts/build.mjs`).
+Em 10:45, outro comando Bash multilinha (`cd` + `grep ... | head -20` + novo `cd` para `scratchpad/re`) também saiu com `Exit code 1`, mas a saída do grep apareceu; causa não registrada.
 No 09:07, `ls -la watch.jsonl` mostrou o arquivo presente, então o `cd` inicial funcionou.
 
 ## Causa
