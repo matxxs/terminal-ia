@@ -204,20 +204,22 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ct-logo { display: block; flex: none; width: 16px; height: 16px; }
 .logo-mono { background: currentColor; color: var(--texto); -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain; }
 .logo-comum { width: auto; height: auto; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; color: var(--texto); }
-/* Cabeçalho estreito: encolhe primeiro o " · CLI" do título (o "#N" nunca); o status nunca ganha
-   reticências: só quebra em duas linhas se mesmo assim não couber. */
-.ct-info { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
-.ct-titulo { flex: 0 1000 auto; min-width: 4.5ch; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* "#N · nome" está sempre à vista: ao lado do status ele encolhe com reticências até uns 12 caracteres
+   (inteiro na dica do mouse); se nem assim os dois couberem, o status desce para a segunda linha. O status
+   nunca ganha reticências. */
+.ct-info { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; flex: 1; min-width: 0; padding-block: 2px; }
+.ct-titulo { flex: 1 1 12ch; min-width: 0; max-width: max-content; font-size: var(--fs-sm); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ct-estado { flex: 0 1 auto; margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); line-height: 1.3; color: var(--suave); }
 .ct-estado-texto { white-space: normal; }
-/* Cartão estreito (3 cartões numa área de ~620px): o nome da CLI sai da vista (o logo mostra a CLI; o
-   leitor de tela e a dica continuam com ele) e os espaços diminuem, para o status caber inteiro. */
-@container ct (max-width: 400px) {
-  .ct-cab { gap: 6px; padding-left: 6px; }
-  .ct-info { gap: 6px; }
-  .ct-estado { gap: 4px; }
-  .ct-titulo { flex-shrink: 0; min-width: 0; }
-  .ct-cli { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Cartão estreito (2x2 na janela mínima, uns 310px): o status ocupa a segunda linha inteira, abaixo do
+   logo, do nome e dos botões; ao lado deles ele não caberia sem quebrar. */
+@container ct (max-width: 359px) {
+  .ct-cab { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "logo titulo botoes" "estado estado estado"; gap: 0 6px; padding-left: 6px; }
+  .ct-info { display: contents; }
+  .ct-logo { grid-area: logo; }
+  .ct-titulo { grid-area: titulo; max-width: none; }
+  .ct-botoes { grid-area: botoes; }
+  .ct-estado { grid-area: estado; padding: 0 6px 5px 0; }
 }
 .ct-ponto { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .ct-estado-ocupado { color: var(--acento-texto); }
@@ -239,6 +241,11 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ct-nota { flex: none; margin: 0; padding: 4px 10px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); line-height: 1.35; }
 .ct-nota[hidden] { display: none; }
 .ct-confirmar { margin: 0; color: var(--suave); }
+/* Modal "Renomear" */
+.rn { display: flex; flex-direction: column; gap: 6px; }
+.rn label { font-size: var(--fs-sm); font-weight: 600; }
+.rn input { width: 100%; }
+.rn-dica { margin: 0; font-size: var(--fs-xs); color: var(--suave); }
 
 /* Tela de aparência: biblioteca de temas. As cores do cartão vêm de --t-* (definidas por cartão no JS). */
 .ap { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; padding-bottom: 24px; }

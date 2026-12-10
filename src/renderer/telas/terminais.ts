@@ -8,6 +8,7 @@ import { avisar } from '../componentes/avisos.ts';
 import { montarCartao, type Cartao } from '../componentes/cartao-terminal.ts';
 import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
 import { irPara } from '../roteador.ts';
+import { tituloExibicao } from '../../shared/nome-terminal.ts';
 import {
   anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, DICA_F6_RODAPE, layoutGrade, posicaoDeInsercao,
   proximoFoco, textoRamo, textoRodape, type LocalFoco, type RegistroEstados,
@@ -255,12 +256,18 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
         estados.aplicar({ tipo: 'terminal.estado', terminalId: reg.id, estado: novo, ts: Date.now() });
         atualizar();
       },
+      aoRenomear: (novo) => {
+        const i = itens.get(reg.id);
+        if (!i) return;
+        i.reg = novo;
+        atualizar();
+      },
     });
-    const item = { cartao, reg };
+    const item: Item = { cartao, reg };
     itens.set(reg.id, item);
     inserir(grade, item);
     if (novo && inicial) {
-      const fala = anuncioDeTransicao(reg.titulo, null, inicial);
+      const fala = anuncioDeTransicao(tituloExibicao(reg), null, inicial);
       if (fala) avisar(fala);
     }
     return item;
@@ -343,7 +350,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const anterior = item.cartao.estado();
     if (anterior === e.estado) return;
     item.cartao.atualizarEstado(e.estado);
-    const fala = anuncioDeTransicao(item.reg.titulo, anterior, e.estado);
+    const fala = anuncioDeTransicao(tituloExibicao(item.reg), anterior, e.estado);
     if (fala) avisar(fala);
     atualizar();
   });

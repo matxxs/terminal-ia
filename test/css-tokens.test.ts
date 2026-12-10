@@ -89,3 +89,17 @@ test('tema.ts cobre toda chave de cor de Tema', () => {
   const fonte = readFileSync(new URL('tema.ts', dir), 'utf8');
   for (const k of CHAVES_COR) assert.ok(fonte.includes(`['${k}', '--${kebab(k)}']`), k);
 });
+
+test('cabeçalho do cartão: o nome nunca sai da vista e o status nunca ganha reticências', () => {
+  const css = ler('app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const regras = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ seletor: m[1]!.trim(), corpo: m[2]! }));
+  const titulo = regras.filter((r) => /\.ct-titulo\b/.test(r.seletor));
+  assert.ok(titulo.length >= 2, 'regra base e de cartão estreito');
+  for (const r of titulo) assert.doesNotMatch(r.corpo, /display:\s*none|clip:|visibility:\s*hidden/, r.seletor);
+  assert.match(titulo[0]!.corpo, /text-overflow:\s*ellipsis/);
+  for (const r of regras.filter((x) => /\.ct-estado/.test(x.seletor))) {
+    assert.doesNotMatch(r.corpo, /text-overflow|overflow:\s*hidden|nowrap/, r.seletor);
+  }
+  const info = regras.find((r) => r.seletor === '.ct-info');
+  assert.match(info?.corpo ?? '', /flex-wrap:\s*wrap/); // não cabe ao lado: desce de linha
+});

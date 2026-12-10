@@ -109,7 +109,7 @@ test('migração grava user_version = VERSAO_SCHEMA no arquivo', () => {
   const { arq, limpar } = arquivoTemp();
   try {
     new Banco(arq).fechar();
-    assert.equal(VERSAO_SCHEMA, 1);
+    assert.equal(VERSAO_SCHEMA, 2);
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
   } finally { limpar(); }
 });
@@ -166,4 +166,81 @@ test('erro no meio da migração desfaz tudo (nenhuma tabela nova, user_version 
     assert.equal(versaoDe(arq), 0);
     rmSync(arq); // o construtor que falhou fechou o arquivo (no Windows, handle aberto daria EPERM)
   } finally { limpar(); }
+});
+
+// Schema da versão 1 (antes da coluna nome), como o app 0.2.0 gravava.
+const SCHEMA_V1 = `
+  CREATE TABLE config(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+  CREATE TABLE projetos(id INTEGER PRIMARY KEY AUTOINCREMENT, caminho TEXT UNIQUE NOT NULL, nome TEXT NOT NULL, ultimo_uso INTEGER NOT NULL);
+  CREATE TABLE terminais(id TEXT PRIMARY KEY, projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE, tipo TEXT NOT NULL, titulo TEXT NOT NULL, criado_em INTEGER NOT NULL);
+  CREATE TABLE eventos(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, terminal_id TEXT NOT NULL REFERENCES terminais(id) ON DELETE CASCADE, tipo TEXT NOT NULL, payload_json TEXT NOT NULL);
+  CREATE INDEX idx_eventos_terminal_ts ON eventos(terminal_id, ts);`;
+const DADOS_V1 = `
+  INSERT INTO config(chave, valor) VALUES('usuario.nome', '"Ana"');
+  INSERT INTO projetos(id, caminho, nome, ultimo_uso) VALUES(1, 'C:\\dev\\x', 'x', 10);
+  INSERT INTO terminais(id, projeto_id, tipo, titulo, criado_em) VALUES('t1', 1, 'claude', '1 · Claude Code', 5);
+  INSERT INTO eventos(ts, terminal_id, tipo, payload_json) VALUES(6, 't1', 'terminal.estado', '{"estado":"ocioso"}');`;
+function colunas(arq: string, tabela: string): string[] {
+  const db = new DatabaseSync(arq);
+  try { return (db.prepare(`PRAGMA table_info(${tabela})`).all() as { name: string }[]).map((c) => c.name); }
+  finally { db.close(); }
+}
+
+test('arquivo na versão 1 sobe para a 2 com a coluna nome, sem perder dados', () => {
+  const { arq, limpar } = arquivoTemp();
+  try {
+    const cru = new DatabaseSync(arq);
+    cru.exec(`${SCHEMA_V1}${DADOS_V1} PRAGMA user_version = 1;`);
+    cru.close();
+    const b = new Banco(arq);
+    assert.equal(b.obterConfig('usuario.nome', ''), 'Ana');
+    assert.deepEqual(b.listarTerminais(1), [{ id: 't1', projetoId: 1, tipo: 'claude', titulo: '1 · Claude Code', criadoEm: 5, nome: null }]);
+    assert.equal(b.listarEventos('t1').length, 1);
+    assert.equal(b.renomearTerminal('t1', 'revisor')?.nome, 'revisor');
+    b.fechar();
+    assert.equal(versaoDe(arq), 2);
+    assert.deepEqual(colunas(arq, 'terminais'), ['id', 'projeto_id', 'tipo', 'titulo', 'criado_em', 'nome']);
+    const c = new Banco(arq); // reabrir não migra de novo
+    assert.equal(c.listarTerminais(1)[0]!.nome, 'revisor');
+    c.fechar();
+  } finally { limpar(); }
+});
+
+test('migração 2 pode rodar de novo: coluna nome já criada com user_version 1 não dá erro', () => {
+  const { arq, limpar } = arquivoTemp();
+  try {
+    const cru = new DatabaseSync(arq);
+    cru.exec(`${SCHEMA_V1}${DADOS_V1} ALTER TABLE terminais ADD COLUMN nome TEXT; UPDATE terminais SET nome = 'api'; PRAGMA user_version = 1;`);
+    cru.close();
+    const b = new Banco(arq);
+    assert.equal(b.listarTerminais(1)[0]!.nome, 'api');
+    b.fechar();
+    assert.equal(versaoDe(arq), 2);
+  } finally { limpar(); }
+});
+
+test('falha na migração 2 desfaz tudo e mantém a versão 1', () => {
+  const { arq, limpar } = arquivoTemp();
+  try {
+    const cru = new DatabaseSync(arq);
+    cru.exec(`${SCHEMA_V1}${DADOS_V1} DROP TABLE eventos; DROP TABLE terminais; PRAGMA user_version = 1;`);
+    cru.close();
+    assert.throws(() => new Banco(arq)); // ALTER TABLE numa tabela que não existe
+    assert.equal(versaoDe(arq), 1);
+    const db = new DatabaseSync(arq);
+    assert.equal((db.prepare('SELECT valor FROM config').get() as { valor: string }).valor, '"Ana"');
+    db.close();
+  } finally { limpar(); }
+});
+
+test('renomearTerminal grava e limpa o nome; terminal inexistente devolve null', () => {
+  const b = new Banco(':memory:');
+  const p = b.adicionarProjeto('/x/p');
+  const t = b.criarTerminal({ id: 't1', projetoId: p.id, tipo: 'claude', titulo: '1 · Claude Code' }, 7);
+  assert.equal(t.nome, null);
+  assert.deepEqual(b.renomearTerminal('t1', 'revisor de PR'), { ...t, nome: 'revisor de PR' });
+  assert.equal(b.listarTerminais(p.id)[0]!.nome, 'revisor de PR');
+  assert.equal(b.renomearTerminal('t1', null)?.nome, null);
+  assert.equal(b.listarTerminais(p.id)[0]!.nome, null);
+  assert.equal(b.renomearTerminal('nao-existe', 'x'), null);
 });

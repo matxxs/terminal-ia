@@ -42,7 +42,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Use "Novo terminal" e crie um Claude Code.
   Esperado: no seletor, CLI que não está instalada aparece marcada "não encontrada" e não pode ser escolhida; o terminal comum fica sempre disponível, por último.
 - [ ] Crie também um terminal comum.
-  Esperado: os dois cartões aparecem lado a lado. Cada cartão tem só um cabeçalho fino (logo, título, status em texto e, à direita, recolher, maximizar e fechar) e o terminal logo abaixo, sem caixa de mensagem. Os títulos são numerados ("#1 · Claude Code", "#2 · Terminal"); fechando o 1 e criando outro, o novo recebe o número 3 (nunca repete um número em uso). Ao criar um terminal, o foco já vai para dentro dele: dá para digitar na hora.
+  Esperado: os dois cartões aparecem lado a lado. Cada cartão tem só um cabeçalho fino (logo, título, status em texto e, à direita, renomear, recolher, maximizar e fechar) e o terminal logo abaixo, sem caixa de mensagem. Os títulos são numerados ("#1 · Claude Code", "#2 · Terminal"); fechando o 1 e criando outro, o novo recebe o número 3 (nunca repete um número em uso). Ao criar um terminal, o foco já vai para dentro dele: dá para digitar na hora.
 - [ ] Crie terminais até ter 1, 2, 3 e 4 abertos e observe a área a cada passo (janela em 1280x800).
   Esperado: os terminais ocupam toda a altura entre o cabeçalho e a barra inferior, sem rolagem da página e sem margens em volta. 1 terminal: ocupa a área toda. 2: duas colunas lado a lado. 3: o primeiro alto à esquerda e os outros dois empilhados à direita. 4: grade 2x2. Com 5 ou mais: colunas automáticas (cada uma com pelo menos 360px) e linhas de mesma altura. Entre os cartões há só uma divisória fina de 2px, sem cantos arredondados nem sombra; o cartão com o foco dentro ganha o contorno na cor de destaque. O texto de cada terminal se reajusta ao novo tamanho.
 - [ ] Observe o texto de status em cada cartão.
@@ -59,6 +59,13 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] "Fechar terminal" em um terminal vivo.
   Esperado: pede confirmação; ao confirmar, o foco vai para o cartão seguinte, ou o anterior; fechando o último, o foco vai para o botão "Novo terminal". Terminal encerrado fecha sem confirmar.
 
+- [ ] Renomear: clique no lápis do cabeçalho de um cartão (dica "Renomear 1 · Claude Code"), digite "revisor de PR" e aperte `Enter`.
+  Esperado: abre a janela "Renomear 1 · Claude Code" com o campo "Nome do terminal" já preenchido e selecionado (até 40 caracteres). Ao salvar, o cabeçalho passa a "#1 · revisor de PR", as dicas dos botões usam o nome novo na hora, e o foco vai para dentro do terminal.
+- [ ] Abra de novo com clique duplo no título e aperte `Esc`; depois abra, apague o texto e salve.
+  Esperado: `Esc` desiste sem mudar nada. Salvar vazio volta ao nome padrão da CLI ("#1 · Claude Code").
+- [ ] Dê um nome a um terminal, saia por completo (bandeja > "Sair") e abra de novo.
+  Esperado: o nome continua lá.
+
 ## 6. Digitar no terminal, F6, copiar e colar
 
 - [ ] A digitação acontece direto no terminal: clique dentro dele (ou chegue lá pelo `F6`) e digite.
@@ -66,7 +73,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Com o foco dentro do terminal (xterm), aperte `Tab`.
   Esperado: o `Tab` fica dentro do terminal (vai para o programa), não sai.
 - [ ] Aperte `F6` várias vezes, depois `Shift+F6`.
-  Esperado: do terminal, `F6` vai ao primeiro botão do cabeçalho do próximo cartão ("Recolher"); outro `F6` entra no terminal desse cartão; depois do último cartão, `F6` volta aos botões do cabeçalho da página ("Novo terminal"). `Shift+F6` faz o caminho inverso (do terminal, vai ao cabeçalho do mesmo cartão). Cartão recolhido continua sendo uma parada pelo cabeçalho dele (o terminal dele é pulado); com um cartão maximizado, só ele (e os recolhidos) entram no caminho. A dica "F6 sai do terminal para o próximo cartão ou Novo terminal" aparece no rodapé, e o leitor de tela anuncia ao entrar no terminal como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
+  Esperado: do terminal, `F6` vai ao botão "Recolher" do cabeçalho do próximo cartão; outro `F6` entra no terminal desse cartão; depois do último cartão, `F6` volta aos botões do cabeçalho da página ("Novo terminal"). `Shift+F6` faz o caminho inverso (do terminal, vai ao cabeçalho do mesmo cartão). Cartão recolhido continua sendo uma parada pelo cabeçalho dele (o terminal dele é pulado); com um cartão maximizado, só ele (e os recolhidos) entram no caminho. A dica "F6 sai do terminal para o próximo cartão ou Novo terminal" aparece no rodapé, e o leitor de tela anuncia ao entrar no terminal como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
 - [ ] Selecione um texto no terminal com o mouse e aperte `Ctrl+Shift+C`; cole em outro programa (ex.: Bloco de Notas).
   Esperado: o texto selecionado foi copiado. Copie algo em outro programa e, com o foco no terminal, aperte `Ctrl+Shift+V`: o texto é colado no terminal. `Ctrl+C` sozinho continua interrompendo o programa do terminal. A dica "Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal" aparece no rodapé, e o leitor de tela a anuncia ao entrar no terminal.
 - [ ] No terminal comum, digite um comando (ex.: `dir`) e aperte `Enter`.
@@ -126,7 +133,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Ligue o Narrador (`Win+Ctrl+Enter`) e percorra a interface.
   Esperado: dos status dos terminais, ele anuncia só "<terminal> precisa da sua resposta" e "Não foi possível iniciar <terminal>" (Indisponível); as outras mudanças (Trabalhando, Aguardando, Encerrado) ficam no texto do cartão, sem anúncio. Ele também anuncia as mensagens de erro (ex.: nome inválido, tema recusado, pasta removida dos recentes) e "Tema <nome> aplicado." ao trocar de tema; botões e campos têm nome falado.
 - [ ] Reduza a janela ao tamanho mínimo (arraste o canto até parar), com a barra lateral aberta e 1, 2, 3 e 4 terminais, um deles em "Precisa da sua resposta".
-  Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. No cabeçalho de cartão estreito o número ("#3") fica sempre e o nome da CLI sai da vista (o logo mostra qual é; a dica do mouse e o leitor de tela continuam com ele); o status aparece inteiro, nunca com reticências.
+  Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. O número e o nome ("#3 · Claude Code") ficam sempre à vista no cabeçalho; nome longo termina em reticências (inteiro na dica do mouse). O status aparece inteiro, nunca com reticências: em cartão estreito ele desce para a segunda linha do cabeçalho.
 
 ## 10. Barra lateral recolhível
 

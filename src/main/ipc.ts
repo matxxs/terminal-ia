@@ -1,7 +1,7 @@
 import { dialog, ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
-import type { Banco, Projeto } from './db.ts';
+import type { Banco, Projeto, TerminalReg } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
 import { TIPOS_CLI } from '../shared/eventos.ts';
@@ -11,10 +11,7 @@ import { lerRamoGit } from './git.ts';
 import { verificarPastaProjeto } from './pasta-projeto.ts';
 import { tituloNovoTerminal } from './titulo-terminal.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
-
-const NOMES: Record<TipoCli, string> = {
-  claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', comum: 'Terminal',
-};
+import { ROTULO_CLI, sanitizarNomeTerminal } from '../shared/nome-terminal.ts';
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
@@ -98,7 +95,7 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: 
     const t = tipo as TipoCli;
     const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
     if (!projeto) return falha('Projeto não encontrado.');
-    const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), NOMES[t]);
+    const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[t]);
     const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo: t, titulo });
     gerenciador.criar({ id: reg.id, tipo: t, cwd: projeto.caminho, cols: 80, rows: 24 });
     return ok(reg);
@@ -110,6 +107,14 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: 
     gerenciador.fechar(id);
     banco.removerTerminal(id);
     return ok(null);
+  }));
+  // Nome vindo do renderer: limpo e limitado aqui; vazio volta ao nome da CLI.
+  ipcMain.handle('terminal:renomear', proteger('Não foi possível renomear o terminal.', (_e: unknown, id: unknown, nome: unknown): Resp<TerminalReg> => {
+    if (typeof id !== 'string' || !id) return falha('Terminal inválido.');
+    const n = sanitizarNomeTerminal(nome);
+    if (!n.ok) return falha(n.erro);
+    const reg = banco.renomearTerminal(id, n.nome);
+    return reg ? ok(reg) : falha('Terminal não encontrado.');
   }));
   ipcMain.handle('terminal:reproduzir', (_e, id: unknown): Reproducao => {
     try {

@@ -3,13 +3,21 @@ import type { Evento, TipoCli } from '../shared/eventos.ts';
 import { eventoValido } from '../shared/eventos.ts';
 
 export interface Projeto { id: number; caminho: string; nome: string; ultimoUso: number }
-export interface TerminalReg { id: string; projetoId: number; tipo: TipoCli; titulo: string; criadoEm: number }
+/** `titulo` guarda o número ("3 · Claude Code"); `nome` é o nome dado pelo usuário (null: o da CLI). */
+export interface TerminalReg { id: string; projetoId: number; tipo: TipoCli; titulo: string; criadoEm: number; nome: string | null }
 
-export const VERSAO_SCHEMA = 1;
+export const VERSAO_SCHEMA = 2;
 
 function nomeDaPasta(caminho: string): string {
   const partes = caminho.split(/[\\/]/).filter((p) => p.length > 0);
   return partes[partes.length - 1] ?? caminho;
+}
+
+const COLUNAS_TERMINAL = 'id, projeto_id AS projetoId, tipo, titulo, criado_em AS criadoEm, nome';
+function terminalDaLinha(r: TerminalReg): TerminalReg {
+  return {
+    id: r.id, projetoId: Number(r.projetoId), tipo: r.tipo, titulo: r.titulo, criadoEm: Number(r.criadoEm), nome: r.nome ?? null,
+  };
 }
 
 export class Banco {
@@ -28,8 +36,9 @@ export class Banco {
   }
 
   /**
-   * Uma transação por migração: ou tudo (incluindo o user_version) ou nada. Os CREATE usam IF NOT EXISTS
-   * para reexecutar sobre um schema parcial (ex.: criado por uma versão sem transação e interrompido).
+   * Uma transação para todas as migrações pendentes: ou tudo (incluindo o user_version) ou nada. Cada
+   * passo pode rodar de novo sobre um schema parcial (ex.: criado por uma versão sem transação e
+   * interrompido): CREATE com IF NOT EXISTS e coluna nova só se ainda não existir.
    */
   private migrar(): void {
     const row = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
@@ -59,6 +68,11 @@ export class Banco {
             payload_json TEXT NOT NULL);
           CREATE INDEX IF NOT EXISTS idx_eventos_terminal_ts ON eventos(terminal_id, ts);
         `);
+      }
+      if (versao < 2) {
+        // Nome dado pelo usuário a cada terminal (null: o nome da CLI).
+        const colunas = this.db.prepare('PRAGMA table_info(terminais)').all() as { name: string }[];
+        if (!colunas.some((c) => c.name === 'nome')) this.db.exec('ALTER TABLE terminais ADD COLUMN nome TEXT');
       }
       this.db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
       this.db.exec('COMMIT');
@@ -114,22 +128,21 @@ export class Banco {
     this.db
       .prepare('INSERT INTO terminais(id, projeto_id, tipo, titulo, criado_em) VALUES(?, ?, ?, ?, ?)')
       .run(r.id, r.projetoId, r.tipo, r.titulo, agora);
-    return { id: r.id, projetoId: r.projetoId, tipo: r.tipo, titulo: r.titulo, criadoEm: agora };
+    return { id: r.id, projetoId: r.projetoId, tipo: r.tipo, titulo: r.titulo, criadoEm: agora, nome: null };
   }
 
   listarTerminais(projetoId: number): TerminalReg[] {
     const rows = this.db
-      .prepare(
-        'SELECT id, projeto_id AS projetoId, tipo, titulo, criado_em AS criadoEm FROM terminais WHERE projeto_id = ? ORDER BY criado_em, rowid',
-      )
+      .prepare(`SELECT ${COLUNAS_TERMINAL} FROM terminais WHERE projeto_id = ? ORDER BY criado_em, rowid`)
       .all(projetoId) as unknown as TerminalReg[];
-    return rows.map((r) => ({
-      id: r.id,
-      projetoId: Number(r.projetoId),
-      tipo: r.tipo,
-      titulo: r.titulo,
-      criadoEm: Number(r.criadoEm),
-    }));
+    return rows.map(terminalDaLinha);
+  }
+
+  /** Nome do terminal (null volta ao nome da CLI); devolve o registro atualizado ou null se ele não existe. */
+  renomearTerminal(id: string, nome: string | null): TerminalReg | null {
+    this.db.prepare('UPDATE terminais SET nome = ? WHERE id = ?').run(nome, id);
+    const r = this.db.prepare(`SELECT ${COLUNAS_TERMINAL} FROM terminais WHERE id = ?`).get(id) as unknown as TerminalReg | undefined;
+    return r ? terminalDaLinha(r) : null;
   }
 
   removerTerminal(id: string): void {

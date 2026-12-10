@@ -19,7 +19,9 @@ export interface Api {
   clis: { detectar(): Promise<CliInfo[]> };
   terminais: { criar(projetoId: number, tipo: TipoCli): Promise<Resp<TerminalReg>>; listar(projetoId: number): Promise<TerminalReg[]>;
                escrever(id: string, dados: string): void; redimensionar(id: string, cols: number, rows: number): void;
-               fechar(id: string): Promise<Resp<null>>; reproduzir(id: string): Promise<Reproducao> };
+               fechar(id: string): Promise<Resp<null>>; reproduzir(id: string): Promise<Reproducao>;
+               /** Nome do terminal (até 40 caracteres); vazio volta ao nome da CLI. Devolve o registro atualizado. */
+               renomear(id: string, nome: string): Promise<Resp<TerminalReg>> };
   caminhoDoArquivo(arquivo: File): string;
   aoEvento(cb: (e: Evento) => void): () => void;
   aoDados(cb: (id: string, dados: string) => void): () => void;

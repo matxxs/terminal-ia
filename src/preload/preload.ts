@@ -21,6 +21,7 @@ const api: Api = {
     escrever: (id, dados) => ipcRenderer.send('terminal:escrever', id, dados),
     redimensionar: (id, cols, rows) => ipcRenderer.send('terminal:redimensionar', id, cols, rows),
     fechar: (id) => ipcRenderer.invoke('terminal:fechar', id),
+    renomear: (id, nome) => ipcRenderer.invoke('terminal:renomear', id, nome),
     reproduzir: (id) => ipcRenderer.invoke('terminal:reproduzir', id),
   },
   caminhoDoArquivo: (arquivo) => webUtils.getPathForFile(arquivo),
