@@ -29,7 +29,14 @@ export interface OpcoesCpu {
   fabricarServico?: (deps: DepsServico) => ServicoLigavel;
   /** Para testes: padrão é o `node:os`. */
   os?: { cpus(): unknown[]; availableParallelism(): number };
+  /** Pasta de cada terminal (null: não se sabe), para o menu somar por pasta. Um terminal nunca muda de pasta. */
+  projetoDe?: (id: string) => number | null;
+  /** Memória física, em bytes. Padrão: totalmem e freemem do `node:os` (no Windows, o GlobalMemoryStatusEx). */
+  memoria?: () => { total: number; livre: number } | null;
 }
+
+/** Leituras na média do que chega à tela: a cada 3 s, os números acompanham os últimos ~9 s sem pular. */
+export const LEITURAS_NA_MEDIA = 3;
 
 /** Núcleos lógicos do computador (availableParallelism segue a afinidade do processo e pode dar menos). */
 export function contarNucleos(s: { cpus(): unknown[]; availableParallelism(): number }): number {
@@ -47,10 +54,31 @@ export function registrarCpu(o: OpcoesCpu): { parar(): void } {
   let dono: WebContentsCpu | null = null;
   const ouvidos = new WeakSet<WebContentsCpu>();
   const fabricar = o.fabricarServico ?? ((deps: DepsServico) => new ServicoCpu(deps));
+  // Pasta de cada terminal vivo, perguntada uma vez: quem sai da lista é esquecido.
+  const pastas = new Map<string, number>();
+  const comPasta = (lista: Raiz[]): Raiz[] => {
+    const projetoDe = o.projetoDe;
+    if (!projetoDe) return lista;
+    const ids = new Set(lista.map((r) => r.id));
+    for (const id of [...pastas.keys()]) if (!ids.has(id)) pastas.delete(id);
+    return lista.map((r) => {
+      let projeto = pastas.get(r.id);
+      if (projeto === undefined) {
+        let p: number | null = null;
+        try { p = projetoDe(r.id); } catch { /* fica sem pasta */ }
+        if (p === null || !Number.isInteger(p)) return r;
+        projeto = p;
+        pastas.set(r.id, p);
+      }
+      return { ...r, projeto };
+    });
+  };
 
   const servico = fabricar({
     criarLeitor: () => criarLeitorProcessos(),
-    terminais: () => o.gerenciador.processos(),
+    terminais: () => comPasta(o.gerenciador.processos()),
+    memoria: o.memoria ?? (() => ({ total: os.totalmem(), livre: os.freemem() })),
+    leiturasNaMedia: LEITURAS_NA_MEDIA,
     janelaVisivel: () => {
       const j = o.janela();
       return !!j && !j.isDestroyed() && j.isVisible() && !j.isMinimized();

@@ -87,7 +87,8 @@ if (!app.requestSingleInstanceLock()) {
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes });
     gerenciador = g;
     registrarIpc(b, g, nomes, () => win);
-    cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null });
+    cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null,
+      projetoDe: (id) => b.obterTerminal(id)?.projetoId ?? null });
     const c = new ServicoChat({ historico: b.chat, pasta: path.join(app.getPath('userData'), 'chat'), emitir: cb.aoEventoChat });
     chat = c;
     registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url), () => win);

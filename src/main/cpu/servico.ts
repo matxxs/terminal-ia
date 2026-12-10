@@ -1,7 +1,8 @@
-import { calcularCpu } from './calculo.ts';
-import type { Membros, Raiz, Snapshot } from './calculo.ts';
+import { calcularComputador, calcularCpu } from './calculo.ts';
+import type { Membros, Raiz, ResultadoCpu, Snapshot } from './calculo.ts';
 import type { Leitor } from './leitor-processos.ts';
-import type { MedidaCpu } from '../../shared/api.ts';
+import { MediaMovel } from './media.ts';
+import type { ComputadorMedido, MedidaCpu } from '../../shared/api.ts';
 
 /** Tudo o que o serviço usa de fora vem por aqui: nos testes entram um leitor e um relógio de mentira (sem Electron, sem processo). */
 export interface DepsServico {
@@ -16,6 +17,10 @@ export interface DepsServico {
   intervaloMs?: number;
   /** Espera antes de cada nova tentativa depois de uma falha; esgotadas, a medição fica "indisponível". */
   atrasosMs?: number[];
+  /** Memória física do computador, em bytes; sem isto (ou se lançar), a medida vai sem ela. */
+  memoria?: () => { total: number; livre: number } | null;
+  /** Quantas leituras entram na média do que é enviado. Padrão 1: o valor de cada leitura. */
+  leiturasNaMedia?: number;
 }
 
 export const INTERVALO_PADRAO_MS = 3000;
@@ -43,6 +48,10 @@ export class ServicoCpu {
   private cancelar: (() => void) | null = null;
   private readonly intervalo: number;
   private readonly atrasos: number[];
+  /** Médias das últimas leituras: CPU e RAM por terminal, e o computador. Zeradas a cada pausa, junto com a leitura anterior. */
+  private readonly mediaCpu: MediaMovel;
+  private readonly mediaRam: MediaMovel;
+  private readonly mediaComputador: MediaMovel;
 
   private readonly d: DepsServico;
 
@@ -50,6 +59,10 @@ export class ServicoCpu {
     this.d = d;
     this.intervalo = d.intervaloMs ?? INTERVALO_PADRAO_MS;
     this.atrasos = d.atrasosMs ?? ATRASOS_PADRAO_MS;
+    const n = d.leiturasNaMedia ?? 1;
+    this.mediaCpu = new MediaMovel(n);
+    this.mediaRam = new MediaMovel(n);
+    this.mediaComputador = new MediaMovel(n);
   }
 
   /** Liga ou desliga. Desligar e ligar de novo reabre a tentativa depois de "indisponível". */
@@ -121,6 +134,9 @@ export class ServicoCpu {
     this.leitor = null;
     this.anterior = null;
     this.membros = undefined;
+    this.mediaCpu.limpar();
+    this.mediaRam.limpar();
+    this.mediaComputador.limpar();
     if (l) { try { l.parar(); } catch { /* ignora */ } }
   }
 
@@ -179,13 +195,34 @@ export class ServicoCpu {
       // Só uma sequência de valores zera as falhas: um auxiliar que dá um ou poucos valores e morre não reinicia para sempre.
       if (++this.valoresSeguidos >= VALORES_PARA_ZERAR) this.falhas = 0;
       this.membros = r.membros;
+      this.emitir(this.medida(r, raizes, calcularComputador(anterior, atual, this.d.nucleos)));
       this.anterior = atual;
-      const porTerminal: Record<string, number> = {};
-      for (const [id, v] of Object.entries(r.cpu)) porTerminal[id] = Math.round(v * 10) / 10;
-      this.emitir({ disponivel: true, porTerminal });
     } else if (!(atual.instante > anterior.instante)) {
       this.anterior = atual; // o relógio do auxiliar voltou: a leitura antiga não serve mais de base
     } // senão o intervalo foi curto demais: mantém a base e mede na próxima, com intervalo maior
+  }
+
+  /** A medida enviada: a média das últimas leituras; cada parte opcional só vai quando foi medida. */
+  private medida(r: ResultadoCpu, raizes: Raiz[], cpuComputador: number | undefined): MedidaCpu {
+    const decimo = (v: number): number => Math.round(v * 10) / 10;
+    const porTerminal: Record<string, number> = {};
+    for (const [id, v] of Object.entries(this.mediaCpu.proxima(r.cpu))) porTerminal[id] = decimo(v);
+    const m: MedidaCpu = { disponivel: true, porTerminal };
+    if (r.ram) m.ramPorTerminal = Object.fromEntries(Object.entries(this.mediaRam.proxima(r.ram)).map(([id, v]) => [id, Math.round(v)]));
+    const projetos = raizes.filter((x) => x && Object.hasOwn(r.cpu, x.id) && Number.isInteger(x.projeto));
+    if (projetos.length > 0) m.projetoPorTerminal = Object.fromEntries(projetos.map((x) => [x.id, x.projeto!]));
+    let memoria: { total: number; livre: number } | null = null;
+    try { memoria = this.d.memoria?.() ?? null; } catch { /* vai sem a memória */ }
+    const comMemoria = !!memoria && Number.isFinite(memoria.total) && memoria.total > 0 && Number.isFinite(memoria.livre) && memoria.livre >= 0;
+    const brutos: Record<string, number> = {};
+    if (cpuComputador !== undefined) brutos.cpu = cpuComputador;
+    if (comMemoria) brutos.ram = Math.max(0, memoria!.total - Math.min(memoria!.livre, memoria!.total));
+    const media = this.mediaComputador.proxima(brutos);
+    const computador: ComputadorMedido = {};
+    if (media.cpu !== undefined) computador.cpu = decimo(media.cpu);
+    if (comMemoria && media.ram !== undefined) { computador.ramUsada = Math.round(media.ram); computador.ramTotal = memoria!.total; }
+    if (Object.keys(computador).length > 0) m.computador = computador;
+    return m;
   }
 
   private emitir(m: MedidaCpu): void {
