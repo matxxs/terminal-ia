@@ -118,8 +118,11 @@ contextBridge.exposeInMainWorld('api', {
     },
   },
   projetos: {
-    escolher: async () => { pedidos.escolher++; return ok(null); }, adicionar: async (caminho) => ok(projetos.find((p) => p.caminho === caminho)), listar: async () => projetos,
-    remover: async () => ok(null), ramo: async () => ok('main'),
+    escolher: async () => { pedidos.escolher++; return ok(null); },
+    // falhar('pasta'): a pasta do projeto sumiu do disco (ele sai dos recentes ao abrir).
+    adicionar: async (caminho) => (falhas.has('pasta') ? { ok: false, erro: 'A pasta não existe.', codigo: 'inexistente' } : ok(projetos.find((p) => p.caminho === caminho))),
+    listar: async () => [...projetos],
+    remover: async (id) => { const i = projetos.findIndex((p) => p.id === id); if (i >= 0) projetos.splice(i, 1); return ok(null); }, ramo: async () => ok('main'),
   },
   clis: {
     detectar: async () => {

@@ -1,8 +1,8 @@
-// Testes do medidor de consumo de cada pasta no menu e da linha "Computador". Quem roda é janela.cjs.
-// Com TELA_FOTOS apontando para uma pasta, grava também as fotos para olhar (Grafite e Claro, detalhe, recolhido, 884x561 e
-// Configurações).
+// Testes da faixa de consumo de cada pasta no menu, do "Computador" na barra de baixo e das duas caixas em Configurações. Quem
+// roda é janela.cjs. Com TELA_FOTOS apontando para uma pasta, grava também as fotos para olhar (Grafite e Claro, nomes
+// compridos, detalhe, recolhido, 884x561, a dica do Computador e Configurações).
 const assert = require('node:assert/strict');
-const { aba, escrever, esperar, projeto, term, X } = require('./apoio.cjs');
+const { aba, escrever, esperar, projeto, PROJETO, term, X } = require('./apoio.cjs');
 
 const MB = 1024 ** 2;
 const GB = 1024 ** 3;
@@ -12,8 +12,9 @@ const TERMINAIS = [
   term(5, 'claude', { projetoId: 2 }),
   term(6, 'codex', { projetoId: 4 }), term(7, 'comum', { projetoId: 4 }),
 ];
+/** Quem tinha a caixa de antes marcada começa com as duas marcadas. */
 const LIGADA = { 'cpu.mostrar': true };
-// aurora-studio: 62% (alto) e 3,4 GB; api-pedidos: 8% e 620 MB; relatorios: 37% (atenção) e 8,3 GB (alta, mais da metade de 16 GB).
+// aurora-studio: 62% (alto) e 3,4 GB; api-pedidos: 8% e 620 MB; relatorios: 37% (atenção) e 8,3 GB (alto: mais da metade de 16 GB).
 const MEDIDA = {
   porTerminal: { t1: 48.2, t2: 10.4, t3: 0.8, t4: 2.6, t5: 7.6, t6: 31.2, t7: 6.1 },
   ramPorTerminal: { t1: 2.1 * GB, t2: 0.9 * GB, t3: 40 * MB, t4: 0.36 * GB, t5: 620 * MB, t6: 6.2 * GB, t7: 2.1 * GB },
@@ -24,144 +25,290 @@ const comCpu = (v) => ({ ...MEDIDA, porTerminal: Object.fromEntries(Object.keys(
 const TEMAS = ['grafite', 'claro', 'dracula', 'nord', 'tokyo-night', 'catppuccin-mocha', 'one-dark', 'gruvbox-dark', 'solarized-dark',
   'solarized-light', 'github-light', 'catppuccin-latte'];
 const LINHA = (id) => `[data-foco="projeto-${id}"]`;
+const PASTAS = '.cf-opcao:has(#cf-cpu-pastas)';
+const BARRA = '.cf-opcao:has(#cf-cpu)';
+const ir = (j, tela) => j.clicar(`[data-foco="nav-${tela}"]`);
 
 /** Cada linha de pasta como aparece. */
 const linhas = (j) => j.js(`[...document.querySelectorAll('.nav-projeto')].map((b) => {
-  const m = b.querySelector(':scope > .medidor'), r = b.querySelector(':scope > .nav-ram');
+  const f = b.querySelector(':scope > .faixa'), r = b.getBoundingClientRect();
   return { nome: b.querySelector('.nav-rotulo').textContent, consumo: b.hasAttribute('data-consumo'),
-    numero: m ? m.querySelector(':scope > .medidor-num').textContent : null, cheio: m ? getComputedStyle(m).getPropertyValue('--cheio').trim() : null,
-    nivel: m?.dataset.nivel ?? null, ram: r?.textContent ?? null, nivelRam: r?.dataset.nivel ?? null, icone: r?.querySelector('.icone') ? 1 : 0,
-    altura: b.getBoundingClientRect().height };
+    numero: f ? f.querySelector(':scope > .faixa-num').textContent : null, cheio: f ? getComputedStyle(f).getPropertyValue('--cheio').trim() : null,
+    nivel: f?.dataset.nivel ?? null, altura: r.height, xNome: b.querySelector('.nav-rotulo').getBoundingClientRect().left - r.left };
 })`);
-/** Quanto do medidor está cheio, medido pelo que está na tela: de baixo para cima, o que o clique acha (o recorte vale para ele). */
+/** Quanto da faixa está cheio, pelo que está na tela (o que o clique acha no meio dela), e se enche de baixo para cima, sem buraco. */
 const cheioNaTela = (j, id) => j.js(`(() => {
-  const m = document.querySelector('${LINHA(id)} .medidor'), b = m.getBoundingClientRect();
-  let cheio = 0, total = 0;
-  for (let y = Math.ceil(b.top) + 1; y < Math.floor(b.bottom) - 1; y++) { total++; if (document.elementFromPoint(b.left + 2.5, y + 0.5)?.closest('.medidor-cheio')) cheio++; }
-  return cheio / total;
+  const f = document.querySelector('${LINHA(id)} .faixa'), b = f.getBoundingClientRect();
+  const cheias = [];
+  for (let y = Math.ceil(b.top) + 0.5; y < b.bottom - 0.5; y++) cheias.push(!!document.elementFromPoint(b.left + b.width / 2, y)?.closest('.faixa-cheia'));
+  const n = cheias.filter(Boolean).length;
+  return [n / cheias.length, cheias.every((c, i) => c === (i >= cheias.length - n))];
 })()`);
-/** Texto que não cabe no lugar dele. */
-const cortados = (j) => j.js(`[...document.querySelectorAll('.medidor-num, .nav-ram, .nav-computador-texto > *')].filter((e) => e.getClientRects().length > 0 && !e.closest('.lateral-recolhida .nav-computador') // recolhida, ela é só do leitor de tela
-  && (e.scrollWidth > e.clientWidth + 0.5 || e.scrollHeight > e.clientHeight + 0.5 || e.getBoundingClientRect().right > e.closest('#lateral').getBoundingClientRect().right
-    || (e.matches('.medidor-num') && e.getBoundingClientRect().width > e.closest('.medidor').clientWidth - 2)))
-  .map((e) => [e.textContent, e.scrollWidth, e.clientWidth, e.scrollHeight, e.clientHeight].join(' '))`);
-const computador = (j) => j.js(`(() => { const e = document.querySelector('.nav-computador'); return e.hidden ? null : [...e.querySelectorAll('.nav-computador-texto > *')].map((s) => s.textContent).join(': '); })()`);
-/** Com o medidor, a lista fica mais alta: Configurações pode estar abaixo da dobra. */
+/** Número que não cabe na faixa (o texto dele, medido, contra a faixa). */
+const cortados = (j) => j.js(`[...document.querySelectorAll('.faixa > .faixa-num')].filter((n) => n.getClientRects().length > 0).flatMap((n) => {
+  const f = n.parentElement.getBoundingClientRect(), r = document.createRange();
+  r.selectNodeContents(n);
+  const t = r.getBoundingClientRect();
+  return t.left < f.left + 0.5 || t.right > f.right - 0.5 || t.top < f.top || t.bottom > f.bottom ? [n.textContent + ' ' + t.width.toFixed(1) + ' em ' + f.width.toFixed(1)] : [];
+})`);
+/** A cópia do número dentro da parte cheia fica exatamente sobre o número da parte vazia. */
+const desalinhados = (j) => j.js(`[...document.querySelectorAll('.faixa')].filter((f) => f.getClientRects().length > 0).flatMap((f) => {
+  const caixa = (n) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+  const a = caixa(f.querySelector(':scope > .faixa-num')), b = caixa(f.querySelector('.faixa-cheia > .faixa-num'));
+  return Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width)) < 0.5 ? [] : [f.dataset.numero];
+})`);
+/** Linhas do menu uma sobre a outra, ou algo de uma pasta saindo da linha dela; nome em mais de uma linha. */
+const sobrepostos = (j) => j.js(`(() => {
+  const r = [];
+  const itens = [...document.querySelectorAll('#lateral nav > *')].filter((e) => e.getClientRects().length > 0);
+  for (let i = 1; i < itens.length; i++) {
+    const a = itens[i - 1].getBoundingClientRect(), b = itens[i].getBoundingClientRect();
+    if (a.bottom > b.top + 0.5) r.push(itens[i - 1].textContent + ' sobre ' + itens[i].textContent);
+  }
+  if (!document.getElementById('app').classList.contains('lateral-recolhida')) {
+    for (const b of document.querySelectorAll('.nav-projeto')) {
+      const c = b.getBoundingClientRect(), nome = b.querySelector('.nav-rotulo');
+      for (const e of b.querySelectorAll(':scope > :is(.faixa, .nav-rotulo, .icone, .contador)')) {
+        if (e.getClientRects().length === 0) continue;
+        const x = e.getBoundingClientRect();
+        if (x.top < c.top - 0.5 || x.bottom > c.bottom + 0.5 || x.right > c.right + 0.5) r.push(nome.textContent + ': ' + e.getAttribute('class') + ' fora da linha');
+      }
+      if (nome.getClientRects().length !== 1 || nome.getBoundingClientRect().height > 20) r.push(nome.textContent + ': nome em mais de uma linha');
+    }
+  }
+  return r;
+})()`);
+/** O texto à vista na barra de baixo, sem o 0 oculto que guarda o lugar de um algarismo; null se não há. */
+const visto = (j) => j.js(`(() => {
+  const raiz = document.querySelector('.tt-cpu');
+  if (!raiz || raiz.hidden) return null;
+  const [soma, completa] = raiz.children;
+  const v = completa.getBoundingClientRect().top < raiz.getBoundingClientRect().bottom ? completa : soma;
+  const b = v.getBoundingClientRect();
+  const inteiro = [b.left + 1, b.right - 1].every((x) => document.elementFromPoint(x, b.top + b.height / 2) === v);
+  const texto = v.cloneNode(true);
+  for (const s of texto.querySelectorAll('.tt-cpu-lugar')) s.remove();
+  return (inteiro ? '' : 'CORTADO ') + texto.textContent;
+})()`);
+const dicaDaBarra = (j) => j.js(`(() => { const d = document.querySelector('.tt-cpu-dica'); return !d || d.hidden ? null : d.textContent; })()`);
+const dicaDoMenu = (j) => j.js(`(() => { const d = document.querySelector('.lateral-dica'); return d.hidden ? null : d.textContent; })()`);
+/** Nomes acessíveis de botões e grupos, pela árvore que o leitor de tela recebe. */
+async function nomesAcessiveis(j) {
+  j.pagina.debugger.attach();
+  try {
+    const { nodes } = await j.pagina.debugger.sendCommand('Accessibility.getFullAXTree');
+    return nodes.filter((n) => ['button', 'group'].includes(n.role?.value) && !n.ignored).map((n) => [n.role.value, n.name?.value ?? '']);
+  } finally { j.pagina.debugger.detach(); }
+}
 const irConfiguracoes = async (j) => {
   await j.js(`document.querySelector('[data-foco="nav-configuracoes"]').scrollIntoView({ block: 'nearest' })`);
   await j.clicar('[data-foco="nav-configuracoes"]');
   await j.ate(`!!document.querySelector('.cf-opcao')`, 'Configurações aberta');
 };
+const marcadas = (j) => j.js(`['#cf-cpu-pastas', '#cf-cpu'].map((s) => document.querySelector(s).checked)`);
+/** O menu de hoje, para comparar: o HTML de cada pasta e o lugar de cada item. */
+const menu = (j) => j.js(`[[...document.querySelectorAll('.nav-projeto')].map((b) => b.outerHTML),
+  [...document.querySelectorAll('#lateral nav > *')].filter((e) => e.getClientRects().length > 0).map((e) => { const b = e.getBoundingClientRect(); return [e.className, b.y, b.height]; })]`);
+const fecharAba = async (j, id) => {
+  await j.clicar(aba(id));
+  await j.assentar();
+  await j.clicar(X(id));
+  await j.clicar('#modal-acoes .btn-primario');
+  await j.ate(`window.falso.pedidos().fechar.includes('${id}')`, `aba ${id} fechada`);
+};
 
-// Contraste medido na página, pelas cores que o navegador calculou: cada texto contra o fundo de verdade atrás dele.
+// Contraste medido na página, pelas cores que o navegador calculou (rgb() ou color(srgb ...), com transparência): cada número
+// contra o fundo de verdade atrás dele, as camadas transparentes somadas sobre a primeira opaca.
 const CONTRASTES = `(() => {
-  const rgb = (c) => c.match(/[\\d.]+/g).map(Number);
+  const cor = (c) => { const n = c.match(/[\\d.]+(e-?\\d+)?/g).map(Number); return c.startsWith('color(') ? [n[0] * 255, n[1] * 255, n[2] * 255, n[3] ?? 1] : [n[0], n[1], n[2], n[3] ?? 1]; };
   const lum = (c) => c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
     .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
-  const razao = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-  const fundo = (e) => { for (let x = e; x; x = x.parentElement) { const c = rgb(getComputedStyle(x).backgroundColor); if (c.length < 4 || c[3] > 0) return c; } return [0, 0, 0]; };
-  const par = (nome, e, minimo) => [nome, Math.round(razao(rgb(getComputedStyle(e).color), fundo(e)) * 100) / 100, minimo];
+  const razao = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return Math.round((x + 0.05) / (y + 0.05) * 100) / 100; };
+  const fundo = (e) => {
+    const camadas = [];
+    for (let x = e; x; x = x.parentElement) { const c = cor(getComputedStyle(x).backgroundColor); if (c[3] > 0) { camadas.push(c); if (c[3] >= 1) break; } }
+    return camadas.reverse().reduce((b, c) => [0, 1, 2].map((i) => c[i] * c[3] + b[i] * (1 - c[3])).concat(1), [255, 255, 255, 1]);
+  };
   const r = [];
-  for (const m of document.querySelectorAll('.medidor')) {
-    const linha = m.closest('.nav-projeto').querySelector('.nav-rotulo').textContent;
-    r.push(par(linha + ': número na parte vazia', m.querySelector(':scope > .medidor-num'), 4.5));
-    r.push(par(linha + ': número na parte cheia (' + m.dataset.nivel + ')', m.querySelector('.medidor-cheio .medidor-num'), 4.5));
-    r.push(['divisa entre a parte cheia e a vazia (' + m.dataset.nivel + ')', Math.round(razao(fundo(m.querySelector('.medidor-cheio')), fundo(m)) * 100) / 100, 3]);
+  for (const f of document.querySelectorAll('.faixa')) {
+    const b = f.closest('.nav-projeto'), nome = b.querySelector('.nav-rotulo').textContent;
+    const onde = b.matches(':hover') ? 'com o mouse' : b.getAttribute('aria-current') ? 'aberta' : 'parada';
+    const vazia = f.querySelector(':scope > .faixa-num'), cheia = f.querySelector('.faixa-cheia > .faixa-num');
+    r.push([nome + ' (' + onde + '): número na parte vazia', razao(cor(getComputedStyle(vazia).color), fundo(vazia)), 4.5]);
+    r.push([nome + ': número na parte cheia (' + f.dataset.nivel + ')', razao(cor(getComputedStyle(cheia).color), fundo(cheia)), 4.5]);
   }
-  for (const e of document.querySelectorAll('.nav-ram')) r.push(par(e.closest('.nav-projeto').querySelector('.nav-rotulo').textContent + ': RAM', e, 4.5));
-  for (const e of document.querySelectorAll('.nav-ram .icone')) r.push(par('sinal da RAM (' + e.closest('.nav-ram').dataset.nivel + ')', e, 3));
-  const k = document.querySelector('.nav-computador');
-  if (!k.hidden) r.push(par('Computador', k, 4.5));
+  const k = document.querySelector('.tt-cpu-completa');
+  if (k) r.push(['Computador na barra de baixo', razao(cor(getComputedStyle(k).color), fundo(k)), 4.5]);
   return r;
 })()`;
 
 module.exports = {
-  async 'medidor: três pastas (alto, normal e atenção) e uma sem terminal; número, altura, RAM e Computador, iguais ao rodapé'(abre) {
+  async 'faixa: três pastas (alto, normal e atenção) e uma sem terminal; uma linha por pasta, da altura de hoje, nome no mesmo lugar, cheia de baixo para cima'(abre) {
     const j = await abre(TERMINAIS, { projetos: PROJETOS, config: LIGADA });
-    const antes = await linhas(j);
-    assert.deepEqual(antes.map((l) => l.consumo), [false, false, false, false], 'antes da primeira medida, o menu de hoje');
-    assert.equal(await computador(j), null);
+    const hoje = await linhas(j);
+    assert.deepEqual(hoje.map((l) => l.consumo), [false, false, false, false], 'antes da primeira medida, o menu de hoje');
+    assert.equal(await visto(j), 'CPU: medindo…', 'sem o computador na medida, a barra de antes');
     await j.consumo(MEDIDA);
     await j.assentar();
     const agora = await linhas(j);
-    assert.deepEqual(agora.map(({ altura, ...l }) => l), [
-      { nome: 'aurora-studio', consumo: true, numero: '62%', cheio: '0.62', nivel: 'alto', ram: 'RAM 3,4 GB', nivelRam: null, icone: 0 },
-      { nome: 'api-pedidos', consumo: true, numero: '8%', cheio: '0.08', nivel: 'normal', ram: 'RAM 620 MB', nivelRam: null, icone: 0 },
-      { nome: 'site-novo', consumo: false, numero: null, cheio: null, nivel: null, ram: null, nivelRam: null, icone: 0 },
-      { nome: 'relatorios', consumo: true, numero: '37%', cheio: '0.37', nivel: 'atencao', ram: 'RAM 8,3 GB', nivelRam: 'alto', icone: 1 },
+    assert.deepEqual(agora.map(({ altura, xNome, ...l }) => l), [
+      { nome: 'aurora-studio', consumo: true, numero: '62%', cheio: '0.62', nivel: 'alto' },
+      { nome: 'api-pedidos', consumo: true, numero: '8%', cheio: '0.08', nivel: 'normal' },
+      { nome: 'site-novo', consumo: false, numero: null, cheio: null, nivel: null },
+      { nome: 'relatorios', consumo: true, numero: '37%', cheio: '0.37', nivel: 'atencao' },
     ]);
-    assert.equal(agora[2].altura, antes[2].altura, 'a pasta sem terminal fica como hoje');
-    for (const [id, esperado] of [[1, 0.62], [2, 0.08], [4, 0.37]]) {
-      const medido = await cheioNaTela(j, id);
-      assert.ok(Math.abs(medido - esperado) < 0.06, `pasta ${id}: cheio na tela ${medido.toFixed(2)}, esperado ${esperado}`);
-    }
-    assert.equal(await computador(j), 'Computador: CPU 71% · RAM 84%');
-    assert.deepEqual(await cortados(j), []);
-    // O rodapé da pasta aberta mostra o mesmo número que o medidor dela.
-    assert.equal(await j.js(`document.querySelector('.tt-cpu-soma').textContent.replace(/0(?=CPU)|\\u2007/g, '')`), 'CPU 62%');
-    // Texto de 12px ou mais, alvo de 32px ou mais.
-    assert.deepEqual(await j.js(`[...document.querySelectorAll('.medidor-num, .nav-ram, .nav-computador')].map((e) => parseFloat(getComputedStyle(e).fontSize)).filter((t) => t < 12)`), []);
+    // A mesma altura de hoje e o nome no mesmo lugar, com e sem faixa: a faixa ocupa o lugar do ícone.
+    assert.deepEqual(agora.map((l) => [l.altura, Math.round(l.xNome * 2) / 2]), hoje.map((l) => [l.altura, Math.round(l.xNome * 2) / 2]));
     assert.ok(agora.every((l) => l.altura >= 32));
+    // Nada embaixo do nome: sem linha da RAM, sem sinal, sem a linha Computador no menu.
+    assert.equal(await j.js(`document.querySelectorAll('#lateral :is(.nav-ram, .nav-computador, .medidor), .nav-projeto[data-consumo] > :not(.faixa, .icone, .nav-rotulo, .contador, .nav-consumo-leitor)').length`), 0);
+    for (const [id, esperado] of [[1, 0.62], [2, 0.08], [4, 0.37]]) {
+      const [medido, deBaixo] = await cheioNaTela(j, id);
+      assert.ok(Math.abs(medido - esperado) < 0.05, `pasta ${id}: cheio na tela ${medido.toFixed(2)}, esperado ${esperado}`);
+      assert.ok(deBaixo, `pasta ${id}: a parte cheia não sai de baixo`);
+    }
+    assert.deepEqual([await cortados(j), await desalinhados(j), await sobrepostos(j)], [[], [], []]);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.faixa-num')].map((e) => parseFloat(getComputedStyle(e).fontSize)).filter((t) => t < 12)`), []);
+    assert.equal(await j.js(`getComputedStyle(document.querySelector('.faixa')).borderStyle`), 'none', 'sem moldura');
+    // Barra de baixo: o computador inteiro; a CPU por IA do projeto vai para a dica, com o total igual ao da faixa da pasta aberta.
+    assert.equal(await visto(j), 'Computador: CPU 71% · RAM 84%');
+    assert.equal(await j.dica('.tt-cpu'), [
+      'Computador inteiro: CPU 71% · memória em uso 13,4 GB de 16,0 GB',
+      'CPU neste projeto: 62% (Claude Code 51% · Codex 10% · Terminal 1%)',
+      'Claude Code - Login: 48,2%', 'Codex: 10,4%', 'Terminal: 0,8%', 'Claude Code: 2,6%',
+    ].join('\n'));
+    // Pelo teclado: recebe o foco, mostra a dica ao lado e o leitor de tela ouve tudo; Esc fecha a dica.
+    assert.equal(await j.js(`document.querySelector('.tt-cpu').tabIndex`), 0);
+    await j.tecla('Shift');
+    await j.focar('.tt-cpu');
+    assert.equal(await j.js(`document.activeElement.matches('.tt-cpu:focus-visible')`), true);
+    assert.equal(await dicaDaBarra(j), await j.dica('.tt-cpu'));
+    assert.deepEqual(await j.js(`(() => { const d = document.querySelector('.tt-cpu-dica').getBoundingClientRect(), t = document.querySelector('.tt-cpu').getBoundingClientRect();
+      return [d.bottom <= t.top, d.right <= window.innerWidth, d.top >= 0]; })()`), [true, true, true], 'a dica fica acima do texto, à vista');
+    await j.foto('medidor-dica-computador');
+    const grupo = (await nomesAcessiveis(j)).find(([papel, nome]) => papel === 'group' && nome.startsWith('Computador'));
+    assert.equal(grupo?.[1], 'Computador inteiro: CPU 71%, RAM 84%, 13,4 GB de 16,0 GB. CPU neste projeto: 62%; Claude Code - Login: 48,2%; Codex: 10,4%; Terminal: 0,8%; Claude Code: 2,6%');
+    await j.consumo(comCpu(10));
+    assert.match(await dicaDaBarra(j), /CPU neste projeto: 40%/, 'a dica à vista acompanha a medida');
+    await j.tecla('Escape');
+    assert.equal(await dicaDaBarra(j), null);
+    await j.consumo(MEDIDA);
     // O leitor de tela ouve a pasta, a CPU com o nível e a RAM; nada disso é lido a cada medida.
-    j.pagina.debugger.attach();
-    const { nodes } = await j.pagina.debugger.sendCommand('Accessibility.getFullAXTree');
-    const nomes = nodes.filter((n) => n.role?.value === 'button').map((n) => n.name?.value ?? '');
-    for (const [pasta, texto] of [['aurora-studio', 'CPU 62%, alto. RAM 3,4 GB'], ['api-pedidos', 'CPU 8%, normal. RAM 620 MB'], ['relatorios', 'CPU 37%, atenção. RAM 8,3 GB, alta']]) {
+    const nomes = (await nomesAcessiveis(j)).filter(([papel]) => papel === 'button').map(([, n]) => n);
+    for (const [pasta, texto] of [['aurora-studio', 'CPU 62%, alto. RAM 3,4 GB'], ['api-pedidos', 'CPU 8%, normal. RAM 620 MB'], ['relatorios', 'CPU 37%, atenção. RAM 8,3 GB, alto']]) {
       assert.ok(nomes.some((n) => n.startsWith(pasta) && n.includes(texto)), `${pasta}: ${JSON.stringify(nomes.filter((n) => n.startsWith(pasta)))}`);
     }
     assert.ok(nomes.some((n) => n.startsWith('site-novo') && !n.includes('CPU')));
-    assert.equal(await j.js(`document.querySelector('#lateral').querySelector('[aria-live], [role="status"], [role="alert"]')`), null);
-    j.pagina.debugger.detach();
+    assert.deepEqual(await j.js(`['#lateral nav', '.tt-cpu'].map((s) => document.querySelector(s).closest('[aria-live], [role="status"], [role="alert"]'))`), [null, null]);
+    await j.js(`document.activeElement.blur()`);
     await j.foto('medidor-grafite-1280x800');
     j.janela.setContentSize(884, 561);
     await j.assentar();
-    assert.deepEqual(await cortados(j), []);
+    assert.ok(['Computador: CPU 71% · RAM 84%', 'CPU 71% · RAM 84%'].includes(await visto(j)), await visto(j));
+    assert.deepEqual([await cortados(j), await sobrepostos(j)], [[], []]);
     await j.foto('medidor-884x561');
+    // Na menor janela (a do app é 900x600) e com dois terminais pedindo resposta (a preferência é deles): sem "Computador:".
+    for (const id of ['t1', 't2']) await j.estado(id, 'pergunta');
+    await j.assentar();
+    assert.equal(await visto(j), 'CPU 71% · RAM 84%');
+    await j.consumo({ ...MEDIDA, computador: { cpu: 100, ramUsada: 16 * GB, ramTotal: 16 * GB } });
+    assert.equal(await visto(j), 'CPU 100% · RAM 100%', 'o maior texto também cabe');
+    assert.equal(await j.js(`(() => { const p = document.querySelector('.tt-pedindo'), b = p.getBoundingClientRect(); return document.elementFromPoint(b.right - 2, b.top + 13) === p; })()`), true, 'o pedido de resposta continua inteiro');
+    await j.consumo(MEDIDA);
+    j.janela.setContentSize(1280, 800);
+    await j.assentar();
     await irConfiguracoes(j);
     await j.foto('medidor-configuracoes');
   },
 
-  async 'medidor: a linha só muda de altura quando a pasta ganha ou perde terminal vivo, e nada redimensiona os terminais'(abre) {
+  async 'faixa: nomes de pasta compridos e reais, com 4+ pastas a 1280x800 e a 884x561: uma linha, "…", o nome inteiro na dica e no nome acessível, nada sobre a linha de baixo'(abre) {
+    const nomes = ['terminal_ia_v2_cpu', 'relatorios-mensais', 'um-nome-de-projeto-bem-comprido-que-nao-cabe', 'api-pedidos', 'site-novo'];
+    const projetos = nomes.map((n, i) => projeto(i + 1, n));
+    const terminais = [term(1, 'claude'), term(2, 'codex'), term(3, 'claude', { projetoId: 2 }), term(4, 'comum', { projetoId: 3 }), term(5, 'codex', { projetoId: 4 })];
+    const medida = { porTerminal: { t1: 100, t2: 30, t3: 64.4, t4: 9.9, t5: 0.2 }, ramPorTerminal: { t1: 3 * GB, t2: GB, t3: 2 * GB, t4: 90 * MB, t5: 300 * MB },
+      projetoPorTerminal: { t1: 1, t2: 1, t3: 2, t4: 3, t5: 4 }, computador: MEDIDA.computador };
+    const conferir = async (j, quando) => {
+      assert.deepEqual(await sobrepostos(j), [], quando);
+      const l = await j.js(`[...document.querySelectorAll('.nav-projeto')].map((b) => { const n = b.querySelector('.nav-rotulo');
+        return [Math.round(b.getBoundingClientRect().height), n.scrollWidth > n.clientWidth + 0.5, getComputedStyle(n).textOverflow, b.title.split('\\n')[0]]; })`);
+      assert.deepEqual(l.map(([altura]) => altura), [40, 40, 40, 40, 40], `${quando}: uma linha, da altura de hoje`);
+      assert.deepEqual(l.map(([, , fim, dica]) => [fim, dica]), nomes.map((n) => ['ellipsis', n]), `${quando}: nome inteiro na dica`);
+      assert.ok(l[2][1], `${quando}: o nome de 44 letras não cabe e termina em "…"`);
+      const acessiveis = (await nomesAcessiveis(j)).map(([, n]) => n);
+      for (const n of nomes) assert.ok(acessiveis.some((a) => a.startsWith(n)), `${quando}: ${n} no nome acessível`);
+      return l;
+    };
+    // Desmarcada (o menu de hoje) e marcada, a 1280x800 e a 884x561 (onde a lista rola).
+    let j = await abre(terminais, { projetos });
+    await j.consumo(medida); await j.assentar();
+    await conferir(j, 'desmarcada');
+    j.fechar();
+    j = await abre(terminais, { projetos, config: LIGADA });
+    await j.consumo(medida); await j.assentar();
+    const marcada = await conferir(j, 'marcada, 1280x800');
+    assert.deepEqual((await linhas(j)).map((l) => l.numero), ['100%', '64%', '10%', '0%', null]);
+    assert.deepEqual(await cortados(j), []);
+    await j.foto('medidor-nomes-reais-1280x800');
+    j.janela.setContentSize(884, 561);
+    await j.assentar();
+    assert.equal(await j.js(`(() => { const n = document.querySelector('#lateral nav'); return n.scrollHeight > n.clientHeight; })()`), true, 'a lista rola');
+    assert.deepEqual(await conferir(j, 'marcada, 884x561'), marcada);
+    await j.foto('medidor-nomes-reais-884x561');
+  },
+
+  async 'faixa: a linha nunca muda de altura com a medida, 100% cabe, e valores velhos dizem "medindo" (também para o leitor de tela, com o foco)'(abre) {
     const j = await abre(TERMINAIS, { projetos: PROJETOS, config: LIGADA });
     const alturas = async () => (await linhas(j)).map((l) => l.altura);
     const lugares = () => j.js(`[...document.querySelectorAll('#lateral nav > *')].map((e) => { const b = e.getBoundingClientRect(); return [b.y, b.height].map(Math.round).join(); }).join(' ')`);
     const inicio = (await j.pedidos()).redimensionar.length;
+    const hoje = [await alturas(), await lugares()];
     await j.consumo(MEDIDA);
     await j.assentar();
-    const medindo = [await alturas(), await lugares()];
+    assert.deepEqual([await alturas(), await lugares()], hoje, 'a faixa não muda a altura de nada');
     for (const v of [0, 100, 9.4, 55.5]) {
       await j.consumo(comCpu(v)); await j.assentar();
-      assert.deepEqual([await alturas(), await lugares()], medindo, `${v}%`);
+      assert.deepEqual([await alturas(), await lugares()], hoje, `${v}%`);
     }
     assert.deepEqual((await linhas(j)).map((l) => l.numero), ['100%', '56%', null, '100%'], 'a soma passa de 100: fica em 100%');
-    assert.deepEqual(await cortados(j), [], '100% cabe');
-    // Medida sem a RAM e sem o computador: nada inventado, mesma altura.
+    assert.deepEqual([await cortados(j), await desalinhados(j)], [[], []], '100% cabe');
+    assert.deepEqual(await cheioNaTela(j, 1), [1, true]);
+    // Medida sem a RAM e sem o computador: nada inventado; a barra de baixo volta à CPU por IA.
     await j.consumo({ porTerminal: MEDIDA.porTerminal, projetoPorTerminal: MEDIDA.projetoPorTerminal });
-    assert.deepEqual([(await linhas(j)).map((l) => l.ram), await computador(j)], [['RAM medindo…', 'RAM medindo…', null, 'RAM medindo…'], 'Computador: medindo…']);
-    assert.deepEqual([await alturas(), await lugares()], medindo);
-    // Sem medida nova por 10 s (aqui, 0,2 s): nenhum número velho, e a linha não muda.
+    assert.match(await j.dica(LINHA(1)), /^aurora-studio\nCPU 62% \(alto\) · RAM medindo…\n/);
+    assert.equal(await visto(j), 'CPU: Claude Code 51% · Codex 10% · Terminal 1%');
+    assert.deepEqual([await alturas(), await lugares()], hoje);
+    // Sem medida nova por 10 s (aqui, 0,2 s): nenhum número velho, nem no nome acessível da linha com o foco.
     await j.js(`{ const original = window.setTimeout; window.setTimeout = (fn, ms) => original(fn, ms === 10000 ? 200 : ms); } 0`);
     await j.consumo(MEDIDA);
+    await j.focar(LINHA(1));
+    const leitor = () => j.js(`document.querySelector('${LINHA(1)} .nav-consumo-leitor').textContent`);
+    assert.equal(await leitor(), ', CPU 62%, alto. RAM 3,4 GB');
     await esperar(400); await j.assentar();
-    assert.deepEqual((await linhas(j)).map((l) => [l.numero, l.cheio, l.nivel, l.ram]),
-      [['…', '0', null, 'RAM medindo…'], ['…', '0', null, 'RAM medindo…'], [null, null, null, null], ['…', '0', null, 'RAM medindo…']]);
-    assert.equal(await computador(j), 'Computador: medindo…');
-    assert.deepEqual([await alturas(), await lugares()], medindo);
+    assert.deepEqual((await linhas(j)).map((l) => [l.numero, l.cheio, l.nivel]), [['…', '0', null], ['…', '0', null], [null, null, null], ['…', '0', null]]);
+    assert.equal(await leitor(), ', CPU medindo. RAM medindo', 'com o foco, o número velho não fica como se fosse atual');
+    assert.equal(await visto(j), 'CPU: medindo…');
+    assert.deepEqual([await alturas(), await lugares()], hoje);
+    // Com movimento reduzido, a faixa não anima.
+    j.pagina.debugger.attach();
+    await j.pagina.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    assert.ok(parseFloat(await j.js(`getComputedStyle(document.querySelector('.faixa-cheia')).transitionDuration`)) < 0.01);
+    await j.pagina.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] });
+    j.pagina.debugger.detach();
+    assert.ok(parseFloat(await j.js(`getComputedStyle(document.querySelector('.faixa-cheia')).transitionDuration`)) > 0.1);
     // Janela escondida e de volta: o mesmo.
     await j.consumo(MEDIDA);
     await j.js(`Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); delete document.hidden`);
-    assert.deepEqual([(await linhas(j)).map((l) => l.numero), await alturas()], [['…', '…', null, '…'], medindo[0]]);
+    assert.deepEqual([(await linhas(j)).map((l) => l.numero), await alturas()], [['…', '…', null, '…'], hoje[0]]);
     // O único terminal de api-pedidos termina: a linha volta a ser a de hoje na hora; as outras seguem.
     await j.consumo(MEDIDA);
-    const semTerminal = (await linhas(j))[2].altura;
     await j.estado('t5', 'encerrado');
     const depois = await linhas(j);
     assert.deepEqual(depois.map((l) => l.consumo), [true, false, false, true]);
-    assert.equal(depois[1].altura, semTerminal);
+    assert.deepEqual([await alturas(), await lugares()], hoje);
     assert.equal((await j.pedidos()).redimensionar.length, inicio, 'nenhum terminal foi redimensionado');
   },
 
-  async 'medidor: fechar uma aba tira o terminal da soma da pasta na hora, como no rodapé'(abre) {
+  async 'faixa: fechar uma aba tira o terminal da soma da pasta na hora, como na barra de baixo'(abre) {
     const j = await abre(TERMINAIS, { projetos: PROJETOS, config: LIGADA });
     await j.consumo(MEDIDA);
     await j.ate(`document.querySelector('${LINHA(1)}').title.includes('Login')`, 'nomes no detalhe');
@@ -171,8 +318,8 @@ module.exports = {
     assert.equal(await j.modal(), 'Fechar Claude Code - Login?');
     await j.clicar('#modal-acoes .btn-primario');
     await j.ate(`window.falso.pedidos().fechar.join() === 't1'`, 'aba fechada');
-    await j.ate(`document.querySelector('${LINHA(1)} .medidor-num').textContent === '14%'`, 'a soma sem a aba fechada, antes da medida seguinte');
-    assert.equal(await j.js(`document.querySelector('.tt-cpu-soma').textContent.replace(/0(?=CPU)|\\u2007/g, '')`), 'CPU 14%');
+    await j.ate(`document.querySelector('${LINHA(1)} .faixa-num').textContent === '14%'`, 'a soma sem a aba fechada, antes da medida seguinte');
+    assert.match(await j.dica('.tt-cpu'), /^CPU neste projeto: 14% /m);
     assert.doesNotMatch(await j.dica(LINHA(1)), /Login/);
     // A medida seguinte (sem ele) não muda nada; as outras pastas seguem como estavam.
     const { t1: _t1, ...semT1 } = MEDIDA.porTerminal;
@@ -180,37 +327,56 @@ module.exports = {
     assert.deepEqual((await linhas(j)).map((l) => l.numero), ['14%', '8%', null, '37%']);
   },
 
-  async 'medidor: com a caixinha desligada o menu é o de hoje, e desmarcar volta a ele'(abre) {
-    const j = await abre(TERMINAIS, { projetos: PROJETOS });
-    const menu = () => j.js(`[[...document.querySelectorAll('.nav-projeto')].map((b) => b.outerHTML),
-      [...document.querySelectorAll('#lateral nav > *')].filter((e) => e.getClientRects().length > 0).map((e) => { const b = e.getBoundingClientRect(); return [e.className, b.y, b.height]; })]`);
-    const hoje = await menu();
-    await j.consumo(MEDIDA);
-    assert.deepEqual(await menu(), hoje, 'desligada: a medida que chegasse não muda nada');
-    await irConfiguracoes(j);
-    const naConfig = await menu();
-    await j.clicar('.cf-opcao');
-    await j.consumo(MEDIDA);
-    assert.deepEqual((await linhas(j)).map((l) => l.numero), ['62%', '8%', null, '37%']);
-    await j.clicar('.cf-opcao');
-    assert.deepEqual(await menu(), naConfig);
+  async 'faixa: fechar a última aba viva de uma pasta (que tem uma encerrada) e remover uma pasta: nada fica com número velho'(abre) {
+    const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro'), projeto(3, 'terceiro')];
+    const terminais = [term(1, 'claude'), term(2, 'codex', { estado: 'encerrado' }), term(3, 'claude', { projetoId: 2 }), term(4, 'codex', { projetoId: 3 })];
+    const j = await abre(terminais, { projetos, config: LIGADA });
+    const medida = { porTerminal: { t1: 20, t3: 5, t4: 3 }, ramPorTerminal: { t1: 500 * MB, t3: 200 * MB, t4: 100 * MB },
+      projetoPorTerminal: { t1: 1, t3: 2, t4: 3 }, computador: { cpu: 30, ramUsada: 8 * GB, ramTotal: 16 * GB } };
+    await j.consumo(medida);
+    await j.assentar();
+    assert.deepEqual([(await linhas(j)).map((l) => l.numero), await visto(j)], [['20%', '5%', '3%'], 'Computador: CPU 30% · RAM 50%']);
+    // Fechar o último vivo: a aba encerrada continua contando no número de abas, e nenhum evento avisa. A faixa sai na hora, sem
+    // esperar medida nenhuma (o main pode nem mandar outra), e a barra de baixo some (nenhum terminal rodando no projeto).
+    await fecharAba(j, 't1');
+    await j.ate(`!document.querySelector('${LINHA(1)}').hasAttribute('data-consumo')`, 'a pasta volta a ser a de hoje');
+    assert.deepEqual([(await linhas(j)).map((l) => l.numero), await visto(j)], [[null, '5%', '3%'], null]);
+    await esperar(300);
+    assert.deepEqual((await linhas(j)).map((l) => l.numero), [null, '5%', '3%'], 'e não volta');
+    // Remover uma pasta (ela sumiu do disco): a linha sai; quando nenhum terminal vive mais, o main manda uma medida vazia, e
+    // nada fica com número velho.
+    await j.falhar('pasta');
+    await j.clicar(LINHA(2));
+    await j.ate(`!document.querySelector('${LINHA(2)}')`, 'pasta removida dos recentes');
+    assert.deepEqual((await linhas(j)).map((l) => [l.nome, l.numero]), [['exemplo', null], ['terceiro', '3%']]);
+    await j.consumo({ porTerminal: {} });
+    assert.equal(await j.js(`document.querySelectorAll('[data-consumo], .faixa').length`), 0);
+    await j.falhar('pasta', false);
+    await j.clicar(LINHA(1));
+    await j.assentar();
+    assert.equal(await visto(j), null);
   },
 
-  async 'medidor: o detalhe mostra cada terminal no mouse e no foco; recolhido, o medidor fica no lugar das iniciais e a RAM só no detalhe'(abre) {
+  async 'faixa: o detalhe traz a RAM e cada terminal, com o nome de agora, no mouse e no foco; recolhido, a faixa no lugar das iniciais, sem o número de terminais por cima'(abre) {
     const j = await abre(TERMINAIS, { projetos: PROJETOS, config: LIGADA });
+    await j.clicar('.lateral-alternar');
+    await j.assentar();
+    const recolhidaHoje = await j.js(`[...document.querySelectorAll('.nav-projeto')].map((b) => b.getBoundingClientRect().height)`);
+    await j.clicar('.lateral-alternar');
+    await j.assentar();
     await j.consumo(MEDIDA);
     const detalhe = ['aurora-studio', 'CPU 62% (alto) · RAM 3,4 GB', 'Claude Code - Login: 48% · 2,1 GB', 'Codex: 10% · 922 MB', 'Terminal: 1% · 40 MB', 'Claude Code: 3% · 369 MB'].join('\n');
     await j.ate(`document.querySelector('${LINHA(1)}').title === ${JSON.stringify(detalhe)}`, 'detalhe com os nomes dos terminais');
-    assert.equal(await j.dica(LINHA(4)), ['relatorios', 'CPU 37% (atenção) · RAM 8,3 GB (alta)', 'Codex: 31% · 6,2 GB', 'Terminal: 6% · 2,1 GB'].join('\n'));
-    assert.equal(await j.dica(LINHA(3)), '', 'sem terminal vivo, sem dica');
+    assert.equal(await j.dica(LINHA(4)), ['relatorios', 'CPU 37% (atenção) · RAM 8,3 GB (alto)', 'Codex: 31% · 6,2 GB', 'Terminal: 6% · 2,1 GB'].join('\n'));
+    assert.equal(await j.dica(LINHA(3)), 'site-novo', 'sem terminal vivo, só o nome');
     // Foco pelo teclado: a dica ao lado da barra traz o detalhe, e acompanha a medida nova.
+    await j.tecla('Shift');
     await j.focar(LINHA(1));
-    const dica = () => j.js(`(() => { const d = document.querySelector('.lateral-dica'); return d.hidden ? null : d.textContent; })()`);
     assert.equal(await j.js(`document.activeElement.matches(':focus-visible')`), true);
-    assert.equal(await dica(), detalhe);
+    assert.equal(await dicaDoMenu(j), detalhe);
     await j.foto('medidor-detalhe');
     await j.consumo(comCpu(10));
-    assert.match(await dica(), /^aurora-studio\nCPU 40% \(atenção\)/);
+    assert.match(await dicaDoMenu(j), /^aurora-studio\nCPU 40% \(atenção\)/);
     // Já o nome acessível fica o de quando o foco chegou (o leitor de tela não repete a linha a cada medida).
     const leitor = () => j.js(`document.querySelector('${LINHA(1)} .nav-consumo-leitor').textContent`);
     assert.equal(await leitor(), ', CPU 62%, alto. RAM 3,4 GB');
@@ -218,42 +384,116 @@ module.exports = {
     await j.consumo(comCpu(10));
     assert.equal(await leitor(), ', CPU 40%, atenção. RAM 3,4 GB');
     await j.consumo(MEDIDA);
-    // Recolhido.
+    // Renomear um terminal à mão ("⋯ > Renomear"): ninguém avisa; o detalhe relê os nomes quando vai aparecer.
+    await j.clicar(aba('t2'));
+    await j.clicar(PROJETO);
+    await j.tecla('Enter');
+    for (const c of 'abc') await j.tecla(c);
+    await j.tecla('Enter');
+    await j.assentar();
+    await j.mouse(LINHA(1));
+    await j.ate(`document.querySelector('${LINHA(1)}').title.includes('Codex - abc: 10%')`, 'o nome novo no detalhe');
+    await j.focar(LINHA(4));
+    await j.focar(LINHA(1));
+    assert.match(await dicaDoMenu(j), /\nCodex - abc: 10% · 922 MB\n/);
+    // Recolhido: a mesma altura de hoje, a faixa no lugar das iniciais, o número de terminais fora dela.
     await j.clicar('.lateral-alternar');
     await j.assentar();
-    const recolhida = await j.js(`[1, 2, 3, 4].map((id) => { const b = document.querySelector('[data-foco="projeto-' + id + '"]'), m = b.querySelector('.medidor');
+    const recolhida = await j.js(`[1, 2, 3, 4].map((id) => { const b = document.querySelector('[data-foco="projeto-' + id + '"]'), f = b.querySelector('.faixa');
       const vis = (s) => { const e = b.querySelector(s); return !!e && e.getClientRects().length > 0; };
-      // O número de terminais (no canto) não pode cobrir o percentual.
-      const n = m?.querySelector(':scope > .medidor-num').getBoundingClientRect(), c = b.querySelector('.contador').getBoundingClientRect();
-      const cobre = n ? c.bottom > n.top + 0.5 && c.left < n.right - 0.5 && c.top < n.bottom && c.right > n.left : null;
-      return [b.getAttribute('aria-label'), vis('.medidor'), vis('.nav-iniciais'), vis('.nav-ram'), m ? m.querySelector(':scope > .medidor-num').innerText : null, cobre]; })`);
-    assert.deepEqual(recolhida, [
-      ['aurora-studio, 4 terminais, CPU 62%, alto. RAM 3,4 GB', true, false, false, '62', false],
-      ['api-pedidos, 1 terminal, CPU 8%, normal. RAM 620 MB', true, false, false, '8', false],
-      ['site-novo, 0 terminais', false, true, false, null, null],
-      ['relatorios, 2 terminais, CPU 37%, atenção. RAM 8,3 GB, alta', true, false, false, '37', false],
+      const c = b.querySelector('.contador').getBoundingClientRect(), r = f?.getBoundingClientRect();
+      const cobre = r ? c.bottom > r.top + 0.5 && c.left < r.right - 0.5 && c.top < r.bottom - 0.5 && c.right > r.left + 0.5 : null;
+      const dentro = r ? r.left >= b.getBoundingClientRect().left - 0.5 && r.right <= b.getBoundingClientRect().right + 0.5 && r.bottom <= b.getBoundingClientRect().bottom + 0.5 : null;
+      return [b.getAttribute('aria-label'), b.getBoundingClientRect().height, vis('.faixa'), vis('.nav-iniciais'), f ? f.querySelector(':scope > .faixa-num').innerText : null, cobre, dentro]; })`);
+    assert.deepEqual(recolhida.map(([rotulo, altura, ...resto]) => [rotulo, ...resto]), [
+      ['aurora-studio, 4 terminais, CPU 62%, alto. RAM 3,4 GB', true, false, '62%', false, true],
+      ['api-pedidos, 1 terminal, CPU 8%, normal. RAM 620 MB', true, false, '8%', false, true],
+      ['site-novo, 0 terminais', false, true, null, null, null],
+      ['relatorios, 2 terminais, CPU 37%, atenção. RAM 8,3 GB, alto', true, false, '37%', false, true],
     ]);
+    assert.deepEqual(recolhida.map((l) => l[1]), recolhidaHoje, 'recolhida, a mesma altura de hoje');
     assert.match(await j.dica(LINHA(1)), /^aurora-studio, 4 terminais\nCPU 62% \(alto\) · RAM 3,4 GB\nClaude Code - Login: 48% · 2,1 GB/);
-    assert.deepEqual(await cortados(j), []);
+    assert.deepEqual([await cortados(j), await desalinhados(j), await sobrepostos(j)], [[], [], []]);
     await j.foto('medidor-recolhido');
     await j.consumo(comCpu(100));
     await j.assentar();
-    assert.deepEqual(await cortados(j), [], '100% cabe recolhido');
+    const cem = await j.js(`document.querySelector('${LINHA(1)} .faixa > .faixa-num').innerText`);
+    escrever(`       recolhida, 100%: ${JSON.stringify(cem)}`);
+    assert.ok(['100%', '100'].includes(cem));
+    assert.deepEqual(await cortados(j), [], '100 cabe recolhido');
     assert.ok((await j.caixa(LINHA(1))).altura >= 32);
   },
 
-  async 'medidor: o número sobre a parte cheia e sobre a vazia, a RAM e o Computador têm contraste AA nos 12 temas'(abre) {
+  async 'faixa: as duas caixas em Configurações; só as pastas, só a barra de baixo, as duas e nenhuma (aí nada é medido)'(abre) {
+    let j = await abre(TERMINAIS, { projetos: PROJETOS });
+    const hoje = await menu(j);
+    await j.consumo(MEDIDA);
+    assert.deepEqual([await menu(j), await visto(j), (await j.pedidos()).cpu], [hoje, null, []], 'desmarcadas: o menu e a barra de hoje, e nada é medido');
+    await irConfiguracoes(j);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-opcao input')].map((c) => [c.id, c.checked, c.labels[0].textContent,
+      document.getElementById(c.getAttribute('aria-describedby')).textContent])`), [
+      ['cf-cpu-pastas', false, 'Mostrar consumo nas pastas do menu', 'Uma faixa com a CPU no lugar do ícone da pasta; a RAM e cada terminal aparecem passando o mouse.'],
+      ['cf-cpu', false, 'Mostrar consumo na barra de baixo', 'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.'],
+    ]);
+    assert.equal(await j.js(`document.querySelector('#cf-cpu-pastas').closest('.cf-bloco') === document.querySelector('#cf-cpu').closest('.cf-bloco')`), true, 'juntas, no mesmo lugar');
+    for (const s of [PASTAS, BARRA]) assert.ok((await j.caixa(s)).altura >= 32);
+    const naConfig = await menu(j);
+    // Só as pastas: mede, a faixa aparece e a barra de baixo não.
+    await j.clicar(PASTAS);
+    assert.deepEqual((await j.pedidos()).cpu.at(-1), [true, 1]);
+    await j.consumo(MEDIDA);
+    assert.deepEqual((await linhas(j)).map((l) => l.numero), ['62%', '8%', null, '37%']);
+    await ir(j, 'terminais');
+    assert.equal(await visto(j), null, 'só as pastas: nada na barra de baixo');
+    // As duas.
+    await irConfiguracoes(j);
+    await j.clicar(BARRA);
+    await j.consumo(MEDIDA);
+    await ir(j, 'terminais');
+    assert.deepEqual([await visto(j), (await linhas(j)).map((l) => l.numero)], ['Computador: CPU 71% · RAM 84%', ['62%', '8%', null, '37%']]);
+    // Só a barra de baixo: continua medindo, e o menu volta a ser o de hoje.
+    await irConfiguracoes(j);
+    await j.clicar(PASTAS);
+    assert.deepEqual((await j.pedidos()).cpu.at(-1), [true, 1], 'a barra de baixo ainda usa');
+    await j.consumo(MEDIDA);
+    assert.deepEqual(await menu(j), naConfig);
+    await ir(j, 'terminais');
+    assert.equal(await visto(j), 'Computador: CPU 71% · RAM 84%');
+    // Nenhuma: a medição para, e uma medida atrasada não muda nada.
+    await irConfiguracoes(j);
+    await j.clicar(BARRA);
+    assert.deepEqual((await j.pedidos()).cpu.at(-1), [false, 1]);
+    await j.consumo(MEDIDA);
+    assert.deepEqual(await menu(j), naConfig);
+    await ir(j, 'terminais');
+    assert.equal(await visto(j), null);
+    assert.deepEqual((await j.pedidos()).salvar.filter(([k]) => k.startsWith('cpu.')),
+      [['cpu.pastas', true], ['cpu.mostrar', true], ['cpu.pastas', false], ['cpu.mostrar', false]]);
+    j.fechar();
+    // A caixa de antes marcada: começa com as duas marcadas; desmarcada, com as duas desmarcadas.
+    for (const [antes, esperado] of [[true, [true, true]], [false, [false, false]]]) {
+      j = await abre(TERMINAIS, { projetos: PROJETOS, config: { 'cpu.mostrar': antes } });
+      await irConfiguracoes(j);
+      assert.deepEqual(await marcadas(j), esperado, `caixa de antes ${antes}`);
+      if (antes) await j.foto('medidor-configuracoes-duas');
+      j.fechar();
+    }
+    j = await abre(TERMINAIS, { projetos: PROJETOS, config: { 'cpu.mostrar': true, 'cpu.pastas': false } });
+    await irConfiguracoes(j);
+    assert.deepEqual(await marcadas(j), [false, true], 'a das pastas gravada vale');
+  },
+
+  async 'faixa: o número sobre a parte cheia e sobre a vazia e o Computador da barra de baixo têm contraste AA nos 12 temas'(abre) {
     const piores = [];
     let j = null;
     for (const tema of TEMAS) {
       j?.fechar(); // a última, quem roda fecha
       j = await abre(TERMINAIS, { projetos: PROJETOS, config: LIGADA, tema });
-      // No Claro, relatorios em atenção na RAM (5,1 GB de 16), para a foto mostrar também esse sinal.
-      await j.consumo(tema === 'claro' ? { ...MEDIDA, ramPorTerminal: { ...MEDIDA.ramPorTerminal, t6: 3 * GB } } : MEDIDA);
-      await j.mouse(LINHA(4)); // a linha com o mouse em cima tem outro fundo
+      await j.consumo(MEDIDA);
+      await j.mouse(LINHA(4)); // a linha com o mouse em cima tem outro fundo (e a aberta, outro)
       await j.assentar();
       const medidas = await j.js(CONTRASTES);
-      assert.ok(medidas.length >= 13, JSON.stringify(medidas));
+      assert.equal(medidas.length, 7, JSON.stringify(medidas));
       const ruins = medidas.filter(([, r, minimo]) => !(r >= minimo));
       assert.deepEqual(ruins, [], tema);
       const pior = medidas.reduce((a, b) => (b[1] / b[2] < a[1] / a[2] ? b : a));

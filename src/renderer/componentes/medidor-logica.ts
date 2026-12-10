@@ -1,7 +1,9 @@
-// Regras do medidor de consumo de cada pasta no menu e da linha "Computador" (puro, sem DOM): níveis, arredondamento, formato
-// do Brasil, soma por pasta e o que aparece quando um valor falta ou envelheceu. Testado em test/medidor-logica.test.ts.
+// Regras da faixa de consumo de cada pasta no menu (puro, sem DOM): níveis, arredondamento, formato do Brasil, soma por
+// pasta e o que aparece quando um valor falta ou envelheceu. Testado em test/medidor-logica.test.ts.
 import type { ComputadorMedido } from '../../shared/api.ts';
-import { somarCpu } from '../telas/cpu-logica.ts';
+import { somarCpu, textoRam } from '../telas/cpu-logica.ts';
+
+export { textoRam };
 
 export type Nivel = 'normal' | 'atencao' | 'alto';
 
@@ -34,27 +36,20 @@ export interface Pasta {
 }
 
 export interface Medidor {
-  /** O número no meio do medidor: "62%", ou "…" sem valor. */
+  /** O número no meio da faixa: "62%", ou "…" sem valor. */
   numero: string;
-  /** Quanto do medidor fica cheio, de 0 a 1 (o mesmo número, arredondado). */
+  /** Quanto da faixa fica cheio, de 0 a 1 (o mesmo número, arredondado). */
   cheio: number;
   nivel: Nivel | null;
-  /** Embaixo do nome: "RAM 3,4 GB". */
-  ram: string;
-  nivelRam: Nivel | null;
-  /** O que o leitor de tela ouve depois do nome da pasta e dos terminais. */
+  /** O que o leitor de tela ouve depois do nome da pasta e dos terminais (a RAM só aparece aqui e no detalhe). */
   leitor: string;
-  /** Detalhe (dica do mouse e do foco): o total e cada terminal da pasta. */
+  /** Detalhe (dica do mouse e do foco): o total, com a RAM, e cada terminal da pasta. */
   dica: string[];
 }
 
-const NOME_CPU: Record<Nivel, string> = { normal: 'normal', atencao: 'atenção', alto: 'alto' };
-const NOME_RAM: Record<Nivel, string> = { normal: 'normal', atencao: 'atenção', alto: 'alta' };
+const NOME_NIVEL: Record<Nivel, string> = { normal: 'normal', atencao: 'atenção', alto: 'alto' };
 const MEDINDO = 'medindo…';
-const MB = 1024 * 1024;
-const GB = 1024 * MB;
 const numero = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
-const umaCasa = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
 
 export const nivelCpu = (mostrado: number): Nivel => (mostrado >= CPU_ALTO ? 'alto' : mostrado >= CPU_ATENCAO ? 'atencao' : 'normal');
 
@@ -65,15 +60,6 @@ export function nivelRam(bytes: number, total: number | undefined): Nivel {
 }
 
 const pct = (v: number): string => `${Math.round(v)}%`;
-
-/** "620 MB" (até 999 MB), "3,4 GB", "128 GB" (a partir de 100 GB). Unidades de 1024, como no Gerenciador de Tarefas. */
-export function textoRam(bytes: number): string {
-  if (!numero(bytes) || bytes < 0) return '…';
-  const mb = Math.round(bytes / MB);
-  if (mb < 1000) return `${mb} MB`;
-  const gb = bytes / GB;
-  return Math.round(gb * 10) / 10 < 100 ? `${umaCasa.format(gb)} GB` : `${Math.round(gb)} GB`;
-}
 
 /** Cada pasta com terminal vivo, na ordem em que os terminais aparecem na medida. */
 export function pastasComConsumo(c: ConsumoMedido): Map<number, Pasta> {
@@ -106,10 +92,9 @@ export function medidorDaPasta(c: ConsumoMedido, projeto: number, titulos: Reado
   const mostrado = p.cpu === undefined ? undefined : Math.round(p.cpu);
   const nivel = mostrado === undefined ? null : nivelCpu(mostrado);
   const nivelR = p.ram === undefined ? null : nivelRam(p.ram, total);
-  const ram = p.ram === undefined ? `RAM ${MEDINDO}` : `RAM ${textoRam(p.ram)}`;
   const comNivelRam = (separador: (n: string) => string): string =>
-    (nivelR && nivelR !== 'normal' ? separador(NOME_RAM[nivelR]) : '');
-  const leitorCpu = mostrado === undefined || !nivel ? 'CPU medindo' : `CPU ${mostrado}%, ${NOME_CPU[nivel]}`;
+    (nivelR && nivelR !== 'normal' ? separador(NOME_NIVEL[nivelR]) : '');
+  const leitorCpu = mostrado === undefined || !nivel ? 'CPU medindo' : `CPU ${mostrado}%, ${NOME_NIVEL[nivel]}`;
   const leitorRam = p.ram === undefined ? 'RAM medindo' : `RAM ${textoRam(p.ram)}${comNivelRam((n) => `, ${n}`)}`;
   const ordem = [...[...titulos.keys()].filter((id) => p.ids.includes(id)), ...p.ids.filter((id) => !titulos.has(id))];
   const cada = ordem.map((id) => {
@@ -120,34 +105,10 @@ export function medidorDaPasta(c: ConsumoMedido, projeto: number, titulos: Reado
   });
   const resumo = mostrado === undefined || !nivel
     ? 'Medindo o consumo…'
-    : `CPU ${mostrado}% (${NOME_CPU[nivel]}) · ${p.ram === undefined ? `RAM ${MEDINDO}` : `RAM ${textoRam(p.ram)}${comNivelRam((n) => ` (${n})`)}`}`;
+    : `CPU ${mostrado}% (${NOME_NIVEL[nivel]}) · ${p.ram === undefined ? `RAM ${MEDINDO}` : `RAM ${textoRam(p.ram)}${comNivelRam((n) => ` (${n})`)}`}`;
   return {
     numero: mostrado === undefined ? '…' : `${mostrado}%`,
     cheio: mostrado === undefined ? 0 : Math.min(100, mostrado) / 100,
-    nivel, ram, nivelRam: nivelR, leitor: `${leitorCpu}. ${leitorRam}`, dica: [resumo, ...cada],
-  };
-}
-
-/** Em duas linhas (rótulo em cima, valor embaixo): "Computador: CPU 100% · RAM 100%" não cabe numa só na barra aberta. */
-export interface LinhaComputador { rotulo: string; valor: string; leitor: string; dica: string }
-
-/**
- * A linha do fim da lista de pastas. null: não aparece (opção desligada, nenhum terminal vivo, ou medição indisponível:
- * esta o rodapé já avisa, com o jeito de tentar de novo, e o menu fica como o de hoje).
- */
-export function linhaComputador(c: ConsumoMedido): LinhaComputador | null {
-  if (!c.ligada || c.indisponivel) return null;
-  if (Object.keys(c.projetoDe).length === 0) return null;
-  const k = c.computador;
-  const cpu = numero(k?.cpu) ? pct(k.cpu) : undefined;
-  const temRam = numero(k?.ramUsada) && numero(k?.ramTotal) && k.ramTotal > 0;
-  const ram = temRam ? pct((100 * k!.ramUsada!) / k!.ramTotal!) : undefined;
-  const dica = 'Todos os programas do computador.' + (temRam ? ` Memória em uso: ${textoRam(k!.ramUsada!)} de ${textoRam(k!.ramTotal!)}` : '');
-  if (cpu === undefined && ram === undefined) return { rotulo: 'Computador', valor: MEDINDO, leitor: 'Computador inteiro: medindo', dica };
-  return {
-    rotulo: 'Computador',
-    valor: `CPU ${cpu ?? '…'} · RAM ${ram ?? '…'}`,
-    leitor: `Computador inteiro: CPU ${cpu ?? 'medindo'}, RAM ${ram ?? 'medindo'}`,
-    dica,
+    nivel, leitor: `${leitorCpu}. ${leitorRam}`, dica: [resumo, ...cada],
   };
 }

@@ -63,6 +63,55 @@ test('indisponível: diz isso, e a dica explica como tentar de novo', () => {
   }
 });
 
+const GB = 1024 ** 3;
+const COMPUTADOR = { cpu: 71.4, ramUsada: 13.44 * GB, ramTotal: 16 * GB };
+const sem = (s: string): string => s.replaceAll(LUGAR, '');
+
+test('com o computador medido: à direita, CPU e RAM do computador; a CPU por IA do projeto vai para a dica, com o total da pasta', () => {
+  const r = textoCpu([CLAUDE, CODEX, COMUM], ligada({ a: 5.2, b: 4, c: 2.4 }), COMPUTADOR)!;
+  assert.deepEqual([sem(r.completa), sem(r.soma), r.foco], ['Computador: CPU 71% · RAM 84%', 'CPU 71% · RAM 84%', true]);
+  assert.equal(r.dica, [
+    'Computador inteiro: CPU 71% · memória em uso 13,4 GB de 16,0 GB',
+    'CPU neste projeto: 12% (Claude Code 5% · Codex 4% · Terminal 2%)',
+    'Claude Code - Corrigir login: 5,2%', 'Codex: 4%', 'Terminal: 2,4%',
+  ].join('\n'));
+  assert.equal(r.leitor, 'Computador inteiro: CPU 71%, RAM 84%, 13,4 GB de 16,0 GB. CPU neste projeto: 12%; Claude Code - Corrigir login: 5,2%; Codex: 4%; Terminal: 2,4%');
+  const medindo = textoCpu([CLAUDE], ligada(), { cpu: 3 })!;
+  assert.equal(medindo.dica, 'Computador inteiro: CPU 3% · memória medindo…\nCPU neste projeto: medindo…\nClaude Code - Corrigir login: medindo…');
+});
+
+test('a dica do Computador traz o total do projeto, igual ao da faixa da pasta, mesmo quando as partes arredondadas não somam', () => {
+  const r = textoCpu([CLAUDE, CODEX, COMUM], ligada({ a: 10.4, b: 10.4, c: 10.4 }), COMPUTADOR)!;
+  assert.equal(r.dica.split('\n')[1], 'CPU neste projeto: 31% (Claude Code 10% · Codex 10% · Terminal 10%)');
+  // Somar em décimos, como a faixa: 0,1 + 4,1 + 0,3 em ponto flutuante daria 4,4999… (4%); o certo é 4,5 (5%). E nunca passa de 100%.
+  assert.match(textoCpu([CLAUDE, CODEX, COMUM], ligada({ a: 0.1, b: 4.1, c: 0.3 }), COMPUTADOR)!.dica, /^CPU neste projeto: 5% /m);
+  assert.match(textoCpu([CLAUDE, CODEX], ligada({ a: 70, b: 50 }), COMPUTADOR)!.dica, /^CPU neste projeto: 100% /m);
+});
+
+test('computador sem a CPU (só há uma leitura) ou sem a RAM: reticências, nunca 0%; sem o computador, a barra de antes', () => {
+  assert.equal(sem(textoCpu([CLAUDE], ligada({ a: 3 }), { ramUsada: 4 * GB, ramTotal: 16 * GB })!.completa), 'Computador: CPU … · RAM 25%');
+  assert.equal(sem(textoCpu([CLAUDE], ligada({ a: 3 }), { cpu: 7 })!.soma), 'CPU 7% · RAM …');
+  for (const k of [null, {}]) {
+    const r = textoCpu([CLAUDE, CODEX], ligada({ a: 8, b: 4 }), k)!;
+    assert.deepEqual([sem(r.completa), r.foco], ['CPU: Claude Code 8% · Codex 4%', false], JSON.stringify(k));
+  }
+});
+
+test('com o computador: indisponível e "nenhum terminal rodando" continuam como antes', () => {
+  assert.equal(textoCpu([CLAUDE], ligada({ a: 8 }, true), COMPUTADOR)!.completa, 'CPU indisponível');
+  assert.equal(textoCpu([{ ...CLAUDE, estado: 'encerrado' }], ligada({ a: 8 }), COMPUTADOR), null);
+  assert.equal(textoCpu([CLAUDE], { ligada: false, indisponivel: false, porTerminal: { a: 8 } }, COMPUTADOR), null);
+});
+
+test('o texto do computador ocupa o mesmo espaço de 0% a 99%', () => {
+  const tamanho = (cpu: number, ram: number): number[] => {
+    const r = textoCpu([CLAUDE], ligada({ a: 1 }), { cpu, ramUsada: ram * GB, ramTotal: 100 * GB })!;
+    return [r.completa.length, r.soma.length];
+  };
+  assert.deepEqual(tamanho(3, 5), tamanho(30, 50));
+  assert.deepEqual(tamanho(3, 50), tamanho(30, 5));
+});
+
 test('de 0% a 99% o texto ocupa o mesmo espaço; o dos algarismos que faltam fica antes de "CPU", sem abrir buracos', () => {
   const r = textoCpu([CLAUDE, CODEX, COMUM], ligada({ a: 11, b: 4, c: 2 }))!;
   assert.deepEqual([r.completa, r.soma], [`${LUGAR}${LUGAR}CPU: Claude Code 11% · Codex 4% · Terminal 2%`, 'CPU 17%']);

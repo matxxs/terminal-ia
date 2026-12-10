@@ -38,13 +38,15 @@ nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px
 .marca, .rodape-lateral { flex: none; }
 .nav-secao { margin: 18px 10px 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .06em; color: var(--suave); }
 .nav-secao:first-of-type { margin-top: 16px; }
-.nav-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 2px 9px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; font-weight: 500; line-height: 17px; text-align: left; cursor: pointer; }
+.nav-item { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 2px 9px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; font-weight: 500; line-height: 17px; text-align: left; cursor: pointer; }
 .nav-item:focus-visible { outline-offset: 0; }
 .nav-item:hover { background: var(--lateral-hover); color: var(--texto); }
 .nav-item:is([aria-current="page"], [aria-current="true"]) { background: var(--lateral-ativo); color: var(--texto); }
 .nav-item[aria-current="page"] .icone { color: var(--acento-texto); }
 .nav-item[aria-current="true"] { padding-left: 7px; border-left: 3px solid var(--acento-texto); } /* projeto aberto */
 .nav-projeto .nav-mono { font-weight: 400; }
+/* Uma linha por pasta: nome comprido termina em "…" (inteiro na dica e no nome acessível); a linha nunca encolhe. */
+.nav-projeto > .nav-rotulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-item[aria-disabled="true"] { cursor: default; }
 .nav-item[aria-disabled="true"]:hover { background: transparent; color: var(--suave); }
 .nav-rotulo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -87,39 +89,27 @@ nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px
 .perfil-nome { font-weight: 600; font-size: var(--fs-sm); line-height: 17px; overflow-wrap: anywhere; }
 .perfil-sub { font-size: var(--fs-xs); line-height: 16px; color: var(--suave); }
 
-/* Medidor de consumo de cada pasta (componentes/medidor.ts): só na linha de pasta com terminal vivo e a opção ligada. A parte
-   cheia é uma cópia do medidor cortada de baixo para cima, então cada pedaço do número tem a própria cor: --texto sobre --fundo
-   na parte vazia e --fundo sobre verde, amarelo ou vermelho na cheia. As duas combinações são as que todo tema aceito garante
-   com 4,5:1 (shared/temas.ts), também os importados. */
-.nav-projeto[data-consumo] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 10px; min-height: 46px; padding: 3px 9px 3px 3px; }
-.nav-projeto[data-consumo][aria-current="true"] { padding-left: 1px; } /* com a borda de 3px da pasta aberta, o medidor fica no mesmo lugar */
+/* Faixa de consumo de cada pasta (componentes/medidor.ts): no lugar do ícone da pasta, só na pasta com terminal vivo e a caixa
+   das pastas marcada. Sem moldura: um trilho discreto, cheio de baixo para cima com a CPU e o número no meio. A parte cheia leva
+   uma cópia do número cortada nela, com a cor do fundo; a vazia, o número em --texto sobre o trilho. O enchimento é sempre opaco:
+   cinza (--suave), ou amarelo e vermelho puxados para o cinza; o número --fundo sobre ele e --texto sobre o trilho passam de
+   4,5:1 nos 12 temas (test/tela/medidor.cjs). A linha não muda de altura e o nome começa onde começava com o ícone. */
+.nav-projeto[data-consumo] { gap: 3px; padding-left: 4px; }
+.nav-projeto[data-consumo][aria-current="true"] { padding-left: 2px; } /* com a borda de 3px da pasta aberta, a faixa fica no mesmo lugar */
 .nav-projeto[data-consumo] > .icone { display: none; }
-.nav-projeto[data-consumo] > .nav-rotulo { grid-area: 1 / 2; align-self: end; }
-.nav-projeto[data-consumo] > .contador { grid-area: 1 / 3 / 3 / 4; align-self: center; }
-.medidor { --cheio: 0; grid-area: 1 / 1 / 3 / 2; position: relative; display: grid; place-items: center; width: 40px; min-height: 38px; border: 1px solid var(--borda-campo); border-radius: 6px; background: var(--fundo); color: var(--texto); overflow: hidden; font-family: var(--fonte-ui); font-size: var(--fs-xs); font-weight: 700; line-height: 16px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.medidor-cheio { position: absolute; inset: 0; display: grid; place-items: center; background: var(--verde); color: var(--fundo); clip-path: inset(calc(100% - var(--cheio) * 100%) 0 0 0); transition: clip-path .6s ease; }
-.medidor[data-nivel="atencao"] .medidor-cheio { background: var(--amarelo); }
-.medidor[data-nivel="alto"] .medidor-cheio { background: var(--vermelho); }
-.nav-ram { grid-area: 2 / 2; align-self: start; display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; font-family: var(--fonte-ui); font-size: var(--fs-xs); line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.nav-ram .icone { width: 13px; height: 13px; stroke-width: 2.2; }
-.nav-ram[data-nivel="atencao"] .icone { color: var(--amarelo); }
-.nav-ram[data-nivel="alto"] .icone { color: var(--vermelho); }
-.nav-ram[data-nivel="alto"] { font-weight: 700; }
-.nav-computador { position: relative; flex: none; margin: 4px 4px 2px; padding: 6px 6px 0; border-top: 1px solid var(--borda); color: var(--suave); font-size: var(--fs-xs); line-height: 16px; font-variant-numeric: tabular-nums; }
-.nav-computador-texto { display: grid; }
-.nav-computador-rotulo { font-weight: 600; }
-.nav-computador-valor { overflow-wrap: anywhere; }
-.nav-computador[hidden] { display: none; }
-/* Recolhida: o medidor no lugar das iniciais, sem o "%" (100% não cabe), abaixo do número de terminais. */
-.lateral-recolhida .nav-projeto[data-consumo] { display: flex; min-height: 40px; padding: 6px 1px 2px; }
-.lateral-recolhida .nav-projeto[data-consumo] > :is(.nav-iniciais, .nav-ram) { display: none; }
-.lateral-recolhida .medidor { flex: 1; width: auto; min-height: 30px; }
-.lateral-recolhida .medidor-pct { display: none; }
-.lateral-recolhida .nav-computador { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.lateral-animando #lateral :is(.nav-ram, .nav-computador) { display: none; }
-.lateral-dica { white-space: pre; } /* o detalhe do medidor tem uma linha por terminal */
+.faixa { --cheio: 0; --alto-faixa: 34px; position: relative; flex: none; width: 29px; height: var(--alto-faixa); border-radius: 5px; background: color-mix(in srgb, var(--texto) 7%, transparent); color: var(--texto); overflow: hidden; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; letter-spacing: -.03em; white-space: nowrap; }
+.faixa-cheia { position: absolute; inset: auto 0 0; height: calc(var(--cheio) * 100%); overflow: hidden; background: var(--suave); color: var(--fundo); transition: height .6s ease; }
+/* As duas cópias do número no mesmo lugar: presas embaixo, da altura da faixa, centradas pela linha. Monoespaçada: "100%" cabe. */
+.faixa-num { position: absolute; inset: auto 0 0; height: var(--alto-faixa); line-height: var(--alto-faixa); text-align: center; }
+.faixa[data-nivel="atencao"] .faixa-cheia { background: color-mix(in srgb, var(--amarelo) 60%, var(--suave)); }
+.faixa[data-nivel="alto"] .faixa-cheia { background: color-mix(in srgb, var(--vermelho) 60%, var(--suave)); }
+/* Recolhida: a faixa no lugar das iniciais, embaixo do número de terminais, que nunca fica sobre ela. */
+.lateral-recolhida .nav-projeto[data-consumo] > .nav-iniciais { display: none; }
+.lateral-recolhida .faixa { --alto-faixa: 20px; position: absolute; right: 2px; bottom: 0; left: 2px; width: auto; }
+.lateral-recolhida .faixa[data-numero="100%"] .faixa-pct { display: none; } /* só "100%" não cabe: a dica e o nome acessível dizem tudo */
+.lateral-dica { white-space: pre; } /* o detalhe da faixa tem uma linha por terminal */
 @media (prefers-reduced-motion: reduce) {
-  .medidor-cheio { transition: none; }
+  .faixa-cheia { transition: none; }
 }
 
 .cartao { background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); padding: 16px; }
@@ -281,6 +271,14 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt-cpu-soma { position: absolute; top: 0; right: 0; }
 .tt-cpu-completa { position: relative; background: var(--fundo); }
 .tt-cpu-lugar { visibility: hidden; }
+/* Com o computador à vista, a CPU por IA está na dica: o texto recebe o foco do teclado (o anel fica em volta do texto que se vê)
+   e a dica aparece em cima dele. */
+.tt-cpu[tabindex] { min-width: 152px; } /* "CPU 100% · RAM 100%" inteiro */
+.tt-cpu[tabindex] > :is(.tt-cpu-soma, .tt-cpu-completa) { padding: 0 4px; border-radius: 4px; }
+.tt-cpu:focus-visible { outline: none; }
+.tt-cpu:focus-visible > :is(.tt-cpu-soma, .tt-cpu-completa) { outline: var(--foco-anel); outline-offset: -2px; }
+.tt-cpu-dica { position: fixed; z-index: 40; padding: 4px 8px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); line-height: 18px; white-space: pre; pointer-events: none; }
+.tt-cpu-dica[hidden] { display: none; }
 
 /* Terminais empilhados na mesma área. Fora da vista: inerte e invisível, nunca display: none, para cada PTY já ter o
    tamanho certo e a troca não redimensionar nada. */
