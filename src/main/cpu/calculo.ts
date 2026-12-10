@@ -3,18 +3,24 @@
  * inteiro (todos os núcleos lógicos, como no Gerenciador de Tarefas). Não toca no sistema e não importa o Electron.
  *
  * Tudo em microssegundos. `instante` é monotônico (mede o intervalo); `relogio` e `criacao` são a hora do sistema (só servem para
- * comparar quem nasceu antes de quem).
+ * comparar quem nasceu antes de quem). `ram` é a memória privada em uso, em bytes (sem ela: não medida).
  */
-export interface Processo { pid: number; ppid: number; criacao: number; cpu: number }
+export interface Processo { pid: number; ppid: number; criacao: number; cpu: number; ram?: number }
 export interface Snapshot { instante: number; relogio: number; processos: Processo[] }
-export interface Raiz { id: string; pid: number }
+/** `projeto`: a pasta do terminal, quando quem chama sabe (vai junto na medida para o menu somar por pasta). */
+export interface Raiz { id: string; pid: number; projeto?: number }
 /** Processos (por `pid:criacao`) que pertencem a cada terminal; vai de uma medida para a seguinte (órfãos continuam do terminal). */
 export type Membros = Map<string, Set<string>>;
 export interface ResultadoCpu {
   /** Percentual do computador inteiro por id de terminal, sempre entre 0 e 100. */
   cpu: Record<string, number>;
+  /** Memória privada em uso (bytes) por id de terminal, na leitura de agora; ausente se a leitura não trouxe memória. */
+  ram?: Record<string, number>;
   membros: Membros;
 }
+
+/** Pid do processo ocioso do sistema: o tempo de CPU dele é o tempo parado de todos os núcleos. */
+const PID_OCIOSO = 0;
 
 /** Intervalo menor que isto (100 ms) dá percentual instável: não se calcula. */
 export const INTERVALO_MINIMO_US = 100_000;
@@ -90,12 +96,15 @@ export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[],
 
   const soma = new Map<string, number>();
   const membros: Membros = new Map();
-  for (const id of ids) { soma.set(id, 0); membros.set(id, new Set()); }
+  const comRam = [...agora.values()].some((p) => p.ram !== undefined);
+  const ram = new Map<string, number>();
+  for (const id of ids) { soma.set(id, 0); membros.set(id, new Set()); ram.set(id, 0); }
   for (const p of agora.values()) {
     const k = chave(p);
     const id = dono.get(k);
     if (id === undefined) continue;
     membros.get(id)?.add(k);
+    if (finito(p.ram) && p.ram > 0) ram.set(id, (ram.get(id) ?? 0) + p.ram);
     const antigo = antes.get(k);
     let delta: number;
     if (antigo) delta = p.cpu - antigo.cpu; // CPU que diminui (contador reiniciado) não conta
@@ -110,5 +119,24 @@ export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[],
     const pct = ((soma.get(id) ?? 0) / capacidade) * 100;
     cpu[id] = finito(pct) ? Math.min(100, Math.max(0, pct)) : 0;
   }
-  return { cpu, membros };
+  if (!comRam) return { cpu, membros };
+  return { cpu, ram: Object.fromEntries(ids.map((id) => [id, ram.get(id) ?? 0])), membros };
+}
+
+/**
+ * CPU do computador inteiro (todos os programas, não só os terminais), de 0 a 100: o que não foi tempo parado. Vem das mesmas
+ * duas leituras: o processo ocioso (pid 0) acumula o tempo parado de todos os núcleos. undefined se não dá para calcular.
+ */
+export function calcularComputador(anterior: Snapshot, atual: Snapshot, nucleos: number): number | undefined {
+  const dt = atual.instante - anterior.instante;
+  if (!finito(dt) || dt < INTERVALO_MINIMO_US) return undefined;
+  const n = finito(nucleos) && nucleos >= 1 ? Math.floor(nucleos) : 1;
+  const ocioso = (s: Snapshot): Processo | undefined => s.processos.find((p) => p && p.pid === PID_OCIOSO);
+  const antes = ocioso(anterior);
+  const agora = ocioso(atual);
+  if (!antes || !agora || !finito(antes.cpu) || !finito(agora.cpu)) return undefined;
+  const parado = agora.cpu - antes.cpu;
+  if (!(parado >= 0)) return undefined;
+  const pct = 100 * (1 - Math.min(parado, dt * n) / (dt * n));
+  return finito(pct) ? Math.min(100, Math.max(0, pct)) : undefined;
 }

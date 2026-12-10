@@ -3,15 +3,16 @@
  * disco. O Add-Type, porém, faz o .NET gravar arquivos temporários na pasta TEMP ao compilar o C#.
  *
  * Somente leitura. Uma única chamada NtQuerySystemInformation(SystemProcessInformation) traz todos os processos, sem abrir
- * handle de nenhum deles. Só são lidos pid, pid do pai, criação e tempo de CPU (núcleo + usuário): o nome da imagem e a
- * linha de comando nunca são lidos nem enviados.
+ * handle de nenhum deles. Só são lidos pid, pid do pai, criação, tempo de CPU (núcleo + usuário) e a memória privada em uso
+ * (WorkingSetPrivateSize, a coluna "Memória" do Gerenciador de Tarefas): o nome da imagem e a linha de comando nunca são lidos
+ * nem enviados. Os deslocamentos são os da SYSTEM_PROCESS_INFORMATION do Windows de 64 bits (em 32 bits o auxiliar recusa).
  *
  * Protocolo (uma linha por mensagem):
  *   auxiliar -> "PRONTO" quando o código compilou; "ERRO ..." e saída se não deu.
  *   app      -> "L<n>"                    pede uma leitura (n = número do pedido)
- *   auxiliar -> "R<n> <instante> <relogio> <pid>:<ppid>:<criacao>:<cpu> ..."
+ *   auxiliar -> "R<n> <instante> <relogio> <pid>:<ppid>:<criacao>:<cpu>:<ram> ..."
  *     instante: relógio monotônico do auxiliar; relogio: hora do sistema; criacao: hora do sistema da criação.
- *     Tudo em microssegundos (hora do sistema desde 1970, para caber em um número exato do JavaScript).
+ *     Tempos em microssegundos (hora do sistema desde 1970, para caber em um número exato do JavaScript); ram em bytes.
  * O PowerShell lido pela entrada padrão (-Command -) só executa instruções completas em uma linha: por isso o código C# é
  * colapsado em uma linha e o laço e o try/catch ficam em uma linha cada.
  * A linha do laço é a última e termina em "; exit 0": o que viesse depois dela poderia ficar na entrada padrão, e o laço o leria
@@ -57,8 +58,10 @@ public static class LeitorCpu {
       long nuc = Marshal.ReadInt64(p, 48);
       long pid = Marshal.ReadInt64(p, 80);
       long ppid = Marshal.ReadInt64(p, 88);
+      long priv = Marshal.ReadInt64(p, 8);
       long criacaoUs = cria == 0 ? 0 : (cria - EPOCA) / 10;
-      sb.Append(" ").Append(pid).Append(":").Append(ppid).Append(":").Append(criacaoUs).Append(":").Append((usu + nuc) / 10);
+      sb.Append(" ").Append(pid).Append(":").Append(ppid).Append(":").Append(criacaoUs).Append(":").Append((usu + nuc) / 10)
+        .Append(":").Append(priv < 0 ? 0 : priv);
       if (prox == 0) break;
       pos += prox;
     }
