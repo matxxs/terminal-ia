@@ -1,6 +1,6 @@
 // Painel somente leitura de um subagente do Claude: título, X e um xterm que recebe o texto já formatado pelo main.
-// O texto vem de fora. Nada aqui fala com um PTY: ninguém ouve o onData, e com disableStdin o xterm nem responde às
-// perguntas (posição do cursor, cores) que o texto trouxer.
+// O texto vem de fora. Só letras e cores chegam ao xterm (quebra-linha.ts), e nada aqui fala com um PTY: ninguém ouve o
+// onData, e com disableStdin o xterm nem responderia às perguntas (posição do cursor, cores) que o texto trouxesse.
 // O xterm é carregado com import(), na primeira vez que o painel aparece: este módulo continua carregável em Node.
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
@@ -9,6 +9,7 @@ import { DICA_SUBAGENTE, teclaDoPainel } from '../telas/subagentes-logica.ts';
 import { copiarTexto, temaAtual } from './corpo-terminal.ts';
 import { el } from './dom.ts';
 import { botao, ICONES, rotular } from './pecas.ts';
+import { acharLugar, criarQuebrador, LARGURAS, marcarLugar, textoMarcado } from './quebra-linha.ts';
 
 export interface PainelSubagente {
   id: string;
@@ -34,7 +35,9 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
   let term: Terminal | null = null;
   let fit: FitAddon | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let pendentes: string[] = [];
+  const quebrador = criarQuebrador();
+  let refazendo = false;
+  let esperando = ''; // o que chegou enquanto a tela era refeita
 
   const raiz = el('div', 'sa-painel');
   raiz.id = id;
@@ -56,10 +59,38 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
   caixa.append(dica, area);
   raiz.append(cabeca, caixa);
 
+  const encaixar = (): void => { try { fit?.fit(); } catch { /* ainda sem medida: o próximo ajuste resolve */ } };
   const ajustar = (): void => {
-    if (!fit || area.clientWidth === 0 || area.clientHeight === 0) return;
-    try { fit.fit(); } catch { /* ainda sem medida: o próximo ajuste resolve */ }
+    if (!term || refazendo || area.clientWidth === 0 || area.clientHeight === 0) return;
+    const cols = fit?.proposeDimensions()?.cols;
+    if (cols && cols !== term.cols) refazer(term); else encaixar();
   };
+  /** Dispõe todo o texto na largura atual. Quem rolou para cima continua vendo o mesmo trecho. */
+  function refazer(t: Terminal): void {
+    refazendo = true;
+    t.write('', () => { // depois do que já foi mandado
+      if (destruido) return;
+      const tela = t.buffer.active;
+      const lugar = tela.viewportY < tela.baseY ? marcarLugar(tela, tela.viewportY) : null;
+      encaixar();
+      t.write(quebrador.refazer(t.cols), () => {
+        if (destruido) return;
+        if (lugar) t.scrollToLine(acharLugar(tela, lugar));
+        refazendo = false;
+        const texto = esperando;
+        esperando = '';
+        if (texto) receber(texto);
+        ajustar(); // a área pode ter mudado de novo
+      });
+    });
+  }
+  function receber(texto: string): void {
+    if (falhou) return;
+    if (refazendo) { esperando += texto; return; }
+    const saida = quebrador.escrever(texto, term?.rows ?? 0);
+    if (!term) return;
+    if (saida === null) refazer(term); else term.write(saida);
+  }
   const observador = new ResizeObserver(() => {
     clearTimeout(timer);
     timer = setTimeout(ajustar, ATRASO_AJUSTE_MS);
@@ -79,34 +110,32 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
       const [xterm, addonFit] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]);
       if (destruido) return;
       const css = getComputedStyle(document.documentElement);
-      // Sem windowsPty: não há PTY aqui, e assim o xterm refaz as quebras de linha ao mudar de largura.
       const novo = new xterm.Terminal({
         fontFamily: css.getPropertyValue('--fonte-mono').trim() || 'monospace',
         fontSize: 13, scrollback: 5000, cursorBlink: false, cursorInactiveStyle: 'none', disableStdin: true, theme: temaAtual(),
+        allowProposedApi: true, // unicode
       });
       term = novo;
       fit = new addonFit.FitAddon();
       novo.loadAddon(fit);
-      novo.parser.registerOscHandler(8, () => true); // link dentro do texto: fica só o texto
+      novo.unicode.register(LARGURAS);
+      novo.unicode.activeVersion = LARGURAS.version;
       novo.open(area);
       novo.attachCustomKeyEventHandler((ev) => {
         const tecla = teclaDoPainel(ev);
-        if (tecla === 'copiar' && ev.type === 'keydown') { ev.preventDefault(); copiarTexto(novo.getSelection()); }
+        if (tecla === 'copiar' && ev.type === 'keydown') { ev.preventDefault(); copiarTexto(textoMarcado(novo)); }
         return tecla === 'rolar';
       });
       novo.textarea?.setAttribute('aria-describedby', dica.id);
       novo.textarea?.addEventListener('blur', pintarSaida);
       pintarSaida();
-      ajustar();
-      novo.write('\x1b[?25l'); // sem cursor
-      for (const p of pendentes) novo.write(p);
+      refazer(novo);
       if (focarAoAbrir && document.activeElement === x) novo.focus();
     } catch {
       if (destruido) return;
       falhou = true;
       area.replaceChildren(el('p', 'ct-falha', 'Não foi possível carregar a saída do subagente.'));
     }
-    pendentes = [];
   }
 
   return {
@@ -120,10 +149,7 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
       rotular(x, `Fechar painel: ${falado}`);
       pintarSaida();
     },
-    receber(texto) {
-      if (falhou) return;
-      if (term) term.write(texto); else pendentes.push(texto);
-    },
+    receber,
     definirAVista(v) {
       raiz.hidden = !v;
       if (!v || pedido) return;
@@ -137,7 +163,6 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
     },
     destruir() {
       destruido = true;
-      pendentes = [];
       clearTimeout(timer);
       observador.disconnect();
       document.removeEventListener(EVENTO_TEMA, aoTema);

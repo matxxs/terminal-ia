@@ -19,6 +19,8 @@ function sub(j) {
     titulos: () => j.js(`[...document.querySelectorAll('.sa-painel:not([hidden]) .sa-titulo')].map((t) => t.textContent)`),
     texto: (agente, terminal) => j.js(linhas(agente, terminal)),
     ateTexto: (agente, trecho, terminal) => j.ate(`${linhas(agente, terminal)}.includes(${JSON.stringify(trecho)})`, `texto "${trecho}" no painel ${agente}`),
+    /** As linhas que se veem no painel, de cima para baixo. */
+    linhas: (agente, terminal) => j.js(`[...document.querySelectorAll('${P(agente, terminal)} .xterm-rows > div')].map((d) => d.textContent.replace(/\\u00a0/g, ' ').trimEnd())`),
     falas: () => j.js(`[...document.querySelectorAll('#avisos .so-leitor')].map((a) => a.textContent)`),
     /** Onde está o foco: "terminal t1", "aba", o agente do painel ("a", ou "a X" no botão dele), "mais" ou o elemento. */
     onde: () => j.js(`(() => { const a = document.activeElement; const p = a.closest('.sa-painel'); const c = a.closest('.ct-corpo');
@@ -297,6 +299,56 @@ module.exports = {
     for (const t of ['a', 'Enter', 'Up']) await j.tecla(t);
     assert.deepEqual([(await j.pedidos()).escrever, abertos, await j.js('window.perguntas'), await j.js('document.title')], [[], [], [], titulo]);
     assert.deepEqual([await s.titulos(), await j.js(`document.querySelector('.sa img')`)], [['Subagente · <img src=x onerror=alert(1)>'], null]);
+  },
+
+  async 'texto do painel: quebra entre palavras em qualquer largura, e quem rolou para cima fica no lugar'(abre) {
+    const j = await abre([term(1, 'claude')]);
+    const s = sub(j);
+    const frase = 'O teste cobre o erro de senha e a função que abre a sessão em src/main/sessao.ts quando o usuário volta.';
+    const inteiras = new Set(frase.split(' '));
+    const cortadas = (linhas) => linhas.join(' ').split(' ').filter((p) => p && !inteiras.has(p) && !/^marca\d+$/.test(p));
+    const largura = async () => { await j.clicar('[data-foco="lateral-alternar"]'); await j.assentar(); await j.assentar(); };
+    const marca = (linhas) => Number(/marca(\d+)/.exec(linhas.join(' '))[1]);
+    await s.iniciar('a'); await j.assentar();
+    await s.escrever('a', Array.from({ length: 90 }, (_, i) => `marca${i} ${frase}`).join('\r\n'));
+    await s.ateTexto('a', 'marca89');
+    const estreito = await s.linhas('a');
+    assert.deepEqual([cortadas(estreito), estreito.at(-1).endsWith('volta.')], [[], true]);
+    await largura();
+    const largo = await s.linhas('a');
+    assert.deepEqual([cortadas(largo), largo.at(-1).endsWith('volta.')], [[], true], 'no fim do texto, continua no fim');
+    assert.ok(Math.max(...largo.map((l) => l.length)) > Math.max(...estreito.map((l) => l.length)), 'usa a largura nova');
+
+    await j.clicar(`${P('a')} .xterm-screen`);
+    await j.tecla('PageUp', ['shift']); await j.tecla('PageUp', ['shift']); await j.assentar();
+    const antes = await s.linhas('a');
+    assert.ok(marca(antes) < marca(largo), 'rolou');
+    await s.escrever('a', ` ${frase}`); await s.escrever('a', `\r\nmarca90 O teste cobre o erro de sen`); await s.escrever('a', 'ha'); await j.assentar();
+    assert.deepEqual(await s.linhas('a'), antes, 'texto novo não tira do lugar');
+    await largura();
+    const depois = await s.linhas('a');
+    assert.deepEqual([cortadas(depois), depois[0].split(' ').includes(antes[0].split(' ')[0])], [[], true], JSON.stringify([antes[0], depois[0]]));
+    assert.ok(marca(antes) - marca(depois) <= 1 && marca(depois) <= marca(antes), `${marca(antes)} → ${marca(depois)}`);
+    await s.escrever('a', ' e a'); await j.assentar();
+    assert.deepEqual(await s.linhas('a'), depois);
+    await j.clicar(`${P('a')} .xterm-screen`);
+    for (let i = 0; i < 8; i++) await j.tecla('PageDown', ['shift']);
+    await s.ateTexto('a', 'marca90 O teste cobre o erro de senha e a');
+    assert.equal(await s.onde(), 'a');
+  },
+
+  async 'texto que chega enquanto o painel abre e muda de largura não se perde, não se repete e fica na ordem'(abre) {
+    const j = await abre([term(1, 'claude')]);
+    const s = sub(j);
+    // O xterm escreve num setTimeout sem espera: com 60 ms, muito texto chega no meio de cada mudança.
+    await j.js(`{ const original = window.setTimeout; window.setTimeout = (f, ms, ...a) => original(f, ms || 60, ...a); } 0`);
+    await s.iniciar('a');
+    await j.js(`window.acabou = false; { let n = 0; const mandar = () => {
+      for (let i = 0; i < 3; i++) window.falso.textoSub('t1', 'a', 'n' + n++ + (n % 10 ? ' ' : '\\r\\n'));
+      if (n < 300) setTimeout(mandar, 8); else window.acabou = true; }; mandar(); } 0`);
+    while (!(await j.js('window.acabou'))) { await j.clicar('[data-foco="lateral-alternar"]'); await esperar(130); }
+    await s.ateTexto('a', 'n299'); await j.assentar(); await j.assentar();
+    assert.equal((await s.linhas('a')).join(' ').split(' ').filter(Boolean).join(' '), Array.from({ length: 300 }, (_, i) => `n${i}`).join(' '));
   },
 
   async 'área estreita: os painéis vão para baixo do terminal, 2 à vista; quem decide é a área, não a janela'(abre) {
