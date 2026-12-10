@@ -26,3 +26,8 @@ test('validarTema reprova tema importado com contraste ruim', () => {
   const r = validarTema({ ...TEMAS[0]!, id: 'ruim', texto: '#3a3b40' });
   assert.equal(r.ok, false);
 });
+
+test('validarTema rejeita nome só com espaços', async () => {
+  const { validarTema, TEMAS } = await import('../src/shared/temas.ts');
+  assert.equal(validarTema({ ...TEMAS[0]!, id: 'novo-tema', nome: '   ' }).ok, false);
+});

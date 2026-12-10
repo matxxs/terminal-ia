@@ -4,6 +4,8 @@ import type { Tema } from '../../shared/temas.ts';
 export type ModoFiltro = 'todos' | 'escuros' | 'claros' | 'importados';
 export const LIMITE_IMPORTACAO = 64 * 1024;
 export const ID_PADRAO = 'grafite';
+export const LIMITE_TEMAS_IMPORTADOS = 50;
+export const LIMITE_AUTOR = 80;
 
 const CORES = [
   'fundo', 'painel', 'principal', 'borda', 'bordaCampo', 'texto', 'suave',
@@ -37,14 +39,18 @@ export function interpretarImportacao(texto: string, existentes: readonly Tema[]
     return { ok: false, erros: ['O JSON do tema deve ser um objeto com os campos do tema.'] };
   }
   const o = json as Record<string, unknown>;
+  if (existentes.filter((t) => !TEMAS.some((b) => b.id === t.id)).length >= LIMITE_TEMAS_IMPORTADOS) {
+    return { ok: false, erros: [`Você já tem ${LIMITE_TEMAS_IMPORTADOS} temas importados. Remova algum antes de importar outro.`] };
+  }
   const erros: string[] = [];
   if (typeof o.id !== 'string' || !/^[a-z0-9-]{2,32}$/.test(o.id)) {
     erros.push('Campo "id" inválido: use de 2 a 32 caracteres entre letras minúsculas, números e hífen.');
   }
-  if (typeof o.nome !== 'string' || o.nome.length < 1 || o.nome.length > 40) {
+  if (typeof o.nome !== 'string' || o.nome.trim().length < 1 || o.nome.length > 40) {
     erros.push('Campo "nome" inválido: use de 1 a 40 caracteres.');
   }
   if (typeof o.autor !== 'string') erros.push('Campo "autor" ausente ou inválido: deve ser um texto.');
+  else if (o.autor.length > LIMITE_AUTOR) erros.push(`Campo "autor" muito longo: use no máximo ${LIMITE_AUTOR} caracteres.`);
   if (typeof o.escuro !== 'boolean') erros.push('Campo "escuro" ausente ou inválido: use true ou false.');
   for (const k of CORES) {
     const v = o[k];
@@ -57,7 +63,7 @@ export function interpretarImportacao(texto: string, existentes: readonly Tema[]
     // Só o contraste chega aqui; lista cada falha em vez de só a primeira.
     const parcial = { ...o, ...Object.fromEntries(CORES.map((k) => [k, (o[k] as string).toLowerCase()])) } as unknown as Tema;
     const falhas = achados(parcial);
-    return { ok: false, erros: falhas.length > 0 ? falhas.map((f) => `Contraste insuficiente em ${f}`) : [r.erro] };
+    return { ok: false, erros: falhas.length > 0 ? falhas.map((f) => `Contraste insuficiente em ${f.replace(/\./g, ',')}`) : [r.erro] };
   }
   if (existentes.some((t) => t.id === r.tema.id)) {
     return { ok: false, erros: [`Já existe um tema com o id "${r.tema.id}". Troque o id no arquivo e importe de novo.`] };
@@ -88,4 +94,24 @@ export function desserializarImportados(bruto: unknown): { temas: Tema[]; descar
     temas.push(r.tema);
   }
   return { temas, descartados };
+}
+
+export interface ResultadoRemocao { removido: boolean; grafiteAplicado: boolean; temaGravado: boolean }
+
+/**
+ * Ordem segura da remoção: primeiro a lista; só depois, se o removido era o ativo, o id do tema.
+ * Se a lista não grava, nada muda. Se o id não grava depois, o id guardado vira desconhecido
+ * e o app já cai no grafite ao iniciar, então a interface aplica o grafite mesmo assim.
+ */
+export async function executarRemocao(
+  eraAtivo: boolean,
+  salvar: (chave: string, valor: unknown) => Promise<boolean>,
+  restantes: readonly Tema[],
+): Promise<ResultadoRemocao> {
+  if (!(await salvar('temas.importados', serializarImportados(restantes)))) {
+    return { removido: false, grafiteAplicado: false, temaGravado: false };
+  }
+  if (!eraAtivo) return { removido: true, grafiteAplicado: false, temaGravado: true };
+  const temaGravado = await salvar('tema', ID_PADRAO);
+  return { removido: true, grafiteAplicado: true, temaGravado };
 }

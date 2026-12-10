@@ -44,7 +44,7 @@ export function validarTema(json: unknown): { ok: true; tema: Tema } | { ok: fal
   if (typeof json !== 'object' || json === null) return { ok: false, erro: 'tema deve ser um objeto' };
   const o = json as Record<string, unknown>;
   if (typeof o.id !== 'string' || !/^[a-z0-9-]{2,32}$/.test(o.id)) return { ok: false, erro: 'id inválido' };
-  if (typeof o.nome !== 'string' || o.nome.length < 1 || o.nome.length > 40) return { ok: false, erro: 'nome inválido' };
+  if (typeof o.nome !== 'string' || o.nome.trim().length < 1 || o.nome.length > 40) return { ok: false, erro: 'nome inválido' };
   if (typeof o.autor !== 'string') return { ok: false, erro: 'autor inválido' };
   if (typeof o.escuro !== 'boolean') return { ok: false, erro: 'escuro inválido' };
   for (const k of CORES) {

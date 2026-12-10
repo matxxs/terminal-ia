@@ -7,7 +7,7 @@ import { avisar } from './componentes/avisos.ts';
 import { mesclarProjeto } from './projetos-lista.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia } from './telas/aparencia.ts';
-import { desserializarImportados, escolherTemaAtivo } from './telas/aparencia-logica.ts';
+import { desserializarImportados, escolherTemaAtivo, serializarImportados } from './telas/aparencia-logica.ts';
 import { montarSemProjeto, montarTerminais } from './telas/terminais.ts';
 import type { Projeto } from '../main/db.ts';
 
@@ -41,6 +41,8 @@ async function contar(id: number): Promise<number> {
 async function iniciar(): Promise<void> {
   const lidos = desserializarImportados(await window.api.config.obter<unknown>('temas.importados', []));
   let importados: Tema[] = lidos.temas;
+  // Limpa do disco o que era inválido, para o aviso não repetir a cada abertura (falha na gravação é ignorada).
+  if (lidos.descartados > 0) { try { await window.api.config.salvar('temas.importados', serializarImportados(importados)); } catch { /* segue */ } }
   const ativoSalvo = await window.api.config.obter<unknown>('tema', 'grafite');
   const temaInicial = escolherTemaAtivo(ativoSalvo, [...TEMAS, ...importados]);
   let temaAtivoId = temaInicial.id;

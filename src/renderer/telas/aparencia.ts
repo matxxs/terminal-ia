@@ -5,7 +5,7 @@ import { aplicarTema } from '../tema.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { abrirModal } from '../componentes/modal.ts';
 import {
-  ID_PADRAO, LIMITE_IMPORTACAO, escolherTemaAtivo, filtrarTemas, interpretarImportacao, serializarImportados,
+  ID_PADRAO, LIMITE_IMPORTACAO, escolherTemaAtivo, executarRemocao, filtrarTemas, interpretarImportacao, serializarImportados,
   type ModoFiltro,
 } from './aparencia-logica.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
@@ -191,7 +191,8 @@ export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): void
     lista.replaceChildren(...visiveis.map((t) => cartaoTema(t, t.id === ativoId, ids.has(t.id), () => { void aplicar(t); }, () => { void remover(t); })));
     lista.hidden = visiveis.length === 0;
     vazio.hidden = visiveis.length > 0;
-    contagem.textContent = `${visiveis.length} ${visiveis.length === 1 ? 'tema' : 'temas'}`;
+    const texto = `${visiveis.length} ${visiveis.length === 1 ? 'tema' : 'temas'}`;
+    if (contagem.textContent !== texto) contagem.textContent = texto;
     if (foco) lista.querySelector<HTMLElement>(`[data-foco="${CSS.escape(foco)}"]`)?.focus();
   }
 
@@ -226,13 +227,18 @@ export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): void
     try {
       const restantes = importados.filter((x) => x.id !== t.id);
       const eraAtivo = t.id === ativoId;
-      if (eraAtivo && !(await salvar('tema', ID_PADRAO, 'Não foi possível salvar o tema.'))) return;
-      if (!(await salvar('temas.importados', serializarImportados(restantes), 'Não foi possível remover o tema.'))) return;
+      const cartoes = [...lista.querySelectorAll<HTMLElement>('.ap-cartao')];
+      const i = cartoes.findIndex((c) => c.querySelector(`[data-foco="rem-${CSS.escape(t.id)}"]`));
+      const vizinho = (cartoes[i + 1] ?? cartoes[i - 1])?.querySelector<HTMLElement>('[data-foco^="apl-"]')?.dataset.foco;
+      const r = await executarRemocao(eraAtivo, (chave, valor) => salvar(chave, valor,
+        chave === 'tema' ? 'O tema foi removido, mas não foi possível gravar o tema padrão.' : 'Não foi possível remover o tema.'), restantes);
+      if (!r.removido) return;
       importados = restantes;
-      if (eraAtivo) { ativoId = ID_PADRAO; aplicarTema(escolherTemaAtivo(ID_PADRAO, TEMAS)); }
+      if (r.grafiteAplicado) { ativoId = ID_PADRAO; aplicarTema(escolherTemaAtivo(ID_PADRAO, TEMAS)); }
       ctx.aoMudarTemas(ativoId, importados);
       desenhar();
-      busque.focus();
+      (vizinho ? lista.querySelector<HTMLElement>(`[data-foco="${CSS.escape(vizinho)}"]`) : null)?.focus();
+      if (!lista.contains(document.activeElement)) importar.focus();
       avisar(`Tema ${t.nome} removido.`);
     } finally { ocupado = false; }
   }

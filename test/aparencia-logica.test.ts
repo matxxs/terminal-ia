@@ -107,3 +107,57 @@ test('serializar e desserializar importados descarta inválidos, repetidos e col
   assert.deepEqual(desserializarImportados('lixo'), { temas: [], descartados: 0 });
   assert.deepEqual(desserializarImportados(JSON.stringify([bom])).temas, [bom]);
 });
+
+import { LIMITE_AUTOR, LIMITE_TEMAS_IMPORTADOS, executarRemocao } from '../src/renderer/telas/aparencia-logica.ts';
+
+const falhaNa = (n: number, chamadas: string[]) => async (chave: string): Promise<boolean> => {
+  chamadas.push(chave);
+  return chamadas.length !== n;
+};
+
+test('remoção do tema ativo: primeira gravação falha, nada muda', async () => {
+  const c: string[] = [];
+  const r = await executarRemocao(true, falhaNa(1, c), []);
+  assert.deepEqual(c, ['temas.importados']);
+  assert.deepEqual(r, { removido: false, grafiteAplicado: false, temaGravado: false });
+});
+
+test('remoção do tema ativo: segunda gravação falha, lista removida e grafite aplicado', async () => {
+  const c: string[] = [];
+  const r = await executarRemocao(true, falhaNa(2, c), []);
+  assert.deepEqual(c, ['temas.importados', 'tema']);
+  assert.deepEqual(r, { removido: true, grafiteAplicado: true, temaGravado: false });
+});
+
+test('remoção do tema ativo: tudo certo grava lista e depois o tema', async () => {
+  const c: string[] = [];
+  const r = await executarRemocao(true, falhaNa(99, c), []);
+  assert.deepEqual(c, ['temas.importados', 'tema']);
+  assert.deepEqual(r, { removido: true, grafiteAplicado: true, temaGravado: true });
+});
+
+test('remoção de tema não ativo grava só a lista', async () => {
+  const c: string[] = [];
+  const r = await executarRemocao(false, falhaNa(99, c), []);
+  assert.deepEqual(c, ['temas.importados']);
+  assert.deepEqual(r, { removido: true, grafiteAplicado: false, temaGravado: true });
+});
+
+test('importação: limite de temas, autor longo, nome só com espaços e vírgula decimal', () => {
+  const muitos = Array.from({ length: LIMITE_TEMAS_IMPORTADOS }, (_, i) => novo({ id: `imp-${i}` }));
+  const a = interpretarImportacao(JSON.stringify(novo({ id: 'extra' })), [...TEMAS, ...muitos]);
+  assert.equal(a.ok, false);
+  if (!a.ok) assert.match(a.erros[0]!, /50 temas/);
+  const b = interpretarImportacao(JSON.stringify(novo({ autor: 'a'.repeat(LIMITE_AUTOR + 1) })), TEMAS);
+  assert.equal(b.ok, false);
+  if (!b.ok) assert.ok(b.erros.some((e) => e.includes('"autor"')));
+  const c = interpretarImportacao(JSON.stringify(novo({ nome: '   ' })), TEMAS);
+  assert.equal(c.ok, false);
+  const d = interpretarImportacao(JSON.stringify(novo({ texto: '#2c2d31' })), TEMAS);
+  assert.equal(d.ok, false);
+  if (!d.ok) assert.ok(d.erros.every((e) => !/\d\.\d/.test(e)), d.erros.join('|'));
+});
+
+test('tema armazenado com nome só de espaços é descartado', () => {
+  assert.equal(desserializarImportados([{ ...novo(), nome: '  ' }]).descartados, 1);
+});
