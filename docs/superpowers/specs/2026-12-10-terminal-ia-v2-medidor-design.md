@@ -32,8 +32,13 @@ PROJETOS (PASTAS)
    "Claude - Login: 48% · 2,1 GB". RAM em MB ou GB no formato do Brasil ("620 MB", "3,4 GB"), com "alto" a partir de 50% da
    memória do computador e "atenção" a partir de 25%, só no texto. Leitor de tela ouve a pasta, a CPU com o nível e a RAM.
 6. **Menu recolhido:** a faixa fica no lugar do ícone; se "100%" não couber, o "%" sai e o detalhe continua dizendo tudo.
-7. **Caixinha:** a de hoje, em Configurações, passa a se chamar "Mostrar consumo de CPU e RAM", com a descrição "Aparece na
-   barra de baixo e em cada pasta do menu." Desligada, nada disso aparece e nada é medido.
+7. **Duas caixinhas em Configurações** (pedido do usuário: "coloque via parâmetros também para aparecer essa CPU"), cada uma
+   independente da outra:
+   - "Mostrar consumo nas pastas do menu": a faixa e o detalhe de cada pasta.
+   - "Mostrar consumo na barra de baixo": o "Computador" e a dica de CPU por IA (é a caixa de hoje, com outro nome).
+   Quem já tinha marcado a caixa de hoje fica com as duas marcadas; quem não tinha, com as duas desmarcadas, como hoje.
+   Com as duas desmarcadas, nada aparece e nada é medido; com uma só, mede e mostra só aquela parte. Ficam juntas, no
+   mesmo lugar da caixa de hoje (que depois vai para "Parâmetros", quando Configurações ganhar o menu de dentro).
 
 ## Regras
 
@@ -45,7 +50,7 @@ PROJETOS (PASTAS)
 - **Números que não pulam:** o que aparece acompanha a média das últimas leituras, para dar para ler. O medidor anda suave e
   sem animação quando o Windows pede menos movimento.
 - **Coerência:** a faixa da pasta aberta bate com a soma da dica de CPU por IA da barra de baixo.
-- **Medição:** liga e desliga pelas regras de hoje (caixinha, janela visível, algum terminal vivo). Sem terminal vivo, o
+- **Medição:** liga e desliga pelas regras de hoje (alguma das duas caixinhas marcada, janela visível, algum terminal vivo). Sem terminal vivo, o
   "Computador" da barra de baixo fica parado no último valor ou some; nunca mostra um número velho como se fosse novo.
 - **Lado a lado:** com dois projetos à vista, o menu mostra todos, e a dica da barra de baixo segue a regra do lado em uso.
 - A linha do menu nunca muda de altura por causa do medidor. Nada redimensiona os terminais.
@@ -54,7 +59,7 @@ PROJETOS (PASTAS)
 
 1. Com terminais em duas pastas, uma ocupada e outra parada, dá para ver de relance qual pesa mais em CPU, e a RAM de cada
    uma aparece passando o mouse ou com o foco.
-2. Com a caixinha desligada, o menu e a barra de baixo são os de hoje.
+2. Com as duas caixinhas desmarcadas, o menu e a barra de baixo são os de hoje; com uma só, só aquela parte aparece.
 3. Valem as regras do app: cor por `var(--…)`, texto de 12px ou mais, alvos de 32px ou mais, foco visível, AA nos 12 temas
    (inclusive o número sobre a parte cheia e sobre a vazia), estado nunca só pela cor, `prefers-reduced-motion`, sem
    dependência nova.
