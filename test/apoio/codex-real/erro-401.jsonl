@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"id-1"}
+{"type":"turn.started"}
+{"type":"error","message":"Reconnecting... 1/5 (unexpected status 401 Unauthorized: Incorrect API key provided: sk-FALSA***0000., url: https://api.exemplo.invalid/v1/responses, request id: req-2)"}
+{"type":"error","message":"Reconnecting... 2/5 (unexpected status 401 Unauthorized: Incorrect API key provided: sk-FALSA***0000., url: https://api.exemplo.invalid/v1/responses, request id: req-3)"}
+{"type":"error","message":"Reconnecting... 3/5 (unexpected status 401 Unauthorized: Incorrect API key provided: sk-FALSA***0000., url: https://api.exemplo.invalid/v1/responses, request id: req-4)"}
+{"type":"error","message":"Reconnecting... 4/5 (unexpected status 401 Unauthorized: Incorrect API key provided: sk-FALSA***0000., url: https://api.exemplo.invalid/v1/responses, request id: req-5)"}
+{"type":"error","message":"Reconnecting... 5/5 (unexpected status 401 Unauthorized: Incorrect API key provided: sk-FALSA***0000., url: https://api.exemplo.invalid/v1/responses, request id: req-6)"}
+{"type":"error","message":"unexpected status 401 Unauthorized: Incorrect API key provided: sk-FALSA***0000., url: https://api.exemplo.invalid/v1/responses, request id: req-7"}
+{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: Incorrect API key provided: sk-FALSA***0000., url: https://api.exemplo.invalid/v1/responses, request id: req-7"}}
