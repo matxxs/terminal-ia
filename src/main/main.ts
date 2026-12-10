@@ -1,14 +1,18 @@
 import { app, BrowserWindow, dialog, Menu, Notification, session } from 'electron';
 import type { Tray } from 'electron';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { NOME_VISIVEL } from '../shared/marca.ts';
+import { acharNoPath } from './clis.ts';
 import { Banco } from './db.ts';
 import { TITULO_FALHA_INICIO, mensagemFalhaInicio } from './falha-inicio.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
 import { criarBandeja } from './bandeja.ts';
+import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/servico.ts';
+import { raizProjetosClaude } from './subagentes/transcript.ts';
 
 app.setName('terminal-ia-v2');
 app.setAppUserModelId('terminal-ia-v2');
@@ -59,6 +63,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   let banco: Banco | null = null;
   let gerenciador: GerenciadorPty | null = null;
+  let subagentes: ServicoSubagentes | null = null; // só na instância única: ao iniciar ele apaga todas as filas
   app.on('second-instance', () => { if (gerenciador) mostrar(gerenciador); });
   const caminhoBanco = (): string => path.join(app.getPath('userData'), 'terminal-ia.db');
   app.whenReady().then(() => {
@@ -71,9 +76,17 @@ if (!app.requestSingleInstanceLock()) {
     banco = b;
     const cb = criarCallbacks(b, () => win);
     const nomes = new NomesDoClaude({ gravar: (id, nome) => { b.renomearTerminal(id, nome); }, avisar: cb.aoEvento });
-    const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes });
+    // Painéis de subagente do Claude: se algo faltar (ex.: node fora do PATH), o app segue sem eles.
+    const sub = criarServicoSubagentes({
+      pastaUserData: app.getPath('userData'), fonteHook: path.join(__dirname, 'hook.cjs'),
+      raizProjetos: raizProjetosClaude(process.env, homedir()),
+      nodeDisponivel: acharNoPath('node', process.env, process.platform) !== null,
+      aoEvento: cb.aoEvento, aoDados: cb.aoDadosSubagente, log: (m) => console.warn(`[subagentes] ${m}`),
+    });
+    subagentes = sub;
+    const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes, extrasClaude: sub.extrasClaude, aoTerminalEncerrado: sub.aoTerminalEncerrado });
     gerenciador = g;
-    registrarIpc(b, g, nomes, () => win);
+    registrarIpc(b, g, nomes, () => win, sub);
     bandeja = criarBandeja(() => mostrar(g), () => { saindo = true; g.encerrarTodos(); app.quit(); });
     win = criarJanela(g);
   }).catch((erro: unknown) => {
@@ -87,7 +100,9 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('before-quit', () => { saindo = true; });
   app.on('will-quit', () => {
+    // Nesta ordem: fechar os terminais encerra os subagentes deles, o que ainda vai para o banco e apaga as filas.
     try { gerenciador?.encerrarTodos(); } catch { /* ignora */ }
+    try { subagentes?.parar(); } catch { /* ignora */ }
     try { banco?.fechar(); } catch { /* ignora */ }
     banco = null;
   });

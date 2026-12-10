@@ -5,8 +5,8 @@ import type { Banco, Projeto } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
-import { TIPOS_CLI } from '../shared/eventos.ts';
-import type { Evento, TipoCli } from '../shared/eventos.ts';
+import { dadosSubagenteValidos, TIPOS_CLI } from '../shared/eventos.ts';
+import type { DadosSubagente, Evento, TipoCli } from '../shared/eventos.ts';
 import { detectarClis } from './clis.ts';
 import { lerRamoGit } from './git.ts';
 import { verificarPastaProjeto } from './pasta-projeto.ts';
@@ -14,12 +14,14 @@ import { tituloNovoTerminal } from './titulo-terminal.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
 import { ROTULO_CLI } from '../shared/nome-terminal.ts';
 import { tratarRenomear } from './renomear-terminal.ts';
+import { responderEstadoSubagentes, type FonteEstado } from './subagentes/resposta.ts';
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 
 export function registrarIpc(
   banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: () => BrowserWindow | null,
+  subagentes: FonteEstado | null,
 ): void {
   const proteger = <A extends unknown[], R>(msg: string, fn: (...a: A) => Resp<R>) => (...a: A): Resp<R> => {
     try {
@@ -128,6 +130,8 @@ export function registrarIpc(
     const t = limitarTamanho(cols, rows);
     if (typeof id === 'string' && t) gerenciador.redimensionar(id, t.cols, t.rows);
   });
+
+  ipcMain.handle('subagentes:estado', (_e, ...args: unknown[]) => responderEstadoSubagentes(subagentes, args));
 }
 
 export function criarCallbacks(banco: Banco, janela: () => BrowserWindow | null) {
@@ -149,5 +153,6 @@ export function criarCallbacks(banco: Banco, janela: () => BrowserWindow | null)
       enviar('evento', e);
     },
     aoDados: (id: string, dados: string) => enviar('terminal:dados', id, dados),
+    aoDadosSubagente: (d: DadosSubagente) => { if (dadosSubagenteValidos(d)) enviar('subagente:dados', d); },
   };
 }

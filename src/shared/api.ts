@@ -1,4 +1,4 @@
-import type { EstadoTerminal, Evento, TipoCli } from './eventos.ts';
+import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 
 /** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu). */
@@ -25,5 +25,12 @@ export interface Api {
   caminhoDoArquivo(arquivo: File): string;
   aoEvento(cb: (e: Evento) => void): () => void;
   aoDados(cb: (id: string, dados: string) => void): () => void;
+  /**
+   * Disponibilidade dos painéis e subagentes em andamento (reidrata a tela). Pode mudar, nos dois sentidos, a cada
+   * Claude aberto, e nenhum evento avisa: releia depois de criar um.
+   */
+  subagentes: { estado(): Promise<Resp<EstadoSubagentes>> };
+  /** Texto novo do transcript de um subagente; sempre chega antes do evento subagente.encerrado. */
+  aoDadosSubagente(cb: (d: DadosSubagente) => void): () => void;
 }
 declare global { interface Window { api: Api } }

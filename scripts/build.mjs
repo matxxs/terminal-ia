@@ -10,6 +10,7 @@ const comum = { bundle: true, sourcemap: true, logLevel: 'warning' };
 export async function construir() {
   await build({ ...comum, entryPoints: [r('src/main/main.ts')], outfile: r('dist/main/main.cjs'),
     platform: 'node', format: 'cjs', external: ['electron', '@lydell/node-pty'] });
+  cpSync(r('src/main/subagentes/hook.cjs'), r('dist/main/hook.cjs')); // copiado para <userData>/hooks/ ao iniciar
   await build({ ...comum, entryPoints: [r('src/preload/preload.ts')], outfile: r('dist/preload/preload.cjs'),
     platform: 'node', format: 'cjs', external: ['electron'] });
   await construirRenderer(r('dist/renderer'));

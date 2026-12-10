@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api } from '../shared/api.ts';
+import { dadosSubagenteValidos } from '../shared/eventos.ts';
 import type { Evento } from '../shared/eventos.ts';
 
 const api: Api = {
@@ -34,6 +35,12 @@ const api: Api = {
     const h = (_e: unknown, id: string, dados: string) => cb(id, dados);
     ipcRenderer.on('terminal:dados', h);
     return () => { ipcRenderer.removeListener('terminal:dados', h); };
+  },
+  subagentes: { estado: () => ipcRenderer.invoke('subagentes:estado') },
+  aoDadosSubagente: (cb) => {
+    const h = (_e: unknown, d: unknown) => { if (dadosSubagenteValidos(d)) cb(d); };
+    ipcRenderer.on('subagente:dados', h);
+    return () => { ipcRenderer.removeListener('subagente:dados', h); };
   },
 };
 
