@@ -159,15 +159,20 @@ test('o fim passou na frente do início: o início atrasado não abre; o da cont
   assert.equal(m.eventos.length, 2, 'longe do fim não é atraso');
 });
 
-test('painel fechado com X: some nesta execução; a próxima abre outro', () => {
+test('painel fechado com X: some nesta execução; um início mais novo é outra execução e abre outro', () => {
   const m = montar();
   m.central.receber(inicio({ ts: 100 }));
   m.central.dispensar('t1', ini.agent_id);
+  m.central.receber(inicio({ ts: 100 }));
+  assert.deepEqual([m.leitores.length, m.central.listarAtivos().length], [1, 0], 'a mesma execução segue escondida');
   m.central.receber(inicio({ ts: 150 }));
-  assert.deepEqual([m.leitores.length, m.central.listarAtivos().length], [1, 0]);
+  assert.deepEqual([m.leitores.length, m.central.listarAtivos().length], [2, 1], 'continuado: abre outro painel');
+  assert.deepEqual(m.eventos.map((e) => (e.tipo === 'subagente.encerrado' ? `${e.tipo}:${e.motivo}` : e.tipo)),
+    ['subagente.iniciado', 'subagente.encerrado:fim', 'subagente.iniciado'], 'a escondida acaba antes de a nova abrir');
+  assert.equal(m.leitores[1]!.o.desde, 150, 'só vale a prova de fim mais nova que este início');
   m.central.receber({ ...sinalFim(), ts: 200 });
   m.central.receber(inicio({ ts: 300 }));
-  assert.deepEqual([m.leitores.length, m.central.listarAtivos().length], [2, 1]);
+  assert.deepEqual([m.leitores.length, m.central.listarAtivos().length], [3, 1]);
 });
 
 test('compactação: SubagentStop de ids que nunca começaram não abre nem fecha nada', () => {

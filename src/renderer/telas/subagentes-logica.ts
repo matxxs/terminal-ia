@@ -122,10 +122,12 @@ export interface Receptor {
 /**
  * Decide quando cada painel abre, o que escreve e quando fecha. A resposta do main não tem ordem em relação às mensagens:
  * abre os painéis com ela, repete o que chegou antes e descarta o texto repetido pela posição.
- * `dispensados`: ids que o usuário fechou; quem chama guarda o conjunto, que vale também na próxima vez que a tela abrir.
+ * `dispensados`: ids que o usuário fechou, com o início da execução escondida; quem chama guarda o mapa, que vale também
+ * na próxima vez que a tela abrir. Uma execução mais nova do mesmo id abre outro painel.
  */
-export function criarReceptor(g: GanchosReceptor, dispensados: Set<string>): Receptor {
+export function criarReceptor(g: GanchosReceptor, dispensados: Map<string, number>): Receptor {
   const jaTem = new Map<string, number>(); // painéis abertos: quantos caracteres cada um já cobre
+  const inicios = new Map<string, number>(); // painéis abertos: quando começou a execução de cada um
   let fila: (() => void)[] | null = [];
   let aoVivo = false;
 
@@ -134,12 +136,13 @@ export function criarReceptor(g: GanchosReceptor, dispensados: Set<string>): Rec
     const id = idDoPainel(a.terminalId, a.agentId);
     if (jaTem.has(id) || dispensados.has(id) || !g.temTerminal(a.terminalId)) return;
     jaTem.set(id, a.entregues);
+    inicios.set(id, a.iniciadoEm);
     g.abrir(id, a, aoVivo);
     // O main guarda até 200 KB de cada um: se passou disso, uma linha marca o que falta entre o guardado e o que vem agora.
     const falta = a.entregues > a.texto.length ? `${a.texto === '' || a.texto.endsWith('\n') ? '' : '\r\n'}[…]\r\n` : '';
     if (a.texto + falta) g.escrever(id, a.texto + falta);
   };
-  const fechar = (id: string): void => { if (jaTem.delete(id)) g.fechar(id); };
+  const fechar = (id: string): void => { inicios.delete(id); if (jaTem.delete(id)) g.fechar(id); };
 
   return {
     evento(e) {
@@ -167,15 +170,18 @@ export function criarReceptor(g: GanchosReceptor, dispensados: Set<string>): Rec
       const espera = fila ?? [];
       fila = null;
       const ativos = (estado?.ativos ?? []).filter(subagenteAtivoValido);
-      if (estado) { // os que terminaram com a tela fechada
-        const emAndamento = new Set(ativos.map((a) => idDoPainel(a.terminalId, a.agentId)));
-        for (const id of dispensados) if (!emAndamento.has(id)) dispensados.delete(id);
+      if (estado) { // os que terminaram com a tela fechada, ou que já estão em outra execução
+        const emAndamento = new Map(ativos.map((a) => [idDoPainel(a.terminalId, a.agentId), a.iniciadoEm]));
+        for (const [id, inicio] of dispensados) {
+          const agora = emAndamento.get(id);
+          if (agora === undefined || agora > inicio) dispensados.delete(id);
+        }
       }
       for (const a of ativos) abrir(a);
       for (const f of espera) f();
       aoVivo = true;
     },
-    dispensar(id) { dispensados.add(id); fechar(id); },
+    dispensar(id) { dispensados.set(id, inicios.get(id) ?? 0); fechar(id); },
     fecharTerminal(terminalId) {
       for (const id of [...jaTem.keys()]) if (id.startsWith(prefixoDoTerminal(terminalId))) fechar(id);
     },

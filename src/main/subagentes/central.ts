@@ -61,7 +61,8 @@ export class CentralSubagentes {
     }
   }
 
-  /** A pessoa fechou o painel, que não volta nesta execução: para de ler o registro. O fim chega pela fila, e não por ele. */
+  /** A pessoa fechou o painel, que não volta nesta execução: para de ler o registro. O fim chega pela fila, e não por ele;
+   *  um SubagentStart mais novo também o encerra, e abre o painel da execução nova. */
   dispensar(terminalId: string, agentId: string): void {
     const a = this.terminais.get(terminalId)?.ativos.get(agentId);
     if (!a || a.fechando || a.dispensado) return;
@@ -127,11 +128,14 @@ export class CentralSubagentes {
   private iniciar(s: Extract<SinalSubagente, { tipo: 'inicio' }>): void {
     const est = this.estado(s.terminalId);
     const ativo = est.ativos.get(s.agentId);
-    if (ativo) { // nenhum painel novo; só deixa de valer o fim que estava para ser confirmado
-      if (s.ts <= ativo.ultimoSinal || ativo.fechando || ativo.dispensado) return;
-      ativo.ultimoSinal = s.ts;
-      try { ativo.leitor.recomecar(s.ts); } catch (e) { this.descartar(`falha ao recomeçar o leitor do subagente: ${mensagem(e)}`); }
-      return;
+    if (ativo) {
+      if (s.ts <= ativo.ultimoSinal || ativo.fechando) return;
+      if (ativo.dispensado) this.fechar(est, ativo, 'fim'); // painel escondido: a execução dele acabou, e esta abre outro
+      else { // nenhum painel novo; só deixa de valer o fim que estava para ser confirmado
+        ativo.ultimoSinal = s.ts;
+        try { ativo.leitor.recomecar(s.ts); } catch (e) { this.descartar(`falha ao recomeçar o leitor do subagente: ${mensagem(e)}`); }
+        return;
+      }
     }
     const anterior = est.finalizados.get(s.agentId);
     if (anterior) {

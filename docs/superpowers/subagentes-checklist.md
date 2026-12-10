@@ -25,7 +25,7 @@ Abra o app (`npm start` na pasta do projeto), abra um Claude numa pasta com algu
 - [ ] Com um subagente trabalhando, vá ao Início e volte; depois troque de aba e volte.
   Esperado: o painel continua lá, com o texto que já tinha, sem repetir.
 - [ ] Feche um painel no X.
-  Esperado: só o painel fecha. O subagente continua trabalhando no Claude, e o painel dele não volta.
+  Esperado: só o painel fecha. O subagente continua trabalhando no Claude, e o painel dele não volta enquanto ele faz a mesma tarefa. Se o Claude mandar mais uma tarefa a ele, abre outro painel, só com o texto novo.
 - [ ] Selecione um texto no painel com o mouse e aperte `Ctrl+C` (ou `Ctrl+Shift+C`); cole no Bloco de Notas.
   Esperado: o texto foi copiado, e o Claude não foi interrompido. Um parágrafo que ocupava várias linhas na tela sai numa linha só.
 - [ ] Com o foco no painel, digite e aperte `Ctrl+Shift+V`.

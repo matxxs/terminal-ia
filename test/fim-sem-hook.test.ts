@@ -486,7 +486,7 @@ test('painel cheio: o texto parou no limite, mas a interrupção ainda é vista'
   } finally { m.limpar(); }
 });
 
-test('painel fechado pela pessoa: nada mais é conferido, e o fim vem pela fila', async () => {
+test('painel fechado pela pessoa: nada mais é conferido; continuado, abre outro painel só com o texto novo', async () => {
   const m = montar();
   try {
     const l = linhas('fim-esc-resposta.jsonl');
@@ -497,8 +497,15 @@ test('painel fechado pela pessoa: nada mais é conferido, e o fim vem pela fila'
     await pausa(ESPERA * 4);
     assert.equal(m.fins(), 0);
     m.sinal('inicio', Date.now() + 1);
-    assert.equal(m.central.listarAtivos().length, 0, 'continuado antes do fim: segue dispensado');
+    assert.deepEqual([m.fins(), m.inicios(), m.central.listarAtivos().length], [1, 2, 1], 'a execução escondida acabou, e esta aparece');
+    m.escrever([resposta('texto novo')]);
+    await esperar(() => m.saida().includes('texto novo'));
+    await pausa(ESPERA * 4);
+    const novo = m.saida().split('<subagente.iniciado>')[2]!;
+    assert.match(novo, /texto novo/);
+    assert.doesNotMatch(novo, /Interrompido|Tarefa/, 'nada da execução anterior');
+    assert.equal(m.fins(), 1, 'o fim antigo, mais velho que o início, não fecha a nova');
     m.sinal('sessao-fim');
-    assert.equal(m.fins(), 1);
+    assert.equal(m.fins(), 2);
   } finally { m.limpar(); }
 });

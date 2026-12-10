@@ -99,7 +99,7 @@ test('teclas no painel: rolar e Ctrl+C, que só copia; o resto não fica com o x
 });
 
 // Receptor: junta o retrato do main com o que chega por mensagem. A tela de mentira guarda o que cada painel mostra.
-function tela(dispensados = new Set<string>(), terminais = ['t1', 't2']) {
+function tela(dispensados = new Map<string, number>(), terminais = ['t1', 't2']) {
   const abertos = new Map<string, string>();
   const historia: string[] = [];
   const r = criarReceptor({
@@ -186,7 +186,7 @@ test('receptor: se o main não guardou todo o texto, uma linha "[…]" marca o q
   const a = (texto: string, entregues: number) => ({ terminalId: 't1', sessionId: 's', agentId: 'a', agentType: 'Explore', texto, entregues, iniciadoEm: 1 });
   const mostrar = (texto: string, entregues: number): string => {
     let visto = '';
-    const r = criarReceptor({ temTerminal: () => true, abrir: () => {}, escrever: (_id, t) => { visto += t; }, fechar: () => {} }, new Set());
+    const r = criarReceptor({ temTerminal: () => true, abrir: () => {}, escrever: (_id, t) => { visto += t; }, fechar: () => {} }, new Map());
     r.repor({ disponivel: true, motivo: null, ativos: [a(texto, entregues)] });
     r.dados({ terminalId: 't1', agentId: 'a', texto: 'novo\r\n', inicio: entregues });
     return visto;
@@ -226,11 +226,20 @@ test('receptor: painel dispensado não volta, nem ao abrir a tela de novo; o fim
 });
 
 test('receptor: dispensados que terminaram com a tela fechada são esquecidos ao abri-la; sem resposta do main, não', () => {
-  const dispensados = new Set([P('a'), P('b', 't9')]);
+  const dispensados = new Map([[P('a'), 1], [P('b', 't9'), 1]]);
   tela(dispensados).r.repor(null);
   assert.equal(dispensados.size, 2);
   tela(dispensados).r.repor(retrato(ativo('b', 'x', 't9')));
-  assert.deepEqual([...dispensados], [P('b', 't9')]);
+  assert.deepEqual([...dispensados.keys()], [P('b', 't9')]);
+});
+
+test('receptor: dispensado que começou outra execução com a tela fechada volta a ter painel; a mesma execução, não', () => {
+  const { r, dispensados } = tela();
+  r.repor(retrato(ativo('a', 'x'), ativo('b', 'y')));
+  r.dispensar(P('a')); r.dispensar(P('b'));
+  const outra = tela(dispensados);
+  outra.r.repor(retrato({ ...ativo('a', 'novo'), iniciadoEm: 5 }, ativo('b', 'y')));
+  assert.deepEqual([[...outra.abertos], [...dispensados.keys()]], [[[P('a'), 'novo']], [P('b')]]);
 });
 
 test('receptor: fechar a aba fecha só os painéis dela, e o que ainda chega deles é ignorado', () => {
