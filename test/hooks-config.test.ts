@@ -12,7 +12,7 @@ test('caminhoSeguroParaComando troca \\ por / e recusa caracteres que o cmd inte
   }
 });
 
-test('montarConfigHooks: os 4 eventos, assíncronos, com o caminho entre aspas', () => {
+test('montarConfigHooks: os 3 eventos, assíncronos, com o caminho entre aspas', () => {
   const cfg = JSON.parse(montarConfigHooks('C:/a b/hook.cjs'));
   assert.deepEqual(Object.keys(cfg.hooks), [...EVENTOS_HOOK]);
   for (const ev of EVENTOS_HOOK) {

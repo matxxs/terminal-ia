@@ -1,5 +1,5 @@
 'use strict';
-// Hook do Terminal IA v2 para o Claude Code: SessionStart, SubagentStart, SubagentStop e SessionEnd.
+// Hook do Terminal IA v2 para o Claude Code: SubagentStart, SubagentStop e SessionEnd.
 // O Claude o chama como `node "<userData>/hooks/hook.cjs" <Evento>` (assíncrono) e manda o JSON do evento
 // no stdin. Acrescentamos UMA linha em fila/<terminalId>.jsonl, só com os campos que o app lê (fila.ts): nada da conversa.
 // Não escreve em stdout/stderr e sempre sai com 0: um erro aqui nunca pode atrapalhar o Claude do usuário.
@@ -9,7 +9,7 @@ const path = require('node:path');
 
 // Mesmo padrão de ID_TERMINAL em src/shared/eventos.ts.
 const ID_TERMINAL = /^[A-Za-z0-9-]{1,64}$/;
-const EVENTOS = ['SessionStart', 'SubagentStart', 'SubagentStop', 'SessionEnd'];
+const EVENTOS = ['SubagentStart', 'SubagentStop', 'SessionEnd'];
 const CAMPOS = ['session_id', 'transcript_path', 'agent_id', 'agent_type'];
 const MAX_ENTRADA = 16 * 1024 * 1024;
 const MAX_CAMPO = 4096;

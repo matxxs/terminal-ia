@@ -8,7 +8,6 @@ import type { SinalSubagente } from './sinais.ts';
 // porque fs.watch no Windows pode perder eventos.
 export type ResultadoFila =
   | { tipo: 'sinal'; sinal: SinalSubagente }
-  | { tipo: 'ignorado' }
   | { tipo: 'invalido'; motivo: string };
 
 const MAX_LINHA = 64 * 1024;
@@ -24,7 +23,6 @@ export function interpretarLinhaFila(linha: string, idArquivo: string): Resultad
   const r = o as Record<string, unknown>;
   if (typeof r.ts !== 'number' || !Number.isFinite(r.ts)) return invalido('ts');
   const ts = r.ts;
-  if (r.evento === 'SessionStart') return { tipo: 'ignorado' };
   if (r.evento !== 'SessionEnd' && r.evento !== 'SubagentStart' && r.evento !== 'SubagentStop') return invalido('evento');
   if (typeof r.session_id !== 'string' || !ID_SESSAO.test(r.session_id)) return invalido('session_id');
   const sessionId = r.session_id;
@@ -213,7 +211,6 @@ export class ObservadorFila {
   private tratarLinha(id: string, linha: string): void {
     const r = interpretarLinhaFila(linha, id);
     if (r.tipo === 'invalido') { this.descartar(r.motivo); return; }
-    if (r.tipo === 'ignorado') return;
     const chave = chaveDe(r.sinal);
     if (chave !== null) {
       if (this.vistos.has(chave)) return;

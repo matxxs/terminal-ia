@@ -19,12 +19,11 @@ test('SubagentStart vira inicio com o transcript da sessão pai', () => {
   } });
 });
 
-test('SubagentStop vira fim; SessionEnd vira sessao-fim; SessionStart é ignorado', () => {
+test('SubagentStop vira fim; SessionEnd vira sessao-fim', () => {
   const fim = interpretarLinhaFila(linhaDe('SubagentStop', 'hook-subagent-stop.json'), 't1');
   assert.equal(fim.tipo === 'sinal' && fim.sinal.tipo, 'fim');
   const sessao = interpretarLinhaFila(linhaDe('SessionEnd', 'hook-session-end.json'), 't1');
   assert.equal(sessao.tipo === 'sinal' && sessao.sinal.tipo, 'sessao-fim');
-  assert.deepEqual(interpretarLinhaFila(linhaDe('SessionStart', 'hook-session-start.json'), 't1'), { tipo: 'ignorado' });
 });
 
 test('linhas inválidas viram invalido com motivo', () => {
@@ -403,5 +402,4 @@ test('uma fila com mais de 8 MB é lida em ciclos, sem perder nem repetir linhas
 
 test('evento desconhecido é classificado antes de exigir session_id', () => {
   assert.deepEqual(interpretarLinhaFila(JSON.stringify({ evento: 'Outro', ts: 1 }), 't1'), { tipo: 'invalido', motivo: 'evento' });
-  assert.deepEqual(interpretarLinhaFila(JSON.stringify({ evento: 'SessionStart', ts: 1 }), 't1'), { tipo: 'ignorado' });
 });

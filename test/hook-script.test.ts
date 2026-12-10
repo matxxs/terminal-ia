@@ -123,11 +123,10 @@ test('campos fora da lista, prompt, background_tasks e campos de tipo errado nã
   } finally { await apagar(p.dir); }
 });
 
-test('as 4 fixtures geram a linha esperada', async () => {
+test('as 3 fixtures geram a linha esperada', async () => {
   const p = preparar();
   try {
     const casos: [string, string, string[]][] = [
-      ['SessionStart', 'hook-session-start.json', ['session_id', 'transcript_path']],
       ['SubagentStart', 'hook-subagent-start.json', ['session_id', 'transcript_path', 'agent_id', 'agent_type']],
       ['SubagentStop', 'hook-subagent-stop.json', ['session_id', 'transcript_path', 'agent_id', 'agent_type']],
       ['SessionEnd', 'hook-session-end.json', ['session_id', 'transcript_path']],

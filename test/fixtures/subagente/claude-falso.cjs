@@ -37,7 +37,6 @@ function hook(evento, fixture) {
 process.stdout.write('\x1b]0;✳ Conversa falsa\x07claude falso\r\n');
 fs.mkdirSync(pastaSub, { recursive: true });
 fs.writeFileSync(transcriptPai, '');
-hook('SessionStart', 'hook-session-start.json');
 const linhas = fs.readFileSync(path.join(__dirname, 'transcript-agente.jsonl'), 'utf8').split('\n').filter(Boolean);
 fs.writeFileSync(transcriptSub, linhas.slice(0, 2).join('\n') + '\n'); // o 1º bloco chega antes do hook
 dormir(50);
