@@ -152,21 +152,27 @@ export function montarBoasVindas(raiz: HTMLElement, aoConcluir: () => void, ctx:
     else { entrada.removeAttribute('aria-invalid'); entrada.removeAttribute('aria-describedby'); }
   };
 
+  let salvandoNome = false; // Enter/clique duplo não grava (nem avisa) duas vezes
   form.addEventListener('submit', (ev) => {
     ev.preventDefault();
+    if (salvandoNome) return;
     const r = validarNome(entrada.value);
     if (!r.ok) { mostrarErro(r.erro); entrada.focus(); return; }
+    salvandoNome = true;
+    botaoNome.disabled = true;
     void (async () => {
-      let res;
-      try { res = await window.api.config.salvar('usuario.nome', r.nome); }
-      catch { res = { ok: false as const, erro: 'Não foi possível salvar o nome.' }; }
-      if (!res.ok) { mostrarErro(res.erro); return; }
-      mostrarErro('');
-      nomeSalvo = r.nome;
-      entrada.value = r.nome;
-      ctx.aoSalvarNome(r.nome);
-      aplicarLiberacao();
-      avisar('Nome salvo.');
+      try {
+        let res;
+        try { res = await window.api.config.salvar('usuario.nome', r.nome); }
+        catch { res = { ok: false as const, erro: 'Não foi possível salvar o nome.' }; }
+        if (!res.ok) { mostrarErro(res.erro); return; }
+        mostrarErro('');
+        nomeSalvo = r.nome;
+        entrada.value = r.nome;
+        ctx.aoSalvarNome(r.nome);
+        aplicarLiberacao();
+        avisar('Nome salvo.');
+      } finally { salvandoNome = false; botaoNome.disabled = false; }
     })();
   });
   entrada.addEventListener('input', () => { if (erro.textContent) mostrarErro(''); });

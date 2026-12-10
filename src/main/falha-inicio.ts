@@ -1,5 +1,7 @@
 // Texto da caixa de erro nativa quando o main não consegue iniciar (ex.: banco corrompido ou travado).
-export const TITULO_FALHA_INICIO = 'Terminal IA v2 não conseguiu iniciar';
+import { NOME_VISIVEL } from '../shared/marca.ts';
+
+export const TITULO_FALHA_INICIO = `${NOME_VISIVEL} não conseguiu iniciar`;
 
 export function mensagemFalhaInicio(erro: unknown, caminhoBanco: string): string {
   const bruto = erro instanceof Error ? erro.message : erro === undefined || erro === null ? '' : String(erro);

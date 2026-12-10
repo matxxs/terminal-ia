@@ -57,6 +57,15 @@ function versaoDe(arq: string): number {
   finally { db.close(); }
 }
 
+test('conexão em arquivo: WAL, synchronous NORMAL e chaves estrangeiras ligadas', () => {
+  const { arq, limpar } = arquivoTemp();
+  try {
+    const b = new Banco(arq);
+    assert.deepEqual(b.pragmas(), { journalMode: 'wal', synchronous: 1, foreignKeys: 1 });
+    b.fechar();
+  } finally { limpar(); }
+});
+
 test('migração grava user_version = VERSAO_SCHEMA no arquivo', () => {
   const { arq, limpar } = arquivoTemp();
   try {

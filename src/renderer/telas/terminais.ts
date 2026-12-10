@@ -139,7 +139,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const contagem = el('p', 'tt-contagem', 'Carregando terminais…');
   const dica = el('p', 'tt-dica', 'Os terminais continuam rodando se você fechar o app');
   const dicaF6 = el('p', 'tt-dica', 'F6 sai do terminal para a caixa de mensagem');
-  rodape.append(contagem, dica, dicaF6);
+  const dicaCopiar = el('p', 'tt-dica', 'Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal');
+  rodape.append(contagem, dica, dicaF6, dicaCopiar);
 
   secao.append(cabeca, lista, vazio, rodape);
   raiz.replaceChildren(secao);

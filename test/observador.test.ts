@@ -114,3 +114,12 @@ test('iniciar duas vezes não duplica eventos', () => cenario(async ({ pasta, ev
   await sleep(300);
   assert.deepEqual(caminhos(ev), ['x']);
 }));
+
+test('falha ao começar a observar, dentro do timer, não derruba o processo e tenta de novo', () => cenario(async ({ pasta, mk }) => {
+  const o = mk();
+  let tentativas = 0;
+  (o as unknown as { observar: () => void }).observar = () => { tentativas++; throw new Error('watch falhou'); };
+  o.iniciar(); // pasta ainda não existe: entra no timer
+  mkdirSync(pasta, { recursive: true });
+  await esperar(() => tentativas >= 2);
+}));

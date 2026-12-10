@@ -4,6 +4,7 @@ import {
   anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
   ehRespostaAutomatica, estadoAoMontar, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao, precisaConfirmarFechar,
   proximoFoco, rotuloMensagem, rotuloRecolher, textoRamo, textoRodape, ATRASO_ENTER_MS, criarEnvioMensagem,
+  atalhoAreaTransferencia,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -197,6 +198,24 @@ test('mensagem com o relógio padrão: o Enter sai só depois de ~40 ms', (t) =>
   assert.deepEqual(escritas, ['ls']);
   t.mock.timers.tick(1);
   assert.deepEqual(escritas, ['ls', '\r']);
+});
+
+test('atalhoAreaTransferencia: Ctrl+Shift+C copia e Ctrl+Shift+V cola; o resto segue para a CLI', () => {
+  const t = (key: string, code: string, mod: { ctrl?: boolean; shift?: boolean; alt?: boolean; meta?: boolean } = {}) => ({
+    type: 'keydown', key, code, ctrlKey: !!mod.ctrl, shiftKey: !!mod.shift, altKey: !!mod.alt, metaKey: !!mod.meta,
+  });
+  assert.equal(atalhoAreaTransferencia(t('C', 'KeyC', { ctrl: true, shift: true })), 'copiar');
+  assert.equal(atalhoAreaTransferencia(t('V', 'KeyV', { ctrl: true, shift: true })), 'colar');
+  // layout que muda a letra: vale a tecla física
+  assert.equal(atalhoAreaTransferencia(t('с', 'KeyC', { ctrl: true, shift: true })), 'copiar');
+  assert.equal(atalhoAreaTransferencia({ ...t('V', 'KeyV', { ctrl: true, shift: true }), type: 'keyup' }), 'colar');
+  // Ctrl+C (interromper), Ctrl+V, Ctrl+Alt+Shift+C, F6 e letras soltas não são atalhos do app
+  assert.equal(atalhoAreaTransferencia(t('c', 'KeyC', { ctrl: true })), null);
+  assert.equal(atalhoAreaTransferencia(t('v', 'KeyV', { ctrl: true })), null);
+  assert.equal(atalhoAreaTransferencia(t('C', 'KeyC', { ctrl: true, shift: true, alt: true })), null);
+  assert.equal(atalhoAreaTransferencia(t('C', 'KeyC', { ctrl: true, shift: true, meta: true })), null);
+  assert.equal(atalhoAreaTransferencia(t('F6', 'F6')), null);
+  assert.equal(atalhoAreaTransferencia(t('C', 'KeyC', { shift: true })), null);
 });
 
 test('textoRamo: ramo lido, sem git e qualquer falha silenciosa como "sem git"', () => {

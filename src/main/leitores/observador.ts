@@ -38,9 +38,14 @@ export class ObservadorSessoes {
       return;
     }
     this.timer = setInterval(() => {
-      if (!existsSync(pasta)) return;
-      this.limparTimer();
-      this.observar(pasta, false);
+      // Exceção num timer derrubaria o main: falha aqui só adia a observação para a próxima volta.
+      try {
+        if (this.parado || !existsSync(pasta)) return;
+        this.observar(pasta, false);
+        this.limparTimer();
+      } catch {
+        /* tenta de novo na próxima volta */
+      }
     }, this.opcoes.intervaloMs ?? 5000);
   }
 

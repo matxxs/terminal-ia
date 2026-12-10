@@ -1,8 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { NOME_VISIVEL } from '../src/shared/marca.ts';
 
 const html = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
+
+test('título da janela é o nome visível do app (Terminal IA v2)', () => {
+  assert.equal(NOME_VISIVEL, 'Terminal IA v2');
+  assert.match(html, new RegExp(`<title>${NOME_VISIVEL}</title>`));
+});
 
 test('idioma e skip link', () => {
   assert.match(html, /<html[^>]*lang="pt-BR"/);

@@ -18,7 +18,8 @@ export class Banco {
   constructor(caminho: string) {
     this.db = new DatabaseSync(caminho);
     try {
-      this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+      // WAL + synchronous NORMAL: seguro contra corrupção, sem fsync a cada evento gravado.
+      this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
       this.migrar();
     } catch (e) {
       try { this.db.close(); } catch { /* já fechado */ }
@@ -158,6 +159,12 @@ export class Banco {
       }
     }
     return saida;
+  }
+
+  /** Configuração efetiva desta conexão (diagnóstico e testes). */
+  pragmas(): { journalMode: string; synchronous: number; foreignKeys: number } {
+    const ler = (p: string): unknown => Object.values(this.db.prepare(`PRAGMA ${p}`).get() as Record<string, unknown>)[0];
+    return { journalMode: String(ler('journal_mode')), synchronous: Number(ler('synchronous')), foreignKeys: Number(ler('foreign_keys')) };
   }
 
   fechar(): void {

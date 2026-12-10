@@ -86,7 +86,6 @@ function cartaoTema(t: Tema, ativo: boolean, importado: boolean, aoAplicar: () =
 }
 
 export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): void {
-  let nomeSalvo = ctx.nomeSalvo.trim();
   let importados = ctx.importados();
   let ativoId = ctx.temaAtivoId();
   let modo: ModoFiltro = 'todos';
@@ -115,7 +114,7 @@ export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): void
   entrada.type = 'text';
   entrada.maxLength = 40;
   entrada.autocomplete = 'name';
-  entrada.value = nomeSalvo;
+  entrada.value = ctx.nomeSalvo.trim();
   const botaoNome = el('button', 'btn btn-primario', 'Salvar nome');
   botaoNome.type = 'submit';
   const linhaNome = el('div', 'bv-linha');
@@ -300,7 +299,6 @@ export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): void
         catch { res = { ok: false as const, erro: 'Não foi possível salvar o nome.' }; }
         if (!res.ok) { mostrarErro(res.erro); return; }
         mostrarErro('');
-        nomeSalvo = r.nome;
         entrada.value = r.nome;
         ctx.aoSalvarNome(r.nome);
         avisar('Nome salvo.');

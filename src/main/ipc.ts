@@ -9,6 +9,7 @@ import type { Evento, TipoCli } from '../shared/eventos.ts';
 import { detectarClis } from './clis.ts';
 import { lerRamoGit } from './git.ts';
 import { verificarPastaProjeto } from './pasta-projeto.ts';
+import { tituloNovoTerminal } from './titulo-terminal.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
 
 const NOMES: Record<TipoCli, string> = {
@@ -93,8 +94,8 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: 
     const t = tipo as TipoCli;
     const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
     if (!projeto) return falha('Projeto não encontrado.');
-    const n = banco.listarTerminais(projetoId).length + 1;
-    const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo: t, titulo: `${n} · ${NOMES[t]}` });
+    const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), NOMES[t]);
+    const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo: t, titulo });
     gerenciador.criar({ id: reg.id, tipo: t, cwd: projeto.caminho, cols: 80, rows: 24 });
     return ok(reg);
   }));

@@ -18,18 +18,30 @@ interface Entrada {
   ultimoEstado: EstadoTerminal | null;
   vivo: boolean;
   recebeu: boolean;
+  /** Fechado pelo app: a saída do processo (que vem depois do kill) não vira "encerrado". */
+  fechado: boolean;
 }
 
 export interface OpcoesCriar { id: string; tipo: TipoCli; cwd: string; cols: number; rows: number }
+
+/** Pontos de injeção para testes (sem processo real); em produção ficam os padrões. */
+export interface OpcoesGerenciador {
+  spawn?: typeof nodePty.spawn;
+  resolverComando?: (tipo: TipoCli) => string | null;
+}
 
 export class GerenciadorPty {
   private terminais = new Map<string, Entrada>();
   private aoEvento: (e: Evento) => void;
   private aoDados: (id: string, dados: string) => void;
+  private spawn: typeof nodePty.spawn;
+  private resolver: (tipo: TipoCli) => string | null;
 
-  constructor(aoEvento: (e: Evento) => void, aoDados: (id: string, dados: string) => void) {
+  constructor(aoEvento: (e: Evento) => void, aoDados: (id: string, dados: string) => void, opcoes: OpcoesGerenciador = {}) {
     this.aoEvento = aoEvento;
     this.aoDados = aoDados;
+    this.spawn = opcoes.spawn ?? nodePty.spawn;
+    this.resolver = opcoes.resolverComando ?? ((tipo) => this.resolverComando(tipo));
   }
 
   private emitir(e: Evento): void {
@@ -55,22 +67,25 @@ export class GerenciadorPty {
     e.vivo = false;
     this.pararMonitores(e);
     // setImmediate: a resposta do invoke (com o id) precisa chegar ao renderer antes do evento.
-    setImmediate(() => this.emitirEstado(id, e, 'indisponivel'));
+    setImmediate(() => { if (!e.fechado) this.emitirEstado(id, e, 'indisponivel'); });
   }
 
   criar(o: OpcoesCriar): void {
     const t = limitarTamanho(o.cols, o.rows) ?? { cols: 80, rows: 24 };
     const status = new StatusTerminal(t.cols, t.rows);
-    const e: Entrada = { pty: null, status, observador: null, timer: null, buffer: '', ultimoEstado: null, vivo: false, recebeu: false };
+    const e: Entrada = {
+      pty: null, status, observador: null, timer: null, buffer: '', ultimoEstado: null, vivo: false, recebeu: false, fechado: false,
+    };
     this.terminais.set(o.id, e);
     let pty: IPty;
     try {
-      const comando = this.resolverComando(o.tipo);
+      const comando = this.resolver(o.tipo);
       if (!comando) throw new Error('CLI não encontrada');
       if (!statSync(o.cwd).isDirectory()) throw new Error('Pasta inexistente');
       const env = { ...process.env } as { [k: string]: string };
-      if (process.platform === 'win32') env.NoDefaultCurrentDirectoryInExePath = '1';
-      pty = nodePty.spawn(comando, [], { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env });
+      // Só para as CLIs (não procurar o executável na pasta do projeto); o terminal comum fica como o do usuário.
+      if (process.platform === 'win32' && o.tipo !== 'comum') env.NoDefaultCurrentDirectoryInExePath = '1';
+      pty = this.spawn(comando, [], { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env });
     } catch {
       this.falhar(o.id, e);
       return;
@@ -90,6 +105,7 @@ export class GerenciadorPty {
     pty.onExit(() => {
       e.vivo = false;
       this.pararMonitores(e);
+      if (e.fechado) return; // fechado pelo app: o terminal já saiu da tela e do banco
       this.emitirEstado(o.id, e, e.recebeu ? 'encerrado' : 'indisponivel');
     });
     e.timer = setInterval(() => {
@@ -145,6 +161,7 @@ export class GerenciadorPty {
   fechar(id: string): void {
     const e = this.terminais.get(id);
     if (!e) return;
+    e.fechado = true;
     this.terminais.delete(id);
     this.pararMonitores(e);
     try {

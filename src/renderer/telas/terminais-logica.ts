@@ -104,6 +104,20 @@ export function criarEnvioMensagem(
   };
 }
 
+export interface TeclaInfo { type: string; key: string; code: string; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean }
+
+/**
+ * Ctrl+Shift+C / Ctrl+Shift+V no xterm são do app (copiar a seleção / colar); Ctrl+C e Ctrl+V seguem
+ * para a CLI (interromper etc.). Vale a tecla física (code) ou a letra, para layouts diferentes.
+ */
+export function atalhoAreaTransferencia(ev: TeclaInfo): 'copiar' | 'colar' | null {
+  if (!ev.ctrlKey || !ev.shiftKey || ev.altKey || ev.metaKey) return null;
+  const letra = ev.key.toLowerCase();
+  if (ev.code === 'KeyC' || letra === 'c') return 'copiar';
+  if (ev.code === 'KeyV' || letra === 'v') return 'colar';
+  return null;
+}
+
 export function rotuloMensagem(tipo: TipoCli): string {
   return tipo === 'comum' ? 'Enviar comando para o terminal' : `Enviar mensagem para ${NOME_CLI[tipo]}`;
 }

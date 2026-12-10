@@ -1,7 +1,8 @@
-import { app, BrowserWindow, dialog, Notification } from 'electron';
+import { app, BrowserWindow, dialog, Menu, Notification, session } from 'electron';
 import type { Tray } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { NOME_VISIVEL } from '../shared/marca.ts';
 import { Banco } from './db.ts';
 import { TITULO_FALHA_INICIO, mensagemFalhaInicio } from './falha-inicio.ts';
 import { GerenciadorPty } from './pty-manager.ts';
@@ -19,7 +20,7 @@ let avisou = false;
 
 function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   const w = new BrowserWindow({
-    width: 1280, height: 800, minWidth: 900, minHeight: 600, backgroundColor: '#1e1f23',
+    width: 1280, height: 800, minWidth: 900, minHeight: 600, backgroundColor: '#1e1f23', title: NOME_VISIVEL,
     webPreferences: { preload: path.join(__dirname, '../preload/preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -36,7 +37,7 @@ function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
     if (avisou) return;
     avisou = true;
     try {
-      new Notification({ title: 'Terminal IA', body: 'Os terminais continuam rodando em segundo plano.' }).show();
+      new Notification({ title: NOME_VISIVEL, body: 'Os terminais continuam rodando em segundo plano.' }).show();
     } catch {
       /* notificação é opcional */
     }
@@ -60,6 +61,11 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => { if (gerenciador) mostrar(gerenciador); });
   const caminhoBanco = (): string => path.join(app.getPath('userData'), 'terminal-ia.db');
   app.whenReady().then(() => {
+    // Sem menu (nenhum atalho de menu, como Ctrl+Shift+I, chega ao renderer) e nenhuma permissão web
+    // concedida (câmera, microfone, notificações da página, área de transferência via API etc.).
+    Menu.setApplicationMenu(null);
+    session.defaultSession.setPermissionRequestHandler((_wc, _permissao, responder) => responder(false));
+    session.defaultSession.setPermissionCheckHandler(() => false);
     banco = new Banco(caminhoBanco());
     const cb = criarCallbacks(banco, () => win);
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados);

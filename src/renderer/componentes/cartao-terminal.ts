@@ -12,8 +12,8 @@ import { abrirModal } from './modal.ts';
 import { avisar } from './avisos.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
-  aposReproducao, criarEnvioMensagem, deveRedimensionar, ehRespostaAutomatica, estadoAoMontar, notaDoEstado,
-  precisaConfirmarFechar, rotuloMensagem, rotuloRecolher, type Tamanho,
+  aposReproducao, atalhoAreaTransferencia, criarEnvioMensagem, deveRedimensionar, ehRespostaAutomatica, estadoAoMontar,
+  notaDoEstado, precisaConfirmarFechar, rotuloMensagem, rotuloRecolher, type Tamanho,
 } from '../telas/terminais-logica.ts';
 
 export { textoDoEstado } from './estado-texto.ts';
@@ -52,7 +52,7 @@ const ICONES = {
   fechar: 'M6 6l12 12M18 6L6 18',
 };
 const ATRASO_AJUSTE_MS = 100;
-export const DICA_F6 = 'Pressione F6 para sair do terminal e ir à caixa de mensagem.';
+export const DICA_F6 = 'Pressione F6 para sair do terminal e ir à caixa de mensagem. Ctrl+Shift+C copia a seleção e Ctrl+Shift+V cola.';
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
 function trocarIcone(b: HTMLButtonElement, d: string): void {
@@ -73,6 +73,18 @@ function botaoIcone(rotulo: string, d: string): HTMLButtonElement {
   b.setAttribute('aria-label', rotulo);
   trocarIcone(b, d);
   return b;
+}
+
+/** Copia pelo evento copy (execCommand): funciona com as permissões web negadas, ao contrário de navigator.clipboard. */
+function copiarTexto(texto: string): void {
+  if (!texto) return;
+  const aoCopiar = (e: ClipboardEvent): void => {
+    e.clipboardData?.setData('text/plain', texto);
+    e.preventDefault();
+  };
+  document.addEventListener('copy', aoCopiar, true);
+  try { document.execCommand('copy'); } catch { /* sem área de transferência: ignora */ }
+  finally { document.removeEventListener('copy', aoCopiar, true); }
 }
 
 function temaAtual() {
@@ -295,7 +307,18 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
       novoTerm.textarea?.setAttribute('aria-label', `Entrada do terminal ${t.titulo}`);
       novoTerm.textarea?.setAttribute('aria-describedby', dica.id);
       // F6/Shift+F6 não vão para o PTY: a tela move o foco (ouvinte de teclado no documento).
-      novoTerm.attachCustomKeyEventHandler((ev) => ev.key !== 'F6');
+      // Ctrl+Shift+C copia a seleção; Ctrl+Shift+V deixa o navegador colar (o evento paste do xterm
+      // faz o mesmo que term.paste). A API navigator.clipboard fica negada pelas permissões do main.
+      novoTerm.attachCustomKeyEventHandler((ev) => {
+        if (ev.key === 'F6') return false;
+        const atalho = atalhoAreaTransferencia(ev);
+        if (!atalho) return true;
+        if (atalho === 'copiar' && ev.type === 'keydown') {
+          ev.preventDefault();
+          copiarTexto(novoTerm.getSelection());
+        }
+        return false;
+      });
       novoTerm.onData((d) => {
         // Durante a reprodução de um terminal antigo, só as respostas automáticas do xterm são descartadas.
         if (ignorarRespostas && ehRespostaAutomatica(d)) return;
