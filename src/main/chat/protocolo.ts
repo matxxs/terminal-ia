@@ -19,7 +19,7 @@ export type ItemClaude =
   | { tipo: 'resultado-pesquisa' }
   | { tipo: 'limite'; renovaEm: number | null }
   /** Fim da pergunta: o processo espera a próxima. */
-  | { tipo: 'fim'; ok: boolean; interrompido: boolean; texto: string; status: number | null };
+  | { tipo: 'fim'; ok: boolean; texto: string; status: number | null };
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : null);
@@ -87,10 +87,7 @@ export function interpretarLinha(linha: string): ItemClaude[] {
   }
   if (!l) return [];
   if (l.type === 'result') {
-    return [{
-      tipo: 'fim', ok: l.subtype === 'success' && l.is_error !== true, interrompido: txt(l.terminal_reason).startsWith('aborted'),
-      texto: txt(l.result), status: num(l.api_error_status),
-    }];
+    return [{ tipo: 'fim', ok: l.subtype === 'success' && l.is_error !== true, texto: txt(l.result), status: num(l.api_error_status) }];
   }
   if (l.type === 'rate_limit_event') return doLimite(l);
   if (txtOuNull(l.parent_tool_use_id) !== null) return []; // de dentro de uma ferramenta, não da conversa

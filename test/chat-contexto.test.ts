@@ -74,7 +74,7 @@ test('uma mensagem maior que o limite fica com o final dela, sem partir emoji', 
 
 // ---- erros em português
 
-const fim = (x: Partial<FimResposta>): FimResposta => ({ ok: false, interrompido: false, categoria: null, mensagem: null, status: null, renovaEm: null, ...x });
+const fim = (x: Partial<FimResposta>): FimResposta => ({ ok: false, categoria: null, mensagem: null, status: null, renovaEm: null, ...x });
 
 test('sem login: manda entrar na conta, venha como vier', () => {
   for (const f of [fim({ categoria: 'authentication_failed', mensagem: 'Not logged in · Please run /login' }), fim({ categoria: 'authentication_failure' }),
@@ -95,6 +95,6 @@ test('limite do plano: o texto do Claude, e a hora de renovação quando ele nã
 
 test('o resto é "Não foi possível responder.", sem texto técnico', () => {
   for (const f of [fim({}), fim({ categoria: 'server_error', mensagem: 'API Error: 500 {"x":1}', status: 500 }), fim({ categoria: 'overloaded', status: 529 }),
-    fim({ categoria: 'unknown', mensagem: 'Unable to connect to API. Check your internet connection' }), fim({ interrompido: true })]) assert.equal(explicarErro(f), ERRO_GENERICO);
+    fim({ categoria: 'unknown', mensagem: 'Unable to connect to API. Check your internet connection' })]) assert.equal(explicarErro(f), ERRO_GENERICO);
   assert.equal(ERRO_GENERICO, 'Não foi possível responder.');
 });

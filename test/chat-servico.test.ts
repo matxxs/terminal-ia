@@ -41,7 +41,7 @@ class Simulado implements ProcessoDoChat {
   }
   item(i: ItemClaude): void { this.o.aoItem(i); }
   texto(t: string): void { this.item({ tipo: 'texto', indice: 0, texto: t }); }
-  fim(x: Partial<Extract<ItemClaude, { tipo: 'fim' }>> = {}): void { this.item({ tipo: 'fim', ok: true, interrompido: false, texto: '', status: null, ...x }); }
+  fim(x: Partial<Extract<ItemClaude, { tipo: 'fim' }>> = {}): void { this.item({ tipo: 'fim', ok: true, texto: '', status: null, ...x }); }
   responder(t: string): void { this.item({ tipo: 'resposta', id: null }); this.texto(t); this.fim(); }
 }
 
@@ -197,7 +197,7 @@ test('parar pelo protocolo: mantém o que veio, e o processo continua com a conv
   assert.deepEqual(c.s.parar(e.conversa.id), { ok: true, dados: null });
   assert.equal(p.interrupcoes, 1);
   assert.equal(c.finais().length, 0);
-  p.fim({ ok: false, interrompido: true });
+  p.fim({ ok: false });
   assert.deepEqual(c.finais(), [{ tipo: 'mensagem', mensagem: { ...e.resposta, texto: 'pela met', estado: 'parada' }, salva: true }]);
   await espera(90);
   assert.ok(p.vivo, 'o prazo de 3 s foi cancelado');
@@ -271,7 +271,7 @@ test('tentar de novo uma resposta parada troca o processo vivo, que já conhece 
   const p = await c.proc(0);
   p.texto('x');
   c.s.parar(e.conversa.id);
-  p.fim({ ok: false, interrompido: true });
+  p.fim({ ok: false });
   dados(await c.s.tentarDeNovo(e.conversa.id));
   const q = await c.proc(1);
   assert.deepEqual(q.perguntas, [{ pergunta: 'um', contexto: null }]);

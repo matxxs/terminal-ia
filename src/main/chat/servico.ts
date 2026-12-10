@@ -71,7 +71,6 @@ const NAO_ENCONTRADA = falha('Conversa não encontrada.');
 const SAINDO = falha('O aplicativo está fechando.');
 const RESPONDENDO = falha('Espere a resposta terminar ou clique em Parar.');
 const LOTADO = falha('Três conversas já estão respondendo. Espere uma terminar ou pare uma delas e envie de novo.');
-const NAO_SALVOU = falha('Não foi possível salvar a pergunta.');
 
 const limpar = (r: NodeJS.Timeout | null): null => { if (r) clearTimeout(r); return null; };
 
@@ -147,7 +146,7 @@ export class ServicoChat {
         this.o.historico.criar(c, pergunta, resposta);
       }
     } catch {
-      return NAO_SALVOU;
+      return falha('Não foi possível salvar a pergunta.');
     }
     return ok(this.comecar(c, pergunta, resposta, anteriores, v.caminho));
   }
@@ -169,7 +168,7 @@ export class ServicoChat {
     try {
       this.o.historico.refazer(resposta);
     } catch {
-      return NAO_SALVOU;
+      return falha('Não foi possível salvar a conversa.');
     }
     this.naoSalvas.delete(resposta.id);
     const a = this.ativas.get(id);

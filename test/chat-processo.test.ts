@@ -117,7 +117,7 @@ for (const jeito of JEITOS) {
     await ate(() => l.m.texto.length > 10, 'texto');
     l.p.interromper();
     await terminou(l);
-    assert.equal(l.m.fim!.interrompido, true);
+    assert.equal(l.m.fim!.ok, false);
     assert.ok(l.m.texto.startsWith('p0 p1 ') && !l.m.texto.includes('p199'));
     l.m = new Montador();
     l.p.perguntar('de novo', null);

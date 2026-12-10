@@ -30,7 +30,7 @@ const conversaDaLinha = (r: ConversaReg): ConversaReg =>
 
 /** Para comparar na busca: sem acento e sem diferença de maiúscula. */
 function dobrar(texto: string): string {
-  return texto.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
+  return texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]+/g, '');
 }
 
 /** Primeira linha com algo visível, até 60 caracteres. */

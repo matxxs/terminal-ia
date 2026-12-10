@@ -8,7 +8,6 @@ export type Mudanca = { tipo: 'texto'; inicio: number; texto: string } | { tipo:
 
 export interface FimResposta {
   ok: boolean;
-  interrompido: boolean;
   categoria: string | null;
   /** Aviso do próprio Claude Code (em inglês), quando houve. */
   mensagem: string | null;
@@ -190,7 +189,7 @@ export class Montador {
     const ok = i.ok && this.texto.trim() !== '';
     const mensagem = ok ? null : (this.aviso?.texto || i.texto || null);
     this.fim = {
-      ok, interrompido: i.interrompido, categoria: ok ? null : (this.aviso?.categoria ?? null), mensagem, status: i.status,
+      ok, categoria: ok ? null : (this.aviso?.categoria ?? null), mensagem, status: i.status,
       renovaEm: ok ? null : this.renovaEm,
     };
     return mudancas;

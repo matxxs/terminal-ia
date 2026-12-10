@@ -170,7 +170,7 @@ test('sem login (linhas medidas no Claude 2.1.341): erro, e o aviso não vira re
     { duration_api_ms: 0, stop_reason: 'stop_sequence', terminal_reason: 'api_error', is_error: true, subtype: 'success', api_error_status: null, result: 'Not logged in · Please run /login', type: 'result' });
   assert.equal(r.m.texto, '');
   assert.equal(r.tela, '');
-  assert.deepEqual(r.m.fim, { ok: false, interrompido: false, categoria: 'authentication_failed', mensagem: 'Not logged in · Please run /login', status: null, renovaEm: null });
+  assert.deepEqual(r.m.fim, { ok: false, categoria: 'authentication_failed', mensagem: 'Not logged in · Please run /login', status: null, renovaEm: null });
 });
 
 test('limite do plano: guarda o aviso do Claude, a hora de renovação e o texto que já tinha vindo', () => {
@@ -179,7 +179,7 @@ test('limite do plano: guarda o aviso do Claude, a hora de renovação e o texto
     { ...assistente('e', texto("You've hit your session limit · resets 3:45pm")), error: 'rate_limit', message: { id: 'e', model: '<synthetic>', content: texto("You've hit your session limit · resets 3:45pm") } },
     fim({ is_error: true, api_error_status: 429, terminal_reason: 'api_error', result: "You've hit your session limit · resets 3:45pm" }));
   assert.equal(r.m.texto, 'Começo');
-  assert.deepEqual(r.m.fim, { ok: false, interrompido: false, categoria: 'rate_limit', mensagem: "You've hit your session limit · resets 3:45pm", status: 429, renovaEm: 1796940000_000 });
+  assert.deepEqual(r.m.fim, { ok: false, categoria: 'rate_limit', mensagem: "You've hit your session limit · resets 3:45pm", status: 429, renovaEm: 1796940000_000 });
 });
 
 test('aviso de uso perto do limite não é erro', () => {
@@ -193,7 +193,6 @@ test('interrompida (linhas medidas no Claude 2.1.341): mantém o que veio', () =
     { type: 'result', subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming', errors: ['[ede_diagnostic] x'] });
   assert.equal(r.m.texto, 'pela met');
   assert.equal(r.m.fim?.ok, false);
-  assert.equal(r.m.fim?.interrompido, true);
 });
 
 test('fim com sucesso mas sem texto nenhum não conta como resposta', () => {
