@@ -185,6 +185,13 @@ export class GerenciadorPty {
     return n;
   }
 
+  /** Terminais vivos e o pid do processo de cada um (a raiz da árvore que a medição de CPU soma). */
+  processos(): Array<{ id: string; pid: number }> {
+    const r: Array<{ id: string; pid: number }> = [];
+    for (const [id, e] of this.terminais) if (e.vivo && e.pty && e.pty.pid > 0) r.push({ id, pid: e.pty.pid });
+    return r;
+  }
+
   encerrarTodos(): void {
     for (const id of [...this.terminais.keys()]) this.fechar(id);
   }
