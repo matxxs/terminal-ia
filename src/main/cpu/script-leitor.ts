@@ -1,5 +1,6 @@
 /**
- * Script do auxiliar de leitura de processos (Windows PowerShell 5.1), enviado pela entrada padrão: nada é gravado em disco.
+ * Script do auxiliar de leitura de processos (Windows PowerShell 5.1), enviado pela entrada padrão: o app não grava script nenhum em
+ * disco. O Add-Type, porém, faz o .NET gravar arquivos temporários na pasta TEMP ao compilar o C#.
  *
  * Somente leitura. Uma única chamada NtQuerySystemInformation(SystemProcessInformation) traz todos os processos, sem abrir
  * handle de nenhum deles. Só são lidos pid, pid do pai, criação e tempo de CPU (núcleo + usuário): o nome da imagem e a
@@ -13,6 +14,8 @@
  *     Tudo em microssegundos (hora do sistema desde 1970, para caber em um número exato do JavaScript).
  * O PowerShell lido pela entrada padrão (-Command -) só executa instruções completas em uma linha: por isso o código C# é
  * colapsado em uma linha e o laço e o try/catch ficam em uma linha cada.
+ * A linha do laço é a última e termina em "; exit 0": se o fim de uma linha cair num limite de bloco de 1024 bytes da entrada, o
+ * PowerShell não a executa; por isso nada vem depois dela (test/cpu-leitor.test.ts guarda esse formato).
  * Quando a entrada padrão fecha (inclusive se o app cair), o laço termina e o PowerShell sai sozinho.
  */
 const CSHARP = `using System;
@@ -27,7 +30,7 @@ public static class LeitorCpu {
   const long EPOCA = 116444736000000000L;
   static void Garantir(int n) {
     if (n <= tamanho) return;
-    if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+    if (buffer != IntPtr.Zero) { Marshal.FreeHGlobal(buffer); buffer = IntPtr.Zero; tamanho = 0; }
     buffer = Marshal.AllocHGlobal(n);
     tamanho = n;
   }
@@ -71,7 +74,6 @@ export const SCRIPT_LEITOR = [
   // pedido não pode cair no que o PowerShell já lê adiantado da entrada padrão.
   "[Console]::Out.WriteLine('PRONTO'); while ($true) { $linha = [Console]::In.ReadLine(); if ($null -eq $linha) { break }; "
     + "if ($linha -match '^L([0-9]{1,9})$') { try { $r = [LeitorCpu]::Ler(); [Console]::Out.WriteLine('R' + $Matches[1] + ' ' + $r) } "
-    + "catch { [Console]::Out.WriteLine('ERRO leitura') } } else { [Console]::Out.WriteLine('ERRO entrada') } }",
-  'exit 0',
+    + "catch { [Console]::Out.WriteLine('ERRO leitura') } } else { [Console]::Out.WriteLine('ERRO entrada') } }; exit 0",
   '',
 ].join('\n');

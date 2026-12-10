@@ -23,7 +23,16 @@ export interface OpcoesLeitor {
   /** Quanto esperar o auxiliar sair sozinho ao fechar a entrada, antes de matá-lo. */
   gracaMs?: number;
   spawn?: typeof spawnPadrao;
+  /** Quanto esperar o auxiliar anterior sair de verdade antes de iniciar outro; esgotado, a leitura falha (nunca há dois). */
+  esperaSaidaMs?: number;
+  /** Compartilhado entre leitores: garante um auxiliar vivo por vez. Padrão: um só para o processo inteiro. */
+  coordenador?: Coordenador;
 }
+
+/** `saida` resolve quando o último auxiliar iniciado por quem usa este coordenador terminou (ou nunca chegou a existir). */
+export interface Coordenador { saida: Promise<void> }
+export const criarCoordenador = (): Coordenador => ({ saida: Promise.resolve() });
+const COORDENADOR_PADRAO = criarCoordenador();
 
 const LIMITE_LINHA = 8 * 1024 * 1024;
 const LIMITE_PROCESSOS = 200_000;
@@ -69,6 +78,7 @@ export class LeitorProcessos implements Leitor {
   private seq = 0;
   private parado = false;
   private readonly o: Required<Omit<OpcoesLeitor, 'spawn'>> & { spawn: typeof spawnPadrao };
+  private ocupado = false;
 
   constructor(opcoes: OpcoesLeitor = {}) {
     this.o = {
@@ -79,6 +89,8 @@ export class LeitorProcessos implements Leitor {
       tempoLeituraMs: opcoes.tempoLeituraMs ?? 5_000,
       gracaMs: opcoes.gracaMs ?? 1_000,
       spawn: opcoes.spawn ?? spawnPadrao,
+      esperaSaidaMs: opcoes.esperaSaidaMs ?? 5_000,
+      coordenador: opcoes.coordenador ?? COORDENADOR_PADRAO,
     };
   }
 
@@ -87,29 +99,60 @@ export class LeitorProcessos implements Leitor {
 
   async ler(): Promise<Snapshot> {
     if (this.parado) throw new Error('Leitor parado.');
-    if (this.pendente) throw new Error('Leitura em andamento.');
-    if (!this.filho) {
-      this.iniciar();
-      if (!this.filho) throw new Error('Não foi possível iniciar o auxiliar.');
-      await this.esperar('pronto', 0, this.o.tempoInicioMs);
-    }
-    const n = ++this.seq % 1_000_000_000;
-    const resposta = this.esperar('leitura', n, this.o.tempoLeituraMs);
+    if (this.ocupado || this.pendente) throw new Error('Leitura em andamento.');
+    this.ocupado = true;
     try {
-      this.filho?.stdin?.write('L' + n + '\n');
-    } catch {
-      this.falhar(new Error('Não foi possível pedir a leitura.'));
+      if (!this.filho) {
+        await this.iniciarQuandoLivre();
+        if (!this.filho) throw new Error('Não foi possível iniciar o auxiliar.');
+        await this.esperar('pronto', 0, this.o.tempoInicioMs);
+      }
+      const n = ++this.seq % 1_000_000_000;
+      const resposta = this.esperar('leitura', n, this.o.tempoLeituraMs);
+      try {
+        this.filho?.stdin?.write('L' + n + '\n');
+      } catch {
+        this.falhar(new Error('Não foi possível pedir a leitura.'));
+      }
+      const s = await resposta;
+      if (!s) throw new Error('Resposta vazia.');
+      return s;
+    } finally {
+      this.ocupado = false;
     }
-    const s = await resposta;
-    if (!s) throw new Error('Resposta vazia.');
-    return s;
+  }
+
+  /**
+   * Só inicia um auxiliar quando o anterior (deste ou de outro leitor) já saiu. A conferência e o início ficam no mesmo trecho
+   * síncrono, então dois leitores esperando o mesmo auxiliar não iniciam os dois. Se o anterior não sai no prazo, falha.
+   */
+  private async iniciarQuandoLivre(): Promise<void> {
+    const coord = this.o.coordenador;
+    for (;;) {
+      const anterior = coord.saida;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const saiu = await Promise.race([
+        anterior.then(() => true),
+        new Promise<boolean>((r) => { timer = setTimeout(() => r(false), this.o.esperaSaidaMs); timer.unref(); }),
+      ]);
+      clearTimeout(timer);
+      if (!saiu) throw new Error('O auxiliar anterior não encerrou.');
+      if (this.parado) throw new Error('Leitor parado.');
+      if (coord.saida === anterior) { this.iniciar(); return; }
+    }
   }
 
   private iniciar(): void {
     this.buffer = '';
     const filho = this.o.spawn(this.o.executavel, this.o.argumentos, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     this.filho = filho;
+    this.o.coordenador.saida = new Promise<void>((resolve) => {
+      filho.once('exit', () => resolve());
+      filho.once('error', () => { if (filho.pid === undefined) resolve(); }); // não chegou a existir
+    });
     filho.stdout?.setEncoding('utf8');
+    filho.stdout?.on('error', () => { if (this.filho === filho) this.falhar(new Error('Saída do auxiliar com erro.')); });
+    filho.stderr?.on('error', () => { /* descartado */ });
     filho.stdout?.on('data', (d: string) => { if (this.filho === filho) this.aoDados(d); });
     filho.stderr?.on('data', () => { /* descartado: nada do auxiliar interessa além do protocolo */ });
     filho.stdin?.on('error', () => { if (this.filho === filho) this.falhar(new Error('Entrada do auxiliar fechada.')); });

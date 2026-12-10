@@ -142,7 +142,6 @@ export class ServicoCpu {
     leitura.then((snap) => {
       if (geracao !== this.geracao) return;
       this.lendo = false;
-      this.falhas = 0;
       this.processar(snap);
       this.agendarPasso(this.intervalo);
     }, () => {
@@ -171,6 +170,7 @@ export class ServicoCpu {
     try { raizes = this.d.terminais(); } catch { /* sem lista: só zeros */ }
     const r = calcularCpu(anterior, atual, raizes, this.d.nucleos, this.membros);
     if (r) {
+      this.falhas = 0; // só um valor de verdade zera: um auxiliar que responde uma vez e morre não reinicia para sempre
       this.membros = r.membros;
       this.anterior = atual;
       const porTerminal: Record<string, number> = {};

@@ -303,3 +303,46 @@ test('parar() encerra o auxiliar, cancela os timers e impede qualquer retomada',
   assert.equal(c.leitores.length, 1);
   assert.equal(c.relogio.pendentes(), 0);
 });
+
+function montarComRoteiros(roteiros: Array<Array<'ok' | 'erro' | 'pendente'>>) {
+  const relogio = new RelogioFalso();
+  const medidas: MedidaCpu[] = [];
+  const leitores: LeitorFalso[] = [];
+  const s = new ServicoCpu({
+    criarLeitor: () => { const l = new LeitorFalso(relogio); l.roteiro = [...(roteiros[leitores.length] ?? [])]; leitores.push(l); return l; },
+    terminais: () => [{ id: 'a', pid: 100 }], janelaVisivel: () => true, aoMedir: (m) => medidas.push(m), nucleos: 4, agendar: relogio.agendar,
+  });
+  return { relogio, medidas, leitores, s };
+}
+
+test('auxiliar que responde uma vez e morre não reinicia para sempre: acaba em "indisponível"', async () => {
+  const { relogio, medidas, leitores, s } = montarComRoteiros(Array.from({ length: 50 }, () => ['ok', 'erro'] as Array<'ok' | 'erro'>));
+  s.ligar(true);
+  await relogio.avancar(3_600_000);
+  assert.equal(leitores.length, 4, 'a primeira tentativa e as três com atraso');
+  assert.deepEqual(medidas, [{ disponivel: false }]);
+  assert.equal(relogio.pendentes(), 0);
+});
+
+test('o contador de falhas só zera com um valor de verdade', async () => {
+  // 3 falhas, um leitor que dá valor e cai, 2 falhas, depois leitor bom: nunca chega a "indisponível".
+  const { relogio, medidas, s } = montarComRoteiros([['erro'], ['erro'], ['erro'], ['ok', 'ok', 'erro'], ['erro'], ['erro']]);
+  s.ligar(true);
+  await relogio.avancar(120_000);
+  assert.ok(!medidas.some((m) => !m.disponivel), 'sem indisponível');
+  assert.ok(medidas.filter((m) => m.disponivel).length > 5);
+  s.parar();
+});
+
+test('uma leitura atrasada que chega depois de desligar não deixa timer nem valor', async () => {
+  const { relogio, medidas, leitores, s } = montarComRoteiros([['ok', 'pendente']]);
+  s.ligar(true);
+  await relogio.avancar(3000);
+  const l = leitores[0]!;
+  s.ligar(false);
+  l.pendentes[0]!.ok(snapshotEm(relogio.agora));
+  await relogio.avancar(60_000);
+  assert.deepEqual(medidas, []);
+  assert.equal(relogio.pendentes(), 0);
+  assert.ok(l.parou);
+});
