@@ -26,9 +26,13 @@ const MEDINDO = 'medindo…';
 const INDISPONIVEL = 'CPU indisponível';
 const COMO_TENTAR = 'Para tentar de novo, desmarque e marque a opção em Configurações.';
 
-/** Guarda o lugar do segundo algarismo, depois do valor, que fica junto do nome: de 8% para 12% nada anda no rodapé. */
+/**
+ * O lugar de um algarismo. Vai antes do texto, que fica encostado à direita, um para cada valor de um algarismo só: de 8%
+ * para 12%, o espaço que a CPU ocupa no rodapé não muda.
+ */
 export const LUGAR = '\u2007';
-const inteiro = (v: number): string => `${Math.round(v)}%`.padEnd(3, LUGAR);
+const inteiro = (v: number): string => `${Math.round(v)}%`;
+const comLugares = (texto: string): string => LUGAR.repeat(texto.match(/ \d%/g)?.length ?? 0) + texto;
 const exato = (v: number): string => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 
 /** null: nada a mostrar (desligada, ou nenhum terminal rodando no projeto). */
@@ -52,5 +56,5 @@ export function textoCpu(terminais: readonly Pick<Aba, 'id' | 'tipo' | 'titulo' 
     const v = somar(dela);
     return [`${ROTULO_CLI[tipo]} ${v === undefined ? MEDINDO : inteiro(v)}`];
   });
-  return { completa: `CPU: ${porCli.join(' · ')}`, soma: `CPU ${inteiro(total)}`, ...detalhe };
+  return { completa: comLugares(`CPU: ${porCli.join(' · ')}`), soma: comLugares(`CPU ${inteiro(total)}`), ...detalhe };
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { textoCpu, type EstadoCpu } from '../src/renderer/telas/cpu-logica.ts';
+import { LUGAR, textoCpu, type EstadoCpu } from '../src/renderer/telas/cpu-logica.ts';
 import type { EstadoTerminal, TipoCli } from '../src/shared/eventos.ts';
 
 const t = (id: string, tipo: TipoCli, titulo: string, estado: EstadoTerminal | null = 'ocioso') => ({ id, tipo, titulo, estado });
@@ -8,10 +8,10 @@ const CLAUDE = t('a', 'claude', 'Claude Code - Corrigir login');
 const CODEX = t('b', 'codex', 'Codex');
 const COMUM = t('c', 'comum', 'Terminal');
 const ligada = (porTerminal: Record<string, number> = {}, indisponivel = false): EstadoCpu => ({ ligada: true, indisponivel, porTerminal });
-/** Sem os espaços que guardam o lugar do segundo algarismo. */
+/** Sem o que guarda, no começo, o lugar dos algarismos que faltam. */
 const visto = (terminais: Parameters<typeof textoCpu>[0], e: EstadoCpu) => {
   const r = textoCpu(terminais, e);
-  return r && [r.completa, r.soma].map((s) => s.replaceAll(' ', ''));
+  return r && [r.completa, r.soma].map((s) => s.slice(s.lastIndexOf('CPU')));
 };
 
 test('desligada, ou sem nenhum terminal rodando no projeto: nada no rodapé', () => {
@@ -63,8 +63,11 @@ test('indisponível: diz isso, e a dica explica como tentar de novo', () => {
   }
 });
 
-test('de 0% a 99% o texto tem o mesmo número de algarismos, para não andar a cada medida', () => {
+test('de 0% a 99% o texto ocupa o mesmo espaço; o dos algarismos que faltam fica antes de "CPU", sem abrir buracos', () => {
+  const r = textoCpu([CLAUDE, CODEX, COMUM], ligada({ a: 11, b: 4, c: 2 }))!;
+  assert.deepEqual([r.completa, r.soma], [`${LUGAR}${LUGAR}CPU: Claude Code 11% · Codex 4% · Terminal 2%`, 'CPU 17%']);
+  assert.equal(textoCpu([CLAUDE], ligada({ a: 4 }))!.soma, `${LUGAR}CPU 4%`);
   const tamanho = (v: number): number[] => { const r = textoCpu([CLAUDE, CODEX], ligada({ a: v, b: v / 2 }))!; return [r.completa.length, r.soma.length]; };
   assert.deepEqual(tamanho(3), tamanho(20));
-  assert.doesNotMatch(textoCpu([CLAUDE], ligada({ a: 3 }))!.leitor, / /);
+  assert.ok(!textoCpu([CLAUDE], ligada({ a: 3 }))!.leitor.includes(LUGAR));
 });

@@ -101,7 +101,7 @@ module.exports = {
     assert.deepEqual([(await j.pedidos()).cpu, await visto(j)], [[[true, 1]], 'CPU: medindo…']);
   },
 
-  async 'CPU no rodapé: nada anda nem muda de altura, nenhum terminal é redimensionado, e o pedido de resposta tem a preferência'(abre) {
+  async 'CPU no rodapé: o espaço dela não anda nem muda de tamanho, nenhum terminal é redimensionado, e o pedido de resposta tem a preferência'(abre) {
     const todos = [term(1, 'claude'), term(2, 'codex'), term(3, 'gemini'), term(4, 'opencode'), term(5, 'comum')];
     const j = await abre(todos, { ...LIGADA, largura: 884, altura: 561 });
     const medir = (v) => j.cpu(Object.fromEntries(todos.map((t) => [t.id, v])));
