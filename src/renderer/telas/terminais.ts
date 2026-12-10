@@ -9,6 +9,7 @@ import { nomeAutomatico } from '../../shared/nome-terminal.ts';
 import type { ControleTerminais, SituacaoTerminais } from '../atalhos-acoes.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
+import { montarCpuRodape } from '../componentes/cpu-rodape.ts';
 import { montarBarra } from '../componentes/barra-abas.ts';
 import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
 import { el } from '../componentes/dom.ts';
@@ -141,7 +142,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const trabalhando = el('p');
   const pedindo = el('p', 'tt-pedindo');
   trabalhando.hidden = pedindo.hidden = true; // até haver o que contar
-  rodape.append(nomeProjeto, ramo, total, trabalhando, pedindo, el('div', 'tt-rodape-direita')); // à direita, o lugar do uso de CPU
+  const cpuRodape = montarCpuRodape(modelo);
+  rodape.append(nomeProjeto, ramo, total, trabalhando, pedindo, cpuRodape.el);
 
   // Clicar onde não há nada (o vazio da barra, o rodapé) não tira o teclado do terminal.
   for (const parte of [faixa, rodape]) {
@@ -176,6 +178,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       t.definirTitulo(a.titulo);
     }
     barra.pintar(abas, id);
+    cpuRodape.pintar();
     vazio.hidden = !carregado || abas.length > 0;
     if (!carregado && abas.length === 0) return;
     const c = contagensDoRodape(abas);
@@ -396,6 +399,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (!montada) return;
     montada = false;
     pararDicas();
+    cpuRodape.destruir();
     pararDados();
     pararEventos();
     clearTimeout(timerEncerrados); // o aviso é deste projeto: na tela de outro, confundiria

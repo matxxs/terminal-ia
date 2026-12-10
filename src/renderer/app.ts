@@ -9,6 +9,7 @@ import { CHAVE_ATALHOS, mapaEfetivo } from '../shared/atalhos.ts';
 import type { Resp } from '../shared/api.ts';
 import { ligarAcoes, type ControleTerminais, type EfeitoApp, type EfeitoTerminais } from './atalhos-acoes.ts';
 import { atalhos } from './atalhos-registro.ts';
+import { cpu } from './cpu-estado.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
 import { montarAtalhos } from './telas/atalhos.ts';
@@ -65,6 +66,8 @@ async function iniciar(): Promise<void> {
   };
   await recontar();
   atalhos.definir(mapaEfetivo(await window.api.config.obter<unknown>(CHAVE_ATALHOS, {})));
+  await cpu.iniciar(); // só lê a opção: não espera a medição
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cpu.esquecer(); });
 
   const estado = {
     get nome() { return nome; }, projetos, contagem,

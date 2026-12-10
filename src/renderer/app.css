@@ -234,7 +234,15 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt-rodape > p + p::before { content: "·" / ""; margin: 0 8px; color: var(--suave); font-weight: 400; }
 .tt-rodape > .tt-encolhe { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: normal; }
 .tt-rodape > .tt-pedindo { color: var(--amarelo); font-weight: 600; }
-.tt-rodape-direita { flex: none; margin-left: auto; }
+/*
+ * CPU: usa o que sobra à direita. O texto inteiro fica por cima da soma; se não cabe na linha, o flex o leva para a segunda,
+ * que o rodapé não mostra, e a soma aparece. O ::before faz a primeira linha existir sem ele.
+ */
+.tt-cpu { position: relative; flex: 1 1 0; display: flex; flex-wrap: wrap; justify-content: flex-end; min-width: 112px; height: 27px; overflow: hidden; }
+.tt-cpu::before { content: ""; width: 12px; height: 27px; }
+.tt-cpu-soma { position: absolute; top: 0; right: 0; }
+.tt-cpu-completa { position: relative; background: var(--fundo); }
+.tt-cpu-lugar { visibility: hidden; }
 
 /* Terminais empilhados na mesma área. Fora da vista: inerte e invisível, nunca display: none, para cada PTY já ter o
    tamanho certo e a troca não redimensionar nada. */
@@ -455,6 +463,12 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 .cf-bloco { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
 .cf-bloco-t { font-size: var(--fs-nome); }
 .cf-bloco .tela-sub { margin: -8px 0 0; font-size: var(--fs-sm); }
+.cf-bloco + .cf-bloco { margin-top: 16px; }
+.cf-opcao { display: flex; align-items: center; gap: 10px; width: fit-content; min-height: var(--alvo-min); font-weight: 500; cursor: pointer; }
+.cf-opcao input { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; border-radius: 4px; cursor: pointer; }
+.cf-opcao input:checked { border-color: var(--acento); background: var(--acento); }
+.cf-opcao input:checked::before { content: ""; width: 12px; height: 12px; background: var(--sobre-acento); clip-path: polygon(14% 47%, 0 61%, 38% 96%, 100% 25%, 86% 11%, 38% 68%); }
+.cf-opcao-d { margin: 0 0 0 28px; color: var(--suave); font-size: var(--fs-sm); }
 
 /* Tela Atalhos: um cartão por grupo, uma linha por ação. relative: os textos .so-leitor (absolute) rolam com a tela. */
 .at { position: relative; max-width: 1240px; margin: 0 auto; padding-bottom: 8px; container: at / inline-size; }
