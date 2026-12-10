@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { construirRenderer } from '../../scripts/build.mjs';
 
@@ -28,6 +28,10 @@ try {
   const saida = join(pasta, 'saida.txt'); // o electron.exe nem sempre escreve no console de quem o chamou
   const env = { ...process.env, TELA_PASTA: pasta, TELA_SAIDA: saida };
   delete env.ELECTRON_RUN_AS_NODE;
+  // Nada aqui chama uma CLI, e nem por engano chamaria o Claude de verdade: a pasta dele sai do PATH.
+  for (const k of Object.keys(env).filter((x) => x.toUpperCase() === 'PATH')) {
+    env[k] = env[k].split(delimiter).filter((p) => !['claude', 'claude.exe', 'claude.cmd'].some((n) => existsSync(join(p, n)))).join(delimiter);
+  }
   const filho = spawn(electron, [aqui('janela.cjs')], { env, stdio: 'ignore', windowsHide: true });
   let estourou = false;
   const limite = setTimeout(() => { estourou = true; filho.kill(); }, LIMITE_MS);
