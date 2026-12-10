@@ -58,16 +58,22 @@ test('tipoDeAgenteValido', () => {
   assert.equal(tipoDeAgenteValido(3), false);
 });
 
-test('dadosSubagenteValidos exige ids válidos e texto não vazio', () => {
-  assert.equal(dadosSubagenteValidos({ terminalId: 't1', agentId: 'a1', texto: 'oi' }), true);
-  assert.equal(dadosSubagenteValidos({ terminalId: 't1', agentId: 'a1', texto: '' }), false);
-  assert.equal(dadosSubagenteValidos({ terminalId: 't1', agentId: '..', texto: 'x' }), false);
+test('dadosSubagenteValidos exige ids válidos, texto não vazio e início inteiro a partir de 0', () => {
+  const d = { terminalId: 't1', agentId: 'a1', texto: 'oi', inicio: 0 };
+  assert.equal(dadosSubagenteValidos(d), true);
+  assert.equal(dadosSubagenteValidos({ ...d, inicio: 204800 }), true);
+  assert.equal(dadosSubagenteValidos({ ...d, texto: '' }), false);
+  assert.equal(dadosSubagenteValidos({ ...d, agentId: '..' }), false);
+  for (const inicio of [undefined, null, -1, 1.5, NaN, Infinity, '0']) assert.equal(dadosSubagenteValidos({ ...d, inicio }), false, String(inicio));
   assert.equal(dadosSubagenteValidos(null), false);
 });
 
 test('subagenteAtivoValido', () => {
-  const a = { terminalId: 't1', sessionId: 's-1', agentId: 'a1', agentType: 'Explore', texto: '', iniciadoEm: 5 };
+  const a = { terminalId: 't1', sessionId: 's-1', agentId: 'a1', agentType: 'Explore', texto: '', entregues: 0, iniciadoEm: 5 };
   assert.equal(subagenteAtivoValido(a), true);
+  assert.equal(subagenteAtivoValido({ ...a, texto: 'abc', entregues: 3 }), true);
+  assert.equal(subagenteAtivoValido({ ...a, texto: 'abc', entregues: 900 }), true, 'texto cortado no limite');
+  for (const entregues of [undefined, -1, 2, 3.5, NaN, '3']) assert.equal(subagenteAtivoValido({ ...a, texto: 'abc', entregues }), false, String(entregues));
   assert.equal(subagenteAtivoValido({ ...a, iniciadoEm: 'x' }), false);
   assert.equal(subagenteAtivoValido({ ...a, texto: 1 }), false);
 });

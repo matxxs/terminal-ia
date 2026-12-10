@@ -27,7 +27,8 @@ export interface Api {
   aoDados(cb: (id: string, dados: string) => void): () => void;
   /**
    * Disponibilidade dos painéis e subagentes em andamento (reidrata a tela). Pode mudar, nos dois sentidos, a cada
-   * Claude aberto, e nenhum evento avisa: releia depois de criar um.
+   * Claude aberto, e nenhum evento avisa: releia depois de criar um. A resposta não tem ordem em relação às mensagens
+   * de aoEvento e aoDadosSubagente: assine-as antes de pedir e junte o texto com parteNova (texto-subagente.ts).
    */
   subagentes: { estado(): Promise<Resp<EstadoSubagentes>> };
   /** Texto novo do transcript de um subagente; sempre chega antes do evento subagente.encerrado. */

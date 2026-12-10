@@ -15,10 +15,19 @@ export type Evento =
   | { tipo: 'subagente.iniciado'; terminalId: string; sessionId: string; agentId: string; agentType: string; transcriptPath: string; ts: number }
   | { tipo: 'subagente.encerrado'; terminalId: string; agentId: string; motivo: MotivoFimSubagente; ts: number };
 
-/** Texto já formatado (ANSI simples) do transcript de um subagente. Não é Evento: não vai para o banco. */
-export interface DadosSubagente { terminalId: string; agentId: string; texto: string }
-/** Subagente em andamento com o texto entregue até agora (reidrata o painel depois de recarregar a tela). */
-export interface SubagenteAtivo { terminalId: string; sessionId: string; agentId: string; agentType: string; texto: string; iniciadoEm: number }
+/**
+ * Texto já formatado (ANSI simples) do transcript de um subagente. Não é Evento: não vai para o banco.
+ * `inicio`: quantos caracteres (`length`) deste subagente foram entregues antes deste trecho.
+ */
+export interface DadosSubagente { terminalId: string; agentId: string; texto: string; inicio: number }
+/**
+ * Subagente em andamento, para repor o painel depois de recarregar a tela. `texto` é o começo do que já foi entregue,
+ * cortado num limite; `entregues` conta tudo, também o que o corte deixou de fora. Esta resposta não tem ordem em relação
+ * aos DadosSubagente, que podem chegar antes ou depois dela: parteNova (texto-subagente.ts) descarta os repetidos.
+ */
+export interface SubagenteAtivo {
+  terminalId: string; sessionId: string; agentId: string; agentType: string; texto: string; entregues: number; iniciadoEm: number;
+}
 /** Estado dos painéis no main; `motivo` diz por que estão indisponíveis (null quando disponíveis). */
 export interface EstadoSubagentes { disponivel: boolean; motivo: string | null; ativos: SubagenteAtivo[] }
 
@@ -35,6 +44,7 @@ const MOTIVOS = ['fim', 'sessao', 'terminal'];
 const CONTROLE = /[\u0000-\u001f\u007f-\u009f]/;
 const str = (v: unknown) => typeof v === 'string' && v.length > 0;
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+const contagem = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const casa = (re: RegExp, v: unknown): boolean => typeof v === 'string' && re.test(v);
 
 export function tipoDeAgenteValido(v: unknown): v is string {
@@ -64,12 +74,14 @@ export function eventoValido(x: unknown): x is Evento {
 export function dadosSubagenteValidos(x: unknown): x is DadosSubagente {
   if (typeof x !== 'object' || x === null) return false;
   const d = x as Record<string, unknown>;
-  return casa(ID_TERMINAL, d.terminalId) && casa(ID_AGENTE, d.agentId) && typeof d.texto === 'string' && d.texto.length > 0;
+  return casa(ID_TERMINAL, d.terminalId) && casa(ID_AGENTE, d.agentId) && typeof d.texto === 'string' && d.texto.length > 0
+    && contagem(d.inicio);
 }
 
 export function subagenteAtivoValido(x: unknown): x is SubagenteAtivo {
   if (typeof x !== 'object' || x === null) return false;
   const a = x as Record<string, unknown>;
   return casa(ID_TERMINAL, a.terminalId) && casa(ID_SESSAO, a.sessionId) && casa(ID_AGENTE, a.agentId)
-    && tipoDeAgenteValido(a.agentType) && typeof a.texto === 'string' && num(a.iniciadoEm);
+    && tipoDeAgenteValido(a.agentType) && typeof a.texto === 'string' && contagem(a.entregues) && a.entregues >= a.texto.length
+    && num(a.iniciadoEm);
 }

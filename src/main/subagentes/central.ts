@@ -4,7 +4,8 @@ import type { SinalSubagente } from './sinais.ts';
 import { caminhoTranscriptSubagente } from './transcript.ts';
 
 // Transforma sinais (fila de hooks ou pasta subagents/) em eventos e texto para o renderer.
-// Ordem garantida: iniciado → dados… → encerrado, um de cada por agente.
+// Ordem garantida entre as mensagens: iniciado → dados… → encerrado, com um iniciado e um encerrado por agente.
+// A resposta com listarAtivos() não entra nessa ordem: quem a recebe compara `entregues` com o `inicio` de cada trecho.
 export interface OpcoesCentral {
   raizProjetos: string;
   aoEvento: (e: Evento) => void;
@@ -108,7 +109,7 @@ export class CentralSubagentes {
     if (est.ativos.has(s.agentId) || est.finalizados.has(s.agentId)) return;
     const arquivo = caminhoTranscriptSubagente(s.transcriptPath, s.sessionId, s.agentId, this.o.raizProjetos, this.o.plataforma ?? process.platform);
     if (!arquivo) { this.descartar('transcript fora da pasta de projetos do Claude'); return; }
-    const info: SubagenteAtivo = { terminalId: s.terminalId, sessionId: s.sessionId, agentId: s.agentId, agentType: s.agentType, texto: '', iniciadoEm: s.ts };
+    const info: SubagenteAtivo = { terminalId: s.terminalId, sessionId: s.sessionId, agentId: s.agentId, agentType: s.agentType, texto: '', entregues: 0, iniciadoEm: s.ts };
     let a: Ativo | undefined;
     const opcoes: OpcoesLeitor = {
       arquivo,
@@ -116,8 +117,10 @@ export class CentralSubagentes {
       intervaloMs: this.o.intervaloLeitorMs,
       aoTexto: (texto) => {
         if (!a || a.encerradoEmitido) return;
+        const inicio = info.entregues;
+        info.entregues += texto.length; // conta também o que o limite abaixo deixa fora do snapshot
         if (info.texto.length < LIMITE_TEXTO) info.texto += texto;
-        this.seguro(() => this.o.aoDados({ terminalId: s.terminalId, agentId: s.agentId, texto }), 'aoDados');
+        this.seguro(() => this.o.aoDados({ terminalId: s.terminalId, agentId: s.agentId, texto, inicio }), 'aoDados');
       },
     };
     let leitor: Leitor;

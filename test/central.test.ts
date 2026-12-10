@@ -56,10 +56,47 @@ test('texto do leitor vira dados e fica no snapshot de ativos', () => {
   const m = montar();
   m.central.receber(inicio());
   m.leitores[0]!.o.aoTexto('olá');
-  assert.deepEqual(m.dados, [{ terminalId: 't1', agentId: ini.agent_id, texto: 'olá' }]);
+  assert.deepEqual(m.dados, [{ terminalId: 't1', agentId: ini.agent_id, texto: 'olá', inicio: 0 }]);
   assert.deepEqual(m.central.listarAtivos(), [{
-    terminalId: 't1', sessionId: ini.session_id, agentId: ini.agent_id, agentType: ini.agent_type, texto: 'olá', iniciadoEm: 10,
+    terminalId: 't1', sessionId: ini.session_id, agentId: ini.agent_id, agentType: ini.agent_type, texto: 'olá', entregues: 3, iniciadoEm: 10,
   }]);
+});
+
+test('cada trecho diz quantos caracteres vieram antes dele, por agente e até o último, do finalizar', () => {
+  const m = montar();
+  m.central.receber(inicio({ agentId: 'a1' }));
+  m.central.receber(inicio({ agentId: 'a2' }));
+  m.leitores[0]!.o.aoTexto('olá');
+  m.leitores[1]!.o.aoTexto('x');
+  m.leitores[0]!.o.aoTexto('🚀\r\n');
+  assert.deepEqual(m.central.listarAtivos().map((a) => [a.agentId, a.texto, a.entregues]), [['a1', 'olá🚀\r\n', 7], ['a2', 'x', 1]]);
+  m.central.receber(sinalFim('a1')); // o leitor falso entrega 'resto'
+  assert.deepEqual(m.dados.map((d) => [d.agentId, d.inicio, d.texto]), [['a1', 0, 'olá'], ['a2', 0, 'x'], ['a1', 3, '🚀\r\n'], ['a1', 7, 'resto']]);
+});
+
+test('texto do snapshot cortado no limite: entregues continua contando tudo o que foi mandado', () => {
+  const m = montar();
+  m.central.receber(inicio());
+  const bloco = 'x'.repeat(200 * 1024);
+  m.leitores[0]!.o.aoTexto(bloco);
+  m.leitores[0]!.o.aoTexto('aviso');
+  const a = m.central.listarAtivos()[0]!;
+  assert.deepEqual([a.texto.length, a.entregues], [bloco.length, bloco.length + 5]);
+  m.leitores[0]!.o.aoTexto('depois');
+  assert.equal(m.dados.at(-1)!.inicio, a.entregues, 'o trecho seguinte começa onde o snapshot terminou');
+});
+
+test('aoDados que consulta os ativos já encontra o trecho contado', () => {
+  let visto: [number, number] | null = null;
+  const leitores: LeitorFalso[] = [];
+  const central: CentralSubagentes = new CentralSubagentes({
+    raizProjetos: RAIZ, plataforma: 'win32', aoEvento: () => {},
+    aoDados: (d) => { visto = [d.inicio + d.texto.length, central.listarAtivos()[0]!.entregues]; },
+    criarLeitor: (o) => { const l = new LeitorFalso(o, []); leitores.push(l); return l; },
+  });
+  central.receber(inicio());
+  leitores[0]!.o.aoTexto('olá');
+  assert.deepEqual(visto, [3, 3]);
 });
 
 test('fim: o resto do texto sai antes do encerrado; depois disso, nada do mesmo agente', () => {
