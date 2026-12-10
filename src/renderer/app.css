@@ -42,7 +42,6 @@ nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; o
 .nav-item[aria-current="page"] .icone { color: var(--acento-texto); }
 .nav-item[aria-current="true"] { padding-left: 7px; border-left: 3px solid var(--acento-texto); } /* projeto aberto */
 .nav-projeto .nav-mono { font-weight: 400; }
-.nav-projeto[aria-current="true"] .nav-mono { font-weight: 600; }
 .nav-item[aria-disabled="true"] { cursor: default; }
 .nav-item[aria-disabled="true"]:hover { background: transparent; color: var(--suave); }
 .nav-rotulo { flex: 1; min-width: 0; overflow-wrap: anywhere; }

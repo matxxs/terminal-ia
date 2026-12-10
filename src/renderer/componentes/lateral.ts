@@ -266,8 +266,8 @@ export function montarLateral(estado: EstadoLateral): () => void {
   aoMudarTela((t) => {
     atual = t;
     desenhar();
-    // Aberta por outro caminho (o perfil, por exemplo), a tela pode ter o item fora da parte visível da lista.
-    raiz.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
+    // Aberta pelo perfil, o item dela pode estar fora da parte visível da lista. Nas outras telas a lista não se mexe.
+    if (t === 'configuracoes') raiz.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' });
   });
   desenhar();
   return desenhar;
