@@ -240,3 +240,29 @@ test('aviso de erro que chega só no resultado, mesmo marcado como sucesso, não
   // A resposta do modelo pode falar de "API Error": essa chega aos pedaços ou completa, e fica.
   assert.equal(rodar(inicio('m1'), abreTexto(), delta('API Error é'), assistente('m1', texto('API Error é')), fim({ result: 'API Error é' })).m.texto, 'API Error é');
 });
+
+test('pedido sem stream: só com a API falando há pouco, fora de pesquisa, e até a próxima tentativa', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const passar = (ms: number) => t.mock.timers.setTime(Date.now() + ms);
+  const m = new Montador();
+  m.receber({ tipo: 'sinal' });
+  assert.equal(m.semStream, false, 'nada acabou ainda');
+  m.receber({ tipo: 'resposta', id: 'a' });
+  m.receber({ tipo: 'fim-resposta', cortada: false });
+  passar(30_000);
+  m.receber({ tipo: 'sinal' });
+  assert.equal(m.semStream, true);
+  m.receber({ tipo: 'tentativa', categoria: 'unknown', status: null });
+  assert.equal(m.semStream, false, 'aquele pedido acabou');
+  m.receber({ tipo: 'sinal' });
+  assert.equal(m.semStream, false, 'sem resposta do servidor há 30 s');
+  m.receber({ tipo: 'tentativa', categoria: 'overloaded', status: 529 });
+  m.receber({ tipo: 'sinal' });
+  assert.equal(m.semStream, true, 'recusa com status: o servidor falou agora');
+  const p = new Montador();
+  p.receber({ tipo: 'resposta', id: 'a' });
+  p.receber({ tipo: 'completa', id: 'a', uuid: 'u', substitui: [], blocos: [{ tipo: 'pesquisa', texto: '', termo: 'x' }] });
+  p.receber({ tipo: 'fim-resposta', cortada: false });
+  p.receber({ tipo: 'sinal' });
+  assert.deepEqual([p.semStream, p.atividade], [false, { tipo: 'pesquisando', termo: 'x' }], 'a pesquisa tem o prazo dela');
+});
