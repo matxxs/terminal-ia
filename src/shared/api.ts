@@ -10,6 +10,12 @@ export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
  * (null se ainda não houve nenhum); terminal sem PTY (ex.: app reaberto) vem como 'encerrado'.
  */
 export interface Reproducao { dados: string; estado: EstadoTerminal | null }
+/**
+ * Medição de CPU dos terminais: percentual do computador inteiro (todos os núcleos lógicos), de 0 a 100, somando o processo
+ * raiz do terminal e tudo o que ele abriu. `porTerminal` tem uma entrada por terminal vivo, pelo id do terminal.
+ * `disponivel: false`: o auxiliar de leitura falhou ou foi bloqueado; os terminais não são afetados.
+ */
+export type MedidaCpu = { disponivel: true; porTerminal: Record<string, number> } | { disponivel: false };
 export interface Api {
   config: { obter<T>(chave: string, padrao: T): Promise<T>; salvar(chave: string, valor: unknown): Promise<Resp<null>> };
   projetos: { escolher(): Promise<Resp<Projeto | null>>; adicionar(caminho: string): Promise<Resp<Projeto>>;
@@ -22,6 +28,11 @@ export interface Api {
                fechar(id: string): Promise<Resp<null>>; reproduzir(id: string): Promise<Reproducao>;
                /** Nome digitado (até 40 caracteres); vazio volta ao nome da CLI. Recusado no Claude, que dá o próprio nome. */
                renomear(id: string, nome: string): Promise<Resp<TerminalReg>> };
+  cpu: {
+    /** Liga ou desliga a medição desta janela (recarregar ou fechar a janela desliga). Medidas chegam por aoMedir. */
+    ligar(ligar: boolean): Promise<Resp<null>>;
+    aoMedir(cb: (m: MedidaCpu) => void): () => void;
+  };
   caminhoDoArquivo(arquivo: File): string;
   aoEvento(cb: (e: Evento) => void): () => void;
   aoDados(cb: (id: string, dados: string) => void): () => void;
