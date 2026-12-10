@@ -7,6 +7,8 @@ const LIGADA = { config: { 'cpu.mostrar': true } };
 const CAIXA = '#cf-cpu';
 /** A caixa da barra de baixo (a de antes; a das pastas do menu vem antes dela). */
 const OPCAO = '.cf-opcao:has(#cf-cpu)';
+/** A caixa das pastas do menu: com ela marcada, mexer só na de cima não recomeça a medição (que segue para o menu). */
+const PASTAS = '.cf-opcao:has(#cf-cpu-pastas)';
 const COMPLETA = '.tt-cpu-completa';
 const ir = (j, tela) => j.clicar(`[data-foco="nav-${tela}"]`);
 /** O texto à vista no rodapé, sem o 0 oculto que guarda o lugar de um algarismo; null se não há. */
@@ -92,7 +94,7 @@ module.exports = {
     assert.equal(await visto(j), 'CPU: Codex 3%', 'só os terminais do projeto aberto');
     // O main recusou: o mesmo aviso, e os terminais seguem.
     await j.falhar('cpu');
-    await ir(j, 'configuracoes'); await j.clicar(OPCAO); await j.clicar(OPCAO); await ir(j, 'terminais');
+    await ir(j, 'configuracoes'); await j.clicar(PASTAS); await j.clicar(OPCAO); await j.clicar(OPCAO); await ir(j, 'terminais');
     assert.equal(await visto(j), 'CPU indisponível');
     await j.clicar('.ct-corpo .xterm-screen'); await j.tecla('a');
     assert.deepEqual((await j.pedidos()).escrever, [['t2', 'a']]);

@@ -454,13 +454,15 @@ module.exports = {
     // As duas.
     await irConfiguracoes(j);
     await j.clicar(BARRA);
+    assert.deepEqual([(await j.pedidos()).cpu, (await linhas(j)).map((l) => l.numero)], [[[true, 1]], ['62%', '8%', null, '37%']],
+      'marcar a outra caixa não recomeça a medição: as faixas não somem');
     await j.consumo(MEDIDA);
     await ir(j, 'terminais');
     assert.deepEqual([await visto(j), (await linhas(j)).map((l) => l.numero)], ['Computador: CPU 71% · RAM 84%', ['62%', '8%', null, '37%']]);
     // Só a barra de baixo: continua medindo, e o menu volta a ser o de hoje.
     await irConfiguracoes(j);
     await j.clicar(PASTAS);
-    assert.deepEqual((await j.pedidos()).cpu.at(-1), [true, 1], 'a barra de baixo ainda usa');
+    assert.deepEqual((await j.pedidos()).cpu, [[true, 1]], 'a barra de baixo ainda usa: a medição segue, sem pedir de novo');
     await j.consumo(MEDIDA);
     assert.deepEqual(await menu(j), naConfig);
     await ir(j, 'terminais');
@@ -468,7 +470,7 @@ module.exports = {
     // Nenhuma: a medição para, e uma medida atrasada não muda nada.
     await irConfiguracoes(j);
     await j.clicar(BARRA);
-    assert.deepEqual((await j.pedidos()).cpu.at(-1), [false, 1]);
+    assert.deepEqual((await j.pedidos()).cpu, [[true, 1], [false, 1]]);
     await j.consumo(MEDIDA);
     assert.deepEqual(await menu(j), naConfig);
     await ir(j, 'terminais');

@@ -86,12 +86,15 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
     if (!ok && ligada && este === pedido) mudar({ indisponivel: true });
   };
   /**
-   * Uma caixa mudou: a medição recomeça (ou para, sem nenhuma marcada). Com a outra marcada, continua medindo; recomeçar é
-   * também o "desmarque e marque para tentar de novo" de quando ela fica indisponível.
+   * Uma caixa mudou. A medição só recomeça quando liga ou para (nenhuma marcada), ou se estava indisponível: é o "desmarque e
+   * marque para tentar de novo". Com a outra medindo, segue, e os números de agora não somem até a próxima medida.
    */
   const trocar = (qual: 'pastas' | 'rodape', marcada: boolean): void => {
+    const antes = medindo();
     opcoes = { ...opcoes, [qual]: marcada };
-    void ligar();
+    if (antes !== medindo() || estado.indisponivel) { void ligar(); return; }
+    estado = { ...estado, ligada: opcoes.rodape };
+    avisar();
   };
   const salvar = async (chave: string, valor: boolean): Promise<boolean> => {
     try { return (await api().config.salvar(chave, valor)).ok; } catch { return false; }

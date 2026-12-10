@@ -62,7 +62,7 @@ test('a migração fica gravada assim que a pessoa mexe numa das caixas: a outra
   assert.deepEqual([outro.salvos[CHAVE_CPU], outro.salvos[CHAVE_PASTAS]], [true, false]);
 });
 
-test('uma caixa sozinha: mede e mostra só a sua parte; mexer numa caixa recomeça a medição, que segue enquanto a outra usa', async () => {
+test('uma caixa sozinha: mede e mostra só a sua parte; marcar ou desmarcar uma, com a outra marcada, não recomeça a medição', async () => {
   const c = montar();
   await c.cpu.iniciar();
   await c.cpu.definirPastas(true);
@@ -70,10 +70,10 @@ test('uma caixa sozinha: mede e mostra só a sua parte; mexer numa caixa recome�
   c.medir(MEDIDA);
   assert.deepEqual([c.cpu.consumo().ligada, c.cpu.consumo().cpu, c.cpu.estado().ligada], [true, { a: 8 }, false], 'só as pastas');
   await c.cpu.definir(true);
+  assert.deepEqual(c.cpu.estado(), { ligada: true, indisponivel: false, porTerminal: { a: 8 } }, 'a barra de baixo já com os números de agora');
   c.medir(MEDIDA);
-  assert.deepEqual(c.cpu.estado(), { ligada: true, indisponivel: false, porTerminal: { a: 8 } });
   await c.cpu.definirPastas(false);
-  assert.deepEqual(c.ligados(), ['ligar true', 'ligar true', 'ligar true'], 'a barra de baixo ainda usa: continua medindo');
+  assert.deepEqual(c.ligados(), ['ligar true'], 'a medição continuou: nada foi pedido de novo');
   c.medir(MEDIDA);
   assert.deepEqual([c.cpu.consumo().ligada, c.cpu.estado().ligada, c.cpu.consumo().computador], [false, true, { cpu: 40 }]);
   assert.deepEqual([c.salvos[CHAVE_PASTAS], c.salvos[CHAVE_CPU]], [false, true]);
@@ -84,9 +84,9 @@ test('as duas desmarcadas: a medição para, e uma medida atrasada não conta', 
   await c.cpu.iniciar();
   c.medir(MEDIDA);
   await c.cpu.definir(false);
-  assert.deepEqual(c.ligados(), ['ligar true', 'ligar true']);
+  assert.deepEqual(c.ligados(), ['ligar true']);
   await c.cpu.definirPastas(false);
-  assert.deepEqual(c.ligados(), ['ligar true', 'ligar true', 'ligar false']);
+  assert.deepEqual(c.ligados(), ['ligar true', 'ligar false']);
   c.medir(MEDIDA);
   assert.deepEqual([c.cpu.estado(), c.cpu.consumo()], [
     { ligada: false, indisponivel: false, porTerminal: {} },
@@ -94,7 +94,7 @@ test('as duas desmarcadas: a medição para, e uma medida atrasada não conta', 
   ]);
 });
 
-test('indisponível vale para as duas partes; mexer em qualquer caixa, com alguma marcada, tenta de novo (mesmo se o main passou a recusar)', async () => {
+test('indisponível vale para as duas partes; mexer em qualquer caixa, com alguma marcada, tenta de novo; funcionando, não', async () => {
   const c = montar({ [CHAVE_CPU]: true });
   await c.cpu.iniciar();
   c.medir({ disponivel: false });
@@ -107,8 +107,23 @@ test('indisponível vale para as duas partes; mexer em qualquer caixa, com algum
   await c.cpu.definir(true);
   await tique();
   assert.deepEqual([c.ligados(), c.cpu.estado().indisponivel], [['ligar true', 'ligar true', 'ligar true'], false]);
-  c.recusarLigar(); // o main passa a recusar: desmarcar uma caixa, com a outra marcada, já mostra
+  c.recusarLigar(); // funcionando, desmarcar uma caixa com a outra marcada não pede nada ao main
   await c.cpu.definirPastas(false);
   await tique();
-  assert.deepEqual([c.ligados().length, c.cpu.estado().indisponivel], [4, true]);
+  assert.deepEqual([c.ligados().length, c.cpu.estado().indisponivel], [3, false]);
+});
+
+test('mexer numa caixa com a outra medindo: as faixas e a barra ficam com os números de agora, sem sumir até a próxima medida', async () => {
+  const c = montar({ [CHAVE_CPU]: true });
+  await c.cpu.iniciar();
+  c.medir({ ...MEDIDA, ramPorTerminal: { a: 1024 } });
+  const antes = c.cpu.consumo();
+  await c.cpu.definir(false);
+  assert.deepEqual(c.cpu.consumo(), antes, 'desmarcar a barra de baixo: o menu continua igual');
+  assert.equal(c.cpu.estado().ligada, false);
+  await c.cpu.definir(true);
+  assert.deepEqual([c.cpu.estado(), c.cpu.consumo()], [{ ligada: true, indisponivel: false, porTerminal: { a: 8 } }, antes]);
+  await c.cpu.definirPastas(false);
+  await c.cpu.definirPastas(true);
+  assert.deepEqual([c.cpu.consumo(), c.ligados()], [antes, ['ligar true']]);
 });
