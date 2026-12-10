@@ -389,8 +389,52 @@ module.exports = {
     await s.marcar('a', 3); await j.focar(XP('a'));
     await copiar();
     assert.equal((await j.copiados()).length, 1, 'no X do painel não há o que copiar');
+    // Quem mais ouve o copiar dentro do terminal (o próprio xterm) não troca o texto que o app escolheu.
+    await j.js(`document.querySelector('#ct-t1-corpo .ct-xterm-caixa .xterm').addEventListener('copy', (e) => { e.clipboardData.setData('text/plain', 'trocado'); }); 0`);
     await noTerminal(); await copiar();
     assert.deepEqual([(await j.copiados())[1], (await j.pedidos()).escrever], [['copy', 'palavra'], []]);
+  },
+
+  async 'Ctrl+C com o foco num painel: copia a seleção dele; sem ela não faz nada, e nunca chega ao Claude'(abre) {
+    const j = await abre([term(1, 'claude')]);
+    const s = sub(j);
+    await j.clicar(aba('t1')); await s.iniciar('a'); await j.assentar(); await s.escrever('a', 'uma frase\r\n'); await s.ateTexto('a', 'uma frase');
+    await s.marcar('a', 3);
+    assert.deepEqual([await j.sintetica('C'), await j.copiados()], [true, [['copy', 'uma frase']]]);
+    assert.deepEqual([await j.sintetica('C'), (await j.copiados()).length, await s.onde()], [true, 1, 'a'], 'a seleção já foi desfeita');
+    // O painel fecha com a tecla segurada: as repetições caem no terminal do Claude e não podem interrompê-lo.
+    const segurada = `{ const d = { key: 'c', code: 'KeyC', keyCode: 67, ctrlKey: true, bubbles: true, cancelable: true };
+      const apertar = (repeat) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { ...d, repeat })); apertar(false);
+      window.falso.encerrarSub('t1', 'a'); apertar(true); apertar(true); document.activeElement.dispatchEvent(new KeyboardEvent('keyup', d)); } 0`;
+    await j.js(segurada); await esperar(50);
+    assert.deepEqual([await s.onde(), (await j.pedidos()).escrever], ['terminal t1', []]);
+  },
+
+  async 'painel: o campo do xterm é só leitura, e o título longo cabe inteiro ao lado do "somente leitura"'(abre) {
+    const j = await abre([term(1, 'claude')]);
+    const s = sub(j);
+    await s.iniciar('a', 't1', 'altis-impact-analyzer-agent'); await j.assentar();
+    assert.equal(await j.js(`document.querySelector('${P('a')} textarea').readOnly`), true, 'disableStdin');
+    const [cabe, aVista] = await j.js(`(() => { const t = document.querySelector('${P('a')} .sa-titulo'); return [t.scrollWidth <= t.clientWidth, document.querySelector('${P('a')} .sa-estado').innerText]; })()`);
+    assert.deepEqual([cabe, aVista], [true, 'somente leitura']);
+  },
+
+  async 'área de 719 px: painéis embaixo; de 720 px: ao lado, com o terminal em 400 px'(abre) {
+    const j = await abre([term(1, 'claude')]);
+    const s = sub(j);
+    await s.iniciar('a'); await s.iniciar('b');
+    const fora = 1280 - (await s.medidas()).linha.largura;
+    for (const area of [719, 720]) {
+      j.janela.setContentSize(area + fora, 800); await j.assentar(); await j.assentar();
+      const { linha, terminal, coluna } = await s.medidas();
+      assert.equal(linha.largura, area);
+      const [x, y, largura, altura] = area === 719
+        ? [linha.x, terminal.baixo, 719, linha.altura * 0.4]
+        : [terminal.direita, linha.y, 320, linha.altura];
+      for (const [k, v] of Object.entries({ x, y, largura, altura })) assert.ok(Math.abs(coluna[k] - v) < 1, `${area}: ${k} ${coluna[k]}, e não ${v}`);
+      assert.equal(terminal.largura, area === 719 ? 719 : 400);
+      for (const a of ['a', 'b']) { const p = await j.caixa(P(a)); assert.ok(p.altura >= 120 && p.largura >= 300, JSON.stringify(p)); }
+    }
   },
 
   async 'colar com o foco num painel não faz nada, nem se ele fechar em seguida'(abre) {

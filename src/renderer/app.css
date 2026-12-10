@@ -285,7 +285,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
   .sa-painel:not(:nth-child(1 of :not([hidden]))) { border-top: 0; border-left: 1px solid var(--borda); }
 }
 /* Painel estreito: o título vale mais. Ele só existe enquanto o subagente trabalha, e a dica falada diz que é só leitura. */
-@container sa-painel (width < 400px) {
+@container sa-painel (width < 460px) {
   .sa-trabalhando { display: none; }
 }
 @container sa-painel (width < 340px) {
