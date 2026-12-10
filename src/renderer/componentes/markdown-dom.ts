@@ -4,14 +4,13 @@
 // o foco e a rolagem de dentro não se perdem, e uma resposta longa não é refeita a cada pedaço.
 import { botaoCopiar } from './copiar.ts';
 import { el } from './dom.ts';
-import { criarLeitor, textoPlano, type Bloco, type Trecho } from './markdown.ts';
+import { criarLeitor, type Bloco, type Trecho } from './markdown.ts';
 
 export interface GanchosTexto { aoAbrirLink: (url: string) => void; aoCopiar: () => void }
 
 export interface TextoFormatado {
   el: HTMLElement;
   atualizar(texto: string, aberto: boolean): void;
-  plano(): string;
 }
 
 /** Um pedaço já na tela. `mudar` devolve false se ele não serve para o novo: quem chama troca por outro. */
@@ -199,17 +198,14 @@ export function criarTextoFormatado(ganchos: GanchosTexto): TextoFormatado {
   const raiz = el('div', 'md');
   const leitor = criarLeitor();
   const nos: No<Bloco>[] = [];
-  let blocos: Bloco[] = [];
   let visto: { texto: string; aberto: boolean } | null = null;
   return {
     el: raiz,
     atualizar(texto, aberto) {
       if (visto?.texto === texto && visto.aberto === aberto) return;
       visto = { texto, aberto };
-      const r = leitor.ler(texto, aberto);
-      blocos = r.blocos;
-      reconciliar(raiz, nos, blocos, montarBloco, r.mudouDe);
+      const { blocos, mudouDe } = leitor.ler(texto, aberto);
+      reconciliar(raiz, nos, blocos, montarBloco, mudouDe);
     },
-    plano: () => textoPlano(blocos),
   };
 }
