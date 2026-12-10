@@ -17,7 +17,8 @@ const PASTA = new URL('./apoio/codex-real/', import.meta.url);
 /** A resposta do arquivo, com o texto que a tela monta só com os eventos e os passos de atividade. */
 function ler(nome: string) {
   const m = new MontadorCodex();
-  const r = { m, tela: '', passos: [] as string[], sinais: [] as boolean[] };
+  /** `curtos`: depois de cada tentativa ("Reconnecting"), se vale o limite curto (o de quem está sem conexão). */
+  const r = { m, tela: '', passos: [] as string[], sinais: [] as boolean[], curtos: [] as boolean[] };
   const leitor = new LeitorLinhas((linha) => {
     for (const i of interpretarLinhaCodex(linha)) {
       const antes = m.ultimoSinal;
@@ -31,6 +32,7 @@ function ler(nome: string) {
       }
       r.sinais.push(m.ultimoSinal !== -1);
       if (m.ultimoSinal === -1) m.ultimoSinal = antes;
+      if (i.tipo === 'reconexao') r.curtos.push(!m.semStream);
     }
   });
   const bruto = readFileSync(new URL(`${nome}.jsonl`, PASTA));
@@ -93,19 +95,41 @@ test('sinal de vida: o que avança conta; das tentativas, só a primeira (começ
   assert.deepEqual(ler('pesquisa').sinais, [true, true, true, true, true, true, true, true, false]);
 });
 
-test('limite curto contado do começo das tentativas; volta ao do pedido inteiro quando ele avança', () => {
+test('limite curto só sem conexão, contado da primeira tentativa sem conexão; volta ao do pedido inteiro quando ele avança', () => {
   const m = new MontadorCodex();
   m.ultimoSinal = 1;
   assert.equal(m.semStream, true, 'calado enquanto escreve: o limite do pedido inteiro');
-  m.receber({ tipo: 'reconexao', motivo: 'stream disconnected' });
+  // Queda no meio e WebSocket recusado (antes de ele cair para HTTPS): ele refaz o pedido, e a resposta refeita vem
+  // calada como a primeira. Nem sinal de vida nem limite curto: o prazo do pedido inteiro segue do último sinal.
+  m.receber({ tipo: 'reconexao', motivo: 'stream disconnected before completion: Transport error: network error: error decoding response body', semConexao: false });
+  m.receber({ tipo: 'reconexao', motivo: 'unexpected status 404 Not Found: Unknown error, url: ws://SERVIDOR/v1/responses', semConexao: false });
+  assert.deepEqual([m.semStream, m.ultimoSinal], [true, 1]);
+  m.receber({ tipo: 'reconexao', motivo: 'Connection failed: error sending request', semConexao: true });
   const comeco = m.ultimoSinal;
-  assert.ok(comeco > 1);
+  assert.ok(comeco > 1 && !m.semStream, 'sem conexão: limite curto, contado daqui');
   m.ultimoSinal = 5;
-  m.receber({ tipo: 'reconexao', motivo: 'waiting for network' });
+  m.receber({ tipo: 'reconexao', motivo: '', semConexao: true });
   assert.equal(m.ultimoSinal, 5, 'as outras tentativas não renovam o prazo');
   m.receber({ tipo: 'raciocinio' });
   assert.ok(m.ultimoSinal > 5 && m.semStream);
   assert.equal(explicarErroCodex(m.desistir()), ERRO_REDE_CODEX);
+});
+
+test('real: só as tentativas sem conexão ganham o limite curto; erro do servidor, login e queda no meio não', () => {
+  for (const nome of ['erro-rede', 'erro-rede-limitado']) {
+    const r = ler(nome);
+    assert.ok(r.curtos.length >= 5 && r.curtos.every(Boolean), `${nome}: ${JSON.stringify(r.curtos)}`);
+  }
+  for (const nome of ['erro-401', 'erro-500', 'erro-falhou', 'erro-queda']) {
+    const r = ler(nome);
+    assert.ok(r.curtos.length >= 1 && !r.curtos.some(Boolean), `${nome}: ${JSON.stringify(r.curtos)}`);
+  }
+  const sem = (mensagem: string) => interpretarLinhaCodex(JSON.stringify({ type: 'error', message: mensagem }));
+  assert.deepEqual(sem('Reconnecting... waiting for network'), [{ tipo: 'reconexao', motivo: '', semConexao: true }]);
+  assert.deepEqual(sem('Reconnecting... 3/5 (stream disconnected before completion: recusou ativamente. (os error 10061))'),
+    [{ tipo: 'reconexao', motivo: 'stream disconnected before completion: recusou ativamente. (os error 10061)', semConexao: true }]);
+  assert.deepEqual(sem('Reconnecting... 2/5 (unexpected status 404 Not Found: Unknown error, url: ws://SERVIDOR/v1/responses)'),
+    [{ tipo: 'reconexao', motivo: 'unexpected status 404 Not Found: Unknown error, url: ws://SERVIDOR/v1/responses', semConexao: false }]);
 });
 
 test('textos de erro: limite com e sem hora, outros como mensagem do Codex, demora sem motivo', () => {
@@ -128,7 +152,7 @@ test('linhas estranhas: JSON quebrado, tipos novos e campos de outro tipo são i
   }
   assert.deepEqual(interpretarLinhaCodex('{"type":"item.completed","item":{"type":"agent_message","text":7}}'), [{ tipo: 'mensagem', texto: '' }]);
   assert.deepEqual(interpretarLinhaCodex('{"type":"turn.failed"}'), [{ tipo: 'fim', ok: false, mensagem: null }]);
-  assert.deepEqual(interpretarLinhaCodex('{"type":"error","message":"Reconnecting... 2/5"}'), [{ tipo: 'reconexao', motivo: '' }]);
+  assert.deepEqual(interpretarLinhaCodex('{"type":"error","message":"Reconnecting... 2/5"}'), [{ tipo: 'reconexao', motivo: '', semConexao: false }]);
   const m = new MontadorCodex();
   m.receber({ tipo: 'mensagem', texto: '   ' });
   m.receber({ tipo: 'fim', ok: true, mensagem: null });

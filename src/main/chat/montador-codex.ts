@@ -15,7 +15,9 @@ export class MontadorCodex {
   ultimoSinal = Date.now();
   /**
    * Ele fica calado enquanto o modelo escreve a resposta inteira: vale o limite do pedido sem stream (servico.ts). Desliga
-   * enquanto ele tenta de novo, que tem o limite curto, contado do começo das tentativas: sem rede, ele tentaria sem fim.
+   * quando ele tenta de novo sem conseguir conectar, com o limite curto contado da primeira dessas tentativas: sem rede, ele
+   * tentaria sem fim. Outra nova tentativa (queda no meio, WebSocket recusado antes de cair para HTTPS) não mexe no prazo:
+   * a resposta refeita vem calada como a primeira.
    */
   semStream = true;
   /** As mensagens; as de antes da última ferramenta já não se perdem numa nova tentativa. */
@@ -43,8 +45,10 @@ export class MontadorCodex {
         this.firmar();
         return this.mudar({ tipo: 'pensando' });
       case 'reconexao':
-        if (this.semStream) this.ultimoSinal = Date.now();
-        this.semStream = false;
+        if (i.semConexao) {
+          if (this.semStream) this.ultimoSinal = Date.now();
+          this.semStream = false;
+        }
         if (i.motivo !== '') this.ultimoErro = i.motivo;
         this.mensagens = this.mensagens.filter((m) => m.firme);
         return [...this.refazer(), ...this.mudar({ tipo: 'pensando' })];

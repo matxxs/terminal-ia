@@ -180,19 +180,74 @@ test('Codex sem rede: calado enquanto escreve não é erro; tentando de novo, o 
   p.item({ tipo: 'inicio-turno' });
   await espera(300);
   assert.equal(c.finais().length, 0, 'o Codex escreve a resposta inteira calado');
-  p.item({ tipo: 'reconexao', motivo: 'stream disconnected before completion: os error 10061' });
-  for (let i = 0; i < 3; i++) { await espera(40); p.item({ tipo: 'reconexao', motivo: 'Connection failed: error sending request' }); }
+  p.item({ tipo: 'reconexao', motivo: 'stream disconnected before completion: os error 10061', semConexao: true });
+  for (let i = 0; i < 3; i++) { await espera(40); p.item({ tipo: 'reconexao', motivo: 'Connection failed: error sending request', semConexao: true }); }
   await ate(() => c.finais().length === 1, 'desistiu', 2000);
   assert.deepEqual([c.finais()[0]!.estado, c.finais()[0]!.erro], ['erro', ERRO_REDE_CODEX]);
   await ate(() => !p.vivo, 'processo encerrado');
   assert.equal(dados(c.s.abrir(e.conversa.id)).conversa.respondendo, false);
 });
 
+// Os limites de verdade (60 s calado, 90 s pesquisando, 300 s sem stream) num centésimo: 1 ms aqui é 100 ms lá.
+const CENTESIMO = { ...TEMPOS_TESTE, silencio: 600, pesquisa: 900, semStream: 3_000 };
+const WEBSOCKET_RECUSADO = 'unexpected status 404 Not Found: Unknown error, url: ws://SERVIDOR/v1/responses';
+/** A pergunta já enviada ao Codex; `ms()`: quanto passou desde então; `ate(alvo)`: espera até lá, ou até a resposta acabar. */
+async function perguntarAoCodex(t: TestContext) {
+  const c = montar(t, { tempos: CENTESIMO });
+  const e = await c.enviar(null, 'oi');
+  const p = await c.proc(0);
+  const t0 = Date.now();
+  const ms = () => Date.now() - t0;
+  const viva = async (alvo: number): Promise<void> => {
+    while (ms() < alvo && c.finais().length === 0) await espera(5);
+    assert.equal(c.finais().length, 0, `cortada aos ${(ms() / 10).toFixed(1)} s: ${c.finais()[0]?.erro}`);
+  };
+  return { c, e, p, ms, viva };
+}
+
+test('Codex: WebSocket recusado, ele cai para HTTPS e responde aos 75 s: as tentativas não encurtam o prazo', async (t) => {
+  const { c, p, viva } = await perguntarAoCodex(t);
+  p.item({ tipo: 'inicio-turno' });
+  p.item({ tipo: 'inicio-turno' });
+  for (let i = 0; i < 4; i++) { await espera(15); p.item({ tipo: 'reconexao', motivo: WEBSOCKET_RECUSADO, semConexao: false }); }
+  p.item({ tipo: 'nota' }); // "Falling back from WebSockets to HTTPS transport"
+  await viva(750);
+  c.codexResponde(p, 'Resposta que demorou.');
+  assert.deepEqual([c.finais()[0]!.estado, c.finais()[0]!.texto], ['completa', 'Resposta que demorou.']);
+});
+
+test('Codex: queda no meio e a resposta refeita leva 90 s: vale o prazo do pedido inteiro, do último sinal', async (t) => {
+  const { c, p, viva } = await perguntarAoCodex(t);
+  p.item({ tipo: 'inicio-turno' });
+  p.item({ tipo: 'raciocinio' });
+  await espera(100);
+  p.item({ tipo: 'mensagem', texto: 'Antes da ' });
+  p.item({ tipo: 'reconexao', motivo: 'stream disconnected before completion: Transport error: network error: error decoding response body', semConexao: false });
+  await viva(1_000);
+  c.codexResponde(p, 'Refeita inteira.');
+  assert.deepEqual([c.finais()[0]!.estado, c.finais()[0]!.texto], ['completa', 'Refeita inteira.']);
+});
+
+test('Codex sem conexão nenhuma: termina uns 60 s depois da primeira tentativa, com o aviso da rede', async (t) => {
+  const { c, p } = await perguntarAoCodex(t);
+  p.item({ tipo: 'inicio-turno' });
+  await espera(30);
+  const t1 = Date.now();
+  p.item({ tipo: 'reconexao', motivo: 'stream disconnected before completion: recusou ativamente. (os error 10061)', semConexao: true });
+  const tentar = setInterval(() => { p.item({ tipo: 'reconexao', motivo: 'Connection failed: error sending request', semConexao: true }); }, 100);
+  t.after(() => clearInterval(tentar));
+  await ate(() => c.finais().length === 1, 'desistiu', 3_000);
+  clearInterval(tentar);
+  const levou = Date.now() - t1;
+  assert.ok(levou >= 590 && levou < 1_200, `terminou aos ${levou / 10} s`);
+  assert.deepEqual([c.finais()[0]!.estado, c.finais()[0]!.erro], ['erro', ERRO_REDE_CODEX]);
+});
+
 test('erros do Codex em português; versão que recusa as opções; e "Tentar de novo" com a IA escolhida agora', async (t) => {
   const c = montar(t);
   const e = await c.enviar(null, 'LOGIN');
   const p = await c.proc(0);
-  p.item({ tipo: 'reconexao', motivo: 'unexpected status 401 Unauthorized: Incorrect API key provided' });
+  p.item({ tipo: 'reconexao', motivo: 'unexpected status 401 Unauthorized: Incorrect API key provided', semConexao: false });
   p.item({ tipo: 'fim', ok: false, mensagem: 'unexpected status 401 Unauthorized: Incorrect API key provided' });
   assert.deepEqual([c.finais()[0]!.estado, c.finais()[0]!.erro], ['erro', ERRO_LOGIN_CODEX]);
   dados(await c.s.tentarDeNovo(e.conversa.id));

@@ -12,8 +12,11 @@ export type ItemCodex =
   | { tipo: 'pesquisa'; fim: boolean; termo: string | null }
   /** Outra ferramenta (as que ele oferece e recusa, como as de MCP vazias). Sem nada para mostrar. */
   | { tipo: 'ferramenta'; fim: boolean }
-  /** "Reconnecting…": ele vai refazer o pedido, e o texto desta tentativa não vale. */
-  | { tipo: 'reconexao'; motivo: string }
+  /**
+   * "Reconnecting…": ele vai refazer o pedido, e o texto desta tentativa não vale. `semConexao`: nem chegou ao servidor
+   * (sem rede, conexão recusada); sem isso, o servidor respondeu (queda no meio, WebSocket recusado, erro dele).
+   */
+  | { tipo: 'reconexao'; motivo: string; semConexao: boolean }
   /** Erro que não é uma nova tentativa: costuma vir antes do turn.failed. */
   | { tipo: 'erro'; mensagem: string }
   /** Aviso do próprio Codex como item (troca de transporte, modo de código), sem nada para a pessoa. */
@@ -26,6 +29,8 @@ const txt = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** "Reconnecting... 2/5 (motivo)", "Reconnecting... waiting for network (motivo)". */
 const RECONEXAO = /^\s*Reconnecting\b[.…\s]*(?:\d+\s*\/\s*\d+|waiting for network)?\s*(?:\(([\s\S]*)\))?\s*$/i;
+/** A tentativa nem conectou (amostras erro-rede e erro-rede-limitado). Na mensagem inteira: "waiting for network" vem fora dos parênteses. */
+const SEM_CONEXAO = /waiting for network|connection failed|error sending request|os error \d+/i;
 
 function doItem(item: Obj, fim: boolean): ItemCodex[] {
   switch (item.type) {
@@ -57,7 +62,7 @@ export function interpretarLinhaCodex(linha: string): ItemCodex[] {
     case 'error': {
       const mensagem = txt(l.message);
       const r = RECONEXAO.exec(mensagem);
-      return r ? [{ tipo: 'reconexao', motivo: r[1] ?? '' }] : [{ tipo: 'erro', mensagem }];
+      return r ? [{ tipo: 'reconexao', motivo: r[1] ?? '', semConexao: SEM_CONEXAO.test(mensagem) }] : [{ tipo: 'erro', mensagem }];
     }
     case 'turn.completed': return [{ tipo: 'fim', ok: true, mensagem: null }];
     case 'turn.failed': {
