@@ -350,10 +350,13 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .at-mais, .at-sem { color: var(--suave); font-size: var(--fs-sm); }
 .at-campo { width: 100%; min-height: 34px; border-color: var(--acento-texto); font-weight: 600; }
 .at-campo::placeholder { font-weight: 400; }
-.at-acoes { grid-area: acoes; display: flex; justify-content: flex-end; gap: 8px; }
+/* Um lugar fixo para cada botão: os que não aparecem deixam o espaço, e as colunas ficam alinhadas entre as linhas. */
+.at-acoes { grid-area: acoes; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.at-acoes > :nth-child(2) { grid-column: 2; }
+.at-acoes > :is(:nth-child(3), :only-child) { grid-column: 3; }
 .at-btn { min-height: 34px; padding: 4px 12px; font-size: var(--fs-sm); }
 .at-btn:not(.btn-primario), .at-todos { background: var(--principal); }
-.at-btn:not(.btn-primario, [aria-disabled="true"]):hover, .at-todos:not([aria-disabled="true"]):hover { border-color: var(--acento-texto); }
+.at-btn:not(.btn-primario):hover, .at-todos:not([aria-disabled="true"]):hover { border-color: var(--acento-texto); }
 .at-btn.btn-primario { font-weight: 600; }
 .at .btn[aria-disabled="true"] { background: transparent; color: var(--suave); cursor: default; }
 /* Linha aberta: escutando a nova combinação ou perguntando. A barra à esquerda e o texto marcam, não só a cor. */
@@ -365,9 +368,9 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .at-opcoes { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 /* Sem largura para três colunas: as teclas descem para baixo do nome. */
 @container at (max-width: 799px) {
-  .at-linha { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nome acoes" "teclas acoes" "detalhe detalhe"; row-gap: 6px; }
+  .at-linha { grid-template-columns: minmax(0, 1fr) 284px; grid-template-areas: "nome acoes" "teclas acoes" "detalhe detalhe"; row-gap: 6px; }
 }
 @container at (max-width: 479px) {
   .at-linha { grid-template-columns: minmax(0, 1fr); grid-template-areas: "nome" "teclas" "acoes" "detalhe"; }
-  .at-acoes { justify-content: flex-start; flex-wrap: wrap; }
+  .at-acoes { display: flex; flex-wrap: wrap; }
 }

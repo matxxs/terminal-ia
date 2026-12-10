@@ -1,9 +1,9 @@
-// Tela Atalhos: todas as ações em grupos, com Alterar, Remover e Restaurar em cada uma. As linhas são criadas uma vez e
-// pintadas no lugar: o foco não se perde quando um atalho muda. Só uma linha por vez fica aberta, escutando a nova
-// combinação ou perguntando (tecla de outra ação, tecla que faz falta numa CLI).
+// Tela Atalhos: todas as ações em grupos, cada uma com Alterar e, se for o caso, Remover e Restaurar. As linhas são criadas
+// uma vez e pintadas no lugar: o foco não se perde quando um atalho muda. Só uma linha por vez fica aberta, escutando a
+// nova combinação ou perguntando (tecla de outra ação, tecla que faz falta numa CLI).
 import {
   ACOES, CHAVE_ATALHOS, MAPA_PADRAO, MOTIVO_OBRIGATORIA, acaoDe, diferencas, falaCombinacao, filtrarAcoes,
-  lerTecla, partesCombinacao, propor, remover, textoCombinacao,
+  lerTecla, partesCombinacao, propor, remover, textoCombinacao, valorParaGravar,
 } from '../../shared/atalhos.ts';
 import type { Acao, Combinacao, IdAcao, Leitura, MapaAtalhos, Proposta } from '../../shared/atalhos.ts';
 import { atalhos } from '../atalhos-registro.ts';
@@ -58,19 +58,44 @@ const IGNORADAS: Record<Extract<Leitura, { tipo: 'ignorada' }>['motivo'], string
 
 const citar = (id: IdAcao): string => `“${acaoDe(id).rotulo}”`;
 
-// No módulo, e não na tela: sair e voltar durante uma gravação não deixa começar outra por cima.
-let gravando = false;
+/** O que fazer com o mapa que vale quando chega a vez; `mapa` ausente: só avisa; null: já está como o usuário pediu. */
+type Mudanca = (atual: MapaAtalhos) => { mapa?: MapaAtalhos; aviso: string } | null;
 
-/** Grava e só depois põe em vigor. Se falhar, nada muda. */
-async function gravar(mapa: MapaAtalhos, sucesso: string): Promise<void> {
-  if (gravando) return;
-  gravando = true;
-  let ok = false;
-  try { ok = (await window.api.config.salvar(CHAVE_ATALHOS, diferencas(mapa))).ok; } catch { /* avisado abaixo */ }
-  gravando = false;
-  if (!ok) { avisar('Não foi possível salvar. Os atalhos continuam como estavam.', 'erro'); return; }
-  atalhos.definir(mapa);
-  avisar(sucesso);
+// No módulo, e não na tela: a fila continua a mesma para quem sai e volta durante uma gravação.
+let fila: Promise<void> = Promise.resolve();
+
+/** Grava e só depois põe em vigor; se falhar, nada muda. Uma gravação por vez, na ordem em que foram pedidas. */
+function gravar(mudar: Mudanca): Promise<void> {
+  const vez = fila.then(async () => {
+    const m = mudar(atalhos.mapa());
+    if (!m) return;
+    if (m.mapa) {
+      let ok = false;
+      try {
+        const valor = valorParaGravar(m.mapa, await window.api.config.obter<unknown>(CHAVE_ATALHOS, {}));
+        ok = (await window.api.config.salvar(CHAVE_ATALHOS, valor)).ok;
+      } catch { /* avisado abaixo */ }
+      if (!ok) { avisar('Não foi possível salvar. Os atalhos continuam como estavam.', 'erro'); return; }
+      atalhos.definir(m.mapa);
+    }
+    avisar(m.aviso);
+  });
+  fila = vez.catch(reportError); // um erro inesperado aparece no console e não para a fila
+  return vez;
+}
+
+/** Roda depois do clique que está em andamento, ou assim que se vê que o botão do mouse já não está apertado. */
+function depoisDeSoltar(cb: () => void): void {
+  const fim = new AbortController();
+  const aoSoltar = (e: Event): void => {
+    if (e.type === 'pointermove' && (e as PointerEvent).buttons !== 0) return;
+    fim.abort();
+    setTimeout(cb); // o click vem logo depois do pointerup
+  };
+  // pointermove e keydown: soltou fora da janela, e o pointerup não chegou.
+  for (const t of ['pointerup', 'mouseup', 'pointercancel', 'pointermove', 'keydown']) {
+    window.addEventListener(t, aoSoltar, { capture: true, signal: fim.signal });
+  }
 }
 
 interface Linha {
@@ -79,9 +104,14 @@ interface Linha {
   pintar(): void;
 }
 
+type Fechar = (devolverFoco: boolean) => void;
+
 export function montarAtalhos(raiz: HTMLElement): () => void {
   // Linha aberta (escutando ou perguntando). Fechar volta ao estado normal e, se pedido, devolve o foco a Alterar.
-  let fecharAberta: ((devolverFoco: boolean) => void) | null = null;
+  let fecharAberta: Fechar | null = null;
+  // A linha aberta que já mandou gravar: Cancelar não desfaz mais, então espera.
+  let abertaSalvando: Fechar | null = null;
+  const salvando = (): boolean => fecharAberta !== null && fecharAberta === abertaSalvando;
 
   const secao = el('section', 'at');
   secao.setAttribute('aria-labelledby', 'at-titulo');
@@ -122,9 +152,9 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
     detalhe.hidden = true;
     li.append(nome, celula, acoes, detalhe);
 
-    const alterar = botao('Alterar', () => { if (!gravando) escutar(); });
+    const alterar = botao('Alterar', escutar);
     const tirar = botao('Remover', aoRemover);
-    const restaurar = botao('Restaurar', () => { if (!gravando) aoRestaurar(); });
+    const restaurar = botao('Restaurar', aoRestaurar);
     alterar.setAttribute('aria-label', `Alterar o atalho de ${a.rotulo}`);
     tirar.setAttribute('aria-label', `Remover o atalho de ${a.rotulo}`);
     restaurar.setAttribute('aria-label', `Restaurar o atalho de ${a.rotulo}`);
@@ -132,10 +162,10 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
     let aberta = false;
     function pintar(): void {
       const c = atalhos.mapa()[a.id];
-      selo.hidden = c === a.padrao;
-      // aria-disabled, e não disabled: o botão continua recebendo o foco, e ao ser acionado explica por quê.
-      tirar.setAttribute('aria-disabled', String(c === null || !!a.obrigatoria));
-      restaurar.setAttribute('aria-disabled', String(c === a.padrao));
+      const focado = document.activeElement;
+      selo.hidden = restaurar.hidden = c === a.padrao;
+      tirar.hidden = c === null || !!a.obrigatoria;
+      if ([tirar, restaurar].some((b) => b === focado && b.hidden)) alterar.focus();
       if (aberta) return;
       celula.replaceChildren(...teclas(c));
       if (alterar.parentNode !== acoes) acoes.replaceChildren(alterar, tirar, restaurar); // recolocar tiraria o foco
@@ -159,7 +189,7 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
         if (devolverFoco && (focoAqui || document.activeElement === document.body)) alterar.focus();
       };
     }
-    const cancelar = (): HTMLButtonElement => botao('Cancelar', () => { if (!gravando) fecharAberta?.(true); });
+    const cancelar = (): HTMLButtonElement => botao('Cancelar', () => { if (!salvando()) fecharAberta?.(true); });
 
     function escutar(): void {
       const liberar = atalhos.suspender();
@@ -174,8 +204,16 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
       msg.setAttribute('aria-live', 'assertive');
       msg.textContent = 'Escutando: pressione a nova combinação. Esc cancela.';
 
+      let apertado = false; // o botão do mouse (no toque, o mousedown só vem depois do pointerup)
+      const eventosMouse = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'pointercancel'];
+      const aoMouse = (e: Event): void => {
+        apertado = e.type.endsWith('down');
+        // Segundo aperto do clique duplo em Alterar, que já saiu dali: o foco fica no campo.
+        if (e.type === 'mousedown' && (e as MouseEvent).detail > 1 && e.target instanceof Node && acoes.contains(e.target)) e.preventDefault();
+      };
       const parar = (): void => {
         liberar();
+        for (const t of eventosMouse) window.removeEventListener(t, aoMouse, true);
         window.removeEventListener('keydown', aoApertar, true);
         window.removeEventListener('keyup', aoSoltar, true);
         li.removeEventListener('focusout', aoPerderFoco);
@@ -187,16 +225,18 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
         if (p.tipo === 'recusada') { recusar(`${textoCombinacao(c)} não pode ser usada. ${p.motivo} ${OUTRA}`); return; }
         if (p.tipo === 'bloqueada') { recusar(`${textoBloqueada(c, p.outra)} ${OUTRA}`); return; }
         parar();
-        if (p.tipo === 'igual') { fecharAberta?.(true); avisar(`${citar(a.id)} já usa ${textoCombinacao(c)}.`); return; }
-        if (p.tipo === 'livre') { msg.className = 'at-msg'; msg.textContent = 'Salvando…'; void concluir(p.mapa, `${citar(a.id)} agora usa ${textoCombinacao(c)}.`); return; }
+        // 'igual' também entra na fila: pode haver uma mudança desta mesma ação ainda sendo salva.
+        if (p.tipo === 'livre' || p.tipo === 'igual') { msg.className = 'at-msg'; msg.textContent = 'Salvando…'; void concluir(c, p); return; }
         perguntar(c, p);
       };
       const aoApertar = (e: KeyboardEvent): void => {
-        if (document.activeElement !== campo) return; // no botão Cancelar, as teclas são do botão
+        const l = lerTecla(e);
+        const esc = l.tipo === 'combinacao' && l.combinacao === 'Escape';
+        if (!esc && document.activeElement !== campo) return; // no botão Cancelar, as outras teclas são do botão
         atalhos.prender(e); // nada chega ao app, nem a repetição desta tecla depois que a escuta acabar
         if (e.repeat) return; // inclusive o Enter que acionou Alterar e ainda não foi solto
-        const l = lerTecla(e);
-        if (l.tipo === 'combinacao') { if (l.combinacao === 'Escape') fecharAberta?.(true); else usar(l.combinacao); return; }
+        if (esc) { fecharAberta?.(true); return; }
+        if (l.tipo === 'combinacao') { usar(l.combinacao); return; }
         campo.value = l.tipo === 'modificadores' ? l.texto : '';
         if (l.tipo === 'ignorada' && e.key !== 'AltGraph') recusar(IGNORADAS[l.motivo]);
       };
@@ -208,6 +248,13 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
       const aoPerderFoco = (e: FocusEvent): void => {
         if (e.relatedTarget instanceof Node && li.contains(e.relatedTarget)) return;
         const saiuDaJanela = !document.hasFocus();
+        if (apertado && !saiuDaJanela) {
+          // Fechar já faria as linhas de baixo subirem, e o clique cairia fora do botão. Os atalhos voltam agora.
+          const minha = fecharAberta;
+          parar();
+          depoisDeSoltar(() => { if (minha && fecharAberta === minha) minha(false); });
+          return;
+        }
         fecharAberta?.(saiuDaJanela);
         if (saiuDaJanela) avisar(`O atalho de ${citar(a.id)} não mudou: a janela perdeu o foco. Combinações do Windows, como Alt+Tab, não chegam ao app.`);
       };
@@ -220,11 +267,14 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
       window.addEventListener('keydown', aoApertar, true);
       window.addEventListener('keyup', aoSoltar, true);
       li.addEventListener('focusout', aoPerderFoco);
+      for (const t of eventosMouse) window.addEventListener(t, aoMouse, true);
       li.scrollIntoView({ block: 'nearest' });
     }
 
     const textoBloqueada = (c: Combinacao, outra: IdAcao): string =>
       `${textoCombinacao(c)} é de ${citar(outra)}, que não pode ficar sem tecla, e ${citar(a.id)} não tem outra para dar em troca.`;
+
+    const textoFica = (outraFica: Combinacao | null): string => (outraFica === null ? 'fica sem atalho' : `fica com ${textoCombinacao(outraFica)}`);
 
     function perguntar(c: Combinacao, p: Extract<Proposta, { tipo: 'conflito' | 'confirmar' | 'bloqueada' }>): void {
       const t = textoCombinacao(c);
@@ -233,20 +283,19 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
       if (p.tipo === 'bloqueada') texto = textoBloqueada(c, p.outra);
       else if (p.tipo === 'confirmar') {
         texto = p.perda;
-        sim = botao('Usar mesmo assim', () => { void concluir(p.mapa, `${citar(a.id)} agora usa ${t}.`); }, 'btn btn-primario at-btn');
+        sim = botao('Usar mesmo assim', () => { void concluir(c, p); }, 'btn btn-primario at-btn');
       } else {
-        const fica = p.outraFica === null ? 'fica sem atalho' : `fica com ${textoCombinacao(p.outraFica)}`;
-        texto = `${t} já é o atalho de ${citar(p.outra)}. Se você trocar, ${citar(p.outra)} ${fica}.`;
-        sim = botao('Trocar', () => { void concluir(p.mapa, `${citar(a.id)} agora usa ${t}; ${citar(p.outra)} ${fica}.`); }, 'btn btn-primario at-btn');
+        texto = `${t} já é o atalho de ${citar(p.outra)}. Se você trocar, ${citar(p.outra)} ${textoFica(p.outraFica)}.`;
+        sim = botao('Trocar', () => { void concluir(c, p); }, 'btn btn-primario at-btn');
       }
       const msg = el('p', 'at-msg', texto);
       msg.id = `${base}-msg`;
       const nao = cancelar();
       nao.setAttribute('aria-describedby', msg.id); // recebe o foco: o leitor de tela lê a pergunta
       const opcoes = el('div', 'at-opcoes');
-      opcoes.append(nao, botao('Escolher outra tecla', () => { if (!gravando) escutar(); }), ...(sim ? [sim] : []));
+      opcoes.append(nao, botao('Escolher outra tecla', () => { if (!salvando()) escutar(); }), ...(sim ? [sim] : []));
       const aoTeclar = (e: KeyboardEvent): void => {
-        if (e.key === 'Escape' && !gravando) { atalhos.prender(e); fecharAberta?.(true); }
+        if (e.key === 'Escape' && !salvando()) { atalhos.prender(e); fecharAberta?.(true); }
       };
 
       abrir(() => { li.removeEventListener('keydown', aoTeclar); });
@@ -258,29 +307,44 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
       li.scrollIntoView({ block: 'nearest' });
     }
 
-    async function concluir(mapa: MapaAtalhos, sucesso: string): Promise<void> {
-      if (gravando) return;
-      const minha = fecharAberta;
-      await gravar(mapa, sucesso);
+    /**
+     * A mudança que o usuário aceitou (`aceita`), refeita com o mapa da vez dela. Se outra mudança da fila deu a tecla a
+     * uma ação que não estava na pergunta, não troca nada por conta própria: avisa.
+     */
+    const mudarPara = (c: Combinacao, aceita: Proposta): Mudanca => (atual) => {
+      const t = textoCombinacao(c);
+      const p = propor(atual, a.id, c);
+      if (p.tipo === 'livre' || p.tipo === 'confirmar') {
+        return { mapa: p.mapa, aviso: c === a.padrao ? `${citar(a.id)} voltou ao padrão, ${t}.` : `${citar(a.id)} agora usa ${t}.` };
+      }
+      if (p.tipo === 'conflito' && aceita.tipo === 'conflito' && p.outra === aceita.outra && p.outraFica === aceita.outraFica) {
+        return { mapa: p.mapa, aviso: `${citar(a.id)} agora usa ${t}; ${citar(p.outra)} ${textoFica(p.outraFica)}.` };
+      }
+      if (p.tipo === 'igual' && aceita.tipo === 'igual') return { aviso: `${citar(a.id)} já usa ${t}.` };
+      if (p.tipo === 'igual' || p.tipo === 'recusada') return null;
+      return { aviso: `${citar(a.id)} não mudou, porque outra mudança foi salva antes: ${t} é o atalho de ${citar(p.outra)}. Tente de novo.` };
+    };
+
+    async function concluir(c: Combinacao, aceita: Proposta): Promise<void> {
+      if (salvando()) return;
+      const minha = abertaSalvando = fecharAberta;
+      await gravar(mudarPara(c, aceita));
       if (minha && fecharAberta === minha) minha(true);
     }
 
     function aoRemover(): void {
-      if (gravando) return;
-      if (atalhos.mapa()[a.id] === null) { avisar(`${citar(a.id)} já está sem atalho.`); return; }
-      const r = remover(atalhos.mapa(), a.id);
-      if (!r.ok) { avisar(`${citar(a.id)}: ${r.motivo} Use Alterar para trocar.`); return; }
       fecharAberta?.(false);
-      void gravar(r.mapa, `${citar(a.id)} ficou sem atalho.`);
+      void gravar((atual) => {
+        const r = remover(atual, a.id);
+        return r.ok && atual[a.id] !== null ? { mapa: r.mapa, aviso: `${citar(a.id)} ficou sem atalho.` } : null;
+      });
     }
 
     function aoRestaurar(): void {
       const p = propor(atalhos.mapa(), a.id, a.padrao);
-      if (p.tipo === 'igual') { avisar(`${citar(a.id)} já está no padrão.`); return; }
       if (p.tipo === 'conflito' || p.tipo === 'bloqueada') { perguntar(a.padrao, p); return; }
-      if (p.tipo === 'recusada') return; // os padrões são sempre teclas livres
       fecharAberta?.(false);
-      void gravar(p.mapa, `${citar(a.id)} voltou ao padrão, ${textoCombinacao(a.padrao)}.`);
+      void gravar(mudarPara(a.padrao, p));
     }
 
     return { id: a.id, el: li, pintar };
@@ -310,7 +374,8 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
   busca.addEventListener('input', () => { fecharAberta?.(false); filtrar(); });
 
   async function pedirRestaurarTodos(): Promise<void> {
-    if (gravando) return;
+    await fila; // a conta inclui o que ainda está sendo salvo
+    if (!secao.isConnected) return;
     fecharAberta?.(false);
     const n = Object.keys(diferencas(atalhos.mapa())).length;
     if (n === 0) { avisar('Todos os atalhos já estão no padrão.'); return; }
@@ -319,7 +384,7 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
       corpo: el('p', 'at-modal', `${n === 1 ? 'O atalho que você mudou volta' : `Os ${n} atalhos que você mudou voltam`} ao padrão.`),
       acoes: [
         { rotulo: 'Cancelar', aoClicar: () => {} },
-        { rotulo: 'Restaurar todos', primaria: true, aoClicar: () => gravar(MAPA_PADRAO, 'Todos os atalhos voltaram ao padrão.') },
+        { rotulo: 'Restaurar todos', primaria: true, aoClicar: () => gravar(() => ({ mapa: MAPA_PADRAO, aviso: 'Todos os atalhos voltaram ao padrão.' })) },
       ],
     });
   }
