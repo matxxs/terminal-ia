@@ -34,6 +34,12 @@ module.exports = {
       await esperar(200);
       assert.deepEqual([await j.modal(), await destino(), await j.js(`document.getElementById('ed-nome')`)], [null, aberto, null], `${seletor}: sair`);
     }
+    // Ficar no editor também não troca o projeto aberto: "Terminais" volta ao de antes.
+    await abrirEditor(j, 'abc');
+    await j.clicar('[data-foco="projeto-1"]'); await j.tecla('Escape');
+    await j.clicar('[data-foco="nav-terminais"]'); await j.clicar('#modal-acoes .btn-primario');
+    await esperar(200);
+    assert.equal(await saidas[2][1](), 'outro');
     await abrirEditor(j, ''); // sem mudanças, sai direto
     await j.clicar('[data-foco="nav-inicio"]');
     assert.deepEqual([await j.modal(), await saidas[1][1]()], [null, 'page']);
