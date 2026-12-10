@@ -75,7 +75,7 @@ async function contador(j) {
 
 const dois = () => [p1(1, 'claude'), p1(2, 'codex'), p2(3, 'codex'), p2(4, 'claude'), p3(5, 'comum')];
 
-module.exports = {
+const cenarios = {
   async 'lado a lado: a caixa em Configurações liga e desliga com terminais trabalhando; ninguém é criado, e desligada é como antes'(abre) {
     const j = await abre(dois(), { projetos });
     const l = ld(j);
@@ -455,3 +455,78 @@ module.exports = {
     assert.ok(depois.ouvintes <= antes.ouvintes + 5, JSON.stringify([antes, depois]));
   },
 };
+
+// Fotos para conferir a olho: só com TELA_FOTOS=<pasta>, e sem nada a afirmar além de a tela abrir.
+const FOTOS = process.env.TELA_FOTOS;
+if (FOTOS) {
+  const { mkdirSync, writeFileSync } = require('node:fs');
+  const path = require('node:path');
+  const nomes = [projeto(1, 'api-pedidos'), projeto(2, 'painel-web'), projeto(3, 'docs-internas')];
+  const [a, b] = [de(1), de(2)];
+  const todos = () => [a(1, 'codex'), a(2, 'claude', { nome: 'Corrigir login' }), b(3, 'comum'), b(4, 'codex')];
+  const CLAUDE = '\x1b[1m> Corrija o teste de login que falha no CI\x1b[0m\r\n\r\n'
+    + '\x1b[32m●\x1b[0m Vou ler o teste e o código de autenticação.\r\n\r\n'
+    + '  Read(src/auth/login.test.ts)\r\n  Read(src/auth/sessao.ts)\r\n\r\n'
+    + '\x1b[32m●\x1b[0m O teste espera o token no cabeçalho, mas a sessão o guarda num cookie.\r\n'
+    + '  Ajustei sessao.ts para mandar os dois enquanto a migração não termina.\r\n';
+  const CODEX = '\x1b[1m› Rode os testes do módulo de pedidos\x1b[0m\r\n\r\n'
+    + '• Ran npm test -- pedidos\r\n  └ 48 passed, 0 failed (3,2 s)\r\n\r\n'
+    + 'Todos os testes de pedidos passam. Nada mudou no código.\r\n';
+  const SHELL = 'PS C:\\projetos\\painel-web> npm run dev\r\n\r\n  VITE v6.0.3  ready in 412 ms\r\n\r\n'
+    + '  ➜  Local:   http://localhost:5173/\r\n  ➜  press h + enter to show help\r\n';
+  const foto = async (j, nome) => {
+    await j.assentar(); await esperar(300); await j.assentar();
+    mkdirSync(FOTOS, { recursive: true });
+    writeFileSync(path.join(FOTOS, `${nome}.png`), (await j.pagina.capturePage()).toPNG());
+  };
+  const encher = async (j) => {
+    for (const [id, texto] of [['t1', CODEX], ['t2', CLAUDE], ['t3', SHELL], ['t4', CODEX]]) await j.js(`window.falso.dados('${id}', ${JSON.stringify(texto)})`);
+    await j.cpu({ t1: 0.4, t2: 12.6, t3: 3.1, t4: 0.8 });
+  };
+  const comCpu = (extra = {}) => ({ 'cpu.mostrar': true, ...ligada([1, 2]), ...extra });
+  Object.assign(cenarios, {
+    async 'fotos: dois projetos a 1280x800, em Grafite e em Claro, com a CPU'(abre) {
+      for (const tema of ['grafite', 'claro']) {
+        const j = await abre(todos(), { projetos: nomes, tema, config: comCpu(), xterms: 4 });
+        await encher(j); await j.clicar(TELA('t2'));
+        await foto(j, `dois-1280-${tema}`);
+        j.fechar();
+      }
+    },
+    async 'fotos: dois projetos com o menu recolhido'(abre) {
+      const j = await abre(todos(), { projetos: nomes, config: comCpu({ 'sidebar.recolhida': '1' }), xterms: 4 });
+      await encher(j); await j.clicar(TELA('t4'));
+      await foto(j, 'dois-recolhido');
+    },
+    async 'fotos: dois projetos a 1920x1080, com painéis de subagente num lado'(abre) {
+      const j = await abre(todos(), { projetos: nomes, config: comCpu(), largura: 1920, altura: 1080, xterms: 4 });
+      // A janela não passa do tamanho da tela deste computador: a página é desenhada em 1920x1080 assim mesmo.
+      j.pagina.debugger.attach();
+      await j.pagina.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+      await j.assentar();
+      await encher(j); await j.clicar(TELA('t2'));
+      await j.js(`window.falso.iniciarSub('t2', 'a', 'Explore'); window.falso.iniciarSub('t2', 'b', 'general-purpose');
+        window.falso.textoSub('t2', 'a', 'Procurando onde o token é lido...\\r\\n  Grep("token", src/)\\r\\n');
+        window.falso.textoSub('t2', 'b', 'Conferindo os testes de sessão\\r\\n  Read(src/auth/sessao.test.ts)\\r\\n')`);
+      await j.ate(`document.querySelectorAll('.sa-painel:not([hidden])').length === 2`, 'painéis');
+      await foto(j, 'dois-1920-paineis');
+    },
+    async 'fotos: um lado sem terminais'(abre) {
+      const j = await abre(todos(), { projetos: nomes, config: comCpu({ 'projetos.lados': { ids: [1, 3], proporcao: 0.5, emUso: 1 } }), xterms: 2 });
+      await encher(j); await j.focar(`${LADO(1)} .op`);
+      await foto(j, 'lado-sem-terminais');
+    },
+    async 'fotos: janela estreita, 884x561'(abre) {
+      const j = await abre(todos(), { projetos: nomes, config: comCpu(), largura: 884, altura: 561, xterms: 4 });
+      await encher(j); await j.clicar(TELA('t2'));
+      await foto(j, 'estreita-884x561');
+    },
+    async 'fotos: Configurações'(abre) {
+      const j = await abre(todos(), { projetos: nomes, config: comCpu(), xterms: 4 });
+      await ir(j, 'configuracoes'); await j.focar('#cf-lados');
+      await foto(j, 'configuracoes');
+    },
+  });
+}
+
+module.exports = cenarios;
