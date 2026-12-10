@@ -37,7 +37,12 @@ export type EfeitoApp = 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'alte
 export type Efeito = EfeitoTerminais | EfeitoApp;
 
 /** O que a tela de terminais aberta oferece aos atalhos. */
-export interface ControleTerminais { situacao(): SituacaoTerminais; fazer: Record<EfeitoTerminais, () => void> }
+export interface ControleTerminais {
+  situacao(): SituacaoTerminais;
+  fazer: Record<EfeitoTerminais, () => void>;
+  /** Foco no terminal à vista ou, sem terminais, no que abre um; com a lista ainda carregando, assim que ela chegar. */
+  focar(): void;
+}
 
 /** null: o atalho não se aplica, e a tecla segue o caminho normal. */
 export function efeitoDoAtalho(id: IdAcao, s: Situacao): Efeito | null {

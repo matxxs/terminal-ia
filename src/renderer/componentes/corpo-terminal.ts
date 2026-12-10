@@ -63,6 +63,16 @@ export interface CorpoTerminal {
 
 /** Passa dos 150 ms em que subagentes que terminam e começam em seguida contam como um só: a coluna fecha, abre e o PTY não muda. */
 const ATRASO_AJUSTE_MS = 180;
+// Com a divisória dos dois lados na mão, a largura muda a cada passo: os terminais esperam e se ajustam uma vez, depois que ela para.
+let segurando = false;
+const esperandoAjuste = new Set<() => void>();
+export function segurarAjustes(v: boolean): void {
+  segurando = v;
+  if (v) return;
+  const todos = [...esperandoAjuste];
+  esperandoAjuste.clear();
+  for (const agendar of todos) agendar();
+}
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
 /** Copia pelo evento copy (execCommand): funciona com as permissões web negadas, ao contrário de navigator.clipboard. */
@@ -173,7 +183,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   };
   const agendarAjuste = (): void => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; ajustar(); }, ATRASO_AJUSTE_MS);
+    timer = setTimeout(() => { timer = null; if (segurando) esperandoAjuste.add(agendarAjuste); else ajustar(); }, ATRASO_AJUSTE_MS);
   };
   const observador = new ResizeObserver(() => agendarAjuste());
   observador.observe(area);
@@ -337,6 +347,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       pendentes = [];
       if (timer) clearTimeout(timer);
       timer = null;
+      esperandoAjuste.delete(agendarAjuste);
       observador.disconnect();
       pararDicas();
       document.removeEventListener(EVENTO_TEMA, aoTema);

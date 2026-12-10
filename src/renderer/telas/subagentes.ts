@@ -70,7 +70,7 @@ export function montarSubagentes(api: Api, corpo: (terminalId: string) => CorpoT
   const aFalar = new Map<string, SubagenteAtivo>();
   let timerFala: ReturnType<typeof setTimeout> | undefined;
   const falar = (): void => {
-    const novos = [...aFalar].filter(([id, a]) => subs.has(id) && corpo(a.terminalId)?.el.inert === false).map(([, a]) => a.agentType);
+    const novos = [...aFalar].filter(([id, a]) => subs.has(id) && corpo(a.terminalId)?.el.closest('[inert]') === null).map(([, a]) => a.agentType);
     aFalar.clear();
     const fala = anuncioSubagentesIniciados(novos);
     if (fala) avisar(fala, 'fala');
