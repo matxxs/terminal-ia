@@ -1,10 +1,11 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarServicoSubagentes, type OpcoesServico } from '../src/main/subagentes/servico.ts';
+import { ObservadorFila } from '../src/main/subagentes/fila.ts';
 import { formatarLinhaTranscript } from '../src/main/subagentes/transcript.ts';
 import type { DadosSubagente, Evento } from '../src/shared/eventos.ts';
 
@@ -34,7 +35,10 @@ function montar(extra: Partial<OpcoesServico> = {}, nomePasta = 'servico com esp
   const fila = (id: string) => join(tmp, 'dados', 'hooks', 'fila', `${id}.jsonl`);
   return {
     tmp, raiz, eventos, dados, logs, seq, servico, fila,
-    limpar: () => { servico.parar(); rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); },
+    limpar: () => {
+      servico.parar();
+      try { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* não esconde o erro do teste */ }
+    },
   };
 }
 const projeto = (raiz: string, sid: string) => join(raiz, 'C--dev-projeto-demo', `${sid}.jsonl`);
@@ -72,6 +76,7 @@ test('linha na fila abre o subagente; fim do terminal fecha com motivo terminal'
     const ultimo = m.eventos.at(-1)!;
     assert.equal(ultimo.tipo === 'subagente.encerrado' && ultimo.motivo, 'terminal');
     assert.equal(m.servico.estado().ativos.length, 0);
+    assert.equal(existsSync(m.fila('t1')), false, 'a fila do terminal encerrado é apagada');
     // A fila pode reaparecer (hook atrasado antes do kill): o id encerrado é ignorado.
     const n = m.eventos.length;
     appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, ini.session_id, 'tardio1'));
@@ -291,4 +296,141 @@ test('SessionEnd na fila fecha só os agentes daquela sessão, com motivo sessao
     assert.equal(fim.tipo === 'subagente.encerrado' && fim.motivo, 'sessao');
     assert.equal(existsSync(m.fila('t1')), true);
   } finally { m.limpar(); }
+});
+
+test('SubagentStop e fim do terminal no mesmo instante: encerra com motivo fim, não terminal', async () => {
+  const m = montar();
+  try {
+    const sid = 'sessao-mesmo';
+    transcriptDe(m.raiz, sid, 'agenteM', LINHAS);
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, sid, 'agenteM'));
+    await esperar(() => m.servico.estado().ativos.length === 1);
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStop', m.raiz, sid, 'agenteM'));
+    m.servico.aoTerminalEncerrado('t1'); // sem esperar a varredura periódica
+    const fim = m.eventos.at(-1)!;
+    assert.equal(fim.tipo === 'subagente.encerrado' && fim.motivo, 'fim');
+    assert.equal(m.dados.map((d) => d.texto).join(''), TEXTO_TODO);
+  } finally { m.limpar(); }
+});
+
+test('arquivos apagados com o app aberto: cada lançamento os refaz, e só regrava o que mudou', async () => {
+  const m = montar();
+  try {
+    const ctx = { terminalId: 't1', comando: 'C:\\x\\claude.exe', cwd: m.tmp };
+    const settings = join(m.tmp, 'dados', 'hooks', 'claude-settings.json');
+    const hook = join(m.tmp, 'dados', 'hooks', 'hook.cjs');
+    assert.notEqual(m.servico.extrasClaude(ctx), null);
+    const antes = statSync(settings).mtimeMs;
+    await pausa(30);
+    assert.notEqual(m.servico.extrasClaude({ ...ctx, terminalId: 't2' }), null);
+    assert.equal(statSync(settings).mtimeMs, antes, 'arquivo igual não é regravado');
+    rmSync(settings);
+    rmSync(hook);
+    const extras = m.servico.extrasClaude({ ...ctx, terminalId: 't3' });
+    assert.deepEqual(extras?.args, ['--settings', settings]);
+    assert.equal(existsSync(settings), true);
+    assert.equal(readFileSync(hook, 'utf8'), readFileSync(FONTE, 'utf8'));
+    // A fonte do hook some: este lançamento abre sem painéis, com motivo em português; voltando, volta tudo.
+  } finally { m.limpar(); }
+});
+
+test('hook-fonte que some depois do início: lançamento sem extras e motivo claro, e volta ao normal', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'servico fonte '));
+  try {
+    const fonte = join(tmp, 'hook-fonte.cjs');
+    writeFileSync(fonte, readFileSync(FONTE));
+    const s = criarServicoSubagentes({
+      pastaUserData: join(tmp, 'dados'), fonteHook: fonte, raizProjetos: join(tmp, 'p'), nodeDisponivel: true,
+      aoEvento: () => {}, aoDados: () => {},
+    });
+    try {
+      rmSync(fonte);
+      rmSync(join(tmp, 'dados', 'hooks', 'hook.cjs'));
+      assert.equal(s.extrasClaude({ terminalId: 't1', comando: 'claude.exe', cwd: tmp }), null);
+      const e = s.estado();
+      assert.equal(e.disponivel, false);
+      assert.match(e.motivo ?? '', /^Não foi possível preparar os hooks \(código ENOENT\)\.$/);
+      writeFileSync(fonte, readFileSync(FONTE));
+      assert.notEqual(s.extrasClaude({ terminalId: 't2', comando: 'claude.exe', cwd: tmp }), null);
+      assert.equal(s.estado().disponivel, true);
+    } finally { s.parar(); }
+  } finally { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+});
+
+test('motivos em português, sem mensagem do sistema nem caminho, e o log diz por que está desligado', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'servico motivo '));
+  try {
+    writeFileSync(join(tmp, 'arquivo'), 'x');
+    const logs: string[] = [];
+    const s = criarServicoSubagentes({
+      pastaUserData: join(tmp, 'arquivo', 'dados'), fonteHook: FONTE, raizProjetos: join(tmp, 'p'), nodeDisponivel: true,
+      aoEvento: () => {}, aoDados: () => {}, log: (l) => logs.push(l),
+    });
+    const motivo = s.estado().motivo ?? '';
+    assert.match(motivo, /^Não foi possível preparar os hooks( \(código [A-Z]+\))?\.$/);
+    assert.ok(!motivo.includes(tmp) && !/no such|not a directory/i.test(motivo), motivo);
+    assert.ok(logs.some((l) => l.includes('Não foi possível preparar os hooks')), logs.join('\n'));
+    assert.ok(logs.every((l) => !l.includes(tmp)));
+    s.parar();
+  } finally { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+});
+
+test('pasta de projetos relativa ou de rede: indisponível com motivo (todo sinal seria descartado)', () => {
+  for (const raiz of ['relativa/projects', '\\\\servidor\\share\\projects']) {
+    const m = montar({ raizProjetos: raiz });
+    try {
+      assert.equal(m.servico.estado().disponivel, false, raiz);
+      assert.match(m.servico.estado().motivo ?? '', /pasta de projetos/);
+      assert.equal(m.servico.extrasClaude({ terminalId: 't1', comando: 'claude.exe', cwd: m.tmp }), null);
+      assert.ok(m.logs.some((l) => /pasta de projetos/.test(l)));
+    } finally { m.limpar(); }
+  }
+});
+
+test('falha passageira ao iniciar a fila: o próximo lançamento tenta de novo e passa a funcionar', () => {
+  const falha = mock.method(ObservadorFila.prototype, 'iniciar', () => { throw Object.assign(new Error('C:\\Users\\Pessoa\\x bloqueado'), { code: 'EPERM' }); });
+  const m = montar();
+  try {
+    assert.equal(m.servico.estado().disponivel, false);
+    assert.equal(m.servico.estado().motivo, 'Não foi possível observar a fila de hooks (código EPERM).');
+    assert.ok(m.logs.some((l) => l.includes('EPERM')) && m.logs.every((l) => !l.includes('Pessoa')), m.logs.join('\n'));
+    assert.equal(m.servico.extrasClaude({ terminalId: 't1', comando: 'claude.exe', cwd: m.tmp }), null);
+    falha.mock.restore();
+    assert.notEqual(m.servico.extrasClaude({ terminalId: 't2', comando: 'claude.exe', cwd: m.tmp }), null);
+    assert.deepEqual(m.servico.estado(), { disponivel: true, motivo: null, ativos: [] });
+  } finally { falha.mock.restore(); m.limpar(); }
+});
+
+test('parar para o observador uma vez só, mesmo chamado duas vezes', () => {
+  const parar = mock.method(ObservadorFila.prototype, 'parar');
+  const m = montar();
+  try {
+    m.servico.parar();
+    m.servico.parar();
+    assert.equal(parar.mock.callCount(), 1);
+  } finally { parar.mock.restore(); m.limpar(); }
+});
+
+test('segunda limpeza da fila de um terminal fechado apaga o que um hook tardio recriou', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const m = montar();
+  try {
+    m.servico.aoTerminalEncerrado('t1');
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, 'sessao-tardia', 'agenteT'));
+    assert.equal(existsSync(m.fila('t1')), true);
+    mock.timers.tick(5000);
+    assert.equal(existsSync(m.fila('t1')), false);
+  } finally { m.limpar(); mock.timers.reset(); }
+});
+
+test('parar cancela a segunda limpeza pendente', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const m = montar();
+  try {
+    m.servico.aoTerminalEncerrado('t1');
+    m.servico.parar();
+    appendFileSync(m.fila('t1'), 'x\n');
+    mock.timers.tick(10000);
+    assert.equal(existsSync(m.fila('t1')), true, 'nada roda depois de parar');
+  } finally { m.limpar(); mock.timers.reset(); }
 });

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { GerenciadorPty } from '../src/main/pty-manager.ts';
 
 // PTY de verdade: o GerenciadorPty lança um script node pequeno que grava process.argv e as variáveis.
@@ -39,7 +40,7 @@ test('PTY real: .exe nativo recebe os argumentos intactos', { skip: !WIN, timeou
     assert.deepEqual(r.argv, ARGS);
     assert.equal(r.ia, 'real1');
     assert.equal(r.ia2, CAMINHO);
-  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); }
 });
 
 function shim(): string {
@@ -55,7 +56,7 @@ test('PTY real: shim .cmd do npm recebe argumentos com metacaracteres do cmd int
     assert.deepEqual(r.argv, SEGUROS);
     assert.equal(r.ia, 'real1');
     assert.equal(r.ia2, CAMINHO);
-  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); }
 });
 
 test('PTY real: shim .cmd com aspas ou % no argumento abre sem extras e nada é executado pelo cmd', { skip: !WIN, timeout: 20000 }, async () => {
@@ -67,5 +68,5 @@ test('PTY real: shim .cmd com aspas ou % no argumento abre sem extras e nada é 
     assert.deepEqual(r.argv, []);
     assert.equal(r.ia, undefined);
     assert.equal(existsSync(join(dir, 'canario.txt')), false);
-  } finally { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+  } finally { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); }
 });

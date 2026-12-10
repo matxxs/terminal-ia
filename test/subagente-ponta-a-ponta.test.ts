@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,13 +36,18 @@ test('subagente do Claude abre, mostra o transcript e fecha sozinho', { skip: pr
   const ordem: string[] = [];
   const logs: string[] = [];
   let texto = '';
+  const saida: string[] = [];
+  let saidaNoInicio: string | null = null;
   const servico = criarServicoSubagentes({
     pastaUserData: join(tmp, 'dados'), fonteHook: fileURLToPath(new URL('../src/main/subagentes/hook.cjs', import.meta.url)),
-    raizProjetos: raiz, nodeDisponivel: true, intervaloFilaMs: 50, intervaloLeitorMs: 50, log: (m) => logs.push(m),
-    aoEvento: (e) => { eventos.push(e); if (e.tipo.startsWith('subagente.')) ordem.push(e.tipo); },
+    raizProjetos: raiz, nodeDisponivel: true, intervaloFilaMs: 50, intervaloLeitorMs: 60000, log: (m) => logs.push(m),
+    aoEvento: (e) => {
+      eventos.push(e);
+      if (e.tipo.startsWith('subagente.')) ordem.push(e.tipo);
+      if (e.tipo === 'subagente.iniciado') saidaNoInicio = saida.join('');
+    },
     aoDados: (d) => { ordem.push('dados'); texto += d.texto; },
   });
-  const saida: string[] = [];
   const g = new GerenciadorPty(
     (e) => { eventos.push(e); if (e.tipo === 'terminal.estado' && e.estado === 'encerrado') ordem.push('terminal.encerrado'); },
     (_id, d) => saida.push(d),
@@ -62,6 +68,8 @@ test('subagente do Claude abre, mostra o transcript e fecha sozinho', { skip: pr
     assert.equal(ordem.at(-2), 'subagente.encerrado');
     assert.equal(ordem.at(-1), 'terminal.encerrado', 'o aviso de fim do terminal vem antes do estado "encerrado"');
     const esperado = readFileSync(join(FX, 'transcript-agente.jsonl'), 'utf8').split('\n').map(formatarLinhaTranscript).join('');
+    // O painel abre enquanto o Claude ainda trabalha (o leitor só relê a cada 60 s: o resto vem da leitura final).
+    assert.ok(saidaNoInicio !== null && !/hook SubagentStop/.test(saidaNoInicio), `o painel abriu tarde: ${saidaNoInicio}`);
     assert.equal(texto, esperado);
     assert.doesNotMatch(texto, /system-reminder/);
     assert.match(saida.join(''), /hook SubagentStart: 0/);
@@ -70,6 +78,6 @@ test('subagente do Claude abre, mostra o transcript e fecha sozinho', { skip: pr
     g.encerrarTodos();
     servico.parar();
     if (antes === undefined) delete process.env.FAKE_RAIZ_PROJETOS; else process.env.FAKE_RAIZ_PROJETOS = antes;
-    rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); // não esconde o erro do teste
   }
 });
