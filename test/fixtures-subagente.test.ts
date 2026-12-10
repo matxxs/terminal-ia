@@ -43,32 +43,48 @@ test('transcript tem prompt, ferramenta, resultado, resposta final e linhas inte
 const MAX_TEXTO = 200;
 const COMUNS = /^(user|users|admin|assistant|tool|text|type)$/i;
 
-// Todas as strings (valores e chaves) já decodificadas de um JSON/JSONL; texto que não é JSON entra cru.
-function textos(texto: string): string[] {
-  const out: string[] = [];
+// Todas as strings (valores e chaves) já decodificadas de um JSON/JSONL, descendo também em strings que são JSON.
+// Uma linha que não é JSON nunca descarta o que já foi decodificado: entra crua e é acusada em `invalidas`.
+function textos(texto: string): { strings: string[]; invalidas: number } {
+  const strings: string[] = [];
+  let invalidas = 0;
   const andar = (v: unknown): void => {
-    if (typeof v === 'string') { out.push(v); return; }
+    if (typeof v === 'string') {
+      strings.push(v);
+      const t = v.trim();
+      if (t.startsWith('{') || t.startsWith('[')) { try { andar(JSON.parse(t)); } catch { /* texto comum */ } }
+      return;
+    }
     if (Array.isArray(v)) { v.forEach(andar); return; }
-    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.push(k); andar(x); }
+    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { andar(k); andar(x); }
   };
-  try { andar(JSON.parse(texto)); return out; } catch { /* talvez JSONL */ }
-  try { for (const linha of texto.split('\n').filter(Boolean)) andar(JSON.parse(linha)); return out; } catch { /* texto cru */ }
-  return [texto];
+  try { andar(JSON.parse(texto)); return { strings, invalidas }; } catch { /* talvez JSONL */ }
+  for (const linha of texto.split('\n').filter(Boolean)) {
+    try { andar(JSON.parse(linha)); } catch { invalidas++; strings.push(linha); }
+  }
+  return { strings, invalidas };
 }
+
+// Depois de um \n, \r ou \t literal (barra + letra) o lookbehind comum não vê o limite da palavra.
+const INICIO = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`;
+const RE_CAMINHO = new RegExp(INICIO + String.raw`[A-Za-z]:(?:\\+|\/+)[^"\s\`'<>]*`, 'g');
+const RE_PASTA = new RegExp(INICIO + '[A-Za-z]--[A-Za-z0-9-]*', 'g');
 
 // Devolve os problemas de anonimização de um texto (arquivo inteiro, JSON ou JSONL), conferindo os valores decodificados.
 function vazamentos(texto: string, usuario: string, home: string): string[] {
   const achados: string[] = [];
   const h = home.toLowerCase();
-  for (const t of textos(texto)) {
+  const { strings, invalidas } = textos(texto);
+  if (invalidas > 0) achados.push('linha que não é JSON');
+  for (const t of strings) {
     const baixo = t.toLowerCase();
     if (usuario.length >= 4 && !COMUNS.test(usuario) && baixo.includes(usuario.toLowerCase())) achados.push('nome do usuário');
     if (h && (baixo.includes(h) || baixo.includes(h.replaceAll('\\', '/')))) achados.push('pasta pessoal');
-    for (const m of t.matchAll(/(?<![A-Za-z0-9])[A-Za-z]:(?:\\+|\/+)[^"\s`'<>]*/g)) {
+    for (const m of t.matchAll(RE_CAMINHO)) {
       const norm = m[0].replace(/(?:\\+|\/+)/g, '\\').toLowerCase();
       if (!/^c:\\(users\\usuario|dev\\projeto-demo)(\\|$)/.test(norm)) achados.push(`caminho real: ${m[0]}`);
     }
-    for (const m of t.matchAll(/(?<![A-Za-z0-9])[A-Za-z]--[A-Za-z0-9-]*/g)) {
+    for (const m of t.matchAll(RE_PASTA)) {
       if (m[0] !== 'C--dev-projeto-demo') achados.push(`pasta codificada: ${m[0]}`);
     }
     if (t.length > MAX_TEXTO + 1) achados.push('texto longo');
@@ -101,9 +117,22 @@ test('a guarda falha para cada tipo de dado pessoal', () => {
     falha(`{"a":"x${sep}C--Users-fulano"}`, 'pasta codificada');
     falha(`{"a":"x${sep}D:\\\\Users\\\\maria.silva"}`, 'pasta pessoal');
   }
+  // JSON dentro de string JSON, com caminho/pasta depois de \n escapado
+  falha(JSON.stringify({ a: JSON.stringify({ p: 'x\nC:\\Users\\zeca' }) }), 'caminho real');
+  falha(JSON.stringify({ a: JSON.stringify({ p: 'x\nC--Users-zeca' }) }), 'pasta codificada');
+  // uma linha inválida não faz esquecer o que as outras têm
+  falha(JSON.stringify({ a: 'x\nC:\\Users\\zeca' }) + '\n{quebrada', 'caminho real');
+  falha(JSON.stringify({ a: 'x' }) + '\n{quebrada', 'linha que não é JSON');
+  // barra + letra literais no texto cru
+  falha('{quebrada x\\nC:\\Users\\zeca', 'caminho real');
   falha('{"C:\\\\Users\\\\fulano":1}', 'caminho real');
   falha(JSON.stringify({ text: 'x'.repeat(250) }), 'texto longo');
   falha(JSON.stringify({ outra_chave: 'x'.repeat(250) }), 'texto longo');
+});
+
+test('a guarda aceita arquivo vazio e "time:\\n"', () => {
+  assert.deepEqual(vazamentos('', 'maria.silva', 'D:\\Users\\maria.silva'), []);
+  assert.deepEqual(vazamentos(JSON.stringify({ a: 'one at a time:\n\n1. x' }), 'maria.silva', 'D:\\Users\\maria.silva'), []);
 });
 
 test('a guarda aceita os caminhos de mentira', () => {
