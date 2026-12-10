@@ -3,7 +3,8 @@
 // dela = hook "usuario") e com o hook "app" por --settings, num caminho com espaço, lançado pelo node-pty
 // como o app faz. Sem credenciais, `claude -p` sai com "Not logged in", mas dispara SessionStart,
 // UserPromptSubmit e SessionEnd, o que basta para ver se as duas origens disparam.
-// Todas as variáveis ANTHROPIC*, CLAUDE*, AWS_* e GOOGLE_* são removidas do ambiente: nunca chega a API paga.
+// Defesa em profundidade: --model haiku --max-budget-usd 0.01. Se a saída não trouxer "Not logged in", o resultado
+// é LOGIN-INESPERADO (a premissa de zero custo não vale). Todas as variáveis ANTHROPIC*, CLAUDE*, AWS_* e GOOGLE_* são removidas do ambiente: nunca chega a API paga.
 // Uso: node scripts/verificar-hooks-claude.mjs
 // Saída: resumo JSON no console e em %TEMP%\terminal-ia-v2-verificacao\resultado.json. Sempre sai com 0.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -53,7 +54,7 @@ for (const [k, v] of Object.entries(process.env)) {
 env.CLAUDE_CONFIG_DIR = CONFIG;
 
 let saida = '';
-const p = pty.spawn(claude, ['-p', 'ok', '--settings', APP_SETTINGS], { name: 'xterm-256color', cols: 200, rows: 50, cwd: TRABALHO, env });
+const p = pty.spawn(claude, ['-p', 'ok', '--settings', APP_SETTINGS, '--model', 'haiku', '--max-budget-usd', '0.01'], { name: 'xterm-256color', cols: 200, rows: 50, cwd: TRABALHO, env });
 p.onData((d) => { saida += d; });
 const codigo = await new Promise((resolve) => {
   const t = setTimeout(() => { try { p.kill(); } catch { /* já saiu */ } resolve('timeout'); }, 60000);
@@ -71,7 +72,9 @@ const limpa = saida.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\x1b\][^\
 
 const ambos = EVENTOS.every((ev) => app.includes(ev) && usuario.includes(ev));
 const soApp = app.length > 0 && usuario.length === 0 && EVENTOS.every((ev) => app.includes(ev));
-const resultado = ambos ? 'MERGE' : soApp ? 'REPLACE' : 'INCONCLUSIVO';
+// Só vale como "sem login e sem custo" se o Claude de fato disse que não está logado.
+const semLogin = /Not logged in/i.test(limpa);
+const resultado = !semLogin ? 'LOGIN-INESPERADO' : ambos ? 'MERGE' : soApp ? 'REPLACE' : 'INCONCLUSIVO';
 
 const resumo = {
   resultado, claude, extensao: extname(claude).toLowerCase(), codigo, settingsComEspaco: APP_SETTINGS,

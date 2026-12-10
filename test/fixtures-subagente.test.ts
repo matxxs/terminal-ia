@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import path from 'node:path';
 
 const dir = new URL('./fixtures/subagente/', import.meta.url);
@@ -34,29 +34,65 @@ test('transcript tem prompt, ferramenta, resultado, resposta final e linhas inte
   assert.ok(l.some((o) => o.type === 'user' && Array.isArray(o.message?.content) && o.message.content.some((b: { type: string }) => b.type === 'tool_result')), 'tool_result');
   assert.ok(l.some((o) => o.type === 'attachment'), 'attachment');
   assert.ok(l.some((o) => o.type === 'api-request-blob'), 'api-request-blob');
+  assert.ok(l.some((o) => o.type === 'data-flow-records'), 'data-flow-records');
+  assert.ok(l.some((o) => o.type === 'api-request-shape'), 'api-request-shape');
   const ultimaAssistente = [...l].reverse().find((o) => o.type === 'assistant');
   assert.ok(ultimaAssistente.message.content.some((b: { type: string }) => b.type === 'text'), 'resposta final');
 });
 
-test('nada pessoal e nenhum texto longo nas fixtures', () => {
-  const home = homedir().toLowerCase();
-  const longos: string[] = [];
-  const andar = (v: unknown, chave: string): void => {
-    if (typeof v === 'string') {
-      if (['content', 'text', 'thinking', 'last_assistant_message', 'prompt', 'description'].includes(chave) && v.length > 201) longos.push(chave);
-      return;
-    }
-    if (Array.isArray(v)) { for (const x of v) andar(x, chave); return; }
-    if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) andar(x, k);
-  };
-  for (const n of readdirSync(dir).filter((x) => /\.(json|jsonl)$/.test(x))) {
-    const t = ler(n);
-    assert.doesNotMatch(t, /[A-Za-z]:(\\\\|\/)+Users(\\\\|\/)+(?!usuario)/i, n);
-    assert.equal(t.toLowerCase().includes(home.replaceAll('\\', '\\\\')), false, n);
-    for (const linha of t.split('\n').filter(Boolean)) {
-      try { andar(JSON.parse(linha), ''); } catch { /* arquivo .json com várias linhas: lido inteiro abaixo */ }
-    }
-    if (n.endsWith('.json')) andar(JSON.parse(t), '');
+const MAX_TEXTO = 200;
+const COMUNS = /^(user|users|admin|assistant|tool|text|type)$/i;
+
+// Devolve os problemas de anonimização de um texto (arquivo inteiro, JSON ou JSONL).
+function vazamentos(texto: string, usuario: string, home: string): string[] {
+  const achados: string[] = [];
+  const baixo = texto.toLowerCase();
+  if (usuario.length >= 4 && !COMUNS.test(usuario) && baixo.includes(usuario.toLowerCase())) achados.push('nome do usuário');
+  const h = home.toLowerCase();
+  if (h && (baixo.includes(h) || baixo.includes(h.replaceAll('\\', '\\\\')) || baixo.includes(h.replaceAll('\\', '/')))) achados.push('pasta pessoal');
+  for (const m of texto.matchAll(/(?<![A-Za-z0-9])[A-Za-z]:(?:\\{1,2}|\/+)[^"\s`'<>]*/g)) {
+    const norm = m[0].replace(/(?:\\+|\/+)/g, '\\').toLowerCase();
+    if (!/^c:\\(users\\usuario|dev\\projeto-demo)(\\|$)/.test(norm)) achados.push(`caminho real: ${m[0]}`);
   }
-  assert.deepEqual(longos, []);
+  for (const m of texto.matchAll(/(?<![A-Za-z0-9])[A-Za-z]--[A-Za-z0-9-]*/g)) {
+    if (m[0] !== 'C--dev-projeto-demo') achados.push(`pasta codificada: ${m[0]}`);
+  }
+  const longos = (v: unknown): void => {
+    if (typeof v === 'string') { if (v.length > MAX_TEXTO + 1) achados.push('texto longo'); return; }
+    if (Array.isArray(v)) { v.forEach(longos); return; }
+    if (v && typeof v === 'object') Object.values(v).forEach(longos);
+  };
+  try { longos(JSON.parse(texto)); } catch {
+    for (const linha of texto.split('\n').filter(Boolean)) longos(JSON.parse(linha));
+  }
+  return achados;
+}
+
+test('nada pessoal e nenhum texto longo nas fixtures', () => {
+  for (const n of readdirSync(dir).filter((x) => /\.(json|jsonl)$/.test(x))) {
+    assert.deepEqual(vazamentos(ler(n), userInfo().username, homedir()), [], n);
+  }
+});
+
+test('a guarda falha para cada tipo de dado pessoal', () => {
+  const U = 'maria.silva';
+  const H = 'D:\\Users\\maria.silva';
+  const falha = (texto: string, parte: string) => {
+    const a = vazamentos(texto, U, H);
+    assert.ok(a.some((x) => x.includes(parte)), `${parte}: ${JSON.stringify(a)}`);
+  };
+  falha('{"a":"fala de Maria.Silva aqui"}', 'nome do usuário');
+  falha('{"a":"D:\\\\Users\\\\maria.silva\\\\x"}', 'pasta pessoal');
+  falha('{"a":"D:/Users/maria.silva/x"}', 'pasta pessoal');
+  falha('{"a":"E:\\\\Projetos\\\\cliente"}', 'caminho real');
+  falha('{"a":"C:/Windows/System32"}', 'caminho real');
+  falha('{"a":"C:\\\\Users\\\\outra\\\\x"}', 'caminho real');
+  falha('{"a":"C--Projetos-cliente"}', 'pasta codificada');
+  falha(JSON.stringify({ text: 'x'.repeat(250) }), 'texto longo');
+  falha(JSON.stringify({ outra_chave: 'x'.repeat(250) }), 'texto longo');
+});
+
+test('a guarda aceita os caminhos de mentira', () => {
+  const ok = JSON.stringify({ a: 'C:\\Users\\usuario\\.claude\\projects\\C--dev-projeto-demo\\x.jsonl', b: 'C:/dev/projeto-demo/y' });
+  assert.deepEqual(vazamentos(ok, 'maria.silva', 'D:\\Users\\maria.silva'), []);
 });

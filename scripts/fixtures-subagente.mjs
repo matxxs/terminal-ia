@@ -25,7 +25,6 @@ const CWD_DEMO = 'C:\\dev\\projeto-demo';
 const ENC_DEMO = 'C--dev-projeto-demo';
 const HOME_DEMO = 'C:\\Users\\usuario';
 const MAX_TEXTO = 200;
-const CHAVES_TEXTO = new Set(['content', 'text', 'thinking', 'last_assistant_message', 'prompt', 'description']);
 
 // 1. Payloads: o primeiro de cada evento (spike: {ts, argv:[ev], stdin}; verificação: {ts, origem, evento, stdin}).
 const registros = readFileSync(EVENTOS, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -64,7 +63,7 @@ function limparTexto(s) {
 function anonimizar(v, chave) {
   if (typeof v === 'string') {
     const t = limparTexto(v);
-    return CHAVES_TEXTO.has(chave) && t.length > MAX_TEXTO ? t.slice(0, MAX_TEXTO) + '…' : t;
+    return t.length > MAX_TEXTO ? t.slice(0, MAX_TEXTO) + '…' : t;
   }
   if (Array.isArray(v)) return v.map((x) => anonimizar(x, chave));
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, anonimizar(x, k)]));
