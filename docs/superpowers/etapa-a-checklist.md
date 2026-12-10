@@ -22,7 +22,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Aperte `Tab` repetidamente desde o início da página.
   Esperado: o primeiro foco é o link "pular" (skip link) para o conteúdo principal; ele aparece na tela. `Enter` nele leva o foco ao `<main>`.
 - [ ] Continue com `Tab` por toda a interface (lateral, abas, botões).
-  Esperado: todo item interativo recebe foco, sempre com contorno visível, na ordem visual, sem armadilha (dentro do terminal, a saída é pelo `F6`, seção 6). Nas abas, `Tab` para só na do terminal à vista e depois no X dela; as setas andam entre as abas (seção 4).
+  Esperado: todo item interativo recebe foco, sempre com contorno visível, na ordem visual, sem armadilha (dentro do terminal, a saída é pelo `F6` ou pela tecla que você escolher na tela Atalhos, seções 6 e 12). Nas abas, `Tab` para só na do terminal à vista e depois no X dela; as setas andam entre as abas (seção 4).
 
 ## 3. Abrir pasta (projeto) e recentes
 
@@ -82,11 +82,11 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: na conversa nova, a aba volta a "Claude Code" até o Claude dar outro nome; na retomada, aparece o nome dela.
 - [ ] Faça um Claude fora da vista receber um nome (peça algo a ele e troque de aba, ou vá para outro projeto).
   Esperado: a aba dele mostra o nome novo, sem sair do lugar.
-- [ ] Procure como renomear um Claude: clique duplo na aba, `F2` com o foco nela e o "⋯".
-  Esperado: nada abre, e o "⋯" não tem "Renomear terminal". Um nome digitado numa versão anterior continua aparecendo até o Claude dar o primeiro.
+- [ ] Procure como renomear um Claude: clique duplo na aba, o "⋯" e `F2`.
+  Esperado: nada abre, e o "⋯" não tem "Renomear terminal". `F2` mostra o aviso "O nome do terminal do Claude Code vem da própria conversa e não pode ser digitado." Um nome digitado numa versão anterior continua aparecendo até o Claude dar o primeiro.
 - [ ] Renomear as outras CLIs e o terminal comum: com o Codex à vista, "⋯" > "Renomear terminal", digite "revisor de PR" e aperte `Enter`.
   Esperado: abre a janela "Renomear Codex" com o campo "Nome do terminal" já preenchido e selecionado (até 40 caracteres). Ao salvar, a aba passa a "revisor de PR", a dica a "Codex - revisor de PR, Aguardando", e o foco vai para dentro do terminal.
-- [ ] Abra de novo com clique duplo na aba e aperte `Esc`; depois abra com `F2` na aba, apague o texto e salve.
+- [ ] Abra de novo com clique duplo na aba e aperte `Esc`; depois abra com `F2`, de dentro do terminal, apague o texto e salve.
   Esperado: `Esc` desiste sem mudar nada. Salvar vazio volta a mostrar "Codex".
 - [ ] Com um Claude e um Codex com nome, saia por completo (bandeja > "Sair") e abra de novo.
   Esperado: os dois nomes continuam lá.
@@ -100,7 +100,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Aperte `F6` várias vezes.
   Esperado: do terminal, `F6` vai à aba dele; da aba (ou do "+" e do "⋯"), volta ao terminal. O leitor de tela anuncia, ao entrar no terminal, como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
 - [ ] Selecione um texto no terminal com o mouse e aperte `Ctrl+Shift+C`; cole em outro programa (ex.: Bloco de Notas).
-  Esperado: o texto selecionado foi copiado. Copie algo em outro programa e, com o foco no terminal, aperte `Ctrl+Shift+V`: o texto é colado no terminal. `Ctrl+C` sozinho continua interrompendo o programa do terminal. O leitor de tela anuncia esses atalhos ao entrar no terminal.
+  Esperado: o texto selecionado foi copiado. Copie algo em outro programa e, com o foco no terminal, aperte `Ctrl+Shift+V`: o texto é colado no terminal. `Ctrl+C` sozinho continua interrompendo o programa do terminal. Depois de copiar, a seleção some; sem seleção, `Ctrl+Shift+C` não copia nada. Num terminal encerrado dá para copiar, mas não para colar. O leitor de tela anuncia esses atalhos ao entrar no terminal.
 - [ ] No terminal comum, digite um comando (ex.: `dir`) e aperte `Enter`.
   Esperado: o comando roda normalmente.
 - [ ] Experimente o Claude Code e o Codex: dentro do terminal de cada um, escreva uma pergunta curta e aperte `Enter`.
@@ -198,13 +198,49 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Crie e feche terminais com o foco dentro de um terminal.
   Esperado: a quantidade ao lado do projeto acompanha na hora, e o foco não pula para a barra lateral.
 
+## 12. Atalhos
+
+- [ ] Abra "Atalhos", em "MINHA CONTA".
+  Esperado: 13 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
+- [ ] De dentro de um terminal e, depois, de outra tela (ex.: "Configurações"), aperte `Ctrl+Shift+N`.
+  Esperado: aparece a tela de terminais do projeto com o "+" aberto e o foco na primeira opção; `Esc` fecha. Sem projeto aberto, um aviso pede para abrir uma pasta ou escolher um projeto.
+- [ ] Com um Codex à vista, aperte `Ctrl+Shift+T` e depois `Ctrl+Shift+W`, segurando a tecla nos dois.
+  Esperado: cria um Codex só; a pergunta é a mesma do X e aparece uma vez.
+- [ ] Com três terminais, aperte `Ctrl+Tab` e `Ctrl+Shift+Tab`, e depois segure `Ctrl+Tab`.
+  Esperado: passa pelas abas, dando a volta no fim, sempre com o foco no terminal que aparece. Com a tecla segurada, continua passando.
+- [ ] Aperte `Ctrl+Shift+O`, `Ctrl+Shift+B` e `Ctrl+,` de dentro de um terminal.
+  Esperado: abrir pasta, recolher ou expandir a barra lateral e "Configurações". Nada é escrito no terminal.
+- [ ] Em "Atalhos", clique em "Alterar" em "Novo terminal" e aperte `Ctrl+Shift+Y`. Volte aos terminais.
+  Esperado: vale na hora, e `Ctrl+Shift+N` deixa de abrir o "+". A dica do "+" passa a "Novo terminal (Ctrl+Shift+Y)". A linha fica marcada "Personalizado" e ganha "Restaurar".
+- [ ] Altere "Novo terminal" para `Ctrl+Shift+T`, que já é de outra ação; depois altere "Copiar no terminal" para `Ctrl+C`.
+  Esperado: no primeiro caso, a linha diz de quem é a tecla e oferece "Trocar". No segundo, diz o que se perde e oferece "Usar mesmo assim"; aceitando, `Ctrl+C` copia quando há seleção e, sem ela, continua interrompendo o programa.
+- [ ] Remova o atalho de "Colar no terminal" e aperte `Ctrl+Shift+V` dentro de um terminal.
+  Esperado: nada é colado. Num campo do app (ex.: o nome, em "Configurações"), `Ctrl+V` e `Ctrl+Shift+V` continuam colando.
+- [ ] Com a pergunta de fechar um terminal aberta, aperte outros atalhos.
+  Esperado: nenhum age.
+- [ ] Saia por completo, abra de novo, confira os atalhos trocados e use "Restaurar todos".
+  Esperado: continuam como você deixou. "Restaurar todos" pergunta antes e volta tudo ao padrão.
+
+## 13. Consumo de CPU
+
+- [ ] Em "Configurações", marque "Mostrar consumo de CPU dos terminais" e volte aos terminais (com um Claude, um Codex e um terminal comum).
+  Esperado: a opção vem desmarcada. Marcada, o rodapé mostra à direita "CPU: medindo…" e, em até 7 segundos, algo como "CPU: Claude Code 8% · Codex 4% · Terminal 2%", atualizado a cada 3 segundos. Parando o mouse em cima aparece o valor de cada terminal, pelo nome. Ao mudar de 8% para 12%, nada anda no rodapé.
+- [ ] No terminal comum, rode algo que ocupe um núcleo (ex.: `node -e "while(true);"`) e compare com o Gerenciador de Tarefas; depois pare com `Ctrl+C`.
+  Esperado: "Terminal" sobe para perto de 100 dividido pelo número de processadores lógicos (ex.: 6% com 16) e volta ao parar.
+- [ ] Reduza a janela.
+  Esperado: sem espaço para o texto inteiro, fica só a soma ("CPU 12%"). "1 precisa da sua resposta" continua inteiro.
+- [ ] Crie um terminal e olhe o rodapé na hora; depois feche todos.
+  Esperado: a CLI nova mostra "medindo…", nunca 0%, até o primeiro valor. Sem nenhum terminal rodando, a CPU some do rodapé.
+- [ ] Saia por completo e abra de novo; depois desmarque a opção.
+  Esperado: ao reabrir ela continua marcada. Desmarcada, a CPU some do rodapé. Se aparecer "CPU indisponível", os terminais continuam funcionando; desmarcar e marcar tenta de novo.
+
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## Se algo estiver errado
 
 Anote e envie:
 
-- A tela (boas-vindas, terminais, aparência e temas, configurações) e o passo deste checklist.
+- A tela (boas-vindas, terminais, aparência e temas, atalhos, configurações) e o passo deste checklist.
 - O que era esperado e o que aconteceu (print ajuda).
 - O tema ativo no momento (principalmente em problema de legibilidade).
 - A CLI envolvida (Claude Code, Codex, terminal comum...) e a versão, em problemas de digitação ou de status.
