@@ -98,7 +98,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Com o foco dentro do terminal (xterm), aperte `Tab`.
   Esperado: o `Tab` fica dentro do terminal (vai para o programa), não sai.
 - [ ] Aperte `F6` várias vezes.
-  Esperado: do terminal, `F6` vai à aba dele; da aba (ou do "+" e do "⋯"), volta ao terminal. O leitor de tela anuncia, ao entrar no terminal, como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
+  Esperado: do terminal, `F6` vai à aba dele; da aba (ou do "+" e do "⋯"), volta ao terminal. Com painéis de subagente abertos, ele passa por eles antes da aba (ver `subagentes-checklist.md`). O leitor de tela anuncia, ao entrar no terminal, como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
 - [ ] Selecione um texto no terminal com o mouse e aperte `Ctrl+Shift+C`; cole em outro programa (ex.: Bloco de Notas).
   Esperado: o texto selecionado foi copiado. Copie algo em outro programa e, com o foco no terminal, aperte `Ctrl+Shift+V`: o texto é colado no terminal. `Ctrl+C` sozinho continua interrompendo o programa do terminal. Depois de copiar, a seleção some; sem seleção, `Ctrl+Shift+C` não copia nada. Num terminal encerrado dá para copiar, mas não para colar. O leitor de tela anuncia esses atalhos ao entrar no terminal.
 - [ ] No terminal comum, digite um comando (ex.: `dir`) e aperte `Enter`.
