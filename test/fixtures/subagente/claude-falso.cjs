@@ -1,0 +1,45 @@
+'use strict';
+// Simula o Claude Code para o teste ponta a ponta (Task 8): lê --settings, roda os hooks configurados como o
+// Claude faz (shell, JSON no stdin) e escreve um transcript de subagente aos poucos, com as linhas reais
+// anonimizadas. Pasta de projetos: FAKE_RAIZ_PROJETOS (nunca o ~/.claude real).
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
+const settings = JSON.parse(fs.readFileSync(arg('--settings'), 'utf8'));
+const raiz = process.env.FAKE_RAIZ_PROJETOS;
+const fx = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, n), 'utf8'));
+const inicio = fx('hook-subagent-start.json');
+const sid = inicio.session_id;
+const agente = inicio.agent_id;
+const pastaProjeto = path.join(raiz, 'C--dev-projeto-demo');
+const transcriptPai = path.join(pastaProjeto, `${sid}.jsonl`);
+const pastaSub = path.join(pastaProjeto, sid, 'subagents');
+const transcriptSub = path.join(pastaSub, `agent-${agente}.jsonl`);
+const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+function hook(evento, fixture) {
+  const payload = { ...fx(fixture), transcript_path: transcriptPai, cwd: process.cwd() };
+  if (payload.agent_transcript_path) payload.agent_transcript_path = transcriptSub;
+  const cmd = settings.hooks[evento][0].hooks[0].command;
+  const r = spawnSync(cmd, { shell: true, input: JSON.stringify(payload), encoding: 'utf8' });
+  process.stdout.write(`hook ${evento}: ${r.status}\r\n`);
+}
+
+process.stdout.write('claude falso\r\n');
+fs.mkdirSync(pastaSub, { recursive: true });
+fs.writeFileSync(transcriptPai, '');
+hook('SessionStart', 'hook-session-start.json');
+const linhas = fs.readFileSync(path.join(__dirname, 'transcript-agente.jsonl'), 'utf8').split('\n').filter(Boolean);
+fs.writeFileSync(transcriptSub, linhas.slice(0, 2).join('\n') + '\n'); // o 1º bloco chega antes do hook
+dormir(50);
+hook('SubagentStart', 'hook-subagent-start.json');
+for (let i = 2; i < linhas.length; i += 5) {
+  dormir(150);
+  fs.appendFileSync(transcriptSub, linhas.slice(i, i + 5).join('\n') + '\n');
+}
+hook('SubagentStop', 'hook-subagent-stop.json');
+fs.writeFileSync(path.join(pastaSub, `agent-${agente}.meta.json`), JSON.stringify({ agentType: inicio.agent_type, finished: true }));
+hook('SessionEnd', 'hook-session-end.json');
+process.stdout.write('fim\r\n');

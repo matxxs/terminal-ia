@@ -1,0 +1,294 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { criarServicoSubagentes, type OpcoesServico } from '../src/main/subagentes/servico.ts';
+import { formatarLinhaTranscript } from '../src/main/subagentes/transcript.ts';
+import type { DadosSubagente, Evento } from '../src/shared/eventos.ts';
+
+const FONTE = fileURLToPath(new URL('../src/main/subagentes/hook.cjs', import.meta.url));
+const ini = JSON.parse(readFileSync(new URL('./fixtures/subagente/hook-subagent-start.json', import.meta.url), 'utf8'));
+const LINHAS = readFileSync(new URL('./fixtures/subagente/transcript-agente.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
+const TEXTO_TODO = LINHAS.map(formatarLinhaTranscript).join('');
+const WIN = process.platform === 'win32';
+const esperar = async (cond: () => boolean, ms = 10000) => {
+  const fim = Date.now() + ms;
+  while (!cond()) { if (Date.now() > fim) throw new Error('tempo esgotado'); await new Promise((r) => setTimeout(r, 10)); }
+};
+const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function montar(extra: Partial<OpcoesServico> = {}, nomePasta = 'servico com espaco ') {
+  const tmp = mkdtempSync(join(tmpdir(), nomePasta));
+  const raiz = join(tmp, 'claude', 'projects');
+  const eventos: Evento[] = [];
+  const dados: DadosSubagente[] = [];
+  const logs: string[] = [];
+  const seq: string[] = [];
+  const servico = criarServicoSubagentes({
+    pastaUserData: join(tmp, 'dados'), fonteHook: FONTE, raizProjetos: raiz, nodeDisponivel: true,
+    aoEvento: (e) => { eventos.push(e); if ('agentId' in e) seq.push(`${e.tipo}:${e.agentId}`); },
+    aoDados: (d) => { dados.push(d); seq.push(`dados:${d.agentId}`); }, intervaloFilaMs: 20, intervaloLeitorMs: 20,
+    log: (m) => logs.push(m), ...extra,
+  });
+  const fila = (id: string) => join(tmp, 'dados', 'hooks', 'fila', `${id}.jsonl`);
+  return {
+    tmp, raiz, eventos, dados, logs, seq, servico, fila,
+    limpar: () => { servico.parar(); rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); },
+  };
+}
+const projeto = (raiz: string, sid: string) => join(raiz, 'C--dev-projeto-demo', `${sid}.jsonl`);
+const linhaFila = (evento: string, raiz: string, sid: string, agente: string, extra: object = {}) =>
+  JSON.stringify({ evento, ts: 5, session_id: sid, agent_id: agente, agent_type: 'general-purpose', transcript_path: projeto(raiz, sid), ...extra }) + '\n';
+function transcriptDe(raiz: string, sid: string, agente: string, linhas: string[]): string {
+  const pasta = join(raiz, 'C--dev-projeto-demo', sid, 'subagents');
+  mkdirSync(pasta, { recursive: true });
+  const arq = join(pasta, `agent-${agente}.jsonl`);
+  writeFileSync(arq, linhas.length ? linhas.join('\n') + '\n' : '');
+  return arq;
+}
+const doAgente = (m: ReturnType<typeof montar>, agente: string) =>
+  m.eventos.filter((e) => 'agentId' in e && e.agentId === agente).map((e) => e.tipo);
+
+test('extrasClaude passa --settings e o id do terminal no ambiente', () => {
+  const m = montar();
+  try {
+    assert.deepEqual(m.servico.extrasClaude({ terminalId: 't1', comando: 'C:\\x\\claude.exe', cwd: m.tmp }), {
+      args: ['--settings', join(m.tmp, 'dados', 'hooks', 'claude-settings.json')],
+      env: { TERMINAL_IA_TERMINAL_ID: 't1' },
+    });
+    assert.deepEqual(m.servico.estado(), { disponivel: true, motivo: null, ativos: [] });
+  } finally { m.limpar(); }
+});
+
+test('linha na fila abre o subagente; fim do terminal fecha com motivo terminal', async () => {
+  const m = montar();
+  try {
+    appendFileSync(m.fila('t1'), JSON.stringify({ evento: 'SubagentStart', ts: 5, ...ini, transcript_path: projeto(m.raiz, ini.session_id) }) + '\n');
+    await esperar(() => m.eventos.length > 0);
+    assert.equal(m.eventos[0]!.tipo, 'subagente.iniciado');
+    assert.equal(m.servico.estado().ativos.length, 1);
+    m.servico.aoTerminalEncerrado('t1');
+    const ultimo = m.eventos.at(-1)!;
+    assert.equal(ultimo.tipo === 'subagente.encerrado' && ultimo.motivo, 'terminal');
+    assert.equal(m.servico.estado().ativos.length, 0);
+    // A fila pode reaparecer (hook atrasado antes do kill): o id encerrado é ignorado.
+    const n = m.eventos.length;
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, ini.session_id, 'tardio1'));
+    await pausa(150);
+    assert.equal(m.eventos.length, n);
+  } finally { m.limpar(); }
+});
+
+test('sem node no PATH: indisponível com motivo e o Claude abre sem extras', () => {
+  const m = montar({ nodeDisponivel: false });
+  try {
+    const e = m.servico.estado();
+    assert.equal(e.disponivel, false);
+    assert.match(e.motivo ?? '', /Node\.js/);
+    assert.equal(m.servico.extrasClaude({ terminalId: 't1', comando: 'claude.exe', cwd: m.tmp }), null);
+  } finally { m.limpar(); }
+});
+
+test('shim que não repassa argumentos: .cmd fica sem extras e indisponível; .exe funciona', () => {
+  const m = montar({ shimAceitaArgumentos: false });
+  try {
+    assert.notEqual(m.servico.extrasClaude({ terminalId: 't1', comando: 'C:\\x\\claude.exe', cwd: m.tmp }), null);
+    assert.equal(m.servico.extrasClaude({ terminalId: 't2', comando: 'C:\\x\\claude.cmd', cwd: m.tmp }), null);
+    assert.equal(m.servico.estado().disponivel, false);
+    assert.match(m.servico.estado().motivo ?? '', /\.cmd/);
+  } finally { m.limpar(); }
+});
+
+test('shim .cmd com "!" no caminho: o gerenciador recusaria, então fica indisponível e sem extras', { skip: !WIN }, () => {
+  const m = montar({}, 'servico!aviso ');
+  try {
+    assert.equal(m.servico.estado().disponivel, true, 'o "!" passa por prepararHooks');
+    assert.equal(m.servico.extrasClaude({ terminalId: 't1', comando: 'C:\\x\\claude.cmd', cwd: m.tmp }), null);
+    const e = m.servico.estado();
+    assert.equal(e.disponivel, false);
+    assert.match(e.motivo ?? '', /!/);
+    // .exe não passa pelo cmd.exe: os extras valem e o estado volta a ficar disponível.
+    assert.notEqual(m.servico.extrasClaude({ terminalId: 't2', comando: 'C:\\x\\claude.exe', cwd: m.tmp }), null);
+    assert.equal(m.servico.estado().disponivel, true);
+  } finally { m.limpar(); }
+});
+
+test('falhas na preparação: indisponível com motivo, extrasClaude devolve null e nada lança', () => {
+  const casos: { nome: string; extra: Partial<OpcoesServico>; motivo: RegExp; nomePasta?: string }[] = [
+    { nome: 'fonte do hook inexistente', extra: { fonteHook: join(tmpdir(), 'nao-existe-hook-xyz.cjs') }, motivo: /hooks/ },
+    { nome: 'caractere proibido no caminho', extra: {}, motivo: /caractere/, nomePasta: 'servico%x ' },
+  ];
+  for (const c of casos) {
+    const m = montar(c.extra, c.nomePasta);
+    try {
+      const e = m.servico.estado();
+      assert.equal(e.disponivel, false, c.nome);
+      assert.match(e.motivo ?? '', c.motivo, c.nome);
+      assert.equal(m.servico.extrasClaude({ terminalId: 't1', comando: 'claude.exe', cwd: m.tmp }), null, c.nome);
+      assert.doesNotThrow(() => m.servico.aoTerminalEncerrado('t1'));
+      assert.doesNotThrow(() => m.servico.parar());
+    } finally { m.limpar(); }
+  }
+});
+
+test('pasta de dados que não pode ser criada: indisponível com motivo, sem lançar', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'servico arquivo '));
+  try {
+    writeFileSync(join(tmp, 'arquivo'), 'x'); // "dados" fica dentro de um arquivo: mkdir falha
+    const logs: string[] = [];
+    const s = criarServicoSubagentes({
+      pastaUserData: join(tmp, 'arquivo', 'dados'), fonteHook: FONTE, raizProjetos: join(tmp, 'p'), nodeDisponivel: true,
+      aoEvento: () => {}, aoDados: () => {}, log: (l) => logs.push(l),
+    });
+    assert.equal(s.estado().disponivel, false);
+    assert.ok(s.estado().motivo);
+    assert.equal(s.extrasClaude({ terminalId: 't1', comando: 'claude.exe', cwd: tmp }), null);
+    s.parar();
+    s.parar();
+    assert.ok(logs.length >= 1);
+    assert.ok(logs.every((l) => !l.includes(tmp)), 'o log não traz o caminho da pessoa');
+  } finally { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+});
+
+test('id de terminal inválido: sem extras (a fila ignoraria o arquivo)', () => {
+  const m = montar();
+  try {
+    assert.equal(m.servico.extrasClaude({ terminalId: '../x', comando: 'claude.exe', cwd: m.tmp }), null);
+    assert.equal(m.servico.estado().disponivel, true);
+  } finally { m.limpar(); }
+});
+
+test('dois terminais ao mesmo tempo, subagentes intercalados: cada um tem iniciado, seu texto e encerrado, nessa ordem', async () => {
+  const m = montar();
+  try {
+    const sid1 = 'sessao-um';
+    const sid2 = 'sessao-dois';
+    transcriptDe(m.raiz, sid1, 'agenteA', LINHAS.slice(0, 8));
+    transcriptDe(m.raiz, sid2, 'agenteB', LINHAS.slice(0, 8));
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, sid1, 'agenteA'));
+    appendFileSync(m.fila('t2'), linhaFila('SubagentStart', m.raiz, sid2, 'agenteB'));
+    await esperar(() => m.servico.estado().ativos.length === 2);
+    // Cada um termina com o resto do transcript chegando junto do sinal de fim.
+    for (const [t, sid, ag] of [['t2', sid2, 'agenteB'], ['t1', sid1, 'agenteA']] as const) {
+      appendFileSync(join(m.raiz, 'C--dev-projeto-demo', sid, 'subagents', `agent-${ag}.jsonl`), LINHAS.slice(8).join('\n') + '\n');
+      appendFileSync(m.fila(t), linhaFila('SubagentStop', m.raiz, sid, ag));
+      await esperar(() => doAgente(m, ag).includes('subagente.encerrado'));
+    }
+    for (const ag of ['agenteA', 'agenteB']) {
+      assert.deepEqual(doAgente(m, ag), ['subagente.iniciado', 'subagente.encerrado']);
+      assert.equal(m.dados.filter((d) => d.agentId === ag).map((d) => d.texto).join(''), TEXTO_TODO, ag);
+    }
+    for (const ag of ['agenteA', 'agenteB']) {
+      const meu = m.seq.filter((x) => x.endsWith(`:${ag}`));
+      assert.equal(meu[0], `subagente.iniciado:${ag}`);
+      assert.equal(meu.at(-1), `subagente.encerrado:${ag}`);
+      assert.ok(meu.slice(1, -1).length > 0 && meu.slice(1, -1).every((x) => x === `dados:${ag}`), meu.join(','));
+    }
+    assert.equal(m.servico.estado().ativos.length, 0);
+  } finally { m.limpar(); }
+});
+
+test('sinal de fim e última linha do transcript chegando juntos: iniciado, todo o texto, encerrado', async () => {
+  const m = montar();
+  try {
+    const sid = 'sessao-junto';
+    transcriptDe(m.raiz, sid, 'agenteJ', LINHAS);
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, sid, 'agenteJ') + linhaFila('SubagentStop', m.raiz, sid, 'agenteJ'));
+    await esperar(() => doAgente(m, 'agenteJ').includes('subagente.encerrado'));
+    assert.deepEqual(doAgente(m, 'agenteJ'), ['subagente.iniciado', 'subagente.encerrado']);
+    assert.equal(m.dados.map((d) => d.texto).join(''), TEXTO_TODO);
+    assert.equal(m.seq[0], 'subagente.iniciado:agenteJ');
+    assert.equal(m.seq.at(-1), 'subagente.encerrado:agenteJ');
+    const fim = m.eventos.at(-1)!;
+    assert.equal(fim.tipo === 'subagente.encerrado' && fim.motivo, 'fim');
+  } finally { m.limpar(); }
+});
+
+test('terminal fechado com subagentes ativos: todos encerram com motivo terminal e nada mais chega depois', async () => {
+  const m = montar();
+  try {
+    const sid = 'sessao-fecha';
+    const arq = transcriptDe(m.raiz, sid, 'agenteX', LINHAS.slice(0, 4));
+    transcriptDe(m.raiz, sid, 'agenteY', LINHAS.slice(0, 4));
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, sid, 'agenteX') + linhaFila('SubagentStart', m.raiz, sid, 'agenteY'));
+    await esperar(() => m.servico.estado().ativos.length === 2);
+    m.servico.aoTerminalEncerrado('t1');
+    assert.equal(m.servico.estado().ativos.length, 0);
+    for (const ag of ['agenteX', 'agenteY']) assert.deepEqual(doAgente(m, ag), ['subagente.iniciado', 'subagente.encerrado']);
+    assert.ok(m.eventos.filter((e) => e.tipo === 'subagente.encerrado').every((e) => e.tipo === 'subagente.encerrado' && e.motivo === 'terminal'));
+    const nEventos = m.eventos.length;
+    const nDados = m.dados.length;
+    appendFileSync(arq, LINHAS.slice(4).join('\n') + '\n');
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStop', m.raiz, sid, 'agenteX'));
+    await pausa(200);
+    assert.equal(m.eventos.length, nEventos);
+    assert.equal(m.dados.length, nDados);
+    // Chamar de novo, ou com id desconhecido, não faz nada.
+    m.servico.aoTerminalEncerrado('t1');
+    m.servico.aoTerminalEncerrado('nunca-visto');
+    assert.equal(m.eventos.length, nEventos);
+  } finally { m.limpar(); }
+});
+
+test('parar libera tudo, pode ser chamado duas vezes e nada é emitido depois', async () => {
+  const m = montar();
+  try {
+    const sid = 'sessao-para';
+    const arq = transcriptDe(m.raiz, sid, 'agenteP', LINHAS.slice(0, 4));
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, sid, 'agenteP'));
+    await esperar(() => m.servico.estado().ativos.length === 1);
+    m.servico.parar();
+    assert.doesNotThrow(() => m.servico.parar());
+    const nEventos = m.eventos.length;
+    const nDados = m.dados.length;
+    appendFileSync(arq, LINHAS.slice(4).join('\n') + '\n');
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStop', m.raiz, sid, 'agenteP') + linhaFila('SubagentStart', m.raiz, sid, 'agenteQ'));
+    await pausa(200);
+    assert.equal(m.eventos.length, nEventos);
+    assert.equal(m.dados.length, nDados);
+    assert.equal(m.servico.extrasClaude({ terminalId: 't9', comando: 'claude.exe', cwd: m.tmp }), null);
+    assert.doesNotThrow(() => m.servico.aoTerminalEncerrado('t1'));
+    assert.equal(m.eventos.length, nEventos);
+  } finally { m.limpar(); }
+});
+
+test('callback que lança não derruba o serviço; o log não traz texto do transcript nem caminho', async () => {
+  const m = montar({ aoEvento: () => { throw new Error('falha em C:\\Users\\Pessoa\\segredo'); } });
+  try {
+    const sid = 'sessao-lanca';
+    transcriptDe(m.raiz, sid, 'agenteL', LINHAS.slice(0, 4));
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, sid, 'agenteL'));
+    await esperar(() => m.logs.some((l) => /aoEvento/.test(l)));
+    assert.ok(m.logs.every((l) => !/Pessoa|segredo/.test(l) && !l.includes(m.tmp)), m.logs.join('\n'));
+    assert.doesNotThrow(() => m.servico.aoTerminalEncerrado('t1'));
+  } finally { m.limpar(); }
+});
+
+test('sinais descartados em enxurrada: o log recebe poucas linhas, sem o conteúdo da fila', async () => {
+  const m = montar();
+  try {
+    let lote = '';
+    for (let i = 0; i < 200; i++) lote += JSON.stringify({ evento: 'SubagentStart', ts: i, session_id: 's', agent_id: `a${i}`, agent_type: 'general-purpose', transcript_path: `C:\\Users\\Pessoa\\fora${i}\\s.jsonl` }) + '\n';
+    appendFileSync(m.fila('t1'), lote + 'lixo que não é json SEGREDO\n');
+    await esperar(() => m.logs.length > 0);
+    await pausa(150);
+    assert.ok(m.logs.length <= 12, `log com ${m.logs.length} linhas`);
+    assert.ok(m.logs.every((l) => !/SEGREDO|Pessoa/.test(l)), m.logs.join('\n'));
+    assert.equal(m.eventos.length, 0);
+  } finally { m.limpar(); }
+});
+
+test('SessionEnd na fila fecha só os agentes daquela sessão, com motivo sessao', async () => {
+  const m = montar();
+  try {
+    transcriptDe(m.raiz, 'sessao-e', 'agenteE', LINHAS.slice(0, 3));
+    appendFileSync(m.fila('t1'), linhaFila('SubagentStart', m.raiz, 'sessao-e', 'agenteE'));
+    await esperar(() => m.servico.estado().ativos.length === 1);
+    appendFileSync(m.fila('t1'), JSON.stringify({ evento: 'SessionEnd', ts: 9, session_id: 'sessao-e' }) + '\n');
+    await esperar(() => doAgente(m, 'agenteE').includes('subagente.encerrado'));
+    const fim = m.eventos.at(-1)!;
+    assert.equal(fim.tipo === 'subagente.encerrado' && fim.motivo, 'sessao');
+    assert.equal(existsSync(m.fila('t1')), true);
+  } finally { m.limpar(); }
+});
