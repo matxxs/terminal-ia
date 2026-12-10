@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { Api } from '../shared/api.ts';
+import type { Api, MedidaCpu } from '../shared/api.ts';
 import type { EventoChat } from '../shared/chat.ts';
 import type { Evento } from '../shared/eventos.ts';
 
@@ -24,6 +24,15 @@ const api: Api = {
     fechar: (id) => ipcRenderer.invoke('terminal:fechar', id),
     renomear: (id, nome) => ipcRenderer.invoke('terminal:renomear', id, nome),
     reproduzir: (id) => ipcRenderer.invoke('terminal:reproduzir', id),
+    colar: () => ipcRenderer.invoke('terminal:colar'),
+  },
+  cpu: {
+    ligar: (ligar) => ipcRenderer.invoke('cpu:ligar', ligar),
+    aoMedir: (cb) => {
+      const h = (_e: unknown, m: MedidaCpu) => cb(m);
+      ipcRenderer.on('cpu:medida', h);
+      return () => { ipcRenderer.removeListener('cpu:medida', h); };
+    },
   },
   chat: {
     disponivel: () => ipcRenderer.invoke('chat:disponivel'),

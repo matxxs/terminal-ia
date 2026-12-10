@@ -1,6 +1,7 @@
 import { validarNome } from '../../shared/nome.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
+import { cpu } from '../cpu-estado.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
 
 export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'>;
@@ -14,8 +15,31 @@ export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoe
   textos.append(h1, el('p', 'tela-sub', 'Ajuste o app do seu jeito. Tudo fica guardado neste computador.'));
   const cabeca = el('header', 'tela-cabeca');
   cabeca.append(textos);
-  secao.append(cabeca, blocoNome(ctx));
+  secao.append(cabeca, blocoNome(ctx), blocoTerminais());
   raiz.replaceChildren(secao);
+}
+
+function blocoTerminais(): HTMLElement {
+  const bloco = el('section', 'ap-cartao cf-bloco');
+  bloco.setAttribute('aria-labelledby', 'cf-terminais-t');
+  const h2 = el('h2', 'cf-bloco-t', 'Terminais');
+  h2.id = 'cf-terminais-t';
+  const caixa = el('input');
+  caixa.id = 'cf-cpu';
+  caixa.type = 'checkbox';
+  caixa.checked = cpu.estado().ligada;
+  caixa.setAttribute('aria-describedby', 'cf-cpu-d');
+  caixa.addEventListener('change', () => {
+    void cpu.definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
+  });
+  const opcao = el('label', 'cf-opcao');
+  opcao.append(caixa, 'Mostrar consumo de CPU dos terminais');
+  const descricao = el('p', 'cf-opcao-d', 'Aparece na barra de baixo da tela de terminais.');
+  descricao.id = 'cf-cpu-d';
+  const grupo = el('div');
+  grupo.append(opcao, descricao);
+  bloco.append(h2, grupo);
+  return bloco;
 }
 
 // Mesma regra e mesmo callback da tela de boas-vindas.

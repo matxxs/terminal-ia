@@ -68,6 +68,7 @@ test('abrir o app durante a espera: nenhuma janela aparece, e ele abre de novo n
 test('o main usa a regra: will-quit passa por ela, e quem abre a janela pergunta antes', () => {
   const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
   assert.match(main, /app\.on\('will-quit', \(ev\) => saida\.aoSair\(ev\)\);/);
+  assert.match(main, /depois: \[\(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \}\]/);
   assert.match(main, /app\.on\('second-instance', abrir\);/);
   assert.match(main, /criarBandeja\(abrir,/);
   assert.match(main, /if \(!saida\.reabrir\(\) && gerenciador\) mostrar\(gerenciador\);/);

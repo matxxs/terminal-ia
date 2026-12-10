@@ -24,15 +24,21 @@ const X = (id) => `${aba(id)} + .ab-x`;
 const MAIS = '[aria-label="Novo terminal"].btn-icone';
 const PROJETO = '.tt-projeto';
 
+/** Teclas que o navegador trata como copiar, recortar ou colar, com a área de transferência do usuário. */
+function usaTransferencia(keyCode, modifiers) {
+  const [ctrl, shift] = [modifiers.some((m) => /^(control|ctrl|cmdorctrl)/i.test(m)), modifiers.includes('shift')];
+  return (ctrl && /^([cxv]|insert)$/i.test(keyCode)) || (shift && /^(insert|delete)$/i.test(keyCode));
+}
+
 async function abrir(terminais, {
   projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], tema = 'grafite', demoras = {}, largura = 1280,
-  altura = 800,
+  altura = 800, config = {},
 } = {}) {
   const w = new BrowserWindow({
     width: largura, height: altura, useContentSize: true, show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false,
-      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, tema, demoras }))],
+      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
     },
   });
   const pagina = w.webContents;
@@ -42,6 +48,14 @@ async function abrir(terminais, {
     app.exit(1);
   });
   const js = (codigo) => pagina.executeJavaScript(codigo);
+  // Com o processo de desenho ainda abrindo (a primeira janela), a captura pode falhar com UnknownVizError: tenta de novo.
+  const capturar = async (vezes = 20) => {
+    try { return await pagina.capturePage(); } catch (e) {
+      if (vezes === 0) throw e;
+      await esperar(100);
+      return capturar(vezes - 1);
+    }
+  };
   const j = {
     js, pagina, janela: w,
     pedidos: () => js('window.falso.pedidos()'),
@@ -53,7 +67,7 @@ async function abrir(terminais, {
      * ResizeObserver não dispara.
      */
     async assentar() {
-      for (let i = 0; i < 3; i++) { await pagina.capturePage(); await esperar(80); }
+      for (let i = 0; i < 3; i++) { await capturar(); await esperar(80); }
       await j.ate(`document.getAnimations().every((a) => a.playState !== 'running')`, 'fim das animações');
     },
     async ate(codigo, oQue) {
@@ -78,6 +92,7 @@ async function abrir(terminais, {
       j.apertar(p, 2); await esperar(200);
     },
     descer(keyCode, modifiers = []) {
+      assert.ok(!usaTransferencia(keyCode, modifiers), `${[...modifiers, keyCode].join('+')} usaria a área de transferência do usuário: use j.sintetica`);
       pagina.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
       const char = { Enter: '\r', Space: ' ' }[keyCode] ?? (keyCode.length === 1 ? keyCode : null);
       if (char) pagina.sendInputEvent({ type: 'char', keyCode: char, modifiers });
@@ -88,12 +103,28 @@ async function abrir(terminais, {
       await esperar(100);
     },
     /** Tecla segurada: a primeira vez e mais `repeticoes`, devagar para a tela responder no meio. */
-    async segurar(keyCode, repeticoes = 5) {
-      j.descer(keyCode);
-      for (let i = 0; i < repeticoes; i++) { await esperar(80); j.descer(keyCode, ['isAutoRepeat']); }
-      pagina.sendInputEvent({ type: 'keyUp', keyCode });
+    async segurar(keyCode, repeticoes = 5, modifiers = []) {
+      j.descer(keyCode, modifiers);
+      for (let i = 0; i < repeticoes; i++) { await esperar(80); j.descer(keyCode, [...modifiers, 'isAutoRepeat']); }
+      pagina.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
       await esperar(100);
     },
+    /**
+     * Ctrl+letra por um evento criado na página, que nunca chega ao navegador: serve para as teclas de copiar e colar.
+     * Devolve se a página ficou com a tecla (preventDefault).
+     */
+    sintetica: (letra, { shift = false } = {}) => js(`(() => {
+      const dados = { key: '${shift ? letra : letra.toLowerCase()}', code: 'Key${letra}', keyCode: ${letra.charCodeAt(0)}, ctrlKey: true, shiftKey: ${shift}, bubbles: true, cancelable: true };
+      const baixo = new KeyboardEvent('keydown', dados);
+      document.activeElement.dispatchEvent(baixo);
+      document.activeElement.dispatchEvent(new KeyboardEvent('keyup', dados));
+      return baixo.defaultPrevented;
+    })()`),
+    /** O que foi "copiado": a área de transferência dos testes fica na própria página. */
+    copiados: () => js('window.copiados'),
+    cpu: (porTerminal) => js(`window.falso.medir(${JSON.stringify(porTerminal)})`),
+    falhar: (qual, sim = true) => js(`window.falso.falhar('${qual}', ${sim})`),
+    dica: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).title`),
     focar: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).focus()`),
     /** Id do terminal com o corpo à vista. */
     vista: () => js(`[...document.querySelectorAll('.ct-corpo')].filter((c) => getComputedStyle(c).visibility === 'visible').map((c) => c.id.slice(3, -6)).join()`),
@@ -107,9 +138,18 @@ async function abrir(terminais, {
     modal: () => js(`document.getElementById('modal-fundo').hidden ? null : document.getElementById('modal-titulo').textContent`),
     /** Opções do menu aberto; null se não há menu aberto. */
     menu: () => js(`(() => { const m = document.querySelector('.menu:popover-open');
-      return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.textContent); })()`),
+      return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.firstChild.textContent); })()`),
     fechar: () => w.destroy(),
   };
+  // Recarregar também passa por aqui: nenhuma página fica com o execCommand de verdade.
+  pagina.on('dom-ready', () => {
+    void js(`window.copiados = []; document.execCommand = (comando) => {
+      const e = new ClipboardEvent(comando, { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(e);
+      window.copiados.push([comando, e.clipboardData.getData('text/plain')]);
+      return true;
+    }; 0`);
+  });
   await w.loadFile(path.join(PASTA, 'renderer', 'index.html'));
   const doPrimeiro = terminais.filter((t) => t.projetoId === projetos[0].id).length;
   await j.ate(`document.querySelectorAll('.xterm-screen').length === ${doPrimeiro} && !document.querySelector('.tt-rodape').textContent.includes('Carregando')`, 'tela pronta');

@@ -12,6 +12,8 @@ import { criarBandeja } from './bandeja.ts';
 import { criarSaida } from './saida.ts';
 import { registrarIpcChat } from './chat/ipc.ts';
 import { ServicoChat } from './chat/servico.ts';
+import { registrarCpu } from './cpu/ipc-cpu.ts';
+import type { JanelaCpu } from './cpu/ipc-cpu.ts';
 
 app.setName('terminal-ia-v2');
 app.setAppUserModelId('terminal-ia-v2');
@@ -62,10 +64,11 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   let banco: Banco | null = null;
   let gerenciador: GerenciadorPty | null = null;
+  let cpu: { parar(): void } | null = null;
   let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
   const saida = criarSaida({
     chat: () => chat,
-    depois: [() => gerenciador?.encerrarTodos(), () => { banco?.fechar(); banco = null; }],
+    depois: [() => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => { banco?.fechar(); banco = null; }],
     sair: () => app.quit(), reabrir: () => app.relaunch(),
   });
   const abrir = (): void => { if (!saida.reabrir() && gerenciador) mostrar(gerenciador); };
@@ -84,6 +87,7 @@ if (!app.requestSingleInstanceLock()) {
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes });
     gerenciador = g;
     registrarIpc(b, g, nomes, () => win);
+    cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null });
     const c = new ServicoChat({ historico: b.chat, pasta: path.join(app.getPath('userData'), 'chat'), emitir: cb.aoEventoChat });
     chat = c;
     registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url), () => win);
