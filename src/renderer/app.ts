@@ -3,7 +3,7 @@ import { irPara, aoMudarTela, podeSair, type Tela } from './roteador.ts';
 import { montarLateral } from './componentes/lateral.ts';
 import { CHAVE_LATERAL, lerRecolhida, salvarRecolhida } from './componentes/lateral-estado.ts';
 import { avisar } from './componentes/avisos.ts';
-import { decidirAbertura, mesclarProjeto } from './projetos-lista.ts';
+import { decidirAbertura, mesclarProjeto, trocarProjeto } from './projetos-lista.ts';
 import { nomeDaConfig } from '../shared/nome.ts';
 import type { Resp } from '../shared/api.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
@@ -89,6 +89,8 @@ async function iniciar(): Promise<void> {
     avisar(aviso, 'erro');
   }
 
+  const trocar = (p: Projeto): void => { ativo = p.id; irPara('terminais'); };
+
   // Abrir pela barra lateral confere se a pasta ainda existe (o main atualiza o último uso).
   let abrindo = false;
   async function abrirDaLateral(id: number): Promise<void> {
@@ -101,12 +103,11 @@ async function iniciar(): Promise<void> {
       const d = decidirAbertura(r, p);
       if (d.acao === 'remover') { await removerRecente(d.id, d.aviso); irPara('inicio'); return; }
       if (d.acao === 'avisar') { avisar(d.aviso, 'erro'); return; }
-      if (d.acao === 'nada' || !(await podeSair())) return;
+      if (d.acao === 'nada') return;
       // Mesma posição na lateral (a lista não pula sob o mouse); a ordem nova vale na próxima abertura.
       projetos = projetos.map((x) => (x.id === d.projeto.id ? d.projeto : x));
       estado.projetos = projetos;
-      ativo = d.projeto.id;
-      irPara('terminais');
+      await trocarProjeto(d.projeto, podeSair, trocar);
     } finally { abrindo = false; }
   }
 
@@ -116,11 +117,9 @@ async function iniciar(): Promise<void> {
     if (!r.dados) return;
     projetos = mesclarProjeto(projetos, r.dados);
     estado.projetos = projetos;
-    const abrir = await podeSair(); // não: o projeto entra na lista, mas a tela aberta fica
-    if (abrir) ativo = r.dados.id;
     await recontar();
-    redesenhar();
-    if (abrir) irPara('terminais');
+    redesenhar(); // o projeto entra na lista mesmo que a pessoa escolha ficar na tela aberta
+    await trocarProjeto(r.dados, podeSair, trocar);
   }
 
   const contexto = (): Boas => ({

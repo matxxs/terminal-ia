@@ -5,6 +5,7 @@ import { guardarSaida } from '../roteador.ts';
 import { aplicarTema } from '../tema.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { ICONE_BAIXAR, botao, el, icone } from '../componentes/dom.ts';
+import { umPorVez } from '../componentes/gravacao.ts';
 import { montarBiblioteca, type ContextoTemas } from './aparencia-biblioteca.ts';
 import { montarEditor, type Editor } from './aparencia-editor.ts';
 import { LIMITE_IMPORTACAO, interpretarImportacao, type TemaPessoal } from './aparencia-logica.ts';
@@ -29,7 +30,6 @@ const ABAS: readonly Aba[] = ['explorar', 'instalados', 'criar'];
 export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): () => void {
   let aba: Aba = 'explorar';
   let editor: Editor | null = null;
-  let ocupado = false;
 
   const temas: ContextoTemas = {
     estado: ctx.temas,
@@ -41,11 +41,7 @@ export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): () =
       rotularAbas();
     },
     salvar: salvarConfig,
-    exclusivo: async (fn) => {
-      if (ocupado) return;
-      ocupado = true;
-      try { await fn(); } finally { ocupado = false; }
-    },
+    exclusivo: umPorVez(),
     nomeUsuario: ctx.nomeUsuario,
   };
 

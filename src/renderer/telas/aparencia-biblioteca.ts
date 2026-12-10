@@ -17,7 +17,7 @@ export interface ContextoTemas {
   /** Guarda o estado já gravado e, se o tema em uso mudou, aplica. */
   mudar: (e: EstadoTemas) => void;
   salvar: Salvar;
-  /** Uma gravação por vez em toda a tela; com outra em andamento, o pedido é ignorado. */
+  /** Uma gravação por vez em toda a tela (ver umPorVez). */
   exclusivo: (fn: () => Promise<void>) => Promise<void>;
   nomeUsuario: () => string;
 }
