@@ -47,6 +47,7 @@ export interface CorpoTerminal {
   definirAVista(v: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
   focar(): void;
+  /** Com algum texto: arrastar ou dar um clique duplo no vazio também marca, mas não há o que copiar. */
   temSelecao(): boolean;
   /** Copia a seleção e a desfaz: apertada de novo, a tecla já chega à CLI. */
   copiar(): void;
@@ -60,6 +61,7 @@ const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator
 
 /** Copia pelo evento copy (execCommand): funciona com as permissões web negadas, ao contrário de navigator.clipboard. */
 function copiarTexto(texto: string): boolean {
+  if (texto.trim() === '') return false; // trocaria por nada o que o usuário tinha copiado
   const aoCopiar = (e: ClipboardEvent): void => {
     e.clipboardData?.setData('text/plain', texto);
     e.preventDefault();
@@ -135,6 +137,10 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   };
   pintarEstado();
   const pararDicas = atalhos.aoMudar(pintarEstado);
+
+  const temSelecao = (): boolean => (term?.getSelection().trim() ?? '') !== '';
+  // O copiar do navegador (Ctrl+Insert) não passa pelos atalhos, e o xterm copiaria uma seleção em branco.
+  caixaXterm.addEventListener('copy', (e) => { if (!temSelecao()) e.stopPropagation(); }, true);
 
   // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso).
   el.addEventListener('mousedown', (e) => {
@@ -301,7 +307,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       ganchos.focarAba();
       if (!falhou) esperaFoco = document.activeElement;
     },
-    temSelecao: () => term?.hasSelection() ?? false,
+    temSelecao,
     copiar() { if (term && copiarTexto(term.getSelection())) term.clearSelection(); },
     renomear,
     pedirFechar,

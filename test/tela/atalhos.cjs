@@ -146,6 +146,22 @@ module.exports = {
     assert.equal(await j.foco(), entrada('Claude Code'));
     await j.sintetica('C');
     assert.deepEqual([(await j.copiados()).length, (await j.pedidos()).escrever], [1, [['t1', '\x03']]]);
+    // Uma seleção em branco não é seleção: não toca no que o usuário tinha copiado, e a tecla continua interrompendo.
+    const vazio = { x: Math.round(x) + 200, y: Math.round(y) + 120 };
+    const arrastar = () => {
+      j.pagina.sendInputEvent({ type: 'mouseDown', ...vazio, button: 'left', clickCount: 1 });
+      for (const d of [10, 30, 60]) j.pagina.sendInputEvent({ type: 'mouseMove', x: vazio.x + d, y: vazio.y, button: 'left', modifiers: ['leftButtonDown'] });
+      j.pagina.sendInputEvent({ type: 'mouseUp', x: vazio.x + 60, y: vazio.y, button: 'left', clickCount: 1 });
+    };
+    for (const [como, marcar] of [['clique duplo', () => { for (const n of [1, 2]) j.apertar(vazio, n); }], ['arrastar', arrastar]]) {
+      const antes = (await j.pedidos()).escrever.length;
+      marcar(); await esperar(200);
+      // O copiar do próprio navegador (Ctrl+Insert) chega ao xterm como um evento copy; este é criado na página.
+      assert.deepEqual(await j.js(`(() => { const e = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+        document.activeElement.dispatchEvent(e); return [e.defaultPrevented, e.clipboardData.types.length]; })()`), [false, 0], `${como}: copiar do navegador`);
+      await j.sintetica('C');
+      assert.deepEqual([(await j.copiados()).length, (await j.pedidos()).escrever.slice(antes)], [1, [['t1', '\x03']]], como);
+    }
     // Ctrl+Shift+C, que deixou de ser a tecla, não copia.
     await selecionar(); await j.sintetica('C', { shift: true });
     assert.equal((await j.copiados()).length, 1);
