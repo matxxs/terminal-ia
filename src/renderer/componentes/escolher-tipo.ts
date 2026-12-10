@@ -14,8 +14,8 @@ function botaoOpcao(o: OpcaoTerminal, aoEscolher: (tipo: TipoCli) => void): HTML
   b.className = 'tt-tipo';
   b.dataset.tipo = o.tipo;
   const logo = document.createElement('span');
-  logo.className = 'ct-logo';
-  logo.append(logoCli(o.tipo, 'ct-logo-img'));
+  logo.className = 'tt-tipo-logo';
+  logo.append(logoCli(o.tipo, 'tt-tipo-logo-img'));
   const nome = document.createElement('span');
   nome.className = 'tt-tipo-nome';
   nome.textContent = o.nome;

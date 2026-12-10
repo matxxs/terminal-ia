@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  CHAVE_LATERAL, lerRecolhida, rotuloAlternarLateral, rotuloItemLateral, rotuloProjetoLateral, salvarRecolhida,
-  textoTerminais, valorRecolhida,
+  CHAVE_LATERAL, iniciaisProjeto, lerRecolhida, rotuloAlternarLateral, rotuloItemLateral, rotuloProjetoLateral,
+  salvarRecolhida, textoTerminais, valorRecolhida,
 } from '../src/renderer/componentes/lateral-estado.ts';
 import type { Resp } from '../src/shared/api.ts';
 
@@ -50,13 +50,37 @@ test('salvarRecolhida devolve a mensagem de erro (resposta de falha ou exceção
   }
 });
 
-test('a largura da barra lateral só anima sem "reduzir movimento"', () => {
+test('iniciais do projeto na barra recolhida: 1 a 2 letras, separando por hífen, sublinhado, ponto e espaço', () => {
+  assert.equal(iniciaisProjeto('aurora-studio'), 'AS');
+  assert.equal(iniciaisProjeto('api-pedidos'), 'AP');
+  assert.equal(iniciaisProjeto('site_institucional'), 'SI');
+  assert.equal(iniciaisProjeto('meu.projeto.web'), 'MW'); // primeira e última palavra
+  assert.equal(iniciaisProjeto('backend'), 'BA');
+  assert.equal(iniciaisProjeto('x'), 'X');
+  assert.equal(iniciaisProjeto('ação-rápida'), 'AR');
+  assert.equal(iniciaisProjeto('---'), '?');
+  assert.equal(iniciaisProjeto(''), '?');
+});
+
+test('a largura da barra lateral só anima quando o botão pede (nunca ao abrir) e sem "reduzir movimento"', () => {
   const css = readFileSync(new URL('../src/renderer/app.css', import.meta.url), 'utf8');
-  assert.match(css, /#app\s*\{[^}]*transition:\s*grid-template-columns/);
+  // sem transição permanente em #app: ao abrir o app recolhido não há animação nem flash
+  assert.doesNotMatch(css, /#app\s*\{[^}]*transition/);
+  assert.match(css, /#app\.lateral-animando\s*\{[^}]*transition:\s*grid-template-columns/);
   assert.match(css, /#app\.lateral-recolhida\s*\{[^}]*grid-template-columns:\s*var\(--largura-lateral-recolhida\)/);
   const reduzir = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(css);
   assert.ok(reduzir, 'bloco prefers-reduced-motion em app.css');
-  assert.match(reduzir[1]!, /#app\s*\{\s*transition:\s*none;?\s*\}/);
+  assert.match(reduzir[1]!, /#app\.lateral-animando\s*\{\s*transition:\s*none;?\s*\}/);
   const tokens = readFileSync(new URL('../src/renderer/tokens.css', import.meta.url), 'utf8');
   assert.match(tokens, /--largura-lateral-recolhida:\s*56px/);
+});
+
+test('app.ts lê sidebar.recolhida antes de qualquer outra configuração e já marca o #app', () => {
+  const app = readFileSync(new URL('../src/renderer/app.ts', import.meta.url), 'utf8');
+  const inicio = app.indexOf('async function iniciar(');
+  const lateral = app.indexOf('CHAVE_LATERAL, ', inicio);
+  const primeiroAwait = app.indexOf('await ', inicio);
+  assert.ok(inicio > 0 && lateral > 0, 'leitura de CHAVE_LATERAL em iniciar()');
+  assert.ok(lateral < app.indexOf('\n', primeiroAwait), 'a primeira espera de iniciar() é a leitura de sidebar.recolhida');
+  assert.match(app.slice(inicio, inicio + 600), /classList\.toggle\('lateral-recolhida'/);
 });

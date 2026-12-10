@@ -1,5 +1,6 @@
 // Lógica pura (sem DOM) da barra lateral recolhível: testada em test/lateral-estado.test.ts.
 import type { Resp } from '../../shared/api.ts';
+import { iniciais } from '../../shared/nome.ts';
 
 /** Chave da tabela config com o estado da barra lateral ('1' recolhida, '0' expandida). */
 export const CHAVE_LATERAL = 'sidebar.recolhida';
@@ -23,6 +24,11 @@ export function textoTerminais(n: number): string {
 /** Nome do projeto na barra recolhida (só o ícone e o número ficam à vista). */
 export function rotuloProjetoLateral(nome: string, n: number): string {
   return `${nome}, ${textoTerminais(n)}`;
+}
+
+/** 1 a 2 letras no lugar do ícone de pasta (barra recolhida): primeira e última palavra do nome. */
+export function iniciaisProjeto(nome: string): string {
+  return iniciais(nome.replace(/[^\p{L}\p{N}]+/gu, ' ')) || '?';
 }
 
 export function rotuloItemLateral(rotulo: string, breve: boolean): string {

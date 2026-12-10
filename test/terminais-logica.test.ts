@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   aceitaEntrada, anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
   ehRespostaAutomatica, estadoAoMontar, layoutGrade, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao,
-  precisaConfirmarFechar, proximoFoco, rotuloRecolher, textoRamo, textoRodape, atalhoAreaTransferencia,
+  precisaConfirmarFechar, proximoFoco, rotuloRecolher, textoRamo, textoRodape, atalhoAreaTransferencia, dicaDoTerminal,
+  DICA_F6_RODAPE,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -49,14 +50,29 @@ test('contarEmExecucao conta trabalhando e precisando de resposta', () => {
   assert.equal(contarEmExecucao([]), 0);
 });
 
-test('textoRodape com plural e singular', () => {
-  assert.equal(textoRodape({ total: 3, emExecucao: 2, recolhidos: 1, projeto: 'api-pedidos' }),
-    '3 terminais em api-pedidos · 2 em execução · 1 recolhido');
-  assert.equal(textoRodape({ total: 1, emExecucao: 0, recolhidos: 0, projeto: 'p' }),
-    '1 terminal em p · 0 em execução · 0 recolhidos');
-  assert.equal(textoRodape({ total: 4, emExecucao: 4, recolhidos: 2, projeto: 'p' }),
-    '4 terminais em p · 4 em execução · 2 recolhidos');
-  assert.equal(textoRodape({ total: 0, emExecucao: 0, recolhidos: 0, projeto: 'p' }), 'Nenhum terminal em p');
+test('textoRodape com plural e singular, sem o nome do projeto (o h1 já mostra)', () => {
+  assert.equal(textoRodape({ total: 3, emExecucao: 2, recolhidos: 1 }), '3 terminais · 2 em execução · 1 recolhido');
+  assert.equal(textoRodape({ total: 1, emExecucao: 0, recolhidos: 0 }), '1 terminal · 0 em execução · 0 recolhidos');
+  assert.equal(textoRodape({ total: 4, emExecucao: 4, recolhidos: 2 }), '4 terminais · 4 em execução · 2 recolhidos');
+  assert.equal(textoRodape({ total: 0, emExecucao: 0, recolhidos: 0 }), 'Nenhum terminal');
+});
+
+test('DICA_F6_RODAPE diz para onde o F6 leva', () => {
+  assert.equal(DICA_F6_RODAPE, 'F6 sai do terminal para o próximo cartão ou Novo terminal');
+});
+
+test('dicaDoTerminal: vivo explica a digitação; encerrado ou indisponível avisa que é só leitura', () => {
+  const vivo = dicaDoTerminal(true);
+  assert.match(vivo, /^Digite direto no terminal\./);
+  assert.match(vivo, /F6 sai do terminal para o cabeçalho do próximo cartão ou para Novo terminal/);
+  assert.match(vivo, /Shift\+F6/);
+  assert.match(vivo, /Ctrl\+Shift\+V cola/);
+  const morto = dicaDoTerminal(false);
+  assert.match(morto, /^Terminal somente leitura: a digitação é ignorada\./);
+  assert.doesNotMatch(morto, /Digite direto/);
+  assert.doesNotMatch(morto, /cola/); // nada a colar num terminal que não recebe entrada
+  assert.match(morto, /F6 sai do terminal/);
+  assert.match(morto, /Ctrl\+Shift\+C copia/);
 });
 
 test('anuncioDeTransicao só fala de pergunta e indisponível, e só na transição', () => {

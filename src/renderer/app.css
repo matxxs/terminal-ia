@@ -12,10 +12,12 @@ h2 { font-size: var(--fs-base); }
 
 :where(a, button, input, select, textarea, [tabindex]):focus-visible { outline: var(--foco-anel); outline-offset: 2px; }
 
-#app { display: grid; grid-template-columns: var(--largura-lateral) 1fr; grid-template-rows: minmax(0, 1fr); height: 100vh; transition: grid-template-columns .15s ease; }
+#app { display: grid; grid-template-columns: var(--largura-lateral) 1fr; grid-template-rows: minmax(0, 1fr); height: 100vh; }
 #app.lateral-recolhida { grid-template-columns: var(--largura-lateral-recolhida) 1fr; }
+/* Só anima quando o botão alterna (classe posta pelo clique): ao abrir o app, a largura já vem certa. */
+#app.lateral-animando { transition: grid-template-columns .15s ease; }
 @media (prefers-reduced-motion: reduce) {
-  #app { transition: none; }
+  #app.lateral-animando { transition: none; }
 }
 #lateral { display: flex; flex-direction: column; background: var(--fundo); border-right: 1px solid var(--borda); padding: 16px 12px; min-height: 0; overflow: hidden; }
 #principal { background: var(--principal); padding: 24px; overflow: auto; }
@@ -51,7 +53,13 @@ nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; o
 .lateral-recolhida .lateral-alternar { margin: 0; }
 .lateral-recolhida nav { gap: 2px; scrollbar-width: thin; }
 .lateral-recolhida .nav-item { position: relative; justify-content: center; gap: 0; min-height: 36px; padding: 4px 0; }
-.lateral-recolhida .contador { position: absolute; top: 1px; right: 0; min-width: 18px; padding: 0 4px; line-height: 16px; }
+.lateral-recolhida .contador { position: absolute; top: -3px; right: -4px; min-width: 18px; padding: 0 4px; line-height: 16px; }
+.nav-iniciais { flex: none; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; line-height: 18px; color: var(--acento-texto); }
+/* "em breve" sem depender de cor: borda tracejada; "Abrir pasta…" passa a sólida para não confundir. */
+.lateral-recolhida .nav-item[aria-disabled="true"] { border: 1px dashed var(--suave); }
+.lateral-recolhida .nav-abrir { border-style: solid; }
+.lateral-dica { position: fixed; z-index: 40; transform: translateY(-50%); padding: 4px 8px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; }
+.lateral-dica[hidden] { display: none; }
 .lateral-recolhida .nav-secao { height: 0; margin: 4px 6px; border-top: 1px solid var(--borda); }
 .lateral-recolhida .rodape-lateral { justify-content: center; padding: 8px 0 0; margin-top: 8px; }
 /* Enquanto a largura anima, os textos saem do fluxo (nada aparece cortado pela metade). */
@@ -157,7 +165,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* Grade: colunas, linhas e áreas vêm de layoutGrade (variáveis inline). Divisória de 2px: o contorno
    de 1px de cada cartão, dos dois lados do espaço entre eles. */
 .tt-grade { --grade-colunas: minmax(0, 1fr); --grade-linhas: minmax(0, 1fr); --grade-areas: none; --grade-linhas-auto: minmax(0, 1fr); flex: 1 1 0; min-height: 0; display: grid; gap: 2px; grid-template-columns: var(--grade-colunas); grid-template-rows: var(--grade-linhas); grid-template-areas: var(--grade-areas); grid-auto-rows: var(--grade-linhas-auto); }
-.tt-grade > .ct { --ct-area: auto; grid-area: var(--ct-area); }
+.tt-grade > .ct { --ct-area: auto; grid-area: var(--ct-area); container: ct / inline-size; }
 .tt-grade.tt-max > .ct:not(.ct-max) { display: none; }
 /* Estreita demais para dois terminais de 240px: uma coluna, com rolagem vertical. */
 @container tt-lista (max-width: 481px) {
@@ -171,7 +179,9 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* Barra de status: uma linha de 28px; dica que não cabe quebra para a 2ª linha, que fica escondida. */
 .tt-rodape { flex: none; display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 16px; height: 28px; overflow: hidden; padding: 0 12px; background: var(--fundo); border-top: 1px solid var(--borda); font-size: var(--fs-xs); line-height: 27px; color: var(--suave); }
 .tt-rodape p { margin: 0; white-space: nowrap; }
-.tt-contagem { color: var(--texto); min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tt-rodape-fixo { flex: 0 1 auto; min-width: 0; display: flex; column-gap: 16px; }
+.tt-contagem { flex: 0 1 auto; color: var(--texto); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tt-dica-f6 { flex: none; }
 
 /* Modal "Novo terminal" */
 .tt-escolha { display: flex; flex-direction: column; gap: 12px; }
@@ -180,6 +190,8 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt-tipo { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 12px 6px 6px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: transparent; color: var(--texto); font: inherit; text-align: left; cursor: pointer; }
 .tt-tipo:hover:not([aria-disabled="true"]) { border-color: var(--acento-texto); background: var(--acento-suave); }
 .tt-tipo[aria-disabled="true"] { border-style: dashed; color: var(--suave); cursor: default; }
+.tt-tipo-logo { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--fundo); }
+.tt-tipo-logo-img { display: block; width: 20px; height: 20px; }
 .tt-tipo-nome { flex: 1; font-weight: 600; }
 .tt-tipo-situacao { font-size: var(--fs-sm); color: var(--amarelo); }
 
@@ -187,16 +199,26 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
    de 1px (--borda) é a divisória; com o foco dentro, o contorno ganha a cor do acento. */
 .ct { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--fundo); outline: 1px solid var(--borda); overflow: hidden; }
 .ct:focus-within { outline-color: var(--acento-texto); }
-.ct-cab { flex: none; display: flex; align-items: center; gap: 8px; height: 33px; padding: 0 0 0 10px; background: var(--painel); border-bottom: 1px solid var(--borda); min-width: 0; }
-.ct-recolhido .ct-cab { height: 32px; border-bottom: 0; }
-.ct-logo { flex: none; width: 16px; height: 16px; }
+.ct-cab { flex: none; display: flex; align-items: center; gap: 8px; min-height: 33px; padding: 0 0 0 10px; background: var(--painel); border-bottom: 1px solid var(--borda); min-width: 0; }
+.ct-recolhido .ct-cab { min-height: 32px; border-bottom: 0; }
+.ct-logo { display: block; flex: none; width: 16px; height: 16px; }
 .logo-mono { background: currentColor; color: var(--texto); -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain; }
 .logo-comum { width: auto; height: auto; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; color: var(--texto); }
-/* Cabeçalho estreito: o título encolhe primeiro (o nome inteiro fica no h2 e na dica); o status por último. */
-.ct-info { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; overflow: hidden; }
+/* Cabeçalho estreito: encolhe primeiro o " · CLI" do título (o "#N" nunca); o status nunca ganha
+   reticências: só quebra em duas linhas se mesmo assim não couber. */
+.ct-info { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
 .ct-titulo { flex: 0 1000 auto; min-width: 4.5ch; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ct-estado { flex: 0 1 auto; min-width: 0; margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--suave); }
-.ct-estado-texto { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ct-estado { flex: 0 1 auto; margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); line-height: 1.3; color: var(--suave); }
+.ct-estado-texto { white-space: normal; }
+/* Cartão estreito (3 cartões numa área de ~620px): o nome da CLI sai da vista (o logo mostra a CLI; o
+   leitor de tela e a dica continuam com ele) e os espaços diminuem, para o status caber inteiro. */
+@container ct (max-width: 400px) {
+  .ct-cab { gap: 6px; padding-left: 6px; }
+  .ct-info { gap: 6px; }
+  .ct-estado { gap: 4px; }
+  .ct-titulo { flex-shrink: 0; min-width: 0; }
+  .ct-cli { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 .ct-ponto { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .ct-estado-ocupado { color: var(--acento-texto); }
 .ct-estado-ocioso { color: var(--verde); }

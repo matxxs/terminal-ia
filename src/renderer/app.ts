@@ -42,6 +42,9 @@ async function contar(id: number): Promise<number> {
 }
 
 async function iniciar(): Promise<void> {
+  // Primeiro a barra lateral: aplicada antes de qualquer outra espera, para não piscar expandida.
+  let lateralRecolhida = lerRecolhida(await window.api.config.obter<unknown>(CHAVE_LATERAL, '0'));
+  document.getElementById('app')?.classList.toggle('lateral-recolhida', lateralRecolhida);
   const lidos = desserializarImportados(await window.api.config.obter<unknown>('temas.importados', []));
   let importados: Tema[] = lidos.temas;
   // Limpa do disco o que era inválido, para o aviso não repetir a cada abertura (falha na gravação é ignorada).
@@ -52,7 +55,6 @@ async function iniciar(): Promise<void> {
   aplicarTema(temaInicial);
 
   let nome = nomeDaConfig(await window.api.config.obter<unknown>('usuario.nome', ''));
-  let lateralRecolhida = lerRecolhida(await window.api.config.obter<unknown>(CHAVE_LATERAL, '0'));
   let projetos: Projeto[] = await window.api.projetos.listar();
   const contagem: Record<number, number> = {};
   const recontar = async (): Promise<void> => {

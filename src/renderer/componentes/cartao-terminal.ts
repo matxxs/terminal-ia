@@ -13,8 +13,8 @@ import { abrirModal } from './modal.ts';
 import { avisar } from './avisos.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
-  aceitaEntrada, aposReproducao, atalhoAreaTransferencia, deveRedimensionar, ehRespostaAutomatica, estadoAoMontar,
-  notaDoEstado, precisaConfirmarFechar, rotuloRecolher, type Tamanho,
+  aceitaEntrada, aposReproducao, atalhoAreaTransferencia, deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica,
+  estadoAoMontar, notaDoEstado, precisaConfirmarFechar, rotuloRecolher, type Tamanho,
 } from '../telas/terminais-logica.ts';
 
 export { textoDoEstado } from './estado-texto.ts';
@@ -54,7 +54,6 @@ const ICONES = {
   fechar: 'M6 6l12 12M18 6L6 18',
 };
 const ATRASO_AJUSTE_MS = 100;
-const DICA_F6 = 'Digite direto no terminal. F6 sai do terminal para o cabeçalho do próximo cartão e Shift+F6 para o cabeçalho deste. Ctrl+Shift+C copia a seleção e Ctrl+Shift+V cola.';
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
 function trocarIcone(b: HTMLButtonElement, d: string): void {
@@ -68,11 +67,17 @@ function trocarIcone(b: HTMLButtonElement, d: string): void {
   b.replaceChildren(s);
 }
 
+/** Só ícone à vista: o nome vai no aria-label e, igual, na dica do mouse (title). */
+function rotular(b: HTMLButtonElement, rotulo: string): void {
+  b.setAttribute('aria-label', rotulo);
+  b.title = rotulo;
+}
+
 function botaoIcone(rotulo: string, d: string): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'ct-btn';
-  b.setAttribute('aria-label', rotulo);
+  rotular(b, rotulo);
   trocarIcone(b, d);
   return b;
 }
@@ -126,14 +131,23 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   titulo.className = 'ct-titulo';
   titulo.id = `${base}-titulo`;
   titulo.title = t.titulo;
-  if (/^\d+ · /.test(t.titulo)) {
-    // "#1 · Claude Code" na tela; o leitor de tela lê o mesmo título dos botões ("1 · Claude Code").
+  const partes = /^(\d+)( · .*)$/.exec(t.titulo);
+  if (partes) {
+    // "#1" nunca encolhe; " · Claude Code" encolhe e, em cartão estreito, fica só para o leitor de tela
+    // (o logo já mostra a CLI). O leitor lê o mesmo título dos botões: "1 · Claude Code".
+    const num = document.createElement('span');
+    num.className = 'ct-num';
     const cerquilha = document.createElement('span');
     cerquilha.setAttribute('aria-hidden', 'true');
     cerquilha.textContent = '#';
-    titulo.append(cerquilha);
+    num.append(cerquilha, document.createTextNode(partes[1]!));
+    const cli = document.createElement('span');
+    cli.className = 'ct-cli';
+    cli.textContent = partes[2]!;
+    titulo.append(num, cli);
+  } else {
+    titulo.textContent = t.titulo;
   }
-  titulo.append(document.createTextNode(t.titulo));
   const estadoEl = document.createElement('p');
   const ponto = document.createElement('span');
   ponto.className = 'ct-ponto';
@@ -168,12 +182,11 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
   const dica = document.createElement('span');
   dica.className = 'so-leitor';
   dica.id = `${base}-dica`;
-  dica.textContent = DICA_F6;
-  area.setAttribute('aria-describedby', dica.id);
   caixaXterm.append(dica, area);
   // Terminal que não roda mais: faixa compacta acima do xterm explicando como continuar.
   const nota = document.createElement('p');
   nota.className = 'ct-nota';
+  nota.id = `${base}-nota`;
   nota.hidden = true;
   corpo.append(nota, caixaXterm);
   el.append(cab, corpo);
@@ -186,8 +199,14 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     const explicacao = notaDoEstado(estadoAtual);
     nota.textContent = explicacao ?? '';
     nota.hidden = explicacao === null;
-    // Encerrado ou indisponível: o xterm não manda digitação (o main já ignora id sem PTY).
-    if (term) term.options.disableStdin = !aceitaEntrada(estadoAtual);
+    // Encerrado ou indisponível: o xterm não manda digitação (o main já ignora id sem PTY), e quem entra
+    // nele ouve a nota e que é só leitura.
+    const vivo = aceitaEntrada(estadoAtual);
+    dica.textContent = dicaDoTerminal(vivo);
+    const descricao = explicacao === null ? dica.id : `${nota.id} ${dica.id}`;
+    area.setAttribute('aria-describedby', descricao);
+    term?.textarea?.setAttribute('aria-describedby', descricao);
+    if (term) term.options.disableStdin = !vivo;
   };
   pintarEstado();
 
@@ -214,7 +233,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     corpo.hidden = v;
     el.classList.toggle('ct-recolhido', v);
     btnRecolher.setAttribute('aria-expanded', String(!v));
-    btnRecolher.setAttribute('aria-label', rotuloRecolher(t.titulo, v));
+    rotular(btnRecolher, rotuloRecolher(t.titulo, v));
     trocarIcone(btnRecolher, v ? ICONES.expandir : ICONES.recolher);
     if (!v) agendarAjuste();
   };
@@ -233,6 +252,14 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
     if (ganchos.aoPedirMaximizar) ganchos.aoPedirMaximizar(!maximizado); else definirMaximizado(!maximizado);
   });
   btnFechar.addEventListener('click', () => { void pedirFechar(); });
+  // Clique no cabeçalho, na nota ou na margem do cartão também leva ao terminal (o clique no próprio
+  // xterm já foca; nos botões, cada um faz a sua ação).
+  el.addEventListener('mousedown', (e) => {
+    if (recolhido || !term || e.button !== 0) return;
+    if (e.target instanceof Element && e.target.closest('button, .xterm')) return;
+    e.preventDefault();
+    term.focus();
+  });
 
   async function pedirFechar(): Promise<void> {
     if (fechando || destruido) return;
@@ -293,7 +320,7 @@ export function montarCartao(t: TerminalReg, api: Api, aoFechar: () => void, gan
       novoTerm.loadAddon(f);
       novoTerm.open(area);
       novoTerm.textarea?.setAttribute('aria-label', `Entrada do terminal ${t.titulo}`);
-      novoTerm.textarea?.setAttribute('aria-describedby', dica.id);
+      novoTerm.textarea?.setAttribute('aria-describedby', area.getAttribute('aria-describedby') ?? dica.id);
       // F6/Shift+F6 não vão para o PTY: a tela move o foco (ouvinte de teclado no documento).
       // Ctrl+Shift+C copia a seleção; Ctrl+Shift+V deixa o navegador colar (o evento paste do xterm
       // faz o mesmo que term.paste). A API navigator.clipboard fica negada pelas permissões do main.

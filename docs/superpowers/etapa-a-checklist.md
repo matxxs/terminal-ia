@@ -48,12 +48,12 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Observe o texto de status em cada cartão.
   Esperado, conforme o que acontece: "Trabalhando" (saída ativa), "Aguardando" (ocioso), "Precisa da sua resposta" (CLI fez uma pergunta), "Encerrado" (processo terminou), "Indisponível" (o terminal não conseguiu iniciar, por exemplo pasta apagada ou CLI removida depois de aberta). O status muda sozinho.
 - [ ] Observe a barra inferior da tela.
-  Esperado: uma linha fina (até 28px) com as contagens ("2 terminais em <projeto> · 1 em execução · 0 recolhidos"), que acompanham os cartões, e as dicas ("F6 sai do terminal para o próximo cartão", "Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal", "Os terminais continuam rodando se você fechar o app"). Dica que não cabe na largura some inteira (nunca aparece cortada pela metade); as contagens ficam sempre. O status de cada terminal fica no cartão.
+  Esperado: uma linha fina (até 28px) com as contagens ("2 terminais · 1 em execução · 0 recolhidos"), que acompanham os cartões, e as dicas ("F6 sai do terminal para o próximo cartão ou Novo terminal", "Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal", "Os terminais continuam rodando se você fechar o app"). A dica do F6 aparece sempre, mesmo na janela no tamanho mínimo com a barra lateral aberta (se faltar espaço, as contagens é que ganham reticências); as outras dicas que não couberem somem inteiras (nunca cortadas pela metade). O status de cada terminal fica no cartão.
 
 ## 5. Cartões
 
 - [ ] "Recolher" / "Expandir" em um cartão; "Recolher todos" / "Expandir todos".
-  Esperado: o rótulo do botão (falado pelo leitor de tela e mostrado na dica do mouse) acompanha o estado; o cartão recolhido sai da grade e vai para a faixa acima dela, só com o cabeçalho (32px), e a grade se reorganiza com os que ficaram.
+  Esperado: o rótulo do botão (falado pelo leitor de tela e mostrado na dica do mouse) acompanha o estado; o cartão recolhido sai da grade e vai para a faixa acima dela, só com o cabeçalho (32px), e a grade se reorganiza com os que ficaram. Com outro cartão maximizado, expandir um recolhido sai do modo maximizado, e o cartão expandido aparece com o foco no botão dele.
 - [ ] Maximizar um cartão e restaurar.
   Esperado: o cartão ocupa a área. `Esc` sai do modo maximizado quando o foco está fora do terminal (ex.: nos botões do cabeçalho); com o foco dentro do terminal o `Esc` vai para a CLI e não restaura (use o botão de restaurar, ou `F6` e depois `Esc`).
 - [ ] "Fechar terminal" em um terminal vivo.
@@ -62,11 +62,11 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 6. Digitar no terminal, F6, copiar e colar
 
 - [ ] A digitação acontece direto no terminal: clique dentro dele (ou chegue lá pelo `F6`) e digite.
-  Esperado: não existe outra caixa de texto; o que você digita vai para o programa do terminal.
+  Esperado: não existe outra caixa de texto; o que você digita vai para o programa do terminal. Clicar no cabeçalho do cartão (fora dos botões), na faixa de aviso ou na margem também põe o foco no terminal daquele cartão; o `F6` seguinte continua a partir dele.
 - [ ] Com o foco dentro do terminal (xterm), aperte `Tab`.
   Esperado: o `Tab` fica dentro do terminal (vai para o programa), não sai.
 - [ ] Aperte `F6` várias vezes, depois `Shift+F6`.
-  Esperado: do terminal, `F6` vai ao primeiro botão do cabeçalho do próximo cartão ("Recolher"); outro `F6` entra no terminal desse cartão; depois do último cartão, `F6` volta aos botões do cabeçalho da página ("Novo terminal"). `Shift+F6` faz o caminho inverso (do terminal, vai ao cabeçalho do mesmo cartão). Cartão recolhido continua sendo uma parada pelo cabeçalho dele (o terminal dele é pulado); com um cartão maximizado, só ele (e os recolhidos) entram no caminho. A dica "F6 sai do terminal para o próximo cartão" aparece no rodapé, e o leitor de tela anuncia ao entrar no terminal como sair dele.
+  Esperado: do terminal, `F6` vai ao primeiro botão do cabeçalho do próximo cartão ("Recolher"); outro `F6` entra no terminal desse cartão; depois do último cartão, `F6` volta aos botões do cabeçalho da página ("Novo terminal"). `Shift+F6` faz o caminho inverso (do terminal, vai ao cabeçalho do mesmo cartão). Cartão recolhido continua sendo uma parada pelo cabeçalho dele (o terminal dele é pulado); com um cartão maximizado, só ele (e os recolhidos) entram no caminho. A dica "F6 sai do terminal para o próximo cartão ou Novo terminal" aparece no rodapé, e o leitor de tela anuncia ao entrar no terminal como sair dele (num terminal encerrado, anuncia também a faixa de aviso e que ele é só leitura).
 - [ ] Selecione um texto no terminal com o mouse e aperte `Ctrl+Shift+C`; cole em outro programa (ex.: Bloco de Notas).
   Esperado: o texto selecionado foi copiado. Copie algo em outro programa e, com o foco no terminal, aperte `Ctrl+Shift+V`: o texto é colado no terminal. `Ctrl+C` sozinho continua interrompendo o programa do terminal. A dica "Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal" aparece no rodapé, e o leitor de tela a anuncia ao entrar no terminal.
 - [ ] No terminal comum, digite um comando (ex.: `dir`) e aperte `Enter`.
@@ -125,17 +125,17 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: nada anima nem pisca (transições, indicadores de status, avisos).
 - [ ] Ligue o Narrador (`Win+Ctrl+Enter`) e percorra a interface.
   Esperado: dos status dos terminais, ele anuncia só "<terminal> precisa da sua resposta" e "Não foi possível iniciar <terminal>" (Indisponível); as outras mudanças (Trabalhando, Aguardando, Encerrado) ficam no texto do cartão, sem anúncio. Ele também anuncia as mensagens de erro (ex.: nome inválido, tema recusado, pasta removida dos recentes) e "Tema <nome> aplicado." ao trocar de tema; botões e campos têm nome falado.
-- [ ] Redimensione a janela para 900x600, com 1, 2, 3 e 4 terminais.
-  Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. Em cabeçalho de cartão estreito, o título encolhe com reticências antes do status, e os dois aparecem inteiros na dica do mouse.
+- [ ] Reduza a janela ao tamanho mínimo (arraste o canto até parar), com a barra lateral aberta e 1, 2, 3 e 4 terminais, um deles em "Precisa da sua resposta".
+  Esperado: tudo cabe; a grade mantém o mesmo arranjo (1 inteiro, 2 lado a lado, 3 com um alto à esquerda, 2x2), sem conteúdo cortado e sem barra de rolagem horizontal inesperada. No cabeçalho de cartão estreito o número ("#3") fica sempre e o nome da CLI sai da vista (o logo mostra qual é; a dica do mouse e o leitor de tela continuam com ele); o status aparece inteiro, nunca com reticências.
 
 ## 10. Barra lateral recolhível
 
 - [ ] Clique no botão do topo da barra lateral, ao lado de "Terminal IA" (ícone de painel, dica "Recolher barra lateral").
-  Esperado: a barra fica estreita (cerca de 56px) e mostra só ícones; o botão vai para o topo e passa a se chamar "Expandir barra lateral"; os terminais ganham a largura e o texto deles se reajusta. Parando o mouse em cada ícone aparece o nome inteiro (ex.: "api-pedidos, 3 terminais", "Orquestrar (em breve)", "Abrir pasta…"). Os contadores de terminais continuam como um selo pequeno com o número; o rodapé mostra só as iniciais; os títulos das seções ("PROJETOS (PASTAS)", "EM <projeto>", "MINHA CONTA") viram divisórias finas. Nenhum texto aparece cortado pela metade, nem durante a animação.
+  Esperado: a barra fica estreita (cerca de 56px) e mostra só ícones; o botão vai para o topo e passa a se chamar "Expandir barra lateral"; os terminais ganham a largura e o texto deles se reajusta. Cada projeto aparece pelas iniciais (ex.: "AP" para api-pedidos), com o contador de terminais num selo pequeno; os itens "em breve" ganham borda tracejada; o rodapé mostra só as iniciais do seu nome; os títulos das seções ("PROJETOS (PASTAS)", "EM <projeto>", "MINHA CONTA") viram divisórias finas. Parando o mouse em cada ícone aparece o nome inteiro (ex.: "api-pedidos, 3 terminais", "Orquestrar (em breve)", "Abrir pasta…"). Nenhum texto aparece cortado pela metade, nem durante a animação.
 - [ ] Repita só com o teclado: `Tab` a partir do link "pular" leva ao botão de recolher (primeira parada da barra); `Enter` ou `Espaço` alterna.
-  Esperado: o foco continua no botão depois de alternar, com o contorno de foco visível nos dois estados. Com o Narrador, ele fala "Recolher barra lateral, botão, expandido" ou "Expandir barra lateral, botão, recolhido", e cada ícone da barra recolhida tem nome falado (projeto com a quantidade de terminais; "em breve" quando ainda não existe).
+  Esperado: o foco continua no botão depois de alternar, com o contorno de foco visível nos dois estados. Com a barra recolhida, andando com `Tab` pelos ícones, o nome de cada um aparece numa dica ao lado (`Esc` fecha a dica). Com o Narrador, ele fala "Recolher barra lateral, botão, expandido" ou "Expandir barra lateral, botão, recolhido", e cada ícone da barra recolhida tem nome falado (projeto com a quantidade de terminais; "em breve" quando ainda não existe).
 - [ ] Persistência: deixe a barra recolhida, saia por completo (bandeja > "Sair") e abra de novo com `npm start`.
-  Esperado: o app abre com a barra recolhida. Expanda, saia e abra de novo: ela volta expandida.
+  Esperado: o app abre já com a barra recolhida, sem mostrar antes a barra larga nem animar. Expanda, saia e abra de novo: ela volta expandida.
 - [ ] Com "Efeitos de animação" desligado no Windows (seção 9), alterne a barra.
   Esperado: a largura muda na hora, sem animação.
 - [ ] Com a barra recolhida, abra Início e Aparência e temas.

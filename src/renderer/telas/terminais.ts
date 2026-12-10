@@ -9,8 +9,8 @@ import { montarCartao, type Cartao } from '../componentes/cartao-terminal.ts';
 import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
 import { irPara } from '../roteador.ts';
 import {
-  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, layoutGrade, posicaoDeInsercao, proximoFoco,
-  textoRamo, textoRodape, type LocalFoco, type RegistroEstados,
+  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, DICA_F6_RODAPE, layoutGrade, posicaoDeInsercao,
+  proximoFoco, textoRamo, textoRodape, type LocalFoco, type RegistroEstados,
 } from './terminais-logica.ts';
 import type { Resp } from '../../shared/api.ts';
 
@@ -148,10 +148,13 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const rodape = el('footer', 'tt-rodape');
   const contagem = el('p', 'tt-contagem', 'Carregando terminais…');
   const dica = el('p', 'tt-dica', 'Os terminais continuam rodando se você fechar o app');
-  const dicaF6 = el('p', 'tt-dica', 'F6 sai do terminal para o próximo cartão');
+  const dicaF6 = el('p', 'tt-dica tt-dica-f6', DICA_F6_RODAPE);
   const dicaCopiar = el('p', 'tt-dica', 'Ctrl+Shift+C copia e Ctrl+Shift+V cola no terminal');
-  // Uma linha: o que não couber vai para a segunda linha, que fica escondida (nunca texto pela metade).
-  rodape.append(contagem, dicaF6, dicaCopiar, dica);
+  // Uma linha. Contagens e F6 ficam juntas e nunca quebram (a contagem corta com reticências antes do F6,
+  // a única saída do terminal pelo teclado); as outras dicas que não couberem vão para a 2ª linha, escondida.
+  const fixo = el('div', 'tt-rodape-fixo');
+  fixo.append(contagem, dicaF6);
+  rodape.append(fixo, dicaCopiar, dica);
 
   secao.append(cabeca, lista, vazio, rodape);
   raiz.replaceChildren(secao);
@@ -164,7 +167,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const total = todos.length;
     const recolhidos = todos.filter((i) => i.cartao.recolhido()).length;
     contagem.textContent = carregado || total > 0
-      ? textoRodape({ total, emExecucao: contarEmExecucao(todos.map((i) => i.cartao.estado())), recolhidos, projeto: projeto.nome })
+      ? textoRodape({ total, emExecucao: contarEmExecucao(todos.map((i) => i.cartao.estado())), recolhidos })
       : 'Carregando terminais…';
     const semTerminais = carregado && total === 0;
     vazio.hidden = !semTerminais;
@@ -213,6 +216,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const item = itens.get(idTerm);
     if (!item || item.cartao.recolhido() === recolher) return;
     if (recolher && maximizado === idTerm) definirMaximizado(null);
+    // Expandir com outro maximizado: sai do maximizado, senão o cartão expandido ficaria escondido.
+    if (!recolher && maximizado && maximizado !== idTerm) definirMaximizado(null);
     const tinhaFoco = item.cartao.el.contains(document.activeElement);
     item.cartao.definirRecolhido(recolher);
     inserir(recolher ? faixa : grade, item); // mover tira o foco do botão: devolve abaixo

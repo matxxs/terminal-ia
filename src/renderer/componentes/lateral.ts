@@ -1,7 +1,9 @@
 import type { Projeto } from '../../main/db.ts';
 import { iniciais } from '../../shared/nome.ts';
 import { irPara, aoMudarTela, type Tela } from '../roteador.ts';
-import { rotuloAlternarLateral, rotuloItemLateral, rotuloProjetoLateral, textoTerminais } from './lateral-estado.ts';
+import {
+  iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloProjetoLateral, textoTerminais,
+} from './lateral-estado.ts';
 
 export interface EstadoLateral {
   nome: string;
@@ -103,7 +105,31 @@ export function montarLateral(estado: EstadoLateral): () => void {
   const raiz = document.getElementById('lateral')!;
   let atual: Tela | null = null;
 
+  // Barra recolhida: a dica (o mesmo texto do title) também aparece com o foco do teclado, ao lado do
+  // ícone. É só visual (aria-hidden): o nome acessível já está no aria-label do item.
+  const dica = document.createElement('div');
+  dica.className = 'lateral-dica';
+  dica.setAttribute('aria-hidden', 'true');
+  dica.hidden = true;
+  document.body.append(dica);
+  const esconderDica = (): void => { dica.hidden = true; };
+  raiz.addEventListener('focusin', (e) => {
+    const alvo = e.target;
+    if (!estado.recolhida || !(alvo instanceof HTMLElement) || !alvo.title || !alvo.matches(':focus-visible')) {
+      esconderDica();
+      return;
+    }
+    const r = alvo.getBoundingClientRect();
+    dica.textContent = alvo.title;
+    dica.style.top = `${Math.round(r.top + r.height / 2)}px`;
+    dica.style.left = `${Math.round(r.right + 8)}px`;
+    dica.hidden = false;
+  });
+  raiz.addEventListener('focusout', esconderDica);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') esconderDica(); });
+
   const desenhar = (): void => {
+    esconderDica();
     const recolhida = estado.recolhida;
     const app = document.getElementById('app');
     app?.classList.toggle('lateral-recolhida', recolhida);
@@ -137,6 +163,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
 
     const nav = document.createElement('nav');
     nav.setAttribute('aria-label', 'Principal');
+    nav.addEventListener('scroll', esconderDica, { passive: true });
     nav.append(criarItem({ tela: 'inicio', rotulo: 'Início' }, atual, recolhida));
 
     nav.append(secao('PROJETOS (PASTAS)'));
@@ -145,7 +172,16 @@ export function montarLateral(estado: EstadoLateral): () => void {
       b.type = 'button';
       b.className = 'nav-item nav-projeto';
       b.dataset.foco = `projeto-${p.id}`;
-      b.append(icone(ICONES.pasta));
+      if (recolhida) {
+        // Recolhida: as iniciais do projeto distinguem um projeto do outro (todos teriam a mesma pasta).
+        const ini = document.createElement('span');
+        ini.className = 'nav-iniciais';
+        ini.setAttribute('aria-hidden', 'true');
+        ini.textContent = iniciaisProjeto(p.nome);
+        b.append(ini);
+      } else {
+        b.append(icone(ICONES.pasta));
+      }
       const t = document.createElement('span');
       t.className = 'nav-rotulo nav-mono';
       t.textContent = p.nome;

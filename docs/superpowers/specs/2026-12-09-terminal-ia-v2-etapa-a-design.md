@@ -31,7 +31,7 @@ Processos: main (PTYs, leitores de sessão, banco), preload (`contextBridge`, ú
 
 ## Telas da Etapa A
 1. **Boas-vindas** (primeiro uso): campo "Seu nome" no topo (obrigatório, 1–40 caracteres, editável depois em Aparência e temas); CLIs encontradas no PATH (Claude Code, Codex, Gemini CLI, OpenCode, com "instalar" quando ausente); abrir pasta por arrastar ou botão, com recentes.
-2. **Início/Terminais:** cabeçalho do projeto (nome, caminho, ramo git), botões Novo terminal, Fechar projeto; grade de terminais lado a lado (Claude Code, Codex, comum), cada cartão com título, status (ex.: "Implementando"), recolher, maximizar e fechar; caixa "Enviar mensagem para <CLI>"; barra de status inferior com contagens e atalhos.
+2. **Início/Terminais:** cabeçalho do projeto (nome, caminho, ramo git), botões Novo terminal, Fechar projeto; grade de terminais lado a lado (Claude Code, Codex, comum), cada cartão com título, status (ex.: "Implementando"), recolher, maximizar e fechar, e o terminal logo abaixo; a digitação acontece direto no terminal (sem caixa de mensagem separada); barra de status inferior com contagens e atalhos.
 3. **Aparência e temas:** 8–10 temas embutidos (escuros e claros), importar arquivo de tema (JSON validado), troca imediata, campo do nome.
 4. **Layout comum:** barra lateral (logo, Início, Projetos com contador de terminais, Abrir pasta, seção "Em <projeto>" com Terminais e as telas das etapas seguintes marcadas "em breve", seção "Minha conta" com avatar de iniciais e nome). Painel direito reservado à Etapa B.
 
