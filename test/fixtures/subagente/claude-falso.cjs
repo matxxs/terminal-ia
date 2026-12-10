@@ -28,7 +28,7 @@ function hook(evento, fixture) {
   process.stdout.write(`hook ${evento}: ${r.status}\r\n`);
 }
 
-process.stdout.write('claude falso\r\n');
+process.stdout.write('\x1b]0;✳ Conversa falsa\x07claude falso\r\n');
 fs.mkdirSync(pastaSub, { recursive: true });
 fs.writeFileSync(transcriptPai, '');
 hook('SessionStart', 'hook-session-start.json');

@@ -8,12 +8,18 @@ const r = (p) => raiz + p;
 const comum = { bundle: true, sourcemap: true, logLevel: 'warning' };
 
 export async function construir() {
-  await build({ ...comum, entryPoints: [r('src/main/main.ts')], outfile: r('dist/main/main.cjs'),
-    platform: 'node', format: 'cjs', external: ['electron', '@lydell/node-pty'] });
-  cpSync(r('src/main/subagentes/hook.cjs'), r('dist/main/hook.cjs')); // copiado para <userData>/hooks/ ao iniciar
-  await build({ ...comum, entryPoints: [r('src/preload/preload.ts')], outfile: r('dist/preload/preload.cjs'),
-    platform: 'node', format: 'cjs', external: ['electron'] });
+  await construirMain(r('dist'));
   await construirRenderer(r('dist/renderer'));
+}
+
+/** Main e preload. `destino`: pasta absoluta. O teste da ligação (test/ligacao) usa uma temporária. */
+export async function construirMain(destino) {
+  const d = (p) => destino + '/' + p;
+  await build({ ...comum, entryPoints: [r('src/main/main.ts')], outfile: d('main/main.cjs'),
+    platform: 'node', format: 'cjs', external: ['electron', '@lydell/node-pty'] });
+  cpSync(r('src/main/subagentes/hook.cjs'), d('main/hook.cjs')); // copiado para <userData>/hooks/ ao iniciar
+  await build({ ...comum, entryPoints: [r('src/preload/preload.ts')], outfile: d('preload/preload.cjs'),
+    platform: 'node', format: 'cjs', external: ['electron'] });
 }
 
 /** `destino`: pasta absoluta. O teste da tela (test/tela) usa uma temporária. */

@@ -1,0 +1,187 @@
+// Abre o main e o preload do app, já construídos, dentro do teste, com um "electron" falso: sem janela nem Electron.
+// O resto é de verdade (banco, PTY, hooks). Enquanto o app está aberto, process.env só tem o que está em `ambiente`:
+// as pastas da pessoa apontam para uma temporária e o PATH só tem o Claude falso, o node e o Windows.
+//
+// Para cobrir um serviço novo: abra com abrirApp(), use app.api como a tela usaria, e confira depois de app.sair() o que
+// o passo dele no will-quit deveria ter feito.
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import Module, { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { construirMain } from '../../scripts/build.mjs';
+import type { Api } from '../../src/shared/api.ts';
+
+const CLAUDE_FALSO = fileURLToPath(new URL('../fixtures/subagente/claude-falso.cjs', import.meta.url));
+const requireDoRepo = createRequire(import.meta.url);
+const TEMPORARIAS = tmpdir(); // lida antes de trocar o ambiente
+
+type Carregar = (pedido: string, pai: { filename?: string } | undefined, ...resto: unknown[]) => unknown;
+const modulo = Module as unknown as { _load: Carregar };
+
+export interface Construido { pasta: string; apagar(): void }
+export async function construirApp(): Promise<Construido> {
+  const pasta = realpathSync(mkdtempSync(path.join(TEMPORARIAS, 'ligacao build '))); // o require usa o caminho real
+  await construirMain(pasta);
+  return { pasta, apagar: () => rmSync(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) };
+}
+
+export interface OpcoesApp {
+  /** Por cima do ambiente padrão. */
+  env?: Record<string, string>;
+  /** Já há outra instância do app aberta. */
+  segundaInstancia?: boolean;
+  /** Roda antes de o main carregar (ex.: deixar arquivos de uma execução anterior). */
+  antes?: (pastas: Pastas) => void;
+}
+export interface Pastas { raiz: string; dados: string; fila: string; projeto: string; projetosClaude: string; painelAberto: string }
+
+export async function abrirApp(t: { after(f: () => void | Promise<void>): void }, construido: Construido, o: OpcoesApp = {}) {
+  const raiz = mkdtempSync(path.join(TEMPORARIAS, 'ligacao app '));
+  const criar = (...p: string[]): string => { const c = path.join(raiz, ...p); mkdirSync(c, { recursive: true }); return c; };
+  const casa = criar('casa');
+  const appData = criar('appdata');
+  const dados = path.join(appData, 'terminal-ia-v2');
+  const pastas: Pastas = {
+    raiz, dados, fila: path.join(dados, 'hooks', 'fila'), projeto: criar('projeto demo'),
+    projetosClaude: path.join(casa, '.claude', 'projects'), painelAberto: path.join(raiz, 'painel-aberto'),
+  };
+  const bin = criar('bin com espaco');
+  writeFileSync(path.join(bin, 'claude.cmd'), `@echo off\r\nnode "${CLAUDE_FALSO}" %*\r\n`);
+  const windows = process.env.SystemRoot ?? 'C:\\Windows';
+  const ambiente: Record<string, string> = {
+    SystemRoot: windows, windir: windows, ComSpec: path.join(windows, 'System32', 'cmd.exe'), PATHEXT: '.COM;.EXE;.BAT;.CMD',
+    // Termina em ';': o node-pty não procura na última pasta se não houver um depois dela.
+    PATH: [bin, path.dirname(process.execPath), path.join(windows, 'System32'), path.join(windows, 'System32', 'WindowsPowerShell', 'v1.0'), ''].join(';'),
+    USERPROFILE: casa, HOME: casa, APPDATA: appData, LOCALAPPDATA: criar('local'), TEMP: criar('temp'), TMP: criar('temp'),
+    FAKE_RAIZ_PROJETOS: pastas.projetosClaude, FAKE_PAINEL_ABERTO: pastas.painelAberto, ...o.env,
+  };
+  const daPasta = (p: string): boolean => path.resolve(p).toLowerCase().startsWith(raiz.toLowerCase() + path.sep);
+
+  // ---- electron falso ----
+  const canais = new Map<string, (evento: unknown, ...args: unknown[]) => unknown>();
+  const recebidos = new EventEmitter(); // ipcMain.on
+  const pagina = new EventEmitter(); // ipcRenderer.on
+  const avisos: string[] = [];
+  const caixasDeErro: string[] = [];
+  const caminhos: Record<string, string> = { appData };
+  let janela: JanelaFalsa | null = null;
+  let aberto = true;
+  let api: Api | null = null;
+  // Como no Electron, tudo o que passa entre main e página é copiado.
+  const copiar = <T>(v: T): T => structuredClone(v);
+
+  class JanelaFalsa extends EventEmitter {
+    webContents = Object.assign(new EventEmitter(), {
+      setWindowOpenHandler() {}, isDestroyed: () => !aberto,
+      send: (canal: string, ...args: unknown[]) => { pagina.emit(canal, {}, ...copiar(args)); },
+    });
+    constructor() { super(); janela = this; }
+    loadFile() { return Promise.resolve(); }
+    isDestroyed() { return !aberto; }
+    isVisible() { return true; }
+    isMinimized() { return false; }
+    show() {} focus() {} hide() {} restore() {}
+  }
+  const app = Object.assign(new EventEmitter(), {
+    setName() {}, setAppUserModelId() {},
+    setPath(nome: string, p: string) {
+      assert.ok(daPasta(p), `pasta fora do teste: ${nome}`);
+      mkdirSync(p, { recursive: true }); // o Electron cria a userData
+      caminhos[nome] = p;
+    },
+    getPath(nome: string) { const p = caminhos[nome]; assert.ok(p, `app.getPath('${nome}') não existe no electron falso`); return p; },
+    requestSingleInstanceLock: () => !o.segundaInstancia,
+    whenReady: () => Promise.resolve(),
+    quit() { if (!aberto) return; app.emit('before-quit'); app.emit('will-quit'); aberto = false; },
+    exit() { aberto = false; },
+  });
+  const electron = {
+    app, BrowserWindow: JanelaFalsa, Tray: EventEmitter, Notification: class { show() {} },
+    dialog: { showErrorBox: (_titulo: string, texto: string) => { caixasDeErro.push(texto); } },
+    Menu: { setApplicationMenu() {}, buildFromTemplate: () => ({}) },
+    nativeImage: { createFromPath: () => ({ isEmpty: () => true }) }, // sem ícone, sem bandeja
+    session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
+    ipcMain: {
+      handle(canal: string, f: (evento: unknown, ...args: unknown[]) => unknown) { assert.ok(!canais.has(canal), `canal repetido: ${canal}`); canais.set(canal, f); },
+      on: (canal: string, f: (...args: unknown[]) => void) => { recebidos.on(canal, f); },
+    },
+    ipcRenderer: {
+      async invoke(canal: string, ...args: unknown[]) {
+        const f = canais.get(canal);
+        if (!f) throw new Error(`No handler registered for '${canal}'`);
+        return copiar(await f({ sender: janela?.webContents }, ...copiar(args)));
+      },
+      send: (canal: string, ...args: unknown[]) => { assert.ok(recebidos.emit(canal, { sender: janela?.webContents }, ...copiar(args)), `ninguém ouve ${canal}`); },
+      on: (canal: string, f: (...args: unknown[]) => void) => { pagina.on(canal, f); },
+      removeListener: (canal: string, f: (...args: unknown[]) => void) => { pagina.removeListener(canal, f); },
+    },
+    contextBridge: { exposeInMainWorld: (_nome: string, a: Api) => { api = a; } },
+    webUtils: { getPathForFile: () => '' },
+  };
+
+  // ---- troca do ambiente e carga ----
+  const envAntes = { ...process.env };
+  const warnAntes = console.warn;
+  const carregarAntes = modulo._load;
+  const trocarEnv = (novo: NodeJS.ProcessEnv): void => {
+    Object.assign(process.env, novo); // primeiro põe: USERPROFILE nunca fica ausente (o Windows responderia a pasta real)
+    const ficam = new Set(Object.keys(novo).map((k) => k.toUpperCase()));
+    for (const k of Object.keys(process.env)) if (!ficam.has(k.toUpperCase())) delete process.env[k];
+  };
+  const carregar = (arquivo: string): void => {
+    const completo = path.join(construido.pasta, arquivo);
+    delete requireDoRepo.cache[completo]; // cada app e cada página começam do zero
+    requireDoRepo(completo);
+  };
+  /** A página recarregou: os ouvintes dela somem e o preload roda de novo. */
+  const recarregar = (): Api => {
+    pagina.removeAllListeners();
+    janela?.webContents.emit('did-navigate');
+    carregar('preload/preload.cjs');
+    assert.ok(api, 'o preload não expôs a api');
+    return api;
+  };
+  t.after(async () => {
+    try {
+      writeFileSync(pastas.painelAberto, ''); // solta um Claude falso que ainda espere
+      app.quit();
+      await new Promise((r) => setTimeout(r, 100)); // a saída dos processos chega depois do banco fechado e não pode lançar
+    } finally {
+      modulo._load = carregarAntes;
+      console.warn = warnAntes;
+      trocarEnv(envAntes);
+      rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+    }
+  });
+  o.antes?.(pastas);
+  trocarEnv(ambiente);
+  console.warn = (...a: unknown[]) => { avisos.push(a.join(' ')); };
+  modulo._load = function (this: unknown, pedido, pai, ...resto) {
+    if (pai?.filename?.startsWith(construido.pasta)) {
+      if (pedido === 'electron') return electron;
+      // Os pacotes externos ao bundle estão no repositório, e não ao lado da pasta temporária.
+      if (pedido.startsWith('@')) return requireDoRepo(requireDoRepo.resolve(pedido));
+    }
+    return carregarAntes.call(this, pedido, pai, ...resto);
+  };
+  carregar('main/main.cjs');
+  await new Promise((r) => setImmediate(r)); // whenReady().then(…)
+  assert.deepEqual(caixasDeErro, [], 'o app não abriu');
+  if (!o.segundaInstancia) recarregar();
+
+  return {
+    pastas, avisos, canais, recarregar,
+    get api(): Api { assert.ok(api, 'sem página'); return api; },
+    /** O que o main mandaria à página, sem passar pelo main. */
+    enviarAPagina: (canal: string, ...args: unknown[]): void => { pagina.emit(canal, {}, ...copiar(args)); },
+    ouvintesDaPagina: (canal: string): number => pagina.listenerCount(canal),
+    /** Pedido da página sem passar pelo preload. */
+    pedir: (canal: string, ...args: unknown[]): Promise<unknown> => electron.ipcRenderer.invoke(canal, ...args),
+    caminhoBanco: path.join(dados, 'terminal-ia.db'),
+    sair: (): void => { app.quit(); },
+  };
+}
+export type AppFalso = Awaited<ReturnType<typeof abrirApp>>;

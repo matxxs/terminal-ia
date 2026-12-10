@@ -1,0 +1,130 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { Banco } from '../src/main/db.ts';
+import { formatarLinhaTranscript } from '../src/main/subagentes/transcript.ts';
+import type { Api } from '../src/shared/api.ts';
+import type { DadosSubagente, Evento } from '../src/shared/eventos.ts';
+import { parteNova } from '../src/shared/texto-subagente.ts';
+import { abrirApp, construirApp, type AppFalso, type Construido, type Pastas } from './ligacao/app-falso.ts';
+
+// A ligação entre main.ts, ipc.ts e preload.ts, que os outros testes não carregam por importarem o electron: canais,
+// serviços passados ao gerenciador e ordem do will-quit. Como abrir o app e cobrir um serviço novo: test/ligacao/app-falso.ts.
+const NO_WINDOWS = { skip: process.platform !== 'win32', timeout: 90_000 };
+const PRAZO_MS = 30_000; // menor que o do teste, para a falha dizer o que não aconteceu
+const TEXTO_TODO = readFileSync(new URL('./fixtures/subagente/transcript-agente.jsonl', import.meta.url), 'utf8')
+  .split('\n').map(formatarLinhaTranscript).join('');
+
+let construido: Construido;
+before(async () => { if (!NO_WINDOWS.skip) construido = await construirApp(); });
+after(() => { if (!NO_WINDOWS.skip) construido.apagar(); });
+
+async function ate(oQue: string, cond: () => boolean, contexto: () => string): Promise<void> {
+  const fim = Date.now() + PRAZO_MS;
+  while (!cond()) {
+    assert.ok(Date.now() < fim, `não aconteceu: ${oQue}. ${contexto()}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+/** Tudo o que a página recebe, na ordem. */
+function ouvir(api: Api) {
+  const p = { eventos: [] as Evento[], dados: [] as DadosSubagente[], ordem: [] as string[], saida: '', parar: () => {} };
+  const paradas = [
+    api.aoEvento((e) => { p.eventos.push(e); p.ordem.push(e.tipo === 'terminal.estado' ? `${e.tipo}:${e.estado}` : e.tipo); }),
+    api.aoDadosSubagente((d) => { p.dados.push(d); p.ordem.push('dados'); }),
+    api.aoDados((_id, texto) => { p.saida += texto; }),
+  ];
+  p.parar = () => { for (const f of paradas) f(); };
+  return p;
+}
+type Pagina = ReturnType<typeof ouvir>;
+
+async function abrirClaude(app: AppFalso, p: Pagina): Promise<{ terminalId: string; projetoId: number; contexto: () => string }> {
+  const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
+  assert.ok(projeto.ok, JSON.stringify(projeto));
+  const t = await app.api.terminais.criar(projeto.dados.id, 'claude');
+  assert.ok(t.ok, JSON.stringify(t));
+  const contexto = (): string => `ordem=${p.ordem.join(' ')} saída=${JSON.stringify(p.saida)} log=${JSON.stringify(app.avisos)}`;
+  await ate('o subagente abrir', () => p.ordem.some((x) => x === 'subagente.iniciado' || /:(encerrado|indisponivel)$/.test(x)), contexto);
+  assert.ok(p.ordem.includes('subagente.iniciado'), `o Claude terminou sem abrir o subagente (faltou --settings?). ${contexto()}`);
+  return { terminalId: t.dados.id, projetoId: projeto.dados.id, contexto };
+}
+
+const filaVelha = (p: Pastas): string => path.join(p.fila, 'velha.jsonl');
+const deixarFilaVelha = (p: Pastas): void => { mkdirSync(p.fila, { recursive: true }); writeFileSync(filaVelha(p), 'x\n'); };
+const lerEstado = async (api: Api) => {
+  const r = await api.subagentes.estado();
+  assert.ok(r.ok, JSON.stringify(r));
+  return r.dados;
+};
+
+test('do Claude ao painel: o texto chega à página, sobrevive a recarregar sem repetir e termina antes do "encerrado"', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { antes: deixarFilaVelha });
+  assert.equal(existsSync(filaVelha(app.pastas)), false, 'a instância única limpa as filas antigas');
+  assert.deepEqual(await lerEstado(app.api), { disponivel: true, motivo: null, ativos: [] });
+  assert.deepEqual(await app.pedir('subagentes:estado', 'C:\\x'), { ok: false, erro: 'Pedido inválido.' });
+
+  const antes = ouvir(app.api);
+  const { terminalId, contexto } = await abrirClaude(app, antes);
+  await ate('o primeiro texto do subagente', () => antes.dados.length > 0, contexto);
+  await ate('a saída do terminal', () => antes.saida.includes('claude falso'), contexto);
+  antes.parar();
+  for (const canal of ['evento', 'terminal:dados', 'subagente:dados']) assert.equal(app.ouvintesDaPagina(canal), 0, canal);
+
+  const depois = ouvir(app.recarregar());
+  const [ativo, ...outros] = (await lerEstado(app.api)).ativos;
+  assert.ok(ativo && outros.length === 0);
+  assert.equal(ativo.terminalId, terminalId);
+  assert.equal(ativo.entregues, ativo.texto.length);
+  const repetido = antes.dados[0]!;
+  app.enviarAPagina('subagente:dados', repetido); // no Electron um trecho já contido na resposta pode chegar depois dela
+  app.enviarAPagina('subagente:dados', { ...repetido, inicio: -1 }); // o preload não deixa passar
+  assert.deepEqual(depois.dados.filter((d) => d.inicio <= 0), [repetido]);
+  writeFileSync(app.pastas.painelAberto, ''); // o Claude falso termina o subagente
+  await ate('o fim do terminal', () => depois.ordem.includes('terminal.estado:encerrado'), contexto);
+
+  let [tela, jaTem] = [ativo.texto, ativo.entregues];
+  for (const d of depois.dados) {
+    const p = parteNova(jaTem, d);
+    assert.equal(p.falta, 0);
+    tela += p.texto;
+    jaTem = p.jaTem;
+  }
+  assert.equal(tela, TEXTO_TODO);
+  const fim = depois.eventos.find((e) => e.tipo === 'subagente.encerrado');
+  assert.equal(fim?.tipo === 'subagente.encerrado' && fim.motivo, 'fim');
+  assert.ok(depois.ordem.lastIndexOf('dados') < depois.ordem.indexOf('subagente.encerrado'), depois.ordem.join(' '));
+  assert.deepEqual((await lerEstado(app.api)).ativos, []);
+});
+
+test('sair com um subagente em andamento: "encerrado" e o nome da conversa vão para o banco, e nenhuma fila sobra', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido);
+  const p = ouvir(app.api);
+  const { terminalId, projetoId, contexto } = await abrirClaude(app, p);
+  await ate('o nome da conversa', () => p.eventos.some((e) => e.tipo === 'terminal.nome' && e.nome === 'Conversa falsa'), contexto);
+  assert.equal((await lerEstado(app.api)).ativos.length, 1);
+  assert.equal(readdirSync(app.pastas.fila).length, 1);
+  app.sair();
+  assert.deepEqual(readdirSync(app.pastas.fila), []);
+  const banco = new Banco(app.caminhoBanco);
+  try {
+    const subs = banco.listarEventos(terminalId).filter((e) => e.tipo === 'subagente.iniciado' || e.tipo === 'subagente.encerrado');
+    assert.deepEqual(subs.map((e) => (e.tipo === 'subagente.encerrado' ? `${e.tipo}:${e.motivo}` : e.tipo)), ['subagente.iniciado', 'subagente.encerrado:terminal']);
+    assert.deepEqual(banco.listarTerminais(projetoId).map((x) => x.nome), ['Conversa falsa']);
+  } finally { banco.fechar(); }
+});
+
+test('segunda instância: não apaga as filas da primeira, não abre o banco e não registra canais', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { segundaInstancia: true, antes: deixarFilaVelha });
+  assert.equal(existsSync(filaVelha(app.pastas)), true);
+  assert.equal(existsSync(app.caminhoBanco), false);
+  assert.deepEqual([...app.canais.keys()], []);
+});
+
+test('sem node no PATH: o app abre, diz por que não há painéis e o log não traz caminhos da pessoa', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { env: { PATH: '' } });
+  assert.deepEqual(await lerEstado(app.api), { disponivel: false, motivo: 'Node.js não encontrado no PATH.', ativos: [] });
+  assert.deepEqual(app.avisos, ['[subagentes] painéis de subagente indisponíveis - Node.js não encontrado no PATH.']);
+});
