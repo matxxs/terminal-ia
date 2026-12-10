@@ -4,7 +4,7 @@ import {
   aceitaEntrada, anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
   ehRespostaAutomatica, estadoAoMontar, layoutGrade, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao,
   precisaConfirmarFechar, proximoFoco, rotuloRecolher, textoRamo, textoRodape, atalhoAreaTransferencia, dicaDoTerminal,
-  DICA_F6_RODAPE, acoesParaFocar, assinaturaTerminais, atendeFocoPendente,
+  DICA_F6_RODAPE,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -342,48 +342,4 @@ test('cores ANSI definidas pelo app têm contraste >= 4,5:1 sobre o fundo do ter
       assert.ok(r >= 4.5, `${t.id} ${k} ${tema[k]} ${r.toFixed(2)}`);
     }
   }
-});
-
-test('registro avisa o ouvinte só nas transições (a barra lateral troca o texto do status)', () => {
-  const vistas: string[] = [];
-  const r = criarRegistroEstados((t) => { vistas.push(`${t.id}:${t.anterior}>${t.novo}`); });
-  r.aplicar(estado('a', 'ocupado'));
-  r.aplicar(estado('a', 'ocupado'));
-  r.aplicar(estado('a', 'pergunta'));
-  r.aplicar(null as unknown as Evento);
-  assert.deepEqual(vistas, ['a:null>ocupado', 'a:ocupado>pergunta']);
-});
-
-test('acoesParaFocar: ir a um terminal expande o recolhido e sai do maximizado que o esconde', () => {
-  assert.deepEqual(acoesParaFocar('a', { recolhido: false, maximizado: null }), { expandir: false, restaurar: false });
-  assert.deepEqual(acoesParaFocar('a', { recolhido: true, maximizado: null }), { expandir: true, restaurar: false });
-  assert.deepEqual(acoesParaFocar('a', { recolhido: false, maximizado: 'b' }), { expandir: false, restaurar: true });
-  assert.deepEqual(acoesParaFocar('a', { recolhido: true, maximizado: 'b' }), { expandir: true, restaurar: true });
-  // o próprio terminal maximizado já está à vista: continua maximizado
-  assert.deepEqual(acoesParaFocar('a', { recolhido: false, maximizado: 'a' }), { expandir: false, restaurar: false });
-});
-
-test('atendeFocoPendente: só se o foco continua onde o clique na barra lateral o deixou', () => {
-  // navegou de outra tela: irPara deixou o foco no conteúdo principal
-  assert.equal(atendeFocoPendente('a', { local: 'principal' }), true);
-  // o item clicado foi redesenhado e o foco caiu no body: ninguém mexeu
-  assert.equal(atendeFocoPendente('a', { local: 'nenhum' }), true);
-  // a tela ainda carregava e o foco está no próprio item clicado
-  assert.equal(atendeFocoPendente('a', { local: 'elemento', foco: 'lt-term-a' }), true);
-  // foi para outro terminal da lista, outro botão, um campo ou o modal: não rouba o foco
-  assert.equal(atendeFocoPendente('a', { local: 'elemento', foco: 'lt-term-b' }), false);
-  assert.equal(atendeFocoPendente('a', { local: 'elemento', foco: 'tt-novo' }), false);
-  assert.equal(atendeFocoPendente('a', { local: 'elemento' }), false);
-  assert.equal(atendeFocoPendente(null, { local: 'principal' }), false);
-});
-
-test('assinaturaTerminais muda ao criar, fechar ou renomear; não muda com os mesmos dados', () => {
-  const t = (id: string, nome: string | null = null) => ({ id, nome });
-  const base = assinaturaTerminais([t('a'), t('b')]);
-  assert.equal(assinaturaTerminais([t('a'), t('b')]), base);
-  assert.notEqual(assinaturaTerminais([t('a')]), base);
-  assert.notEqual(assinaturaTerminais([t('a'), t('b'), t('c')]), base);
-  assert.notEqual(assinaturaTerminais([t('a'), t('b', 'revisor')]), base);
-  // nome vazio e sem nome são o mesmo; separadores no nome não confundem dois terminais com um
-  assert.notEqual(assinaturaTerminais([t('a', 'x')]), assinaturaTerminais([t('a'), t('x')]));
 });

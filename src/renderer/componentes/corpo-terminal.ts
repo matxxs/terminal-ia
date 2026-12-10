@@ -25,7 +25,7 @@ export interface GanchosCorpo {
   /** O estado lido junto com a reprodução (ao montar) mudou o estado do terminal. */
   aoSincronizarEstado: (novo: EstadoTerminal) => void;
   /** Nome trocado pelo usuário (já gravado); `focar`: ele não saiu da janela de renomear antes do fim. */
-  aoRenomear: (reg: TerminalReg, focar: boolean) => void;
+  aoRenomear: (focar: boolean) => void;
   /** Fechado no main: a tela tira o corpo do painel. */
   aoFechar: () => void;
   /** Leva o foco ao cabeçalho do painel, onde ele espera o xterm abrir. */
@@ -158,7 +158,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     atual = r.valor;
     if (!destruido) pintarNome();
     // Esc durante a gravação: o nome vale, mas o foco fica onde o usuário o deixou.
-    ganchos.aoRenomear(r.valor, !r.fechouAntes);
+    ganchos.aoRenomear(!r.fechouAntes);
   }
 
   async function pedirFechar(): Promise<void> {

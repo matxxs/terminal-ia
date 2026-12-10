@@ -9,39 +9,35 @@ import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.t
 import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
 import { montarPainel, type PainelCli } from '../componentes/painel-cli.ts';
 import { irPara } from '../roteador.ts';
-import { registroGlobal } from '../estados-terminais.ts';
 import { tituloExibicao } from '../../shared/nome-terminal.ts';
 import { chavePainel, modeloPaineis, ordemDoPainel, vistaAposFechar, type ModeloPainel } from './paineis-logica.ts';
 import {
-  acoesParaFocar, anuncioDeTransicao, assinaturaTerminais, atendeFocoPendente, contarEmExecucao, destinoF6,
-  DICA_F6_RODAPE, layoutGrade, posicaoDeInsercao, proximoFoco, textoRamo, textoRodape, type FocoAtual, type LocalFoco,
+  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, DICA_F6_RODAPE, layoutGrade, posicaoDeInsercao,
+  proximoFoco, textoRamo, textoRodape, type LocalFoco, type RegistroEstados,
 } from './terminais-logica.ts';
 import type { Resp } from '../../shared/api.ts';
 
 export interface ContextoTerminais {
-  /** Terminais do projeto mudaram (criado, fechado ou renomeado): contador e grupos da barra lateral. */
-  aoMudarTerminais?: (regs: TerminalReg[]) => void;
+  /** Quantidade de terminais do projeto mudou (contador da barra lateral). */
+  aoMudarQuantidade?: (n: number) => void;
   aoFecharProjeto?: () => void;
 }
 
-// Pedido de foco num terminal (clique na barra lateral): atendido pela tela aberta ou, se ela ainda
-// não está aberta ou não carregou, assim que a lista chegar, se o foco não foi para outro lugar.
-let focoPendente: string | null = null;
-let irNaTelaAberta: ((id: string) => void) | null = null;
+// Último estado conhecido de cada terminal, durante toda a vida da janela: os eventos que chegam com a
+// tela fechada (ou antes de o terminal ser montado) não se perdem ao voltar para ela.
+let registro: RegistroEstados | null = null;
+function registroGlobal(): RegistroEstados {
+  if (!registro) {
+    const r = criarRegistroEstados();
+    window.api.aoEvento((e) => { r.aplicar(e); });
+    registro = r;
+  }
+  return registro;
+}
 
 // Por projeto e CLI (chavePainel), até fechar o app: o terminal à vista e as filas de terminais abertas.
 const vistos = new Map<string, string>();
 const filasAbertas = new Set<string>();
-
-/**
- * Leva o foco ao xterm de um terminal do projeto ativo, pondo-o à vista no painel dele, expandindo o painel
- * e saindo do maximizado que o esconder. Devolve false se a tela de terminais não está aberta: quem chamou abre a tela, que atende.
- */
-export function pedirFocoTerminal(id: string): boolean {
-  if (irNaTelaAberta) { irNaTelaAberta(id); return true; }
-  focoPendente = id;
-  return false;
-}
 
 const NS = 'http://www.w3.org/2000/svg';
 function icone(d: string, classe = 'icone'): SVGElement {
@@ -91,7 +87,6 @@ function rotularIcone(b: HTMLButtonElement, rotulo: string, d: string): void {
 
 /** Sem projeto ativo: explica e oferece abrir uma pasta. */
 export function montarSemProjeto(raiz: HTMLElement, aoAbrirPasta: () => void): () => void {
-  focoPendente = null;
   const s = el('section', 'tt-sem-projeto');
   s.setAttribute('aria-labelledby', 'tt-sem-titulo');
   const h = el('h1', undefined, 'Terminais');
@@ -112,7 +107,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   let montada = true;
   let carregado = false;
   let maximizado: string | null = null;
-  let assinaturaAvisada: string | null = null;
+  let quantidadeAvisada = -1;
 
   const secao = el('section', 'tt');
   secao.setAttribute('aria-labelledby', 'tt-titulo');
@@ -202,12 +197,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       porNaVista(m.tipo, m.vista.id);
       paineis.get(m.tipo)!.pintar(m, filasAbertas.has(chavePainel(projeto.id, m.tipo)));
     }
-    // Só quando a lista muda: mudança de estado não redesenha a barra lateral.
-    const regs = todos.map((t) => t.reg());
-    const assinatura = assinaturaTerminais(regs);
-    if (carregado && assinatura !== assinaturaAvisada) {
-      assinaturaAvisada = assinatura;
-      ctx.aoMudarTerminais?.(regs);
+    if (carregado && total !== quantidadeAvisada) {
+      quantidadeAvisada = total;
+      ctx.aoMudarQuantidade?.(total);
     }
   };
 
@@ -282,9 +274,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     else (vazio.hidden ? btnNovo : btnNovoVazio).focus();
   };
 
-  // A tela saiu antes da resposta do main (criar, renomear): a barra lateral recebe a lista do banco.
-  const avisarListaAtual = (): void => {
-    void api.terminais.listar(projeto.id).then((l) => ctx.aoMudarTerminais?.(l), () => {});
+  // A tela saiu antes da resposta do main (criar, fechar): o contador da barra lateral vem do banco.
+  const avisarQuantidade = (): void => {
+    void api.terminais.listar(projeto.id).then((l) => ctx.aoMudarQuantidade?.(l.length), () => {});
   };
 
   const painelDe = (tipo: TipoCli): PainelCli => {
@@ -319,13 +311,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
         estados.aplicar({ tipo: 'terminal.estado', terminalId: reg.id, estado: e, ts: Date.now() });
         atualizar();
       },
-      aoRenomear: (_reg, focar) => {
-        if (!montada) { avisarListaAtual(); return; } // saiu da tela com a gravação em andamento
-        if (!terminais.has(reg.id)) return;
+      aoRenomear: (focar) => {
+        if (!terminais.has(reg.id)) return; // fechou, ou a tela saiu, com a gravação em andamento
         atualizar();
         if (focar) painel.focarTerminal();
       },
-      aoFechar: () => { if (montada) remover(reg.id); else avisarListaAtual(); },
+      aoFechar: () => { if (montada) remover(reg.id); else avisarQuantidade(); },
       focarCabecalho: painel.focarCabecalho,
     });
     terminais.set(reg.id, corpo);
@@ -340,7 +331,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     let r: Awaited<ReturnType<typeof api.terminais.criar>>;
     try { r = await api.terminais.criar(projeto.id, tipo); } catch { r = { ok: false, erro: 'Não foi possível criar o terminal.' }; }
     if (!montada) {
-      if (r.ok) avisarListaAtual();
+      if (r.ok) avisarQuantidade();
       return;
     }
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
@@ -355,23 +346,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const { tipo } = terminal.reg();
     const painel = paineis.get(tipo)!;
     porNaVista(tipo, id);
-    const a = acoesParaFocar(tipo, { recolhido: painel.recolhido(), maximizado });
-    if (a.restaurar) definirMaximizado(null);
-    if (a.expandir) definirRecolhido(tipo, false);
+    if (maximizado && maximizado !== tipo) definirMaximizado(null);
+    definirRecolhido(tipo, false);
     atualizar();
     painel.focarTerminal();
   }
-
-  const irAoTerminal = (id: string): void => {
-    if (carregado) mostrar(id); else focoPendente = id; // a lista ainda não chegou: o carregamento atende
-  };
-  irNaTelaAberta = irAoTerminal;
-  const focoAtual = (): FocoAtual => {
-    const a = document.activeElement;
-    if (a === raiz) return { local: 'principal' };
-    if (!(a instanceof HTMLElement) || a === document.body) return { local: 'nenhum' };
-    return { local: 'elemento', foco: a.dataset.foco };
-  };
 
   let escolhendo = false;
   const novoTerminal = (): void => {
@@ -450,9 +429,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     carregado = true;
     lista.removeAttribute('aria-busy');
     atualizar();
-    const pedido = focoPendente;
-    focoPendente = null;
-    if (pedido !== null && atendeFocoPendente(pedido, focoAtual())) irAoTerminal(pedido);
   })();
 
   atualizar();
@@ -460,8 +436,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   return () => {
     if (!montada) return;
     montada = false;
-    if (irNaTelaAberta === irAoTerminal) irNaTelaAberta = null;
-    focoPendente = null; // pedido não atendido morre com a tela
     document.removeEventListener('keydown', aoTeclarF6);
     pararDados();
     pararEventos();

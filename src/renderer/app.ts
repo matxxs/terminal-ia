@@ -11,10 +11,8 @@ import type { Resp } from '../shared/api.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia } from './telas/aparencia.ts';
 import { desserializarImportados, escolherTemaAtivo, serializarImportados } from './telas/aparencia-logica.ts';
-import { montarSemProjeto, montarTerminais, pedirFocoTerminal } from './telas/terminais.ts';
-import { assinaturaTerminais } from './telas/terminais-logica.ts';
-import { aoMudarEstado, registroGlobal } from './estados-terminais.ts';
-import type { Projeto, TerminalReg } from '../main/db.ts';
+import { montarSemProjeto, montarTerminais } from './telas/terminais.ts';
+import type { Projeto } from '../main/db.ts';
 
 const TITULOS: Record<Tela, string> = {
   inicio: 'Início', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
@@ -39,15 +37,14 @@ function desenharTela(tela: Tela, m: Montadores): void {
   principal.replaceChildren(h);
 }
 
-async function listarTerminais(id: number): Promise<TerminalReg[]> {
-  try { return await window.api.terminais.listar(id); } catch { return []; }
+async function contar(id: number): Promise<number> {
+  try { return (await window.api.terminais.listar(id)).length; } catch { return 0; }
 }
 
 async function iniciar(): Promise<void> {
   // Primeiro a barra lateral: aplicada antes de qualquer outra espera, para não piscar expandida.
   let lateralRecolhida = lerRecolhida(await window.api.config.obter<unknown>(CHAVE_LATERAL, '0'));
   document.getElementById('app')?.classList.toggle('lateral-recolhida', lateralRecolhida);
-  registroGlobal(); // ouve os estados desde já: a barra lateral mostra o status em qualquer tela
   const lidos = desserializarImportados(await window.api.config.obter<unknown>('temas.importados', []));
   let importados: Tema[] = lidos.temas;
   // Limpa do disco o que era inválido, para o aviso não repetir a cada abertura (falha na gravação é ignorada).
@@ -61,14 +58,9 @@ async function iniciar(): Promise<void> {
   let projetos: Projeto[] = await window.api.projetos.listar();
   let ativo: number | null = projetos[0]?.id ?? null;
   const contagem: Record<number, number> = {};
-  // Terminais do projeto ativo (grupos por CLI na barra lateral); a tela de terminais avisa as mudanças.
-  let doAtivo: { projetoId: number; regs: TerminalReg[] } | null = null;
   const recontar = async (): Promise<void> => {
-    const listas = await Promise.all(projetos.map((p) => listarTerminais(p.id)));
-    projetos.forEach((p, i) => {
-      contagem[p.id] = listas[i]!.length;
-      if (p.id === ativo) doAtivo = { projetoId: p.id, regs: listas[i]! };
-    });
+    const n = await Promise.all(projetos.map((p) => contar(p.id)));
+    projetos.forEach((p, i) => { contagem[p.id] = n[i]!; });
   };
   await recontar();
 
@@ -78,9 +70,6 @@ async function iniciar(): Promise<void> {
     aoEscolherPasta: () => { void adicionar(); },
     aoEscolherProjeto: (id: number) => { void abrirDaLateral(id); },
     get recolhida() { return lateralRecolhida; },
-    get terminais() { return doAtivo && doAtivo.projetoId === ativo ? doAtivo.regs : []; },
-    estadoDe: (id: string) => registroGlobal().obter(id),
-    aoEscolherTerminal: (id: string) => { if (!pedirFocoTerminal(id)) irPara('terminais'); },
     // A barra muda na hora; se a gravação falhar, avisa e o estado vale até fechar o app.
     aoAlternarLateral: () => {
       lateralRecolhida = !lateralRecolhida;
@@ -89,8 +78,7 @@ async function iniciar(): Promise<void> {
         .then((erro) => { if (erro) avisar(erro, 'erro'); });
     },
   };
-  const { redesenhar, atualizarEstados } = montarLateral(estado);
-  aoMudarEstado(atualizarEstados);
+  const redesenhar = montarLateral(estado);
 
   // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade).
   async function removerRecente(id: number, aviso: string): Promise<void> {
@@ -163,11 +151,9 @@ async function iniciar(): Promise<void> {
     const projeto = projetos.find((p) => p.id === ativo);
     if (!projeto) return montarSemProjeto(raiz, () => { void adicionar(); });
     return montarTerminais(raiz, projeto, {
-      aoMudarTerminais: (regs) => {
-        const conhecidos = ativo === projeto.id ? estado.terminais : [];
-        if (contagem[projeto.id] === regs.length && assinaturaTerminais(conhecidos) === assinaturaTerminais(regs)) return;
-        contagem[projeto.id] = regs.length;
-        if (ativo === projeto.id) doAtivo = { projetoId: projeto.id, regs };
+      aoMudarQuantidade: (n) => {
+        if (contagem[projeto.id] === n) return;
+        contagem[projeto.id] = n;
         redesenhar();
       },
       aoFecharProjeto: () => { ativo = null; irPara('inicio'); },

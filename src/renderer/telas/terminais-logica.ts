@@ -10,9 +10,8 @@ export interface Transicao { id: string; anterior: EstadoTerminal | null; novo: 
 /**
  * Último estado conhecido de cada terminal. Guarda também ids que a tela ainda não montou
  * (o evento pode chegar antes da resposta de terminal:criar ou antes de a tela montar).
- * `aoMudar` é chamado só nas transições.
  */
-export function criarRegistroEstados(aoMudar?: (t: Transicao) => void) {
+export function criarRegistroEstados() {
   const mapa = new Map<string, EstadoTerminal>();
   return {
     aplicar(e: Evento): Transicao | null {
@@ -20,9 +19,7 @@ export function criarRegistroEstados(aoMudar?: (t: Transicao) => void) {
       const anterior = mapa.get(e.terminalId) ?? null;
       if (anterior === e.estado) return null;
       mapa.set(e.terminalId, e.estado);
-      const t = { id: e.terminalId, anterior, novo: e.estado };
-      aoMudar?.(t);
-      return t;
+      return { id: e.terminalId, anterior, novo: e.estado };
     },
     obter(id: string): EstadoTerminal | null { return mapa.get(id) ?? null; },
     esquecer(id: string): void { mapa.delete(id); },
@@ -153,36 +150,6 @@ export function estadoAoMontar(atual: EstadoTerminal | null, instantaneo: Estado
 /** Texto do ramo git no cabeçalho do projeto; qualquer falha (canal, leitura) vira "sem git", sem aviso. */
 export function textoRamo(r: Resp<string | null> | null): string {
   return r && r.ok && r.dados ? `ramo ${r.dados}` : 'sem git';
-}
-
-/**
- * Ir a um terminal do painel `alvo`: expande o painel recolhido e sai do modo maximizado quando outro
- * painel maximizado o esconde; o próprio painel maximizado continua assim.
- */
-export function acoesParaFocar(alvo: string, s: { recolhido: boolean; maximizado: string | null }): { expandir: boolean; restaurar: boolean } {
-  return { expandir: s.recolhido, restaurar: s.maximizado !== null && s.maximizado !== alvo };
-}
-
-/** Onde está o foco quando a lista termina de carregar (`foco`: o data-foco do elemento, se tiver). */
-export type FocoAtual = { local: 'principal' | 'nenhum' } | { local: 'elemento'; foco?: string };
-
-/**
- * Pedido de foco que esperou a tela carregar: só vale se ninguém mexeu no foco desde o clique na barra
- * lateral. Ele está no conteúdo principal (navegação), no item clicado ou em lugar nenhum (redesenho).
- */
-export function atendeFocoPendente(pendente: string | null, atual: FocoAtual): boolean {
-  if (pendente === null) return false;
-  return atual.local !== 'elemento' || atual.foco === focoDoTerminal(pendente);
-}
-
-/** data-foco do terminal na lista da barra lateral. */
-export function focoDoTerminal(id: string): string {
-  return `lt-term-${id}`;
-}
-
-/** Muda quando um terminal é criado, fechado ou renomeado (a barra lateral só redesenha nesses casos). */
-export function assinaturaTerminais(ts: { id: string; nome: string | null }[]): string {
-  return JSON.stringify(ts.map((t) => [t.id, t.nome ?? null]));
 }
 
 export function rotuloRecolher(titulo: string, recolhido: boolean): string {
