@@ -429,6 +429,7 @@ module.exports = {
     const hoje = await menu(j);
     await j.consumo(MEDIDA);
     assert.deepEqual([await menu(j), await visto(j), (await j.pedidos()).cpu], [hoje, null, []], 'desmarcadas: o menu e a barra de hoje, e nada é medido');
+    await j.foto('medidor-desmarcadas-1280x800'); // para comparar com a foto das caixas marcadas
     await irConfiguracoes(j);
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-opcao input')].map((c) => [c.id, c.checked, c.labels[0].textContent,
       document.getElementById(c.getAttribute('aria-describedby')).textContent])`), [
