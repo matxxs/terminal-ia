@@ -34,6 +34,9 @@ export interface TelaLados {
 
 interface Lado { prefixo: string; nome: string; secao: HTMLElement; cabeca: HTMLElement; controle: ControleTerminais; limpar: () => void }
 
+/** O X da linha do nome: ele tira o lado da vista, e o teclado não deve ir antes para o lado que vai sair. */
+const noX = (e: Event): boolean => e.target instanceof Element && e.target.closest('.ld-cab > .btn-icone') !== null;
+
 export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
   const lados = new Map<number, Lado>();
   const emUso = (id: number): boolean => projetoEmUso(g.vista()) === id;
@@ -63,6 +66,7 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
     // O clique não deixa o teclado no X nem em nada: ele fica no terminal deste lado.
     cabeca.addEventListener('mousedown', (e) => {
       e.preventDefault();
+      if (noX(e)) return;
       const l = lados.get(p.id);
       if (l && !l.secao.contains(document.activeElement)) l.controle.focar();
     });
@@ -90,7 +94,7 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
       },
     });
     // Na captura: o lado já é o em uso, com o foco nele, quando o que foi clicado decide o que fazer com o foco.
-    secao.addEventListener('mousedown', () => { if (!emUso(id)) g.aoUsar(id, true); }, true);
+    secao.addEventListener('mousedown', (e) => { if (!emUso(id) && !noX(e)) g.aoUsar(id, true); }, true);
     secao.addEventListener('focusin', () => { if (!emUso(id)) g.aoUsar(id, false); });
     lados.set(id, { prefixo, nome: p.nome, secao, cabeca, controle, limpar });
   }

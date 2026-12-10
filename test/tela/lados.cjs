@@ -169,6 +169,23 @@ const cenarios = {
     assert.deepEqual((await j.pedidos()).renomear, []);
   },
 
+  async 'lado a lado: clicar no X do lado fora de uso não leva o teclado para ele: o que se digita no clique vai para o que fica'(abre) {
+    const j = await abre(dois(), { projetos, config: ligada([1, 2]), xterms: 4 });
+    const l = ld(j);
+    await l.pronto(4);
+    await j.clicar(TELA('t2'));
+    const antes = (await l.gravados()).length;
+    const x = await j.meio(XL(1));
+    j.pagina.sendInputEvent({ type: 'mouseMove', ...x });
+    j.pagina.sendInputEvent({ type: 'mouseDown', ...x, button: 'left', clickCount: 1 });
+    await esperar(100);
+    await j.tecla('q'); // ainda com o botão apertado
+    j.pagina.sendInputEvent({ type: 'mouseUp', ...x, button: 'left', clickCount: 1 });
+    await esperar(200);
+    assert.deepEqual([await l.lados(), await l.onde(), (await j.pedidos()).escrever], [['exemplo em uso'], 'exemplo t2', [['t2', 'q']]]);
+    assert.deepEqual((await l.gravados()).slice(antes), [['projetos.lados', { ids: [1], proporcao: 0.5, emUso: 0 }]], 'gravou uma vez');
+  },
+
   async 'lado a lado: projeto removido à vista sai da vista com o aviso; o outro fica; sem nenhum, vai para o Início'(abre) {
     const j = await abre(dois(), { projetos, config: ligada([1, 2]), xterms: 4 });
     const l = ld(j);
