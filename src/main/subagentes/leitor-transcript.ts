@@ -25,8 +25,7 @@ const MAX_FINALIZAR = 32 * 1024 * 1024;
 
 /**
  * Caminho real de `arquivo` se ele (com todos os links simbólicos e junções resolvidos) fica sob a raiz real;
- * senão null. O arquivo pode ainda não existir: resolve-se o ancestral mais próximo que existe. Quem cria o
- * leitor deve passar o caminho devolvido aqui, não o original.
+ * senão null. O arquivo pode ainda não existir: resolve-se o ancestral mais próximo que existe.
  */
 export function caminhoRealDentroDaRaiz(arquivo: string, raiz: string): string | null {
   let realRaiz: string;
@@ -48,6 +47,9 @@ export function caminhoRealDentroDaRaiz(arquivo: string, raiz: string): string |
   }
   const final = path.join(real, ...resto);
   const rel = path.relative(realRaiz, final);
+  // path.relative compara em minúsculas no Windows; o sinal Kelvin (U+212A) vira "k" e enganaria. Exige também maiúsculas.
+  const prefixo = final.slice(0, realRaiz.length);
+  if (process.platform === 'win32' ? prefixo.toLowerCase() !== realRaiz.toLowerCase() || prefixo.toUpperCase() !== realRaiz.toUpperCase() : prefixo !== realRaiz) return null;
   if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) return null;
   return final;
 }
@@ -106,6 +108,7 @@ export class LeitorTranscript implements Leitor {
     this.encerrado = true;
     this.pararTimer();
     this.ler(MAX_FINALIZAR, true);
+    this.descarregar(); // ler sai cedo se já truncou; o aviso pendente sai aqui
   }
 
   /** Nada é entregue depois daqui, nem o que já estava na fila de entrega. */

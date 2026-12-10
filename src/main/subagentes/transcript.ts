@@ -37,7 +37,7 @@ export function caminhoTranscriptSubagente(
   const arquivo = p.normalize(transcriptPath);
   if (p.basename(arquivo) !== `${sessionId}.jsonl`) return null;
   const pastaProjeto = p.dirname(arquivo);
-  const igual = (a: string, b: string) => (plataforma === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const igual = (a: string, b: string) => (plataforma === 'win32' ? a.toLowerCase() === b.toLowerCase() && a.toUpperCase() === b.toUpperCase() : a === b);
   const semBarraFinal = (s: string) => s.replace(/[\\/]+$/, '');
   if (!igual(semBarraFinal(p.dirname(pastaProjeto)), semBarraFinal(p.normalize(raiz)))) return null;
   const nomePasta = p.basename(pastaProjeto);
@@ -108,12 +108,22 @@ export interface EstadoFormato { tarefaVista: boolean }
 
 const titulo = (t: string) => `${SGR.negrito}${t}${SGR.fimNegrito}\r\n`;
 
+/** Mensagem do Claude principal que só existe como anexo (fila de comandos): o resto dos anexos não aparece. */
+function formatarAnexo(a: unknown): string {
+  if (!a || typeof a !== 'object') return '';
+  const x = a as { type?: unknown; prompt?: unknown; origin?: { kind?: unknown } | null };
+  if (x.type !== 'queued_command' || x.origin?.kind !== 'coordinator' || typeof x.prompt !== 'string') return '';
+  const texto = semLembretes(x.prompt).trim();
+  return texto ? `${titulo('Mensagem do Claude principal')}${textoSeguro(texto)}\r\n\r\n` : '';
+}
+
 function formatar(linha: string, estado: EstadoFormato | null): string {
   if (!linha.trim()) return '';
   let o: unknown;
   try { o = JSON.parse(linha); } catch { return ''; }
   if (!o || typeof o !== 'object') return '';
   const r = o as { type?: unknown; isMeta?: unknown; origin?: { kind?: unknown } | null; message?: { content?: unknown } | null };
+  if (r.type === 'attachment') return formatarAnexo((o as { attachment?: unknown }).attachment);
   if (r.type !== 'user' && r.type !== 'assistant') return '';
   // Mensagens internas do Claude (isMeta) não são do usuário: só as do Claude principal aparecem, com título próprio.
   let tituloUsuario: string | null = null;
@@ -129,7 +139,7 @@ function formatar(linha: string, estado: EstadoFormato | null): string {
   let saida = '';
   let tituloDado = false;
   const textoDoUsuario = (texto: string) => {
-    if (!tituloDado) { saida += titulo(tituloUsuario as string); tituloDado = true; if (consomeTarefa && estado) estado.tarefaVista = true; }
+    if (!tituloDado) { saida += titulo(tituloUsuario as string); tituloDado = true; } // a Tarefa só é gasta se a linha inteira sair
     saida += `${textoSeguro(texto)}\r\n\r\n`;
   };
   if (typeof conteudo === 'string') {
@@ -137,6 +147,7 @@ function formatar(linha: string, estado: EstadoFormato | null): string {
     if (!texto) return '';
     if (r.type === 'user') textoDoUsuario(texto);
     else saida += `${textoSeguro(texto)}\r\n`;
+    if (consomeTarefa && estado && tituloDado) estado.tarefaVista = true;
     return saida;
   }
   if (!Array.isArray(conteudo)) return '';
@@ -160,6 +171,7 @@ function formatar(linha: string, estado: EstadoFormato | null): string {
     }
     // thinking e outros tipos de bloco não aparecem
   }
+  if (consomeTarefa && estado && tituloDado) estado.tarefaVista = true;
   return saida;
 }
 

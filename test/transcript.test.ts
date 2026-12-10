@@ -258,3 +258,35 @@ test('sessionId com nome reservado do Windows é recusado', () => {
   assert.ok(caminhoTranscriptSubagente(`${RAIZ}\\C--p\\console.jsonl`, 'console', 'a1', RAIZ, 'win32'));
   assert.ok(caminhoTranscriptSubagente(`/r/p/con.jsonl`, 'con', 'a1', '/r', 'linux'));
 });
+
+// ---- rodada de correção 2 ----
+
+test('raiz com sinal Kelvin (U+212A) no lugar de "k" não é a mesma raiz', () => {
+  const sid = ini.session_id;
+  const raiz = 'C:\\Users\\kelvin\\.claude\\projects';
+  assert.ok(caminhoTranscriptSubagente(`${raiz}\\C--p\\${sid}.jsonl`, sid, 'a1', raiz, 'win32'));
+  assert.equal(caminhoTranscriptSubagente(`C:\\Users\\\u212Aelvin\\.claude\\projects\\C--p\\${sid}.jsonl`, sid, 'a1', raiz, 'win32'), null);
+});
+
+test('Tarefa não é gasta por uma linha que se perde no meio', () => {
+  const f = criarFormatadorTranscript();
+  const ruim = j({ type: 'user', message: { content: [{ type: 'text', text: 'pedido' }, { type: 'tool_result', content: [{ type: 'text', text: { toString: 0, valueOf: 0 } }] }] } });
+  assert.throws(() => f(ruim));
+  assert.match(f(j({ type: 'user', message: { content: 'o pedido de verdade' } })), /^\x1b\[1mTarefa/);
+  assert.match(f(j({ type: 'user', message: { content: 'outro' } })), /^\x1b\[1mMensagem/);
+});
+
+test('mensagem do Claude principal que só existe como anexo aparece; os outros anexos não', () => {
+  const anexo = (a: unknown) => j({ type: 'attachment', attachment: a });
+  const ok = anexo({ type: 'queued_command', origin: { kind: 'coordinator' }, prompt: 'confira a pasta Y \x1b[2J' });
+  assert.equal(formatarLinhaTranscript(ok), '\x1b[1mMensagem do Claude principal\x1b[22m\r\nconfira a pasta Y \r\n\r\n');
+  const f = criarFormatadorTranscript();
+  assert.match(f(ok), /Mensagem do Claude principal/);
+  assert.match(f(j({ type: 'user', message: { content: 'tarefa' } })), /^\x1b\[1mTarefa/);
+  for (const a of [
+    { type: 'queued_command', origin: { kind: 'outro' }, prompt: 'x' }, { type: 'queued_command', prompt: 'x' },
+    { type: 'queued_command', origin: { kind: 'coordinator' }, prompt: 5 }, { type: 'queued_command', origin: { kind: 'coordinator' } },
+    { type: 'queued_command', origin: { kind: 'coordinator' }, prompt: '<system-reminder>x</system-reminder>' },
+    { type: 'hook_success', origin: { kind: 'coordinator' }, prompt: 'x' }, null, 'texto',
+  ]) assert.equal(formatarLinhaTranscript(anexo(a)), '', JSON.stringify(a));
+});

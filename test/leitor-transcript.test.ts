@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -553,4 +553,45 @@ test('todo arquivo aberto é fechado: leitura normal, truncada, abandonada, dire
     fs.openSync = abrir; fs.closeSync = fechar; syncBuiltinESMExports();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- rodada de correção 2 ----
+
+test('finalizar de dentro do aoTexto entrega também o aviso de truncado antes de voltar', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'leitor-'));
+  const arquivo = join(dir, 'agent-a1.jsonl');
+  const partes: string[] = [];
+  let aoVoltar = '';
+  const leitor: LeitorTranscript = new LeitorTranscript({
+    arquivo, raiz: dir, intervaloMs: 20, limiteBytes: 100,
+    aoTexto: (t) => { partes.push(t); if (partes.length === 1) { leitor.finalizar(); aoVoltar = partes.join(''); } },
+  });
+  try {
+    writeFileSync(arquivo, [msg('a'.repeat(60)), msg('b'.repeat(60))].join('\n') + '\n');
+    leitor.iniciar();
+    assert.ok(aoVoltar.endsWith(AVISO_TRUNCADO), 'aviso entregue antes de finalizar voltar');
+    assert.equal(partes.length, 2);
+  } finally { leitor.parar(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('duas linhas de usuário seguidas: Tarefa e depois Mensagem', () => {
+  const m = montar();
+  try {
+    const u = (t: string) => JSON.stringify({ type: 'user', message: { content: t } });
+    writeFileSync(m.arquivo, u('primeiro pedido') + '\n' + u('segundo pedido') + '\n');
+    m.leitor.iniciar();
+    m.leitor.finalizar();
+    assert.equal(m.texto(), '\x1b[1mTarefa\x1b[22m\r\nprimeiro pedido\r\n\r\n\x1b[1mMensagem\x1b[22m\r\nsegundo pedido\r\n\r\n');
+  } finally { m.limpar(); }
+});
+
+test('caminhoRealDentroDaRaiz recusa pasta que só difere por um caractere que vira "k" em minúsculas', () => {
+  const base = mkdtempSync(join(tmpdir(), 'raiz-'));
+  try {
+    mkdirSync(join(base, 'proj-k'));
+    const parecida = join(base, 'proj-\u212A');
+    if (existsSync(parecida)) return; // o sistema de arquivos trata as duas como a mesma pasta: nada a recusar
+    assert.equal(caminhoRealDentroDaRaiz(join(parecida, 'x.jsonl'), join(base, 'proj-k')), null);
+    assert.ok(caminhoRealDentroDaRaiz(join(base, 'proj-k', 'x.jsonl'), join(base, 'proj-k')));
+  } finally { rmSync(base, { recursive: true, force: true }); }
 });
