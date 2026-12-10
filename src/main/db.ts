@@ -7,7 +7,7 @@ export interface Projeto { id: number; caminho: string; nome: string; ultimoUso:
 /** `titulo` guarda o número ("3 · Claude Code"); `nome` é o da conversa do Claude ou o digitado (null: o da CLI). */
 export interface TerminalReg { id: string; projetoId: number; tipo: TipoCli; titulo: string; criadoEm: number; nome: string | null }
 
-export const VERSAO_SCHEMA = 3;
+export const VERSAO_SCHEMA = 4;
 
 function nomeDaPasta(caminho: string): string {
   const partes = caminho.split(/[\\/]/).filter((p) => p.length > 0);
@@ -79,6 +79,11 @@ export class Banco {
         if (!colunas.some((c) => c.name === 'nome')) this.db.exec('ALTER TABLE terminais ADD COLUMN nome TEXT');
       }
       if (versao < 3) this.db.exec(SCHEMA_CHAT);
+      if (versao < 4) {
+        // Quem respondeu no Chat (null: o Claude). Só coluna nova: o código da versão 3 não sabe dela e continua lendo e gravando.
+        const colunas = this.db.prepare('PRAGMA table_info(chat_mensagens)').all() as { name: string }[];
+        if (!colunas.some((c) => c.name === 'ia')) this.db.exec('ALTER TABLE chat_mensagens ADD COLUMN ia TEXT');
+      }
       this.db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
       this.db.exec('COMMIT');
     } catch (e) {
