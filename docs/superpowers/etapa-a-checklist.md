@@ -225,7 +225,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 
 ## 13. Consumo de CPU
 
-- [ ] Em "Configurações", marque "Mostrar consumo de CPU dos terminais" e volte aos terminais (com um Claude, um Codex e um terminal comum).
+- [ ] Em "Configurações", marque "Mostrar consumo de CPU e RAM" e volte aos terminais (com um Claude, um Codex e um terminal comum).
   Esperado: a opção vem desmarcada. Marcada, o rodapé mostra à direita "CPU: medindo…" e, em até 7 segundos, algo como "CPU: Claude Code 8% · Codex 4% · Terminal 2%", atualizado a cada 3 segundos. Parando o mouse em cima aparece o valor de cada terminal, pelo nome. Quando um valor passa de 8% para 12%, o texto à esquerda dele anda só a largura de um algarismo; o resto do rodapé não se mexe.
 - [ ] No terminal comum, rode algo que ocupe um núcleo (ex.: `node -e "while(true);"`) e compare com o Gerenciador de Tarefas; depois pare com `Ctrl+C`.
   Esperado: "Terminal" sobe para perto de 100 dividido pelo número de processadores lógicos (ex.: 6% com 16) e volta ao parar.
@@ -260,6 +260,21 @@ Precisa do Claude Code instalado e com a sua conta. Cada pergunta usa um pouco d
   Esperado: o nome muda na hora. A busca acha pelo nome e pelo texto das mensagens.
 - [ ] Apague essa conversa e busque a mesma palavra.
   Esperado: o app pergunta antes de apagar. Depois, a busca não acha mais nada dela.
+
+## 15. Consumo de CPU e RAM de cada pasta (menu lateral)
+
+- [ ] Abra duas pastas com terminais. Na primeira, rode no terminal comum algo que ocupe um núcleo (ex.: `node -e "while(true);"`); na segunda, deixe o Claude parado. Marque "Mostrar consumo de CPU e RAM" em "Configurações".
+  Esperado: em até 7 segundos, cada pasta com terminal aberto ganha, à esquerda, um bloco que enche de baixo para cima com o percentual no meio, e embaixo do nome a memória ("RAM 620 MB" ou "RAM 3,4 GB"). Dá para ver de relance qual pasta está ocupada, mesmo sem olhar a cor: o bloco dela está mais cheio e o número é maior. A pasta sem terminal fica como antes. No fim da lista aparece "Computador" com a CPU e a RAM do computador inteiro.
+- [ ] Abra o Gerenciador de Tarefas (`Ctrl+Shift+Esc`). Na aba "Detalhes", ache o `node.exe` do passo anterior; na aba "Desempenho", veja CPU e Memória.
+  Esperado: a CPU da primeira pasta fica perto da coluna "CPU" do `node.exe` (alguns pontos de diferença: cada um mede num momento). A RAM da pasta fica perto da soma da coluna "Memória (conjunto de trabalho privado ativo)" dos programas dos terminais dela. Em "Computador", a RAM fica perto da porcentagem da Memória em "Desempenho"; a CPU pode ficar alguns pontos abaixo, porque o Gerenciador conta também a velocidade extra do processador (turbo).
+- [ ] Pare o mouse sobre o bloco de uma pasta; depois chegue nele com `Tab`.
+  Esperado: aparece o consumo de cada terminal, pelo nome (ex.: "Claude Code - Login: 48% · 2,1 GB"). Pelo teclado, o detalhe fica ao lado do menu e acompanha os números novos; `Esc` o fecha. Com leitor de tela, ouve-se o nome da pasta, a CPU com o nível ("alto") e a RAM, sem repetir a cada 3 segundos.
+- [ ] Recolha o menu lateral.
+  Esperado: no lugar das iniciais de cada pasta com terminal aberto fica o bloco com o número (sem o "%", que não cabe). A RAM aparece só no detalhe; a linha "Computador", só para o leitor de tela.
+- [ ] Ligue "Efeitos de animação" desligado no Windows (Configurações > Acessibilidade > Efeitos visuais) e espere os números mudarem.
+  Esperado: o bloco muda de altura de uma vez, sem deslizar.
+- [ ] Feche o último terminal de uma pasta; depois desmarque a opção.
+  Esperado: a pasta volta a ser como antes, na hora. Desmarcada a opção, o menu fica como era antes deste recurso, e os terminais não mudam de tamanho em nenhum momento.
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
