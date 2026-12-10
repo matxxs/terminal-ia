@@ -1,0 +1,48 @@
+// npm run test:tela: a tela de terminais num Electron de verdade, com window.api falsa (sem PTY, banco nem área de
+// transferência), janela oculta e tudo numa pasta temporária. Fica fora do `npm test` porque o binário do Electron
+// não está instalado em toda cópia de trabalho; TERMINAL_IA_ELECTRON aponta para outro.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { construirRenderer } from '../../scripts/build.mjs';
+
+const LIMITE_MS = 120_000;
+const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
+
+// Sem require('electron'): ele baixaria o binário que falta.
+const electron = process.env.TERMINAL_IA_ELECTRON
+  || aqui('../../node_modules/electron/dist/' + (process.platform === 'win32' ? 'electron.exe' : 'electron'));
+if (!existsSync(electron)) {
+  console.error(`O teste da tela NÃO rodou: não há Electron em ${electron}\n`
+    + 'Instale-o (npx install-electron) ou aponte TERMINAL_IA_ELECTRON para o electron.exe de outra cópia.');
+  process.exit(2);
+}
+
+const pasta = mkdtempSync(join(tmpdir(), 'terminal-ia-tela-'));
+let codigo = 1;
+try {
+  await construirRenderer(join(pasta, 'renderer'));
+  mkdirSync(join(pasta, 'dados'));
+  const saida = join(pasta, 'saida.txt'); // o electron.exe nem sempre escreve no console de quem o chamou
+  const env = { ...process.env, TELA_PASTA: pasta, TELA_SAIDA: saida };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const filho = spawn(electron, [aqui('janela.cjs')], { env, stdio: 'ignore', windowsHide: true });
+  let estourou = false;
+  const limite = setTimeout(() => { estourou = true; filho.kill(); }, LIMITE_MS);
+  const fim = await new Promise((resolver) => {
+    filho.once('error', (e) => resolver(String(e)));
+    filho.once('exit', (c) => resolver(c));
+  });
+  clearTimeout(limite);
+  const texto = existsSync(saida) ? readFileSync(saida, 'utf8') : '';
+  console.log(texto);
+  // Só passa se o roteiro chegou ao fim: sair com 0 sem a linha final também é falha.
+  if (estourou) console.error(`Parado depois de ${LIMITE_MS / 1000} s.`);
+  else if (fim === 0 && /^fim: \d+ de \d+ passaram$/m.test(texto)) codigo = 0;
+  else console.error(`Falhou (saída do Electron: ${fim}).`);
+} finally {
+  rmSync(pasta, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+process.exit(codigo);
