@@ -10,6 +10,9 @@ import { nomeDaConfig } from '../shared/nome.ts';
 import type { Resp } from '../shared/api.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia } from './telas/aparencia.ts';
+import { montarAtalhos } from './telas/atalhos.ts';
+import { atalhos } from './atalhos-registro.ts';
+import { CHAVE_ATALHOS, mapaEfetivo } from '../shared/atalhos.ts';
 import { desserializarImportados, escolherTemaAtivo, serializarImportados } from './telas/aparencia-logica.ts';
 import { montarSemProjeto, montarTerminais, pedirFocoTerminal } from './telas/terminais.ts';
 import { assinaturaTerminais } from './telas/terminais-logica.ts';
@@ -19,6 +22,7 @@ import type { Projeto, TerminalReg } from '../main/db.ts';
 const TITULOS: Record<Tela, string> = {
   inicio: 'Início', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
   memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', uso: 'Uso e custos',
+  atalhos: 'Atalhos',
 };
 
 type Boas = Parameters<typeof montarBoasVindas>[2];
@@ -34,6 +38,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   if (tela === 'inicio') { montarBoasVindas(principal, m.aoConcluir, m.boasVindas()); return; }
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
   if (tela === 'aparencia') { m.aparencia(principal); return; }
+  if (tela === 'atalhos') { limparTela = montarAtalhos(principal); return; }
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
   principal.replaceChildren(h);
@@ -71,6 +76,7 @@ async function iniciar(): Promise<void> {
     });
   };
   await recontar();
+  atalhos.definir(mapaEfetivo(await window.api.config.obter<unknown>(CHAVE_ATALHOS, {})));
 
   const estado = {
     get nome() { return nome; }, projetos, contagem,
@@ -90,6 +96,9 @@ async function iniciar(): Promise<void> {
     },
   };
   const { redesenhar, atualizarEstados } = montarLateral(estado);
+  atalhos.registrar('app.abrirPasta', estado.aoEscolherPasta);
+  atalhos.registrar('app.lateral', estado.aoAlternarLateral);
+  atalhos.instalar(window);
   aoMudarEstado(atualizarEstados);
 
   // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade).

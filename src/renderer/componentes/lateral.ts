@@ -57,6 +57,7 @@ const ICONES = {
   clis: 'M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   uso: 'M4 20h16M7 20v-7M12 20V6M17 20v-10',
   aparencia: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2s0-2 1.5-2h2a3 3 0 003-3c0-6-4-11-8-11z',
+  atalhos: 'M4 6h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1zM7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M7 14h.01M10.3 14h3.4M17 14h.01',
   recolherLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M16 10l-2 2 2 2',
   expandirLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M13 10l2 2-2 2',
   seta: 'M9 6l6 6-6 6',
@@ -344,6 +345,7 @@ export function montarLateral(estado: EstadoLateral): Lateral {
     nav.append(criarItem({ tela: 'clis', rotulo: 'CLIs e modelos', breve: true }, atual, recolhida));
     nav.append(criarItem({ tela: 'uso', rotulo: 'Uso e custos', breve: true }, atual, recolhida));
     nav.append(criarItem({ tela: 'aparencia', rotulo: 'Aparência e temas' }, atual, recolhida));
+    nav.append(criarItem({ tela: 'atalhos', rotulo: 'Atalhos' }, atual, recolhida));
     filhos.push(nav);
 
     const rodape = document.createElement('div');

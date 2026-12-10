@@ -1,4 +1,4 @@
-export type Tela = 'inicio' | 'terminais' | 'aparencia' | 'orquestrar' | 'memoria' | 'permissoes' | 'clis' | 'uso';
+export type Tela = 'inicio' | 'terminais' | 'aparencia' | 'orquestrar' | 'memoria' | 'permissoes' | 'clis' | 'uso' | 'atalhos';
 
 const ouvintes: ((t: Tela) => void)[] = [];
 
