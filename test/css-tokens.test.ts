@@ -72,7 +72,7 @@ function corDoTexto(seletor: string): keyof Tema {
 
 // tema-derivado.test.ts prova que --texto é legível sobre a mancha de acento em qualquer tema aceito.
 test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso", linha aberta dos atalhos) só vai --texto', () => {
-  for (const s of ['.bv-zona p', '.pilula:has(:checked)', '.ap-selo-uso', '.at-aberta :is(.at-nota, .at-mais, .at-sem)']) assert.equal(corDoTexto(s), 'texto', s);
+  for (const s of ['.bv-zona p', '.pilula:has(:checked)', '.ap-selo-uso', '.at-aberta :is(.ap-selo, .at-nota, .at-mais, .at-sem)']) assert.equal(corDoTexto(s), 'texto', s);
   const manchas = [...ler('app.css').matchAll(/([^{}\n]+) \{[^}]*background: var\(--acento-(?:suave|forte)\)/g)].map((m) => m[1]!.trim());
   assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.at-aberta', '.bv-zona', '.bv-zona-sobre', '.pilula:has(:checked)']);
 });

@@ -8,33 +8,17 @@ import {
 import type { Acao, Combinacao, IdAcao, Leitura, MapaAtalhos, Proposta } from '../../shared/atalhos.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
-import { abrirModal } from '../componentes/modal.ts';
+import { confirmar } from '../componentes/confirmar.ts';
+import { el, icone } from '../componentes/dom.ts';
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, classe?: string, texto?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (classe) e.className = classe;
-  if (texto !== undefined) e.textContent = texto;
-  return e;
-}
+const ICONE_RESTAURAR = 'M4 4v5h5M4.6 9a8 8 0 11-.4 5';
 
-function botao(rotulo: string, aoClicar: () => void, classe = 'btn at-btn'): HTMLButtonElement {
+function botao(rotulo: string, aoClicar: () => void, classe = 'btn'): HTMLButtonElement {
   const b = el('button', classe, rotulo);
   b.type = 'button';
   // Do clique duplo só vale o primeiro: ele pode mudar a tela, e o segundo cairia em outro botão. Pelo teclado, detail é 0.
   b.addEventListener('click', (e) => { if (e.detail < 2) aoClicar(); });
   return b;
-}
-
-function iconeRestaurar(): SVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const s = document.createElementNS(ns, 'svg');
-  s.setAttribute('viewBox', '0 0 24 24');
-  s.setAttribute('aria-hidden', 'true');
-  s.setAttribute('class', 'icone');
-  const p = document.createElementNS(ns, 'path');
-  p.setAttribute('d', 'M4 4v5h5M4.6 9a8 8 0 11-.4 5');
-  s.append(p);
-  return s;
 }
 
 /** Teclas desenhadas para os olhos e por extenso para o leitor de tela. */
@@ -124,16 +108,16 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
   secao.setAttribute('aria-labelledby', 'at-titulo');
   const h1 = el('h1', undefined, 'Atalhos');
   h1.id = 'at-titulo';
-  const textos = el('div', 'at-textos');
-  textos.append(h1, el('p', 'at-sub', 'Veja e troque as teclas do app. Cada mudança vale na hora.'));
+  const textos = el('div', 'tela-textos');
+  textos.append(h1, el('p', 'tela-sub', 'Veja e troque as teclas do app. Cada mudança vale na hora.'));
   const restaurarTodos = botao('Restaurar todos', () => { void pedirRestaurarTodos(); }, 'btn at-todos');
-  restaurarTodos.prepend(iconeRestaurar());
-  const cabeca = el('header', 'at-cabeca');
+  restaurarTodos.prepend(icone(ICONE_RESTAURAR));
+  const cabeca = el('header', 'tela-cabeca');
   cabeca.append(textos, restaurarTodos);
 
   const rotuloBusca = el('label', 'so-leitor', 'Buscar ação ou tecla');
   rotuloBusca.htmlFor = 'at-busca';
-  const busca = el('input', 'at-busca');
+  const busca = el('input', 'ap-busca');
   busca.id = 'at-busca';
   busca.type = 'search';
   busca.autocomplete = 'off';
@@ -143,14 +127,14 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
   contagem.setAttribute('role', 'status');
   const filtro = el('div', 'at-filtro');
   filtro.append(rotuloBusca, busca, contagem);
-  const vazio = el('p', 'at-vazio', 'Nenhum atalho encontrado. Busque pelo nome da ação ou por uma tecla, como “F6” ou “ctrl shift n”.');
+  const vazio = el('p', 'ap-vazio', 'Nenhum atalho encontrado. Busque pelo nome da ação ou por uma tecla, como “F6” ou “ctrl shift n”.');
 
   function criarLinha(a: Acao): Linha {
     const base = `at-${a.id.replace('.', '-')}`;
     const li = el('li', 'at-linha');
     li.dataset.acao = a.id;
     const nome = el('div', 'at-nome');
-    const selo = el('span', 'at-selo', 'Personalizado');
+    const selo = el('span', 'ap-selo', 'Personalizado');
     nome.append(el('span', undefined, a.rotulo), selo);
     if (a.obrigatoria) nome.append(el('span', 'at-nota', MOTIVO_OBRIGATORIA));
     const celula = el('div', 'at-teclas');
@@ -213,11 +197,7 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
 
       let apertado = false; // o botão do mouse (no toque, o mousedown só vem depois do pointerup)
       const eventosMouse = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'pointercancel'];
-      const aoMouse = (e: Event): void => {
-        apertado = e.type.endsWith('down');
-        // Segundo aperto do clique duplo em Alterar, que já saiu dali: o foco fica no campo.
-        if (e.type === 'mousedown' && (e as MouseEvent).detail > 1 && e.target instanceof Node && acoes.contains(e.target)) e.preventDefault();
-      };
+      const aoMouse = (e: Event): void => { apertado = e.type.endsWith('down'); };
       const parar = (): void => {
         liberar();
         for (const t of eventosMouse) window.removeEventListener(t, aoMouse, true);
@@ -290,10 +270,10 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
       if (p.tipo === 'bloqueada') texto = textoBloqueada(c, p.outra);
       else if (p.tipo === 'confirmar') {
         texto = p.perda;
-        sim = botao('Usar mesmo assim', () => { void concluir(c, p); }, 'btn btn-primario at-btn');
+        sim = botao('Usar mesmo assim', () => { void concluir(c, p); }, 'btn btn-primario');
       } else {
         texto = `${t} já é o atalho de ${citar(p.outra)}. Se você trocar, ${citar(p.outra)} ${textoFica(p.outraFica)}.`;
-        sim = botao('Trocar', () => { void concluir(c, p); }, 'btn btn-primario at-btn');
+        sim = botao('Trocar', () => { void concluir(c, p); }, 'btn btn-primario');
       }
       const msg = el('p', 'at-msg', texto);
       msg.id = `${base}-msg`;
@@ -362,7 +342,7 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
 
   const linhas = ACOES.map(criarLinha);
   const grupos = [...new Set(ACOES.map((a) => a.grupo))].map((titulo, i) => {
-    const bloco = el('section', 'at-grupo');
+    const bloco = el('section', 'ap-cartao at-grupo');
     const h2 = el('h2', 'at-grupo-t', titulo);
     h2.id = `at-grupo-${i}`;
     bloco.setAttribute('aria-labelledby', h2.id);
@@ -389,16 +369,19 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
     fecharAberta?.(false);
     const n = Object.keys(diferencas(atalhos.mapa())).length;
     if (n === 0) { avisar('Todos os atalhos já estão no padrão.'); return; }
-    await abrirModal({
+    const sim = await confirmar({
       titulo: 'Restaurar todos os atalhos?',
-      corpo: el('p', 'at-modal', `${n === 1 ? 'O atalho que você mudou volta' : `Os ${n} atalhos que você mudou voltam`} ao padrão.`),
-      acoes: [
-        { rotulo: 'Cancelar', aoClicar: () => {} },
-        { rotulo: 'Restaurar todos', primaria: true, aoClicar: () => gravar(() => ({ mapa: MAPA_PADRAO, aviso: 'Todos os atalhos voltaram ao padrão.' })) },
-      ],
+      texto: `${n === 1 ? 'O atalho que você mudou volta' : `Os ${n} atalhos que você mudou voltam`} ao padrão.`,
+      sim: 'Restaurar todos',
     });
+    if (sim) await gravar(() => ({ mapa: MAPA_PADRAO, aviso: 'Todos os atalhos voltaram ao padrão.' }));
   }
 
+  // Segundo aperto do clique duplo: não leva o foco, que o primeiro clique já pôs no lugar certo. Na tela toda, e não só nos
+  // botões, porque o botão do primeiro clique pode ter saído dali. Num campo, o clique duplo seleciona a palavra.
+  secao.addEventListener('mousedown', (e) => {
+    if (e.detail >= 2 && !(e.target instanceof HTMLInputElement)) e.preventDefault();
+  });
   // Enter que ficou apertado não aciona o botão que acabou de receber o foco.
   secao.addEventListener('keydown', (e) => {
     if (e.repeat && e.key === 'Enter' && e.target instanceof HTMLButtonElement) e.preventDefault();
