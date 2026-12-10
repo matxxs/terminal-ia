@@ -1,6 +1,6 @@
 ---
 slug: bash-path-reduzido-sem-git
-vezes: 6
+vezes: 5
 ultima: 2026-12-10
 ---
 ## O que aconteceu
@@ -8,8 +8,7 @@ Em 2026-12-10, três comandos Bash falharam com `command not found` para `tail`,
 
 Em 2026-12-10, às 17:32, o mesmo comando PowerShell (`node --test test/cpu-leitor.test.ts` precedido de `$env:PATH = 'C:\Program Files\nodejs;C:\Windows\System32;C:\Windows'`) falhou duas vezes com `Exit code 1`, nos itens das 17:32 do diário. O texto da saída não foi registrado.
 
-Em 2026-12-10, às 17:41, um comando PowerShell com `$env:PATH = "C:\Program Files\nodejs;C:\Windows\System32;C:\Windows"` solto terminou com `Exit code 1` e a saída registrada mostra `where exit=1`; a causa exata não aparece no item. Às 17:49, o mesmo padrão (`$env:PATH='C:\Program Files\nodejs;C:\Windows\System32;C:\Windows'` solto, seguido de um teste do medidor) terminou com `Exit code 1` e `AssertionError` de comparação de valores; a saída não mostra erro de PATH, então a causa não está registrada.
-
+Em 2026-12-10, às 17:41, um comando PowerShell com `$env:PATH = "C:\Program Files\nodejs;C:\Windows\System32;C:\Windows"` solto terminou com `Exit code 1` e a saída registrada mostra `where exit=1`; a causa exata não aparece no item.
 ## Causa
 O PATH foi sobrescrito e ficou sem `/usr/bin`, onde estão `bash`, `grep` e `tail`. No item das 16:57 e nos das 17:32 a causa não aparece no texto (causa não registrada); o padrão de PATH reduzido é o mesmo dos outros dois.
 
