@@ -35,7 +35,14 @@ export interface ConversaTela {
   readonly rolagem: number | null;
 }
 
-export interface Historico { conversas: ConversaChat[]; busca: string; situacao: 'carregando' | 'pronto' | 'falhou'; /** Muda quando há o que redesenhar. */ versao: number }
+export interface Historico {
+  conversas: ConversaChat[];
+  /** O termo do resultado que está na tela, e não o que ainda é procurado. Vazio: a lista inteira. */
+  busca: string;
+  situacao: 'carregando' | 'pronto' | 'falhou';
+  /** Muda quando há o que redesenhar. */
+  versao: number;
+}
 
 export interface OuvinteChat {
   /** 'texto': chegou um pedaço de resposta, o que pode acontecer dezenas de vezes por segundo. */
@@ -415,9 +422,9 @@ export function criarEstadoChat(api: ApiChat, aoFalhar: (texto: string) => void)
     /** Por que o Chat não pode ser usado; null: pode. */
     indisponivel: (): string | null => motivo,
     historico(): Historico {
-      const buscando = busca !== '' && (resultado !== null || buscaFalhou);
-      const conversas = buscando ? (buscaFalhou ? [] : resultado!.ids.flatMap((id) => lista.get(id) ?? [])) : [...lista.values()];
-      return { conversas, busca, situacao: buscando && buscaFalhou ? 'falhou' : buscando ? 'pronto' : situacaoLista, versao };
+      if (busca !== '' && buscaFalhou) return { conversas: [], busca, situacao: 'falhou', versao };
+      if (busca === '' || resultado === null) return { conversas: [...lista.values()], busca: '', situacao: situacaoLista, versao };
+      return { conversas: resultado.ids.flatMap((id) => lista.get(id) ?? []), busca: resultado.busca, situacao: 'pronto', versao };
     },
     rascunhar(texto: string): void { aberta.rascunho = texto; aberta.erro = null; mudou(); },
     guardarRolagem(c: ConversaTela, rolagem: number | null): void { (c as Conversa).rolagem = rolagem; },

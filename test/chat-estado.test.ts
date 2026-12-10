@@ -319,6 +319,43 @@ test('parar: um pedido só, e o texto que já veio fica; antes de o main respond
   assert.deepEqual([e.aberta().parando, e.aberta().erro, e.ocupada()], [false, 'Não deu.', true]);
 });
 
+test('parar durante "Tentar de novo", antes de o main responder: para assim que der; recusado, volta a resposta de antes', async () => {
+  const antes = msg('a', 'r0', { texto: 'metade', estado: 'erro', erro: 'Caiu.' });
+  const { e, ultima, evento, vezes } = await comConversa('a', [msg('a', 'p0', { papel: 'pessoa', texto: 'oi' }), antes]);
+  e.tentarDeNovo(); e.parar(); e.parar();
+  assert.deepEqual([vezes('parar'), e.aberta().parando, e.ocupada(), vista(e)[1]], [0, true, true, 'claude::escrevendo']);
+  await ultima('tentarDeNovo').responder(ok({ ...envio('a', 1, 'oi'), resposta: msg('a', 'r0', { estado: 'escrevendo' }) }));
+  assert.deepEqual([vezes('parar'), ultima('parar').args, e.aberta().parando], [1, ['a'], true]);
+  await ultima('parar').responder(ok(null));
+  evento(fim(msg('a', 'r0', { estado: 'parada' })));
+  assert.deepEqual([vista(e)[1], e.aberta().parando, e.ocupada()], ['claude::parada', false, false]);
+
+  const b = await comConversa('a', [msg('a', 'p0', { papel: 'pessoa', texto: 'oi' }), antes]);
+  b.e.tentarDeNovo(); b.e.parar();
+  await b.ultima('tentarDeNovo').responder(erro('Três conversas já estão respondendo.'));
+  assert.deepEqual([b.vezes('parar'), b.e.aberta().parando, b.e.ocupada(), vista(b.e)[1]], [0, false, false, 'claude:metade:erro']);
+});
+
+test('o texto do fim vale mesmo mais curto do que os pedaços, e continua valendo ao reabrir', async () => {
+  const { e, evento } = await comConversa('a', [msg('a', 'r', { texto: 'Um texto longo', estado: 'escrevendo' })]);
+  evento(texto('a', 'r', 14, ' que o Claude refez'));
+  assert.deepEqual(vista(e), ['claude:Um texto longo que o Claude refez:escrevendo']);
+  evento(fim(msg('a', 'r', { texto: 'Um texto' })));
+  assert.deepEqual(vista(e), ['claude:Um texto:completa']);
+  e.nova(); e.abrir('a');
+  assert.deepEqual(vista(e), ['claude:Um texto:completa']);
+});
+
+test('o mesmo fim é anunciado uma vez só, também quando a conversa é lida do banco depois dele', async () => {
+  const { e, ultima, evento, fins } = await comConversa();
+  e.abrir('z');
+  evento(fim(msg('z', 'r9', { texto: 'pronto' })));
+  assert.deepEqual(fins, ['r9 completa fora'], 'ainda não lida: não dá para saber que é da conversa na tela');
+  await ultima('abrir').responder(ok({ conversa: conversa('z'), mensagens: [msg('z', 'r9', { texto: 'pronto' })] }));
+  e.abrir('a'); e.abrir('z');
+  assert.deepEqual([fins, vista(e)], [['r9 completa fora'], ['claude:pronto:completa']]);
+});
+
 test('resposta que não foi salva continua na tela, marcada', async () => {
   const { e, evento } = await comConversa('a', [msg('a', 'r', { estado: 'escrevendo' })]);
   evento(fim(msg('a', 'r', { texto: 'tudo' }), false));
@@ -362,6 +399,38 @@ test('busca: vale a última, fora de ordem também; limpar volta à lista inteir
   const n = chamadas.length;
   e.buscar('  ');
   assert.deepEqual([e.historico().conversas.map((c) => c.id).sort(), e.historico().busca, chamadas.length], [['a', 'z'], '', n]);
+});
+
+test('busca em andamento: o termo é o do resultado na tela, e não há "nada encontrado" antes de procurar', async () => {
+  const { e, ultima } = montar();
+  const tela = (): unknown[] => { const h = e.historico(); return [h.busca, h.situacao, h.conversas.map((c) => c.id)]; };
+  e.buscar('git');
+  assert.deepEqual(tela(), ['', 'carregando', []]);
+  const busca = ultima('listar');
+  e.carregar();
+  await ultima('listar').responder(ok([]));
+  assert.deepEqual(tela(), ['', 'pronto', []], 'a lista chegou vazia, mas a busca ainda não');
+  await busca.responder(ok([]));
+  assert.deepEqual(tela(), ['git', 'pronto', []]);
+  e.buscar('node');
+  assert.deepEqual(tela(), ['git', 'pronto', []], 'continua o resultado de antes, com o termo dele');
+  await ultima('listar').quebrar();
+  assert.deepEqual(tela(), ['node', 'falhou', []], 'tentar de novo procura o que foi pedido por último');
+  e.buscar('');
+  assert.deepEqual(tela(), ['', 'pronto', []]);
+});
+
+test('busca derrubada por uma mais nova: a recusa não aparece, em qualquer ordem', async () => {
+  const { e, ultima, falhas } = await comConversa();
+  const derrubada = erro('Uma busca mais nova tomou o lugar desta.');
+  e.buscar('g'); const primeira = ultima('listar');
+  e.buscar('gi'); const segunda = ultima('listar');
+  e.buscar('git');
+  await primeira.responder(derrubada);
+  assert.deepEqual([e.historico().situacao, e.historico().busca], ['pronto', '']);
+  await ultima('listar').responder(ok([conversa('z')]));
+  await segunda.responder(derrubada);
+  assert.deepEqual([e.historico().situacao, e.historico().busca, e.historico().conversas.map((c) => c.id), falhas], ['pronto', 'git', ['z'], []]);
 });
 
 test('busca aberta acompanha nomes, apagadas e respostas novas', async () => {
