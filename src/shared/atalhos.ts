@@ -21,7 +21,7 @@ export type Combinacao = string;
 
 export type IdAcao =
   | 'terminal.novo' | 'terminal.novoMesmaCli' | 'terminal.fechar' | 'terminal.renomear'
-  | 'painel.proximo' | 'painel.anterior' | 'painel.maximizar' | 'painel.recolher'
+  | 'aba.proxima' | 'aba.anterior'
   | 'terminal.sairProximo' | 'terminal.sairAnterior' | 'terminal.copiar' | 'terminal.colar'
   | 'app.abrirPasta' | 'app.lateral' | 'app.configuracoes';
 
@@ -34,6 +34,8 @@ export interface Acao {
   readonly obrigatoria?: true;
   /** Só age com o foco no terminal: fora dele, a tecla continua como antes. */
   readonly soNoTerminal?: true;
+  /** Com a tecla segurada, age de novo a cada repetição. */
+  readonly repete?: true;
 }
 
 export const ACOES: readonly Acao[] = [
@@ -41,10 +43,8 @@ export const ACOES: readonly Acao[] = [
   { id: 'terminal.novoMesmaCli', grupo: 'Terminais', rotulo: 'Novo terminal da mesma CLI', padrao: 'Ctrl+Shift+T' },
   { id: 'terminal.fechar', grupo: 'Terminais', rotulo: 'Fechar o terminal à vista', padrao: 'Ctrl+Shift+W' },
   { id: 'terminal.renomear', grupo: 'Terminais', rotulo: 'Renomear o terminal à vista', padrao: 'F2' },
-  { id: 'painel.proximo', grupo: 'Painel', rotulo: 'Próximo terminal do painel', padrao: 'Ctrl+Tab' },
-  { id: 'painel.anterior', grupo: 'Painel', rotulo: 'Terminal anterior do painel', padrao: 'Ctrl+Shift+Tab' },
-  { id: 'painel.maximizar', grupo: 'Painel', rotulo: 'Maximizar ou restaurar o painel', padrao: 'Ctrl+Shift+Enter' },
-  { id: 'painel.recolher', grupo: 'Painel', rotulo: 'Recolher ou expandir o painel', padrao: 'Ctrl+Shift+M' },
+  { id: 'aba.proxima', grupo: 'Abas', rotulo: 'Próxima aba', padrao: 'Ctrl+Tab', repete: true },
+  { id: 'aba.anterior', grupo: 'Abas', rotulo: 'Aba anterior', padrao: 'Ctrl+Shift+Tab', repete: true },
   { id: 'terminal.sairProximo', grupo: 'Dentro do terminal', rotulo: 'Sair do terminal para o próximo', padrao: 'F6', obrigatoria: true },
   { id: 'terminal.sairAnterior', grupo: 'Dentro do terminal', rotulo: 'Sair do terminal para o anterior', padrao: 'Shift+F6', obrigatoria: true },
   { id: 'terminal.copiar', grupo: 'Dentro do terminal', rotulo: 'Copiar no terminal', padrao: 'Ctrl+Shift+C', soNoTerminal: true },
@@ -184,6 +184,11 @@ export function falaCombinacao(c: Combinacao): string {
   return partes.join(' mais ');
 }
 
+/** Dica do mouse com a tecla da ação ("Novo terminal (Ctrl+Shift+N)"); sem tecla, só o texto. */
+export function comTecla(texto: string, c: Combinacao | null): string {
+  return c === null ? texto : `${texto} (${textoCombinacao(c)})`;
+}
+
 // ---------- classes de combinação ----------
 
 export type Classe =
@@ -223,8 +228,6 @@ const USO_CTRL: Readonly<Record<string, string>> = {
   R: 'buscar no histórico', S: 'pausar a saída ou guardar o texto', T: 'mostrar a lista de tarefas', U: 'apagar a linha', V: 'colar',
   W: 'apagar a palavra anterior', X: 'começar atalhos de duas teclas', Y: 'recolocar o texto apagado', Z: 'desfazer ou suspender a CLI',
 };
-/** Ctrl+letra que também edita os campos de texto do app. */
-const USO_CAMPOS: Readonly<Record<string, string>> = { A: 'selecionar tudo', C: 'copiar', V: 'colar', X: 'recortar', Y: 'refazer', Z: 'desfazer' };
 
 function usoNavegacao({ ctrl, alt, shift, tecla }: Partes): string | null {
   switch (tecla) {
@@ -244,12 +247,14 @@ const ehTeclaF = (tecla: string): boolean => /^F\d+$/.test(tecla);
 /** Teclas que acionam ou percorrem botões e listas. */
 const ehTeclaDeControle = (tecla: string): boolean => /^(Enter|Space|Arrow.+|Home|End|PageUp|PageDown)$/.test(tecla);
 
+/** Com Ctrl, as que editam um campo de texto: selecionar tudo, copiar, colar, desfazer, andar e apagar por palavra… */
+const editaCampo = ({ ctrl, alt, win, shift, tecla }: Partes): boolean =>
+  ctrl && !alt && !win && (shift ? /^([VZ]|Arrow.+|Home|End|Backspace|Delete|Insert)$/ : /^([ACVXYZ]|Arrow.+|Home|End|Backspace|Delete|Insert)$/).test(tecla);
+
 /** O que muda fora dos terminais. Acompanha `cedeParaInterface`. */
-function efeitoNoApp({ ctrl, alt, shift, tecla }: Partes): string {
-  if (ctrl || alt) {
-    const campo = ctrl && !alt && !shift ? USO_CAMPOS[tecla] : undefined;
-    return campo ? ` Nos campos do app, também deixa de ${campo}.` : '';
-  }
+function efeitoNoApp(p: Partes): string {
+  const { ctrl, alt, tecla } = p;
+  if (ctrl || alt) return editaCampo(p) ? ' Nos campos do app, continua funcionando como antes.' : '';
   if (tecla === 'Tab') return ' Fora dos terminais, continua passando de um controle para outro.';
   return ehTeclaDeControle(tecla)
     ? ' Nos botões e campos do app, continua funcionando como antes. Fora deles, ela aciona o atalho.'
@@ -289,11 +294,14 @@ export function classificar(c: Combinacao, id?: IdAcao): Classe {
 export type LocalDoFoco = 'terminal' | 'texto' | 'controle' | 'livre';
 
 /**
- * Atalho sem Ctrl nem Alt (Enter, Tab, uma letra…) que, neste lugar, a interface precisa para ela: a tecla segue o
- * caminho normal. Sem isto, quem só usa o teclado escolheria Tab ou Enter e não conseguiria voltar para desfazer.
+ * Atalho que, neste lugar, a interface precisa para ela: sem Ctrl nem Alt (Enter, Tab, uma letra…) ou, num campo de texto,
+ * uma tecla de edição (Ctrl+V, Ctrl+Z…). A tecla segue o caminho normal. Sem isto, quem só usa o teclado escolheria Tab ou
+ * Enter e não conseguiria voltar para desfazer.
  */
 export function cedeParaInterface(c: Combinacao, local: LocalDoFoco): boolean {
-  const { ctrl, alt, win, tecla } = decompor(c);
+  const p = decompor(c);
+  const { ctrl, alt, win, tecla } = p;
+  if (local === 'texto' && editaCampo(p)) return true;
   if (local === 'terminal' || ctrl || alt || win || ehTeclaF(tecla)) return false;
   if (tecla === 'Tab' || local === 'texto') return true;
   return local === 'controle' && ehTeclaDeControle(tecla);

@@ -44,6 +44,15 @@ function montar({ local = 'terminal', instalar = true, bloqueado }: Opcoes = {})
   return { reg, janela, chegou, evento };
 }
 
+function capturarErros(t: TestContext): unknown[] {
+  const g = globalThis as unknown as Record<string, unknown>; // reportError só existe no navegador
+  const antes = g.reportError;
+  const erros: unknown[] = [];
+  g.reportError = (e: unknown) => { erros.push(e); };
+  t.after(() => { g.reportError = antes; });
+  return erros;
+}
+
 for (const instalar of [true, false]) {
   const via = instalar ? 'ouvinte da janela' : 'só o filtro do xterm';
   test(`${via}: roda uma vez por tecla apertada e nada dela chega ao terminal`, () => {
@@ -145,11 +154,7 @@ test('atalho trocado vale na hora, e a tecla antiga volta para o terminal', () =
 
 test('quem ouve a troca do mapa e falha não impede os outros, e o erro não some', (t) => {
   const { reg } = montar();
-  const g = globalThis as unknown as Record<string, unknown>; // reportError só existe no navegador
-  const antes = g.reportError;
-  const erros: unknown[] = [];
-  g.reportError = (e: unknown) => { erros.push(e); };
-  t.after(() => { g.reportError = antes; });
+  const erros = capturarErros(t);
   const falha = new Error('falhou');
   const ouviram: string[] = [];
   reg.aoMudar(() => { ouviram.push('a'); });
@@ -179,7 +184,8 @@ test('com um modal aberto nada vira atalho; a repetição da tecla que abriu o m
   let modal = false;
   const { reg, chegou, evento } = montar({ local: 'controle', bloqueado: () => modal });
   let vezes = 0;
-  reg.registrar('painel.maximizar', () => { vezes++; modal = true; });
+  reg.registrar('terminal.novo', () => { vezes++; modal = true; });
+  reg.definir(mapaEfetivo({ 'terminal.novo': 'Ctrl+Shift+Enter' }));
   evento('keydown', 'Enter', 'Enter', 'cs');
   const repetida = evento('keydown', 'Enter', 'Enter', 'cs', true);
   assert.equal(repetida.defaultPrevented, true);
@@ -237,14 +243,36 @@ test('tecla simples como atalho: dentro do terminal vale; num campo de texto con
   }
 });
 
-test('ação que falha não trava o teclado', () => {
-  const { reg } = montar({ instalar: false });
-  reg.registrar('terminal.novo', () => { throw new Error('falhou'); });
-  const baixo = new Tecla('keydown', 'N', 'KeyN', 'cs', false) as unknown as KeyboardEvent;
-  assert.throws(() => reg.filtroXterm(baixo), /falhou/);
-  assert.equal(baixo.defaultPrevented, true);
-  assert.equal(reg.filtroXterm(new Tecla('keyup', 'N', 'KeyN', 'cs', false) as unknown as KeyboardEvent), false);
-  assert.equal(reg.filtroXterm(new Tecla('keydown', 'a', 'KeyA', '', false) as unknown as KeyboardEvent), true);
+test('ação ou condição que falha não trava o teclado nem tira a tecla do terminal, e o erro não some', (t) => {
+  const erros = capturarErros(t);
+  const { reg, chegou, evento } = montar();
+  reg.registrar('terminal.novo', () => { throw new Error('ação'); });
+  reg.registrar('terminal.copiar', () => {}, () => { throw new Error('condição'); });
+  evento('keydown', 'N', 'KeyN', 'cs');
+  evento('keyup', 'N', 'KeyN', 'cs');
+  evento('keydown', 'C', 'KeyC', 'cs'); // não se sabe se a ação se aplica: a tecla segue
+  evento('keydown', 'a', 'KeyA');
+  assert.deepEqual([chegou, erros.map((e) => (e as Error).message)], [['keydown:C', 'keydown:a'], ['ação', 'condição']]);
+});
+
+test('tecla segurada: trocar de aba repete; as outras ações rodam uma vez', () => {
+  const { reg, chegou, evento } = montar();
+  const rodou: string[] = [];
+  for (const id of ['aba.proxima', 'aba.anterior', 'terminal.novo', 'terminal.fechar', 'terminal.renomear'] as const) reg.registrar(id, () => { rodou.push(id); });
+  const segurar = (key: string, code: string, mods: string): void => {
+    for (const repeat of [false, true, true]) evento('keydown', key, code, mods, repeat);
+    evento('keyup', key, code, mods);
+  };
+  segurar('Tab', 'Tab', 'c');
+  segurar('N', 'KeyN', 'cs');
+  segurar('W', 'KeyW', 'cs');
+  segurar('F2', 'F2', '');
+  assert.deepEqual(rodou, ['aba.proxima', 'aba.proxima', 'aba.proxima', 'terminal.novo', 'terminal.fechar', 'terminal.renomear']);
+  // Com o Shift apertado no meio, a tecla passa a ser a de outra ação: só uma tecla apertada de novo a aciona.
+  evento('keydown', 'Tab', 'Tab', 'c');
+  evento('keydown', 'Tab', 'Tab', 'cs', true);
+  evento('keydown', 'Tab', 'Tab', '', true); // soltou o Ctrl: não vira um Tab no terminal
+  assert.deepEqual([rodou.slice(6), chegou], [['aba.proxima'], []]);
 });
 
 // O despachante do app, com o mínimo de página que ele consulta: onde está o foco e se há modal aberto.

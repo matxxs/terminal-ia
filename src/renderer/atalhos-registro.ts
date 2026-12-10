@@ -3,15 +3,16 @@
 //
 // A janela ouve na fase de captura, antes do xterm e dos campos. O xterm também pergunta a `filtroXterm`, pelo
 // attachCustomKeyEventHandler: o mesmo evento visto pelos dois é decidido uma vez só.
-import { MAPA_PADRAO, cedeParaInterface, donaDaCombinacao, lerTecla } from '../shared/atalhos.ts';
+import { MAPA_PADRAO, acaoDe, cedeParaInterface, donaDaCombinacao, lerTecla } from '../shared/atalhos.ts';
 import type { IdAcao, LocalDoFoco, MapaAtalhos } from '../shared/atalhos.ts';
 import { SELETOR_FOCAVEL } from './a11y.ts';
 import { modalAberto } from './componentes/modal.ts';
 
 export interface RegistroAtalhos {
   /**
-   * `aoAcionar` roda uma vez por tecla apertada. Com `quando` devolvendo false, é como se não houvesse registro: a tecla
-   * segue o caminho normal. Se duas telas registram a mesma ação, vale a última. Devolve a função que desfaz o registro.
+   * `aoAcionar` roda uma vez por tecla apertada; segurada, só repete a ação marcada com `repete`. Com `quando` devolvendo
+   * false, é como se não houvesse registro: a tecla segue o caminho normal. Se duas telas registram a mesma ação, vale a
+   * última. Devolve a função que desfaz o registro. Um erro em qualquer das duas vai para o console, e o teclado continua.
    */
   registrar(id: IdAcao, aoAcionar: () => void, quando?: () => boolean): () => void;
   mapa(): MapaAtalhos;
@@ -31,14 +32,14 @@ export interface RegistroAtalhos {
 interface Opcoes { localDoFoco: (alvo: EventTarget | null) => LocalDoFoco; bloqueado?: () => boolean }
 
 export function criarRegistro({ localDoFoco, bloqueado = () => false }: Opcoes): RegistroAtalhos {
-  interface Registro { aoAcionar: () => void; quando: () => boolean }
+  interface Registro { id: IdAcao; aoAcionar: () => void; quando: () => boolean }
   const registros = new Map<IdAcao, Registro[]>();
   const ouvintes = new Set<() => void>();
   const suspensoes = new Set<symbol>();
   const decididos = new WeakMap<Event, boolean>();
   // Teclas físicas que viraram atalho e ainda não foram soltas. Até soltar, tudo que vier delas é do app: a repetição
   // automática, mesmo que o Ctrl já tenha sido solto ou que a ação tenha aberto um modal, o keypress e o keyup.
-  const presas = new Set<string>();
+  const presas = new Map<string, IdAcao | null>(); // null: presa por `prender`, sem ação
   let mapa: MapaAtalhos = MAPA_PADRAO;
 
   const fisica = (e: KeyboardEvent): string => e.code || e.key.toUpperCase();
@@ -50,7 +51,7 @@ export function criarRegistro({ localDoFoco, bloqueado = () => false }: Opcoes):
     if (lida.tipo !== 'combinacao') return null;
     const id = donaDaCombinacao(mapa, lida.combinacao);
     if (!id || cedeParaInterface(lida.combinacao, localDoFoco(e.target))) return null;
-    return registros.get(id)?.findLast((r) => r.quando()) ?? null;
+    return registros.get(id)?.findLast((r) => { try { return r.quando(); } catch (erro) { reportError(erro); return false; } }) ?? null;
   };
 
   /** true: a tecla é do app. */
@@ -61,22 +62,26 @@ export function criarRegistro({ localDoFoco, bloqueado = () => false }: Opcoes):
     let registro: Registro | null = null;
     let doApp: boolean;
     if (e.type === 'keyup') doApp = presas.delete(tecla);
-    else if (e.type !== 'keydown' || (e.repeat && presas.has(tecla))) doApp = presas.has(tecla);
-    else {
+    else if (e.type !== 'keydown' || (e.repeat && presas.has(tecla))) {
+      doApp = presas.has(tecla);
+      const segurada = presas.get(tecla);
+      if (e.type === 'keydown' && segurada && acaoDe(segurada).repete) registro = acionada(e);
+      if (registro?.id !== segurada) registro = null; // outro modificador no meio: só uma tecla apertada de novo aciona outra ação
+    } else {
       registro = acionada(e);
       doApp = registro !== null;
-      if (doApp) presas.add(tecla); else presas.delete(tecla);
+      if (registro) presas.set(tecla, registro.id); else presas.delete(tecla);
+      if (e.repeat) registro = null; // já vinha apertada de antes
     }
     decididos.set(e, doApp);
     if (doApp) consumir(e);
-    // Por último: se a ação falhar, o estado das teclas já está certo. Repetição nunca aciona.
-    if (registro && !e.repeat) registro.aoAcionar();
+    if (registro) try { registro.aoAcionar(); } catch (erro) { reportError(erro); }
     return doApp;
   };
 
   return {
     registrar(id, aoAcionar, quando = () => true) {
-      const registro: Registro = { aoAcionar, quando };
+      const registro: Registro = { id, aoAcionar, quando };
       registros.set(id, [...(registros.get(id) ?? []), registro]);
       return () => { registros.set(id, (registros.get(id) ?? []).filter((r) => r !== registro)); };
     },
@@ -91,7 +96,7 @@ export function criarRegistro({ localDoFoco, bloqueado = () => false }: Opcoes):
       suspensoes.add(s);
       return () => { suspensoes.delete(s); };
     },
-    prender(e) { presas.add(fisica(e)); consumir(e); },
+    prender(e) { presas.set(fisica(e), null); consumir(e); },
     filtroXterm: (e) => !tratar(e),
     instalar(janela) {
       const aoTeclar = (e: Event): void => { tratar(e as KeyboardEvent); };

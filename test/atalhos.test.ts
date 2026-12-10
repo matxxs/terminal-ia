@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ACOES, MAPA_PADRAO, acaoDe, cedeParaInterface, classificar, diferencas, donaDaCombinacao, falaCombinacao, filtrarAcoes,
+  ACOES, MAPA_PADRAO, acaoDe, cedeParaInterface, classificar, comTecla, diferencas, donaDaCombinacao, falaCombinacao, filtrarAcoes,
   lerTecla, mapaEfetivo, mesmaCombinacao, partesCombinacao, propor, remover, textoCombinacao, validarCombinacao, valorParaGravar,
   type IdAcao, type MapaAtalhos, type TeclaEvento,
 } from '../src/shared/atalhos.ts';
@@ -25,10 +25,8 @@ test('padrões: a tabela do desenho, uma tecla por ação e nenhum padrão que p
     'Novo terminal da mesma CLI': 'Ctrl+Shift+T',
     'Fechar o terminal à vista': 'Ctrl+Shift+W',
     'Renomear o terminal à vista': 'F2',
-    'Próximo terminal do painel': 'Ctrl+Tab',
-    'Terminal anterior do painel': 'Ctrl+Shift+Tab',
-    'Maximizar ou restaurar o painel': 'Ctrl+Shift+Enter',
-    'Recolher ou expandir o painel': 'Ctrl+Shift+M',
+    'Próxima aba': 'Ctrl+Tab',
+    'Aba anterior': 'Ctrl+Shift+Tab',
     'Sair do terminal para o próximo': 'F6',
     'Sair do terminal para o anterior': 'Shift+F6',
     'Copiar no terminal': 'Ctrl+Shift+C',
@@ -37,6 +35,8 @@ test('padrões: a tabela do desenho, uma tecla por ação e nenhum padrão que p
     'Recolher ou expandir o menu lateral': 'Ctrl+Shift+B',
     'Abrir Configurações': 'Ctrl+vírgula',
   });
+  assert.deepEqual([...new Set(ACOES.map((a) => a.grupo))], ['Terminais', 'Abas', 'Dentro do terminal', 'Aplicativo']);
+  assert.deepEqual(ACOES.filter((a) => a.repete).map((a) => a.id), ['aba.proxima', 'aba.anterior']); // segurada, só trocar de aba repete
   assert.equal(new Set(ACOES.map((a) => a.padrao)).size, ACOES.length);
   assert.equal(new Set(ACOES.map((a) => a.id)).size, ACOES.length);
   for (const a of ACOES) {
@@ -151,6 +151,12 @@ test('texto para a tela, em partes e para o leitor de tela', () => {
   assert.equal(falaCombinacao('Ctrl+Shift+N'), 'Control mais Shift mais N');
   assert.equal(falaCombinacao('Ctrl+,'), 'Control mais vírgula');
   assert.equal(falaCombinacao('Num1'), '1 do teclado numérico');
+});
+
+test('dica com a tecla configurada; a ação sem tecla fica só com o texto', () => {
+  assert.equal(comTecla('Novo terminal', 'Ctrl+Shift+N'), 'Novo terminal (Ctrl+Shift+N)');
+  assert.equal(comTecla('Configurações', 'Ctrl+,'), 'Configurações (Ctrl+vírgula)');
+  assert.equal(comTecla('Novo terminal', null), 'Novo terminal');
 });
 
 test('comparação: duas ações sem atalho não estão na mesma tecla', () => {
@@ -281,10 +287,12 @@ test('teclas que as CLIs usam pedem confirmação e dizem o que se perde', () =>
     assert.ok(r.classe === 'confirmar', c);
     assert.match(r.perda, espera, c);
   }
-  // Teclas de edição que os campos do app também usam: o aviso cita os campos.
-  const v = classificar('Ctrl+V');
-  assert.ok(v.classe === 'confirmar');
-  assert.match(v.perda, /campos/);
+  // Teclas de edição que os campos do app também usam: o aviso diz que neles nada muda.
+  for (const c of ['Ctrl+V', 'Ctrl+A', 'Ctrl+Z', 'Ctrl+ArrowLeft', 'Ctrl+Backspace']) {
+    const r = classificar(c);
+    assert.ok(r.classe === 'confirmar');
+    assert.match(r.perda, / Nos campos do app, continua funcionando como antes\.$/, c);
+  }
 });
 
 test('tecla sem Ctrl nem Alt: o aviso diz onde ela continua como antes e onde aciona o atalho', () => {
@@ -423,7 +431,16 @@ test('tecla simples usada como atalho não tira do usuário a navegação nem a 
   assert.equal(cedeParaInterface('N', 'controle'), false); // botão não usa letras
   assert.equal(cedeParaInterface('Enter', 'livre'), false);
   // Com Ctrl ou Alt, e as teclas F, o atalho vale em todo lugar.
-  for (const c of ['Ctrl+Shift+O', 'Alt+P', 'F6', 'Shift+F6', 'Ctrl+Tab']) assert.equal(cedeParaInterface(c, 'texto'), false, c);
+  for (const c of ['Ctrl+Shift+O', 'Alt+P', 'F6', 'Shift+F6', 'Ctrl+Tab', 'Ctrl+,', 'Ctrl+Enter']) assert.equal(cedeParaInterface(c, 'texto'), false, c);
+});
+
+test('atalho numa tecla de edição (Ctrl+V, Ctrl+Z, Ctrl+seta…): o campo de texto continua com ela, e fora dele o atalho vale', () => {
+  const edicao = ['Ctrl+A', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Y', 'Ctrl+Z', 'Ctrl+Shift+V', 'Ctrl+Shift+Z', 'Ctrl+ArrowLeft', 'Ctrl+Shift+ArrowRight', 'Ctrl+Home', 'Ctrl+End', 'Ctrl+Backspace', 'Ctrl+Delete', 'Ctrl+Insert'];
+  for (const c of edicao) {
+    assert.equal(cedeParaInterface(c, 'texto'), true, c);
+    for (const l of ['terminal', 'controle', 'livre'] as const) assert.equal(cedeParaInterface(c, l), false, `${c} ${l}`);
+  }
+  for (const c of ['Ctrl+Alt+V', 'Ctrl+N', 'Ctrl+Shift+A']) assert.equal(cedeParaInterface(c, 'texto'), false, c); // não editam nada
 });
 
 // ---------- busca ----------
@@ -438,7 +455,7 @@ test('busca por ação ou por tecla, sem acento nem maiúscula', () => {
   assert.deepEqual(ids('shift+f6'), ['terminal.sairAnterior']);
   assert.deepEqual(ids('ctrl+shift+n'), ['terminal.novo']);
   assert.deepEqual(ids('shift ctrl n'), ['terminal.novo']); // em qualquer ordem
-  assert.deepEqual(ids('ctrl + tab'), ['painel.proximo', 'painel.anterior']);
+  assert.deepEqual(ids('ctrl + tab'), ['aba.proxima', 'aba.anterior']);
   for (const b of ['virgula', 'ctrl+,', ',', 'control virgula']) assert.deepEqual(ids(b), ['app.configuracoes'], b);
   assert.deepEqual(ids('nada disso'), []);
   // a tecla configurada, não a padrão
