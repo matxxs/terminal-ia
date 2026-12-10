@@ -4,7 +4,7 @@ import type { EstadoSubagentes, SubagenteAtivo } from '../src/shared/eventos.ts'
 import {
   agruparPorTerminal, anuncioSubagentesIniciados, AVISO_SUBAGENTES_INDISPONIVEIS, criarReceptor, destinoF6, dividirSubagentes,
   focoAposFecharSubagente, idDoPainel, MAX_SUBAGENTES_VISIVEIS, rotuloFaixaSubagentes, textoFaixaSubagentes, textoIndisponivel,
-  tituloSubagente,
+  teclaDoPainel, tituloSubagente,
 } from '../src/renderer/telas/subagentes-logica.ts';
 
 test('título do painel: à vista só o tipo; para o leitor de tela, com o nome inteiro do pai', () => {
@@ -72,6 +72,18 @@ test('F6 no botão "+N subagentes", que vem depois dos painéis, e num painel qu
   assert.equal(destinoF6(['sub:a', 'sub:b'], 'mais', false), 'aba');
   assert.equal(destinoF6(['sub:a', 'sub:b'], 'mais', true), 'sub:b');
   assert.equal(destinoF6(['sub:a'], 'sub:x', false), 'terminal');
+});
+
+test('teclas no painel: rolar e copiar; o resto (Tab, F6, atalhos do app) não fica com o xterm', () => {
+  const tecla = (key: string, mod = '') => teclaDoPainel({
+    type: 'keydown', key, code: key.length === 1 ? `Key${key.toUpperCase()}` : key,
+    ctrlKey: mod.includes('c'), shiftKey: mod.includes('s'), altKey: false, metaKey: false,
+  });
+  assert.equal(tecla('C', 'cs'), 'copiar');
+  for (const k of ['PageUp', 'PageDown']) assert.equal(tecla(k, 's'), 'rolar', k);
+  for (const [k, mod] of [['Tab', ''], ['Tab', 's'], ['Tab', 'c'], ['F6', ''], ['F6', 's'], ['a', ''], ['Enter', ''], ['V', 'cs'], ['c', 'c'], ['PageUp', 'c']] as const) {
+    assert.equal(tecla(k, mod), null, `${mod} ${k}`);
+  }
 });
 
 // Receptor: junta o retrato do main com o que chega por mensagem. A tela de mentira guarda o que cada painel mostra.

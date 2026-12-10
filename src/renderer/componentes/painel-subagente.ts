@@ -1,0 +1,150 @@
+// Painel somente leitura de um subagente do Claude: título, X e um xterm que recebe o texto já formatado pelo main.
+// O texto vem de fora. Nada aqui fala com um PTY: ninguém ouve o onData, e com disableStdin o xterm nem responde às
+// perguntas (posição do cursor, cores) que o texto trouxer.
+// O xterm é carregado com import(), na primeira vez que o painel aparece: este módulo continua carregável em Node.
+import type { Terminal } from '@xterm/xterm';
+import type { FitAddon } from '@xterm/addon-fit';
+import { EVENTO_TEMA } from '../tema.ts';
+import { DICA_SUBAGENTE, teclaDoPainel } from '../telas/subagentes-logica.ts';
+import { copiarTexto, temaAtual } from './corpo-terminal.ts';
+import { el } from './dom.ts';
+import { botao, ICONES, rotular } from './pecas.ts';
+
+export interface PainelSubagente {
+  id: string;
+  el: HTMLElement;
+  /** O falado traz o nome do Claude, que muda com a conversa. */
+  definirTitulo(t: { visivel: string; falado: string }): void;
+  receber(texto: string): void;
+  /** Em outra página da coluna: não ocupa espaço e continua recebendo texto. */
+  definirAVista(v: boolean): void;
+  /** Foco no texto; se o xterm ainda carrega, no X até ele abrir. */
+  focar(): void;
+  destruir(): void;
+}
+
+const ATRASO_AJUSTE_MS = 100;
+
+export function montarPainelSubagente(id: string, aoFechar: () => void): PainelSubagente {
+  let destruido = false;
+  let falhou = false;
+  let pedido = false; // o xterm já foi pedido
+  let focarAoAbrir = false;
+  let falado = '';
+  let term: Terminal | null = null;
+  let fit: FitAddon | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let pendentes: string[] = [];
+
+  const raiz = el('div', 'sa-painel');
+  raiz.id = id;
+  raiz.hidden = true; // até a coluna dizer quem está à vista
+  raiz.setAttribute('role', 'group');
+  const cabeca = el('div', 'sa-cab');
+  const titulo = el('h2', 'sa-titulo');
+  titulo.dir = 'auto';
+  const estado = el('p', 'sa-estado');
+  estado.append(el('span', 'sa-trabalhando', 'Trabalhando · '), 'somente leitura');
+  const x = botao('btn-icone', '', ICONES.fechar);
+  // O segundo clique de um clique duplo cairia no X do painel que subiu para o lugar deste.
+  x.addEventListener('click', (e) => { if (e.detail < 2) aoFechar(); });
+  cabeca.append(titulo, estado, x);
+  const caixa = el('div', 'ct-xterm-caixa');
+  const dica = el('span', 'so-leitor', DICA_SUBAGENTE);
+  dica.id = `${id}:dica`;
+  const area = el('div', 'ct-xterm');
+  caixa.append(dica, area);
+  raiz.append(cabeca, caixa);
+
+  const ajustar = (): void => {
+    if (!fit || area.clientWidth === 0 || area.clientHeight === 0) return;
+    try { fit.fit(); } catch { /* ainda sem medida: o próximo ajuste resolve */ }
+  };
+  const observador = new ResizeObserver(() => {
+    clearTimeout(timer);
+    timer = setTimeout(ajustar, ATRASO_AJUSTE_MS);
+  });
+  observador.observe(area);
+  const aoTema = (): void => { if (term) term.options.theme = temaAtual(); };
+  document.addEventListener(EVENTO_TEMA, aoTema);
+
+  const pintarSaida = (): void => {
+    // Com o foco nela, o leitor de tela falaria cada nome novo da conversa: o rótulo espera o foco sair.
+    const saida = term?.textarea;
+    if (saida && saida !== document.activeElement) saida.setAttribute('aria-label', `Saída: ${falado}`);
+  };
+
+  async function abrir(): Promise<void> {
+    try {
+      const [xterm, addonFit] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]);
+      if (destruido) return;
+      const css = getComputedStyle(document.documentElement);
+      // Sem windowsPty: não há PTY aqui, e assim o xterm refaz as quebras de linha ao mudar de largura.
+      const novo = new xterm.Terminal({
+        fontFamily: css.getPropertyValue('--fonte-mono').trim() || 'monospace',
+        fontSize: 13, scrollback: 5000, cursorBlink: false, cursorInactiveStyle: 'none', disableStdin: true, theme: temaAtual(),
+      });
+      term = novo;
+      fit = new addonFit.FitAddon();
+      novo.loadAddon(fit);
+      novo.parser.registerOscHandler(8, () => true); // link dentro do texto: fica só o texto
+      novo.open(area);
+      novo.attachCustomKeyEventHandler((ev) => {
+        const tecla = teclaDoPainel(ev);
+        if (tecla === 'copiar' && ev.type === 'keydown') { ev.preventDefault(); copiarTexto(novo.getSelection()); }
+        return tecla === 'rolar';
+      });
+      novo.textarea?.setAttribute('aria-describedby', dica.id);
+      novo.textarea?.addEventListener('blur', pintarSaida);
+      pintarSaida();
+      ajustar();
+      novo.write('\x1b[?25l'); // sem cursor
+      for (const p of pendentes) novo.write(p);
+      if (focarAoAbrir && document.activeElement === x) novo.focus();
+    } catch {
+      if (destruido) return;
+      falhou = true;
+      area.replaceChildren(el('p', 'ct-falha', 'Não foi possível carregar a saída do subagente.'));
+    }
+    pendentes = [];
+  }
+
+  return {
+    id,
+    el: raiz,
+    definirTitulo(t) {
+      if (t.falado === falado) return;
+      falado = t.falado;
+      titulo.textContent = titulo.title = t.visivel; // a dica do mouse o mostra inteiro quando o CSS corta
+      raiz.setAttribute('aria-label', falado);
+      rotular(x, `Fechar painel: ${falado}`);
+      pintarSaida();
+    },
+    receber(texto) {
+      if (falhou) return;
+      if (term) term.write(texto); else pendentes.push(texto);
+    },
+    definirAVista(v) {
+      raiz.hidden = !v;
+      if (!v || pedido) return;
+      pedido = true;
+      void abrir();
+    },
+    focar() {
+      if (term && !falhou) { term.focus(); return; }
+      focarAoAbrir = true;
+      x.focus();
+    },
+    destruir() {
+      destruido = true;
+      pendentes = [];
+      clearTimeout(timer);
+      observador.disconnect();
+      document.removeEventListener(EVENTO_TEMA, aoTema);
+      try { term?.dispose(); } catch { /* ignora */ }
+      term = null;
+      fit = null;
+      raiz.remove();
+    },
+  };
+}

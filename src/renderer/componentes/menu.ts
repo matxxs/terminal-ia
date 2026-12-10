@@ -8,6 +8,8 @@ export interface OpcoesMenu {
   id: string;
   /** Texto acima dos itens, que o leitor de tela lê ao abrir. */
   texto?: string;
+  /** Outro parágrafo, abaixo do texto, que quem chama preenche; vazio, não aparece. */
+  nota?: HTMLElement;
   /** Antes de aparecer: a hora de mostrar ou esconder itens (hidden). */
   aoAbrir?: () => void;
 }
@@ -20,12 +22,11 @@ export function montarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[],
   const lista = el('div', 'menu-itens');
   lista.setAttribute('role', 'menu');
   lista.setAttribute('aria-label', botao.getAttribute('aria-label') ?? '');
-  if (opcoes.texto) {
-    const p = el('p', 'menu-texto', opcoes.texto); // fora do role="menu", que só pode ter itens
-    p.id = `${opcoes.id}-texto`;
-    lista.setAttribute('aria-describedby', p.id);
-    menu.append(p);
-  }
+  // Fora do role="menu", que só pode ter itens.
+  const textos = [...(opcoes.texto ? [el('p', 'menu-texto', opcoes.texto)] : []), ...(opcoes.nota ? [opcoes.nota] : [])];
+  textos.forEach((p, i) => { p.id = `${opcoes.id}-texto-${i}`; });
+  if (textos.length > 0) lista.setAttribute('aria-describedby', textos.map((p) => p.id).join(' '));
+  menu.append(...textos);
   for (const i of itens) { i.setAttribute('role', 'menuitem'); i.tabIndex = -1; }
   lista.append(...itens);
   menu.append(lista);

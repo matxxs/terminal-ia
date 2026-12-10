@@ -4,6 +4,7 @@ import {
 } from '../../shared/eventos.ts';
 import { limparNome } from '../../shared/nome-terminal.ts';
 import { parteNova } from '../../shared/texto-subagente.ts';
+import { atalhoAreaTransferencia, type TeclaInfo } from './terminais-logica.ts';
 
 /** Painéis à vista por terminal, ao lado ou embaixo dele; os demais ficam atrás do botão "+N subagentes". */
 export const MAX_SUBAGENTES_VISIVEIS = { aoLado: 3, embaixo: 2 } as const;
@@ -71,6 +72,13 @@ export function destinoF6(paineis: string[], atual: string, voltando: boolean): 
   if (atual === 'mais') return volta.at(voltando ? -2 : -1)!;
   const i = volta.includes(atual) ? volta.indexOf(atual) : volta.length - 1;
   return volta.at((i + (voltando ? -1 : 1)) % volta.length)!;
+}
+
+/** Num painel não há o que digitar: o xterm só rola e copia. O resto (Tab, F6, atalhos do app) passa direto por ele. */
+export function teclaDoPainel(ev: TeclaInfo): 'copiar' | 'rolar' | null {
+  if (atalhoAreaTransferencia(ev) === 'copiar') return 'copiar';
+  const pagina = ev.key === 'PageUp' || ev.key === 'PageDown';
+  return pagina && ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey ? 'rolar' : null;
 }
 
 export interface GanchosReceptor {

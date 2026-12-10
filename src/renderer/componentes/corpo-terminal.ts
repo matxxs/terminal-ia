@@ -34,6 +34,8 @@ export interface GanchosCorpo {
 
 export interface CorpoTerminal {
   el: HTMLElement;
+  /** Onde fica o xterm; a coluna de subagentes entra nela, ao lado dele. */
+  linha: HTMLElement;
   reg(): TerminalReg;
   estado(): EstadoTerminal | null;
   atualizarEstado(e: EstadoTerminal): void;
@@ -51,11 +53,12 @@ export interface CorpoTerminal {
   destruir(): void;
 }
 
-const ATRASO_AJUSTE_MS = 100;
+/** Passa dos 150 ms em que subagentes que terminam e começam em seguida contam como um só: a coluna fecha, abre e o PTY não muda. */
+const ATRASO_AJUSTE_MS = 180;
 const EH_WINDOWS = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 
 /** Copia pelo evento copy (execCommand): funciona com as permissões web negadas, ao contrário de navigator.clipboard. */
-function copiarTexto(texto: string): void {
+export function copiarTexto(texto: string): void {
   if (!texto) return;
   const aoCopiar = (e: ClipboardEvent): void => {
     e.clipboardData?.setData('text/plain', texto);
@@ -66,7 +69,7 @@ function copiarTexto(texto: string): void {
   finally { document.removeEventListener('copy', aoCopiar, true); }
 }
 
-function temaAtual() {
+export function temaAtual() {
   const css = getComputedStyle(document.documentElement);
   return temaXterm((token) => css.getPropertyValue(token), document.documentElement.style.colorScheme === 'light');
 }
@@ -110,7 +113,10 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   nota.className = 'ct-nota';
   nota.id = `${base}-nota`;
   nota.hidden = true;
-  el.append(nota, caixaXterm);
+  const linha = document.createElement('div');
+  linha.className = 'ct-linha';
+  linha.append(caixaXterm);
+  el.append(nota, linha);
 
   const pintarTitulo = (): void => {
     // Com o foco nela, o leitor de tela falaria cada nome novo que o Claude dá: o rótulo espera o foco sair.
@@ -132,9 +138,9 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   };
   pintarEstado();
 
-  // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso).
+  // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso; a coluna de subagentes, também).
   el.addEventListener('mousedown', (e) => {
-    if (!term || e.button !== 0 || (e.target instanceof Element && e.target.closest('.xterm'))) return;
+    if (!term || e.button !== 0 || (e.target instanceof Element && e.target.closest('.xterm, .sa'))) return;
     e.preventDefault();
     term.focus();
   });
@@ -285,6 +291,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
 
   return {
     el,
+    linha,
     reg: () => atual,
     estado: () => estadoAtual,
     atualizarEstado(e) { estadoAtual = e; pintarEstado(); },
