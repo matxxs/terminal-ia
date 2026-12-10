@@ -1,0 +1,180 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { EstadoSubagentes, SubagenteAtivo } from '../src/shared/eventos.ts';
+import {
+  agruparPorTerminal, anuncioSubagentesIniciados, AVISO_SUBAGENTES_INDISPONIVEIS, criarReceptor, destinoF6, dividirSubagentes,
+  focoAposFecharSubagente, idDoPainel, MAX_SUBAGENTES_VISIVEIS, rotuloFaixaSubagentes, textoFaixaSubagentes, textoIndisponivel,
+  tituloSubagente,
+} from '../src/renderer/telas/subagentes-logica.ts';
+
+test('título do painel: à vista só o tipo; para o leitor de tela, com o nome inteiro do pai', () => {
+  assert.deepEqual(tituloSubagente('Explore', 'Claude Code - Corrigir login do app'), {
+    visivel: 'Subagente · Explore', falado: 'Subagente Explore de Claude Code - Corrigir login do app',
+  });
+  assert.equal(tituloSubagente('general-purpose', 'Claude Code #2').falado, 'Subagente general-purpose de Claude Code #2');
+});
+
+test('título do painel: tipo com marcas de direção ou sem nada que apareça', () => {
+  assert.equal(tituloSubagente('a‮b', 'Claude Code').visivel, 'Subagente · ab');
+  assert.deepEqual(tituloSubagente('‍ ', 'Claude Code'), { visivel: 'Subagente', falado: 'Subagente de Claude Code' });
+});
+
+test('textos ao usuário', () => {
+  assert.equal(anuncioSubagentesIniciados(['Explore']), 'Subagente Explore iniciado');
+  assert.equal(anuncioSubagentesIniciados(['\u200d']), 'Subagente iniciado');
+  assert.equal(anuncioSubagentesIniciados(['Explore', 'Plan', 'Explore']), '3 subagentes iniciados');
+  assert.equal(anuncioSubagentesIniciados([]), null);
+  assert.equal(textoIndisponivel(null), AVISO_SUBAGENTES_INDISPONIVEIS);
+  assert.equal(textoIndisponivel('Node.js não encontrado no PATH.'), 'Painéis de subagente indisponíveis: Node.js não encontrado no PATH.');
+  assert.equal(textoFaixaSubagentes(1), '+1 subagente');
+  assert.equal(textoFaixaSubagentes(3), '+3 subagentes');
+  assert.equal(rotuloFaixaSubagentes(1, 0, 2), 'Mostrar outros subagentes: 1 oculto (página 1 de 2)');
+  assert.equal(rotuloFaixaSubagentes(5, 1, 3), 'Mostrar outros subagentes: 5 ocultos (página 2 de 3)');
+});
+
+test('subagentes por terminal, na ordem de início e, empatados, pelo id', () => {
+  const sub = (id: string, terminalId: string, iniciadoEm: number) => ({ id, terminalId, iniciadoEm });
+  const grupos = agruparPorTerminal([sub('c', 't1', 5), sub('x', 't2', 9), sub('b', 't1', 2), sub('a', 't1', 5), sub('w', 't2', 1)]);
+  assert.deepEqual([...grupos].map(([t, g]) => [t, g.map((s) => s.id)]).sort(), [['t1', ['b', 'a', 'c']], ['t2', ['w', 'x']]]);
+  assert.equal(agruparPorTerminal([]).size, 0);
+});
+
+test('até 3 à vista ao lado do terminal e 2 embaixo dele; o resto em páginas circulares', () => {
+  const n = (q: number) => Array.from({ length: q }, (_, i) => i);
+  const { aoLado, embaixo } = MAX_SUBAGENTES_VISIVEIS;
+  assert.deepEqual([aoLado, embaixo], [3, 2]);
+  assert.deepEqual(dividirSubagentes(n(0), 0, aoLado), { visiveis: [], ocultos: 0, pagina: 0, paginas: 1 });
+  assert.deepEqual(dividirSubagentes(n(3), 0, aoLado), { visiveis: [0, 1, 2], ocultos: 0, pagina: 0, paginas: 1 });
+  assert.deepEqual(dividirSubagentes(n(5), 0, aoLado), { visiveis: [0, 1, 2], ocultos: 2, pagina: 0, paginas: 2 });
+  assert.deepEqual(dividirSubagentes(n(5), 1, aoLado), { visiveis: [3, 4], ocultos: 3, pagina: 1, paginas: 2 });
+  assert.equal(dividirSubagentes(n(5), 2, aoLado).pagina, 0);
+  assert.deepEqual(dividirSubagentes(n(3), 1, aoLado), { visiveis: [0, 1, 2], ocultos: 0, pagina: 0, paginas: 1 }, 'página que deixou de existir');
+  assert.deepEqual(dividirSubagentes(n(5), 1, embaixo), { visiveis: [2, 3], ocultos: 3, pagina: 1, paginas: 3 });
+});
+
+test('foco ao fechar: só muda se estava no painel, e vai para o terminal do pai', () => {
+  assert.equal(focoAposFecharSubagente(false), null);
+  assert.equal(focoAposFecharSubagente(true), 'pai');
+});
+
+test('F6: terminal → painéis à vista → aba; Shift+F6 ao contrário', () => {
+  const volta = (paineis: string[], voltando: boolean, inicio = 'terminal') => {
+    const r = [inicio];
+    for (let i = 0; i < paineis.length + 2; i++) r.push(destinoF6(paineis, r.at(-1)!, voltando));
+    return r;
+  };
+  assert.deepEqual(volta(['sub:a', 'sub:b'], false), ['terminal', 'sub:a', 'sub:b', 'aba', 'terminal']);
+  assert.deepEqual(volta(['sub:a', 'sub:b'], true), ['terminal', 'aba', 'sub:b', 'sub:a', 'terminal']);
+  for (const voltando of [false, true]) assert.deepEqual(volta([], voltando), ['terminal', 'aba', 'terminal']);
+});
+
+test('F6 no botão "+N subagentes", que vem depois dos painéis, e num painel que já saiu da vista', () => {
+  assert.equal(destinoF6(['sub:a', 'sub:b'], 'mais', false), 'aba');
+  assert.equal(destinoF6(['sub:a', 'sub:b'], 'mais', true), 'sub:b');
+  assert.equal(destinoF6(['sub:a'], 'sub:x', false), 'terminal');
+});
+
+// Receptor: junta o retrato do main com o que chega por mensagem. A tela de mentira guarda o que cada painel mostra.
+function tela(dispensados = new Set<string>(), terminais = ['t1', 't2']) {
+  const abertos = new Map<string, string>();
+  const historia: string[] = [];
+  const r = criarReceptor({
+    temTerminal: (id) => terminais.includes(id),
+    abrir: (id, a, aoVivo) => { abertos.set(id, ''); historia.push(`abrir ${a.agentId}${aoVivo ? ' ao vivo' : ''}`); },
+    escrever: (id, texto) => { abertos.set(id, abertos.get(id)! + texto); historia.push(`escrever ${texto}`); },
+    fechar: (id) => { abertos.delete(id); historia.push(`fechar ${id.split(':')[2]}`); },
+  }, dispensados);
+  return { r, abertos, historia, dispensados };
+}
+const iniciado = (agentId: string, terminalId = 't1', ts = 1) =>
+  ({ tipo: 'subagente.iniciado', terminalId, sessionId: 's', agentId, agentType: 'Explore', transcriptPath: 'x', ts });
+const encerrado = (agentId: string, terminalId = 't1') => ({ tipo: 'subagente.encerrado', terminalId, agentId, motivo: 'fim', ts: 9 });
+const dados = (agentId: string, inicio: number, texto: string, terminalId = 't1') => ({ terminalId, agentId, texto, inicio });
+const ativo = (agentId: string, texto: string, terminalId = 't1'): SubagenteAtivo =>
+  ({ terminalId, sessionId: 's', agentId, agentType: 'Explore', texto, entregues: texto.length, iniciadoEm: 1 });
+const retrato = (...ativos: SubagenteAtivo[]): EstadoSubagentes => ({ disponivel: true, motivo: null, ativos });
+const P = (agentId: string, terminalId = 't1') => idDoPainel(terminalId, agentId);
+
+test('receptor: abre, escreve e fecha na ordem em que chega, com o último texto antes de fechar', () => {
+  const { r, abertos, historia } = tela();
+  r.repor(retrato());
+  r.evento(iniciado('a')); r.dados(dados('a', 0, 'olá ')); r.dados(dados('a', 4, 'fim'));
+  assert.equal(abertos.get(P('a')), 'olá fim');
+  r.evento(encerrado('a'));
+  assert.deepEqual(historia, ['abrir a ao vivo', 'escrever olá ', 'escrever fim', 'fechar a']);
+});
+
+test('receptor: até o retrato chegar nada aparece; depois, o texto sai uma vez só, seja qual for a ordem', () => {
+  const trechos = [dados('a', 0, 'um '), dados('a', 3, 'dois '), dados('a', 8, 'três')];
+  for (let noRetrato = 0; noRetrato <= 3; noRetrato++) {
+    for (let antes = 0; antes <= 3; antes++) {
+      const { r, abertos, historia } = tela();
+      r.evento(iniciado('a'));
+      for (const d of trechos.slice(0, antes)) r.dados(d);
+      assert.equal(historia.length, 0);
+      r.repor(retrato(ativo('a', trechos.slice(0, noRetrato).map((d) => d.texto).join(''))));
+      r.evento(iniciado('a')); // repetido, depois do retrato: ignorado
+      for (const d of trechos.slice(antes)) r.dados(d);
+      assert.equal(abertos.get(P('a')), 'um dois três', `${noRetrato} no retrato, ${antes} antes dele`);
+      assert.equal(historia.filter((h) => h.startsWith('abrir')).length, 1);
+      assert.equal(historia.some((h) => h.includes('ao vivo')), false, 'já estava em andamento quando a tela abriu');
+    }
+  }
+});
+
+test('receptor: "encerrado" que chegou antes do retrato vale, com o subagente no retrato ou não', () => {
+  for (const r0 of [retrato(ativo('a', 'x')), retrato()]) {
+    const { r, abertos } = tela();
+    r.evento(iniciado('a')); r.dados(dados('a', 0, 'x')); r.evento(encerrado('a'));
+    r.repor(r0);
+    assert.equal(abertos.size, 0);
+  }
+  const { r, abertos } = tela(); // só o fim: o começo veio antes de a tela abrir
+  r.evento(encerrado('a'));
+  r.repor(retrato(ativo('a', 'x'), ativo('b', 'y')));
+  assert.deepEqual([...abertos], [[P('b'), 'y']]);
+});
+
+test('receptor: sem resposta do main, vale o que chegou por mensagem', () => {
+  const { r, abertos } = tela();
+  r.evento(iniciado('a')); r.dados(dados('a', 0, 'x'));
+  r.repor(null);
+  assert.deepEqual([...abertos], [[P('a'), 'x']]);
+});
+
+test('receptor: ignora terminal de outro projeto, mensagem inválida, outros eventos e texto de painel fechado', () => {
+  const { r, historia } = tela();
+  r.repor({ disponivel: true, motivo: null, ativos: [ativo('a', 'x', 't9'), { ...ativo('b', 'x'), entregues: 0 }] });
+  for (const e of [iniciado('a', 't9'), { ...iniciado('c'), agentType: '' }, { tipo: 'terminal.estado', terminalId: 't1', estado: 'ocioso', ts: 1 }, null, encerrado('z')]) r.evento(e);
+  r.dados(dados('a', 0, 'x')); r.dados(dados('a', -1, 'x')); r.dados(undefined);
+  assert.deepEqual(historia, []);
+});
+
+test('receptor: painel dispensado não volta, nem ao abrir a tela de novo; o fim dele limpa a lembrança', () => {
+  const { r, historia, dispensados } = tela();
+  r.repor(retrato(ativo('a', 'x'), ativo('b', 'y')));
+  r.dispensar(P('a'));
+  r.dados(dados('a', 1, 'mais')); r.evento(iniciado('a'));
+  assert.deepEqual(historia.slice(4), ['fechar a']);
+  const outra = tela(dispensados);
+  outra.r.repor(retrato(ativo('a', 'x'), ativo('b', 'y')));
+  assert.deepEqual([...outra.abertos.keys()], [P('b')]);
+  outra.r.evento(encerrado('a'));
+  assert.equal(dispensados.size, 0);
+});
+
+test('receptor: dispensados que terminaram com a tela fechada são esquecidos ao abri-la; sem resposta do main, não', () => {
+  const dispensados = new Set([P('a'), P('b', 't9')]);
+  tela(dispensados).r.repor(null);
+  assert.equal(dispensados.size, 2);
+  tela(dispensados).r.repor(retrato(ativo('b', 'x', 't9')));
+  assert.deepEqual([...dispensados], [P('b', 't9')]);
+});
+
+test('receptor: fechar a aba fecha só os painéis dela, e o que ainda chega deles é ignorado', () => {
+  const { r, abertos } = tela();
+  r.repor(retrato(ativo('a', 'x'), ativo('b', 'y'), ativo('c', 'z', 't2')));
+  r.fecharTerminal('t1');
+  r.dados(dados('a', 1, 'mais')); r.evento(encerrado('a')); r.evento(encerrado('b'));
+  assert.deepEqual([...abertos], [[P('c', 't2'), 'z']]);
+});
