@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mesclarProjeto } from '../src/renderer/projetos-lista.ts';
+import { decidirAbertura, mesclarProjeto } from '../src/renderer/projetos-lista.ts';
 
 const p = (id: number, nome: string, ultimoUso = 0) => ({ id, caminho: 'C:/' + nome, nome, ultimoUso });
 
@@ -12,4 +12,21 @@ test('id existente é substituído e vai para o início', () => {
 test('id novo é inserido no início', () => {
   const r = mesclarProjeto([p(1, 'a')], p(5, 'e'));
   assert.deepEqual(r.map((x) => x.id), [5, 1]);
+});
+
+test('decidirAbertura: sucesso abre, diálogo cancelado não faz nada', () => {
+  assert.deepEqual(decidirAbertura({ ok: true, dados: p(2, 'b') }, null), { acao: 'abrir', projeto: p(2, 'b') });
+  assert.deepEqual(decidirAbertura({ ok: true, dados: null }, null), { acao: 'nada' });
+});
+
+test('decidirAbertura: pasta inexistente de um recente remove dos recentes e avisa com o caminho', () => {
+  const d = decidirAbertura({ ok: false, erro: 'A pasta não existe.', codigo: 'inexistente' }, p(7, 'sumiu'));
+  assert.deepEqual(d, { acao: 'remover', id: 7, aviso: 'A pasta C:/sumiu não existe mais e foi removida dos recentes.' });
+});
+
+test('decidirAbertura: outros erros (ou pasta inexistente sem recente) só avisam', () => {
+  assert.deepEqual(decidirAbertura({ ok: false, erro: 'Caminho inválido.' }, p(7, 'x')), { acao: 'avisar', aviso: 'Caminho inválido.' });
+  // pasta solta que não existe: não há recente a remover
+  assert.deepEqual(decidirAbertura({ ok: false, erro: 'A pasta escolhida não existe ou não é uma pasta.', codigo: 'inexistente' }, null),
+    { acao: 'avisar', aviso: 'A pasta escolhida não existe ou não é uma pasta.' });
 });

@@ -102,6 +102,11 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .bv-recente-nome { font-family: var(--fonte-mono); font-size: var(--fs-md); }
 .bv-recente-caminho { font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); overflow-wrap: anywhere; }
 
+/* Falha ao iniciar (dados não carregaram): caixa de erro com botão Recarregar. */
+.falha-inicio { max-width: 560px; margin: 48px auto 0; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 20px; border: 1px solid var(--vermelho); border-radius: var(--raio); background: var(--painel); }
+.falha-inicio p { margin: 0; }
+.falha-inicio-detalhe { font-family: var(--fonte-mono); font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
+
 /* Tela de terminais: cabeçalho, faixa de recolhidos, grade e barra de status ocupam a altura toda. */
 #principal:has(> .tt) { padding: 0; overflow: hidden; }
 .tt { display: flex; flex-direction: column; height: 100%; min-height: 0; }
@@ -111,7 +116,10 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt-pasta { width: 22px; height: 22px; margin-top: 3px; color: var(--suave); }
 .tt-id-textos { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tt-nome { font-family: var(--fonte-mono); font-size: var(--fs-lg); overflow-wrap: anywhere; }
-.tt-caminho { margin: 0; font-family: var(--fonte-mono); font-size: var(--fs-sm); color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-meta { display: flex; align-items: baseline; gap: 4px 16px; min-width: 0; }
+.tt-caminho { margin: 0; min-width: 0; font-family: var(--fonte-mono); font-size: var(--fs-sm); color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-ramo { flex: none; margin: 0; font-family: var(--fonte-mono); font-size: var(--fs-sm); color: var(--suave); white-space: nowrap; }
+.tt-ramo:empty { display: none; }
 .tt-espaco { flex: 1; }
 .tt-cabeca .btn:disabled { color: var(--suave); cursor: default; }
 .tt-cabeca .btn:disabled:hover { background: var(--painel); }

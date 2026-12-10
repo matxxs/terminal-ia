@@ -1,14 +1,14 @@
 import { dialog, ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { statSync } from 'node:fs';
-import path from 'node:path';
 import type { Banco, Projeto } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
 import { TIPOS_CLI } from '../shared/eventos.ts';
 import type { Evento, TipoCli } from '../shared/eventos.ts';
 import { detectarClis } from './clis.ts';
+import { lerRamoGit } from './git.ts';
+import { verificarPastaProjeto } from './pasta-projeto.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
 
 const NOMES: Record<TipoCli, string> = {
@@ -47,18 +47,11 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: 
     return ok(null);
   }));
 
+  // Abrir pela caixa de diálogo, soltar uma pasta ou reabrir um recente: pasta que sumiu volta com codigo.
   const adicionar = (bruto: unknown): Resp<Projeto> => {
-    if (typeof bruto !== 'string' || !bruto || !path.isAbsolute(bruto)) return falha('Caminho inválido.');
-    if (/^[\\/]{2}/.test(bruto)) return falha('Pastas de rede (\\\\servidor\\pasta) não são aceitas. Use uma pasta local.');
-    const caminho = path.resolve(bruto);
-    let pasta = false;
-    try {
-      pasta = statSync(caminho).isDirectory();
-    } catch {
-      pasta = false;
-    }
-    if (!pasta) return falha('A pasta escolhida não existe ou não é uma pasta.');
-    return ok(banco.adicionarProjeto(caminho));
+    const v = verificarPastaProjeto(bruto);
+    if (!v.ok) return v;
+    return ok(banco.adicionarProjeto(v.caminho));
   };
   ipcMain.handle('projeto:escolher', async (): Promise<Resp<Projeto | null>> => {
     try {
@@ -78,6 +71,13 @@ export function registrarIpc(banco: Banco, gerenciador: GerenciadorPty, janela: 
     for (const t of banco.listarTerminais(id)) gerenciador.fechar(t.id);
     banco.removerProjeto(id);
     return ok(null);
+  }));
+  // O caminho vem do banco (nunca do renderer); leitura direta do .git, sem executar git.
+  ipcMain.handle('projeto:ramo', proteger('Não foi possível ler o ramo git.', (_e: unknown, id: unknown) => {
+    if (typeof id !== 'number' || !Number.isInteger(id)) return falha('Projeto inválido.');
+    const projeto = banco.listarProjetos().find((p) => p.id === id);
+    if (!projeto) return falha('Projeto não encontrado.');
+    return ok(lerRamoGit(projeto.caminho));
   }));
   ipcMain.handle('cli:detectar', (): CliInfo[] => {
     try {

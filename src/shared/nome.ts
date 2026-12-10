@@ -17,6 +17,11 @@ export function iniciais(nome: string): string {
   return ((Array.from(primeira)[0] ?? '') + (Array.from(ultima)[0] ?? '')).toUpperCase();
 }
 
+/** Nome lido da config: só texto vale (config editada à mão com outro tipo vira nome vazio). */
+export function nomeDaConfig(valor: unknown): string {
+  return typeof valor === 'string' ? valor.trim() : '';
+}
+
 export function saudacao(nome: string, hora: number): string {
   const primeiro = nome.trim().split(/\s+/)[0] ?? '';
   const periodo = hora >= 5 && hora <= 11 ? 'Bom dia' : hora >= 12 && hora <= 17 ? 'Boa tarde' : 'Boa noite';

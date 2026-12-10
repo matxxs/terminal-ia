@@ -4,7 +4,9 @@ import { aplicarTema } from './tema.ts';
 import { irPara, aoMudarTela, type Tela } from './roteador.ts';
 import { montarLateral } from './componentes/lateral.ts';
 import { avisar } from './componentes/avisos.ts';
-import { mesclarProjeto } from './projetos-lista.ts';
+import { decidirAbertura, mesclarProjeto } from './projetos-lista.ts';
+import { nomeDaConfig } from '../shared/nome.ts';
+import type { Resp } from '../shared/api.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia } from './telas/aparencia.ts';
 import { desserializarImportados, escolherTemaAtivo, serializarImportados } from './telas/aparencia-logica.ts';
@@ -48,7 +50,7 @@ async function iniciar(): Promise<void> {
   let temaAtivoId = temaInicial.id;
   aplicarTema(temaInicial);
 
-  let nome = (await window.api.config.obter<string>('usuario.nome', '')).trim();
+  let nome = nomeDaConfig(await window.api.config.obter<unknown>('usuario.nome', ''));
   let projetos: Projeto[] = await window.api.projetos.listar();
   const contagem: Record<number, number> = {};
   const recontar = async (): Promise<void> => {
@@ -62,9 +64,43 @@ async function iniciar(): Promise<void> {
     get nome() { return nome; }, projetos, contagem,
     get projetoAtivo() { return ativo; },
     aoEscolherPasta: () => { void adicionar(); },
-    aoEscolherProjeto: (id: number) => { ativo = id; irPara('terminais'); },
+    aoEscolherProjeto: (id: number) => { void abrirDaLateral(id); },
   };
   const redesenhar = montarLateral(estado);
+
+  // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade).
+  async function removerRecente(id: number, aviso: string): Promise<void> {
+    let r: Resp<null>;
+    try { r = await window.api.projetos.remover(id); } catch { r = { ok: false, erro: 'Não foi possível remover o projeto.' }; }
+    if (!r.ok) { avisar(r.erro, 'erro'); return; }
+    try { projetos = await window.api.projetos.listar(); } catch { projetos = projetos.filter((p) => p.id !== id); }
+    estado.projetos = projetos;
+    delete contagem[id];
+    if (ativo === id) ativo = null;
+    redesenhar();
+    avisar(aviso, 'erro');
+  }
+
+  // Abrir pela barra lateral confere se a pasta ainda existe (o main atualiza o último uso).
+  let abrindo = false;
+  async function abrirDaLateral(id: number): Promise<void> {
+    const p = projetos.find((x) => x.id === id);
+    if (!p || abrindo) return;
+    abrindo = true;
+    try {
+      let r: Resp<Projeto>;
+      try { r = await window.api.projetos.adicionar(p.caminho); } catch { r = { ok: false, erro: 'Não foi possível abrir o projeto.' }; }
+      const d = decidirAbertura(r, p);
+      if (d.acao === 'remover') { await removerRecente(d.id, d.aviso); irPara('inicio'); return; }
+      if (d.acao === 'avisar') { avisar(d.aviso, 'erro'); return; }
+      if (d.acao === 'nada') return;
+      // Mesma posição na lateral (a lista não pula sob o mouse); a ordem nova vale na próxima abertura.
+      projetos = projetos.map((x) => (x.id === d.projeto.id ? d.projeto : x));
+      estado.projetos = projetos;
+      ativo = d.projeto.id;
+      irPara('terminais');
+    } finally { abrindo = false; }
+  }
 
   async function adicionar(): Promise<void> {
     const r = await window.api.projetos.escolher();
@@ -88,6 +124,7 @@ async function iniciar(): Promise<void> {
       await recontar();
       redesenhar();
     },
+    aoRemoverProjeto: removerRecente,
   });
   const aparencia = (raiz: HTMLElement): void => {
     montarAparencia(raiz, {
@@ -117,8 +154,37 @@ async function iniciar(): Promise<void> {
   if (nome === '') document.getElementById('bv-nome')?.focus();
 }
 
+// Falha ao carregar os dados iniciais: a tela não fica em branco; explica e oferece recarregar.
+function mostrarFalhaInicio(erro: unknown): void {
+  const principal = document.getElementById('principal');
+  if (!principal) return;
+  const caixa = document.createElement('div');
+  caixa.className = 'falha-inicio';
+  caixa.setAttribute('role', 'alert');
+  const h1 = document.createElement('h1');
+  h1.textContent = 'Não foi possível iniciar o Terminal IA v2';
+  const texto = document.createElement('p');
+  texto.textContent = 'Os dados do app não puderam ser carregados. Recarregue a janela; se o erro continuar, feche o app por completo e abra de novo.';
+  caixa.append(h1, texto);
+  const detalhe = erro instanceof Error ? erro.message : typeof erro === 'string' ? erro : '';
+  if (detalhe.trim()) {
+    const p = document.createElement('p');
+    p.className = 'falha-inicio-detalhe';
+    p.textContent = `Detalhe: ${detalhe.trim()}`;
+    caixa.append(p);
+  }
+  const recarregar = document.createElement('button');
+  recarregar.type = 'button';
+  recarregar.className = 'btn btn-primario';
+  recarregar.textContent = 'Recarregar';
+  recarregar.addEventListener('click', () => { location.reload(); });
+  caixa.append(recarregar);
+  principal.replaceChildren(caixa);
+  recarregar.focus();
+}
+
 // Soltar um arquivo fora da área de soltar não pode navegar a janela para ele.
 window.addEventListener('dragover', (e) => { e.preventDefault(); });
 window.addEventListener('drop', (e) => { e.preventDefault(); });
 
-void iniciar();
+iniciar().catch(mostrarFalhaInicio);

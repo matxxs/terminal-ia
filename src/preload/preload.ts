@@ -12,6 +12,7 @@ const api: Api = {
     adicionar: (caminho) => ipcRenderer.invoke('projeto:adicionar', caminho),
     listar: () => ipcRenderer.invoke('projeto:listar'),
     remover: (id) => ipcRenderer.invoke('projeto:remover', id),
+    ramo: (id) => ipcRenderer.invoke('projeto:ramo', id),
   },
   clis: { detectar: () => ipcRenderer.invoke('cli:detectar') },
   terminais: {

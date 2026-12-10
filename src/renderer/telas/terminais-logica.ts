@@ -1,5 +1,5 @@
 // Lógica pura (sem DOM) da tela de terminais: testada em test/terminais-logica.test.ts.
-import type { CliInfo } from '../../shared/api.ts';
+import type { CliInfo, Resp } from '../../shared/api.ts';
 import type { EstadoTerminal, Evento, TipoCli } from '../../shared/eventos.ts';
 import { eventoValido } from '../../shared/eventos.ts';
 import { modeloClis } from './boas-vindas-modelo.ts';
@@ -118,6 +118,11 @@ export function proximoFoco(ids: string[], removido: string): string | null {
 /** Estado ao montar o cartão: o instantâneo de `reproduzir` (lido no main junto com os dados) vence. */
 export function estadoAoMontar(atual: EstadoTerminal | null, instantaneo: EstadoTerminal | null): EstadoTerminal | null {
   return instantaneo ?? atual;
+}
+
+/** Texto do ramo git no cabeçalho do projeto; qualquer falha (canal, leitura) vira "sem git", sem aviso. */
+export function textoRamo(r: Resp<string | null> | null): string {
+  return r && r.ok && r.dados ? `ramo ${r.dados}` : 'sem git';
 }
 
 export function rotuloRecolher(titulo: string, recolhido: boolean): string {

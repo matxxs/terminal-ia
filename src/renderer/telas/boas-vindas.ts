@@ -1,12 +1,16 @@
 import type { Projeto } from '../../main/db.ts';
+import type { Resp } from '../../shared/api.ts';
 import { validarNome } from '../../shared/nome.ts';
 import { avisar } from '../componentes/avisos.ts';
-import { cartoesLiberados, modeloClis, rotuloBotaoNome, type CliVisao } from './boas-vindas-modelo.ts';
+import { decidirAbertura } from '../projetos-lista.ts';
+import { cartoesLiberados, modeloClis, rotuloBotaoNome, tituloBoasVindas, type CliVisao } from './boas-vindas-modelo.ts';
 
 export interface ContextoBoasVindas {
   nomeSalvo: string;
   aoSalvarNome: (nome: string) => void;
   aoAbrirProjeto: (projeto: Projeto) => Promise<void> | void;
+  /** Pasta de um recente sumiu: remove o projeto, recarrega as listas e avisa. */
+  aoRemoverProjeto: (id: number, aviso: string) => Promise<void>;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -80,7 +84,7 @@ export function montarBoasVindas(raiz: HTMLElement, aoConcluir: () => void, ctx:
   const cabeca = el('header', 'bv-cabeca');
   const logo = el('span', 'bv-marca');
   logo.append(svg(ICONE_TERMINAL, 'bv-marca-icone'));
-  const h1 = el('h1', undefined, 'Bem-vindo ao Terminal IA');
+  const h1 = el('h1', undefined, tituloBoasVindas(nomeSalvo, new Date().getHours()));
   h1.id = 'bv-titulo';
   cabeca.append(logo, h1, el('p', 'bv-sub', 'Suas CLIs de IA, terminais reais e o contexto do projeto num só lugar.'));
   secao.append(cabeca);
@@ -139,6 +143,7 @@ export function montarBoasVindas(raiz: HTMLElement, aoConcluir: () => void, ctx:
     for (const b of c3.corpo.querySelectorAll('button')) b.disabled = !liberado;
     c1.selo.textContent = liberado ? '✓' : '1';
     botaoNome.textContent = rotuloBotaoNome(nomeSalvo);
+    h1.textContent = tituloBoasVindas(nomeSalvo, new Date().getHours());
   };
 
   const mostrarErro = (msg: string): void => {
@@ -166,14 +171,27 @@ export function montarBoasVindas(raiz: HTMLElement, aoConcluir: () => void, ctx:
   });
   entrada.addEventListener('input', () => { if (erro.textContent) mostrarErro(''); });
 
-  const abrir = async (obter: () => Promise<{ ok: true; dados: Projeto | null } | { ok: false; erro: string }>): Promise<void> => {
-    if (!cartoesLiberados(nomeSalvo)) return;
-    let r;
-    try { r = await obter(); } catch { avisar('Não foi possível abrir a pasta.', 'erro'); return; }
-    if (!r.ok) { avisar(r.erro, 'erro'); return; }
-    if (!r.dados) return; // diálogo cancelado
-    await ctx.aoAbrirProjeto(r.dados);
-    aoConcluir();
+  // `recente`: projeto salvo que foi clicado; se a pasta dele sumiu, sai dos recentes.
+  let abrindo = false; // clique duplo não abre (nem remove) duas vezes
+  const abrir = async (obter: () => Promise<Resp<Projeto | null>>, recente: Projeto | null = null): Promise<void> => {
+    if (!cartoesLiberados(nomeSalvo) || abrindo) return;
+    abrindo = true;
+    try {
+      let r: Resp<Projeto | null>;
+      try { r = await obter(); } catch { avisar('Não foi possível abrir a pasta.', 'erro'); return; }
+      const d = decidirAbertura(r, recente);
+      if (d.acao === 'nada') return; // diálogo cancelado
+      if (d.acao === 'avisar') { avisar(d.aviso, 'erro'); return; }
+      if (d.acao === 'remover') {
+        await ctx.aoRemoverProjeto(d.id, d.aviso);
+        if (!raiz.contains(secao)) return; // a tela foi trocada enquanto removia
+        await carregarRecentes();
+        botaoPasta.focus(); // o botão clicado saiu da lista
+        return;
+      }
+      await ctx.aoAbrirProjeto(d.projeto);
+      aoConcluir();
+    } finally { abrindo = false; }
   };
 
   botaoPasta.addEventListener('click', () => { void abrir(() => window.api.projetos.escolher()); });
@@ -205,22 +223,23 @@ export function montarBoasVindas(raiz: HTMLElement, aoConcluir: () => void, ctx:
       notaClis.classList.add('bv-erro-nota');
     }
   })();
-  void (async () => {
+  async function carregarRecentes(): Promise<void> {
     let projetos: Projeto[] = [];
     try { projetos = await window.api.projetos.listar(); } catch { projetos = []; }
     vazio.hidden = projetos.length > 0;
     tituloRecentes.hidden = projetos.length === 0;
-    for (const p of projetos.slice(0, 5)) {
+    listaRecentes.replaceChildren(...projetos.slice(0, 5).map((p) => {
       const li = el('li');
       const b = el('button', 'bv-recente');
       b.type = 'button';
       b.disabled = !cartoesLiberados(nomeSalvo);
       b.append(el('span', 'bv-recente-nome', p.nome), el('span', 'bv-recente-caminho', p.caminho));
-      b.addEventListener('click', () => { void abrir(() => window.api.projetos.adicionar(p.caminho)); });
+      b.addEventListener('click', () => { void abrir(() => window.api.projetos.adicionar(p.caminho), p); });
       li.append(b);
-      listaRecentes.append(li);
-    }
-  })();
+      return li;
+    }));
+  }
+  void carregarRecentes();
 
   aplicarLiberacao();
 }

@@ -1,5 +1,6 @@
 import type { CliInfo } from '../../shared/api.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
+import { saudacao } from '../../shared/nome.ts';
 
 export type TipoIa = Exclude<TipoCli, 'comum'>;
 export interface CliVisao {
@@ -25,6 +26,13 @@ export function modeloClis(detectadas: CliInfo[]): CliVisao[] {
       instrucao: encontrada ? null : INSTRUCAO_INSTALAR,
     };
   });
+}
+
+export const TITULO_PRIMEIRO_USO = 'Bem-vindo ao Terminal IA';
+
+/** Título do Início: boas-vindas no primeiro uso; com nome salvo, a saudação pela hora local. */
+export function tituloBoasVindas(nomeSalvo: string, hora: number): string {
+  return cartoesLiberados(nomeSalvo) ? saudacao(nomeSalvo, hora) : TITULO_PRIMEIRO_USO;
 }
 
 export function cartoesLiberados(nomeSalvo: string): boolean { return nomeSalvo.trim() !== ''; }

@@ -1,7 +1,9 @@
 import type { EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 
-export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string };
+/** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu). */
+export type CodigoErro = 'inexistente';
+export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro };
 export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
 /**
  * Texto recente e estado do terminal, lidos no mesmo instante no main. `estado`: último emitido
@@ -11,7 +13,9 @@ export interface Reproducao { dados: string; estado: EstadoTerminal | null }
 export interface Api {
   config: { obter<T>(chave: string, padrao: T): Promise<T>; salvar(chave: string, valor: unknown): Promise<Resp<null>> };
   projetos: { escolher(): Promise<Resp<Projeto | null>>; adicionar(caminho: string): Promise<Resp<Projeto>>;
-              listar(): Promise<Projeto[]>; remover(id: number): Promise<Resp<null>> };
+              listar(): Promise<Projeto[]>; remover(id: number): Promise<Resp<null>>;
+              /** Ramo git atual (SHA curto se destacado); null se a pasta não é repositório git. */
+              ramo(id: number): Promise<Resp<string | null>> };
   clis: { detectar(): Promise<CliInfo[]> };
   terminais: { criar(projetoId: number, tipo: TipoCli): Promise<Resp<TerminalReg>>; listar(projetoId: number): Promise<TerminalReg[]>;
                escrever(id: string, dados: string): void; redimensionar(id: string, cols: number, rows: number): void;

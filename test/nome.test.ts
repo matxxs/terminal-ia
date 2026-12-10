@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validarNome, iniciais, saudacao } from '../src/shared/nome.ts';
+import { validarNome, iniciais, saudacao, nomeDaConfig } from '../src/shared/nome.ts';
 
 test('validarNome', () => {
   assert.deepEqual(validarNome('  Ana   Souza '), { ok: true, nome: 'Ana Souza' });
@@ -19,4 +19,18 @@ test('saudacao por hora', () => {
   assert.equal(saudacao('Ana Souza', 14), 'Boa tarde, Ana');
   assert.equal(saudacao('Ana Souza', 21), 'Boa noite, Ana');
   assert.equal(saudacao('Ana Souza', 3), 'Boa noite, Ana');
+});
+test('saudacao nas bordas de cada faixa de hora', () => {
+  const casos: [number, string][] = [
+    [0, 'Boa noite'], [4, 'Boa noite'], [5, 'Bom dia'], [11, 'Bom dia'],
+    [12, 'Boa tarde'], [17, 'Boa tarde'], [18, 'Boa noite'], [23, 'Boa noite'],
+  ];
+  for (const [hora, periodo] of casos) assert.equal(saudacao('Ana', hora), `${periodo}, Ana`, String(hora));
+});
+test('nomeDaConfig aceita só texto (config editada à mão não derruba o início)', () => {
+  assert.equal(nomeDaConfig('  Ana  '), 'Ana');
+  assert.equal(nomeDaConfig(42), '');
+  assert.equal(nomeDaConfig(null), '');
+  assert.equal(nomeDaConfig({ nome: 'Ana' }), '');
+  assert.equal(nomeDaConfig(undefined), '');
 });

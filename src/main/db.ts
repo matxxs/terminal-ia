@@ -17,35 +17,53 @@ export class Banco {
 
   constructor(caminho: string) {
     this.db = new DatabaseSync(caminho);
-    this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
-    this.migrar();
+    try {
+      this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+      this.migrar();
+    } catch (e) {
+      try { this.db.close(); } catch { /* já fechado */ }
+      throw e;
+    }
   }
 
+  /**
+   * Uma transação por migração: ou tudo (incluindo o user_version) ou nada. Os CREATE usam IF NOT EXISTS
+   * para reexecutar sobre um schema parcial (ex.: criado por uma versão sem transação e interrompido).
+   */
   private migrar(): void {
     const row = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
-    if (row.user_version < 1) {
-      this.db.exec(`
-        CREATE TABLE config(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
-        CREATE TABLE projetos(
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          caminho TEXT UNIQUE NOT NULL,
-          nome TEXT NOT NULL,
-          ultimo_uso INTEGER NOT NULL);
-        CREATE TABLE terminais(
-          id TEXT PRIMARY KEY,
-          projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE,
-          tipo TEXT NOT NULL,
-          titulo TEXT NOT NULL,
-          criado_em INTEGER NOT NULL);
-        CREATE TABLE eventos(
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          ts INTEGER NOT NULL,
-          terminal_id TEXT NOT NULL REFERENCES terminais(id) ON DELETE CASCADE,
-          tipo TEXT NOT NULL,
-          payload_json TEXT NOT NULL);
-        CREATE INDEX idx_eventos_terminal_ts ON eventos(terminal_id, ts);
-        PRAGMA user_version = 1;
-      `);
+    const versao = Number(row.user_version);
+    if (versao >= VERSAO_SCHEMA) return;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (versao < 1) {
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS config(chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS projetos(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            caminho TEXT UNIQUE NOT NULL,
+            nome TEXT NOT NULL,
+            ultimo_uso INTEGER NOT NULL);
+          CREATE TABLE IF NOT EXISTS terminais(
+            id TEXT PRIMARY KEY,
+            projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE,
+            tipo TEXT NOT NULL,
+            titulo TEXT NOT NULL,
+            criado_em INTEGER NOT NULL);
+          CREATE TABLE IF NOT EXISTS eventos(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts INTEGER NOT NULL,
+            terminal_id TEXT NOT NULL REFERENCES terminais(id) ON DELETE CASCADE,
+            tipo TEXT NOT NULL,
+            payload_json TEXT NOT NULL);
+          CREATE INDEX IF NOT EXISTS idx_eventos_terminal_ts ON eventos(terminal_id, ts);
+        `);
+      }
+      this.db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch { /* transação já desfeita */ }
+      throw e;
     }
   }
 

@@ -8,9 +8,10 @@ import { montarCartao, type Cartao } from '../componentes/cartao-terminal.ts';
 import { escolherTipoTerminal } from '../componentes/escolher-tipo.ts';
 import { irPara } from '../roteador.ts';
 import {
-  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, posicaoDeInsercao, proximoFoco, textoRodape,
-  type LocalFoco, type RegistroEstados,
+  anuncioDeTransicao, contarEmExecucao, criarRegistroEstados, destinoF6, posicaoDeInsercao, proximoFoco, textoRamo,
+  textoRodape, type LocalFoco, type RegistroEstados,
 } from './terminais-logica.ts';
+import type { Resp } from '../../shared/api.ts';
 
 export interface ContextoTerminais {
   /** Quantidade de terminais do projeto mudou (contador da barra lateral). */
@@ -95,7 +96,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const h1 = el('h1', 'tt-nome', projeto.nome);
   h1.id = 'tt-titulo';
   const caminho = el('p', 'tt-caminho', projeto.caminho);
-  textos.append(h1, caminho);
+  const ramo = el('p', 'tt-ramo'); // preenchido quando o main responder
+  const meta = el('div', 'tt-meta');
+  meta.append(caminho, ramo);
+  textos.append(h1, meta);
   id.append(icone(ICONE_PASTA, 'icone tt-pasta'), textos);
   const btnFecharProjeto = botao('Fechar projeto');
   linha1.append(id, btnFecharProjeto);
@@ -311,6 +315,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (fala) avisar(fala);
     atualizar();
   });
+
+  void (async () => {
+    let r: Resp<string | null> | null = null;
+    try { r = await api.projetos.ramo(projeto.id); } catch { r = null; }
+    if (montada) ramo.textContent = textoRamo(r);
+  })();
 
   void (async () => {
     let regs: TerminalReg[] = [];

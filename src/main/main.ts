@@ -1,8 +1,9 @@
-import { app, BrowserWindow, Notification } from 'electron';
+import { app, BrowserWindow, dialog, Notification } from 'electron';
 import type { Tray } from 'electron';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Banco } from './db.ts';
+import { TITULO_FALHA_INICIO, mensagemFalhaInicio } from './falha-inicio.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
 import { criarBandeja } from './bandeja.ts';
@@ -57,15 +58,24 @@ if (!app.requestSingleInstanceLock()) {
   let banco: Banco | null = null;
   let gerenciador: GerenciadorPty | null = null;
   app.on('second-instance', () => { if (gerenciador) mostrar(gerenciador); });
+  const caminhoBanco = (): string => path.join(app.getPath('userData'), 'terminal-ia.db');
   app.whenReady().then(() => {
-    banco = new Banco(path.join(app.getPath('userData'), 'terminal-ia.db'));
+    banco = new Banco(caminhoBanco());
     const cb = criarCallbacks(banco, () => win);
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados);
     gerenciador = g;
     registrarIpc(banco, g, () => win);
     bandeja = criarBandeja(() => mostrar(g), () => { saindo = true; g.encerrarTodos(); app.quit(); });
     win = criarJanela(g);
-  }).catch(() => app.exit(1));
+  }).catch((erro: unknown) => {
+    // Sem esta caixa o app só sumiria (ex.: banco corrompido ou travado por outro processo).
+    try {
+      dialog.showErrorBox(TITULO_FALHA_INICIO, mensagemFalhaInicio(erro, caminhoBanco()));
+    } catch {
+      /* sem como avisar: sai mesmo assim */
+    }
+    app.exit(1);
+  });
   app.on('before-quit', () => { saindo = true; });
   app.on('will-quit', () => {
     try { gerenciador?.encerrarTodos(); } catch { /* ignora */ }

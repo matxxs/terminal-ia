@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { modeloClis, cartoesLiberados, rotuloBotaoNome, MARCA_MONO } from '../src/renderer/telas/boas-vindas-modelo.ts';
+import { modeloClis, cartoesLiberados, rotuloBotaoNome, MARCA_MONO, tituloBoasVindas } from '../src/renderer/telas/boas-vindas-modelo.ts';
+
+test('título do Início: boas-vindas sem nome; com nome salvo, a saudação pela hora', () => {
+  assert.equal(tituloBoasVindas('', 9), 'Bem-vindo ao Terminal IA');
+  assert.equal(tituloBoasVindas('   ', 15), 'Bem-vindo ao Terminal IA');
+  assert.equal(tituloBoasVindas('Ana Souza', 9), 'Bom dia, Ana');
+  assert.equal(tituloBoasVindas('Ana Souza', 15), 'Boa tarde, Ana');
+  assert.equal(tituloBoasVindas(' Ana ', 22), 'Boa noite, Ana');
+});
 
 test('modeloClis cobre as quatro CLIs na ordem fixa, ignorando comum', () => {
   const m = modeloClis([

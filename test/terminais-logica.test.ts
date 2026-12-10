@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   anuncioDeTransicao, aposReproducao, contarEmExecucao, criarRegistroEstados, destinoF6, deveRedimensionar,
   ehRespostaAutomatica, estadoAoMontar, notaDoEstado, opcoesNovoTerminal, posicaoDeInsercao, precisaConfirmarFechar,
-  proximoFoco, rotuloMensagem, rotuloRecolher, textoRodape,
+  proximoFoco, rotuloMensagem, rotuloRecolher, textoRamo, textoRodape,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
@@ -165,6 +165,14 @@ test('terminal sem PTY (encerrado) fecha sem confirmar e explica como continuar'
   const e = estadoAoMontar(null, 'encerrado');
   assert.equal(precisaConfirmarFechar(e), false);
   assert.match(notaDoEstado(e) ?? '', /novo terminal/);
+});
+
+test('textoRamo: ramo lido, sem git e qualquer falha silenciosa como "sem git"', () => {
+  assert.equal(textoRamo({ ok: true, dados: 'main' }), 'ramo main');
+  assert.equal(textoRamo({ ok: true, dados: '0123456' }), 'ramo 0123456');
+  assert.equal(textoRamo({ ok: true, dados: null }), 'sem git');
+  assert.equal(textoRamo({ ok: false, erro: 'Projeto não encontrado.' }), 'sem git');
+  assert.equal(textoRamo(null), 'sem git');
 });
 
 test('rotuloRecolher acompanha o estado do cartão', () => {
