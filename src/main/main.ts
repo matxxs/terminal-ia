@@ -23,6 +23,15 @@ let bandeja: Tray | null = null; // referência forte: senão o ícone some por 
 let saindo = false;
 let avisou = false;
 
+/** Vazia se o sistema não diz qual é a pasta da pessoa (homedir() lança): só os painéis de subagente ficam indisponíveis. */
+function raizDoClaude(): string {
+  try {
+    return raizProjetosClaude(process.env, homedir());
+  } catch {
+    return '';
+  }
+}
+
 function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   const w = new BrowserWindow({
     width: 1280, height: 800, minWidth: 900, minHeight: 600, backgroundColor: '#1e1f23', title: NOME_VISIVEL,
@@ -79,7 +88,7 @@ if (!app.requestSingleInstanceLock()) {
     // Painéis de subagente do Claude: se algo faltar (ex.: node fora do PATH), o app segue sem eles.
     const sub = criarServicoSubagentes({
       pastaUserData: app.getPath('userData'), fonteHook: path.join(__dirname, 'hook.cjs'),
-      raizProjetos: raizProjetosClaude(process.env, homedir()),
+      raizProjetos: raizDoClaude(),
       nodeDisponivel: acharNoPath('node', process.env, process.platform) !== null,
       aoEvento: cb.aoEvento, aoDados: cb.aoDadosSubagente, log: (m) => console.warn(`[subagentes] ${m}`),
     });

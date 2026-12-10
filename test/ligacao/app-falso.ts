@@ -69,6 +69,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
   const caminhos: Record<string, string> = { appData };
   let janela: JanelaFalsa | null = null;
   let aberto = true;
+  let saiu = false;
   let api: Api | null = null;
   // Como no Electron, tudo o que passa entre main e página é copiado.
   const copiar = <T>(v: T): T => structuredClone(v);
@@ -95,8 +96,8 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     getPath(nome: string) { const p = caminhos[nome]; assert.ok(p, `app.getPath('${nome}') não existe no electron falso`); return p; },
     requestSingleInstanceLock: () => !o.segundaInstancia,
     whenReady: () => Promise.resolve(),
-    quit() { if (!aberto) return; app.emit('before-quit'); app.emit('will-quit'); aberto = false; },
-    exit() { aberto = false; },
+    quit() { if (saiu) return; saiu = true; app.emit('before-quit'); app.emit('will-quit'); aberto = false; },
+    exit() { aberto = false; }, // falha ao abrir; o quit() da limpeza ainda fecha o que o processo, ao morrer, fecharia
   });
   const electron = {
     app, BrowserWindow: JanelaFalsa, Tray: EventEmitter, Notification: class { show() {} },

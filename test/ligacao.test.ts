@@ -1,6 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { Banco } from '../src/main/db.ts';
 import { formatarLinhaTranscript } from '../src/main/subagentes/transcript.ts';
@@ -127,4 +128,19 @@ test('sem node no PATH: o app abre, diz por que não há painéis e o log não t
   const app = await abrirApp(t, construido, { env: { PATH: '' } });
   assert.deepEqual(await lerEstado(app.api), { disponivel: false, motivo: 'Node.js não encontrado no PATH.', ativos: [] });
   assert.deepEqual(app.avisos, ['[subagentes] painéis de subagente indisponíveis - Node.js não encontrado no PATH.']);
+});
+
+test('pasta da pessoa desconhecida (USERPROFILE vazio): o app abre, e só os painéis de subagente ficam indisponíveis', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { env: { USERPROFILE: '' } });
+  assert.throws(() => homedir(), 'sem isto o teste não prova nada');
+  const e = await lerEstado(app.api);
+  assert.equal(e.disponivel, false);
+  assert.match(e.motivo ?? '', /pasta de projetos do Claude/);
+  const p = ouvir(app.api);
+  const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
+  assert.ok(projeto.ok, JSON.stringify(projeto));
+  assert.ok((await app.api.terminais.criar(projeto.dados.id, 'claude')).ok);
+  // Sem --settings o Claude falso termina com erro, mas o terminal abriu e mostrou a saída dele.
+  await ate('o fim do terminal', () => p.ordem.some((x) => /:(encerrado|indisponivel)$/.test(x)), () => p.ordem.join(' '));
+  assert.equal(p.ordem.at(-1), 'terminal.estado:encerrado');
 });
