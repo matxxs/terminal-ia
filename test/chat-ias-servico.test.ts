@@ -250,10 +250,11 @@ test('erros do Codex em português; versão que recusa as opções; e "Tentar de
   p.item({ tipo: 'reconexao', motivo: 'unexpected status 401 Unauthorized: Incorrect API key provided', semConexao: false });
   p.item({ tipo: 'fim', ok: false, mensagem: 'unexpected status 401 Unauthorized: Incorrect API key provided' });
   assert.deepEqual([c.finais()[0]!.estado, c.finais()[0]!.erro], ['erro', ERRO_LOGIN_CODEX]);
-  dados(await c.s.tentarDeNovo(e.conversa.id));
+  const outra = dados(await c.s.tentarDeNovo(e.conversa.id));
+  assert.deepEqual([outra.resposta.id, outra.resposta.ia], [e.resposta.id, 'codex'], 'refeita pelo Codex, a mesma mensagem');
   const p2 = await c.proc(1);
   p2.sair({ opcaoDesconhecida: true });
-  assert.equal(c.finais()[1]!.erro, ERRO_VERSAO_ANTIGA_CODEX);
+  assert.deepEqual([c.finais()[1]!.erro, c.finais()[1]!.ia], [ERRO_VERSAO_ANTIGA_CODEX, 'codex']);
   c.escolher('claude');
   const de = dados(await c.s.tentarDeNovo(e.conversa.id));
   assert.equal('ia' in de.resposta, false, 'agora é do Claude');
