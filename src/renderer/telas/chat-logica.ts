@@ -88,6 +88,7 @@ export function avisoDoEnvio(s: SituacaoEnvio, texto: string, tentou: boolean): 
 
 /** A pergunta que não foi enviada volta ao campo, sem apagar o que a pessoa escreveu depois. */
 export function juntarRascunho(pergunta: string, escritoDepois: string): string {
+  if (pergunta.trim() === '') return escritoDepois;
   return escritoDepois.trim() === '' ? pergunta : `${pergunta}\n\n${escritoDepois}`;
 }
 

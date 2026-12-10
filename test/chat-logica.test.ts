@@ -77,6 +77,7 @@ test('pergunta que nÃ£o foi enviada volta para o campo, antes do que a pessoa jÃ
   assert.equal(juntarRascunho('pergunta', ''), 'pergunta');
   assert.equal(juntarRascunho('pergunta', ' \n'), 'pergunta');
   assert.equal(juntarRascunho('pergunta', 'outra'), 'pergunta\n\noutra');
+  assert.equal(juntarRascunho('', 'outra'), 'outra');
 });
 
 const tecla = (t: Partial<TeclaCampo>): TeclaCampo =>
