@@ -15,7 +15,7 @@ function dados<T>(r: Resp<T>): T { assert.ok(r.ok, r.ok ? '' : r.erro); return r
 
 function montar(t: TestContext, jeito: Jeito, extra = {}) {
   const c = montarCena(t, jeito);
-  const tempos = { ocioso: 60_000, parar: 400, gravar: 50, fechar: 400, silencio: 10_000, pesquisa: 10_000, ...extra };
+  const tempos = { ocioso: 60_000, parar: 400, gravar: 50, fechar: 400, silencio: 10_000, pesquisa: 10_000, saida: 10_000, ...extra };
   const banco = new Banco(path.join(c.base, 'teste.db'));
   const eventos: EventoChat[] = [];
   const abrir = () => new ServicoChat({ historico: banco.chat, pasta: c.pasta, emitir: (e) => { eventos.push(e); }, env: c.env, acharClaude: () => c.caminho, comando: c.comando, tempos });
@@ -89,6 +89,11 @@ for (const jeito of JEITOS) {
       assert.equal((await c.final(n)).erro, erro, `${modo} de novo`);
       assert.equal(dados(c.s.abrir(e.conversa.id)).mensagens.length, 2, 'a pergunta não se repete');
     }
+    const e = await c.enviar(null, 'oi');
+    await c.final(e);
+    const antes = c.abertos();
+    assert.equal((await c.final(await c.enviar(e.conversa.id, 'CAIJA'))).erro, ERRO_GENERICO);
+    assert.equal(c.abertos(), antes + 1, 'saiu ao receber a pergunta: ela foi uma vez para um processo novo');
     assert.equal((await c.final(await c.enviar(null, 'LIXO'))).texto, 'ação 👩‍💻 ok');
     assert.equal((await c.final(await c.enviar(null, 'SEMLINHA'))).texto, 'fim sem linha');
     await ate(() => c.vivos() <= 1, 'só o processo do LIXO pode ficar', 3000);
@@ -140,6 +145,6 @@ for (const jeito of JEITOS) {
     dados(c.s.apagar(e.conversa.id));
     await ate(() => c.vivos() === 0, 'encerrado', 3000);
     assert.equal(c.eventos.at(-1)!.tipo, 'apagada');
-    assert.deepEqual(dados(c.s.listar('')), []);
+    assert.deepEqual(dados(await c.s.listar('')), []);
   });
 }

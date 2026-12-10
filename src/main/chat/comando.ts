@@ -78,13 +78,16 @@ export function ambienteDoChat(env: Ambiente = process.env): Ambiente {
 }
 
 /** Versão ("2.1.341") ou null se o programa não responde em `limite` ms ou não diz. */
-export function lerVersao(c: Comando, pasta: string, limite: number = 10_000): Promise<string | null> {
+export function lerVersao(c: Comando, pasta: string, limite: number = 10_000, desistir?: AbortSignal): Promise<string | null> {
   return new Promise((pronto) => {
+    if (desistir?.aborted) { pronto(null); return; }
     let saida = '';
     try {
       const f = abrirFilho(c, pasta);
-      const fim = (): void => { clearTimeout(relogio); pronto(/\b\d+\.\d+\.\d+\b/.exec(saida)?.[0] ?? null); };
-      const relogio = setTimeout(() => { void matarArvore(f).then(() => { f.stdout.destroy(); fim(); }); }, limite);
+      const fim = (): void => { clearTimeout(relogio); desistir?.removeEventListener('abort', matar); pronto(/\b\d+\.\d+\.\d+\b/.exec(saida)?.[0] ?? null); };
+      const matar = (): void => { void matarArvore(f).then(() => { f.stdout.destroy(); fim(); }); };
+      const relogio = setTimeout(matar, limite);
+      desistir?.addEventListener('abort', matar, { once: true });
       f.once('error', fim);
       f.once('close', fim);
       f.stdout.on('data', (d: Buffer) => { if (saida.length < 4096) saida += d.toString('latin1'); });

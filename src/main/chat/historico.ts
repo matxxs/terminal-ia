@@ -28,6 +28,9 @@ const COLUNAS_CONVERSA = 'c.id, c.titulo, c.criada_em AS criadaEm, c.atualizada_
 const conversaDaLinha = (r: ConversaReg): ConversaReg =>
   ({ id: r.id, titulo: r.titulo, criadaEm: Number(r.criadaEm), atualizadaEm: Number(r.atualizadaEm) });
 
+/** Em milissegundos. */
+const FATIA_BUSCA = 8;
+
 /** Para comparar na busca: sem acento e sem diferença de maiúscula. */
 function dobrar(texto: string): string {
   return texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]+/g, '');
@@ -47,8 +50,6 @@ export class HistoricoChat {
 
   constructor(db: DatabaseSync) {
     this.db = db;
-    // Função e não LIKE: no SQLite, LIKE só ignora maiúscula em ASCII, não ignora acento e trata % e _ como curinga.
-    db.function('chat_dobrar', { deterministic: true }, (t) => dobrar(String(t)));
   }
 
   private tudoOuNada(fn: () => void): void {
@@ -106,19 +107,38 @@ export class HistoricoChat {
       .run(m.texto, m.estado, m.erro, m.criadaEm, m.id);
   }
 
-  listar(busca: string): ConversaReg[] {
-    const ordem = 'ORDER BY c.atualizada_em DESC, c.rowid DESC';
-    const texto = busca.trim();
-    if (texto === '') {
-      return (this.db.prepare(`SELECT ${COLUNAS_CONVERSA} FROM chat_conversas c ${ordem}`).all() as unknown as ConversaReg[]).map(conversaDaLinha);
-    }
-    const alvo = dobrar(texto);
+  listar(): ConversaReg[] {
+    return (this.db.prepare(`SELECT ${COLUNAS_CONVERSA} FROM chat_conversas c ORDER BY c.atualizada_em DESC, c.rowid DESC`)
+      .all() as unknown as ConversaReg[]).map(conversaDaLinha);
+  }
+
+  /**
+   * Conversas com o texto no nome ou nas mensagens. Lê uma mensagem por vez e, a cada `fatia` ms, devolve a vez aos terminais e
+   * à janela, que rodam neste mesmo processo; null quando `vale` diz que ninguém mais espera o resultado.
+   * A comparação é aqui e não com LIKE, que só ignora maiúscula em ASCII, não ignora acento e trata % e _ como curinga.
+   */
+  async buscar(busca: string, vale: () => boolean, fatia: number = FATIA_BUSCA): Promise<ConversaReg[] | null> {
+    const alvo = dobrar(busca.trim());
     if (alvo === '') return [];
-    return (this.db
-      .prepare(`SELECT ${COLUNAS_CONVERSA} FROM chat_conversas c
-        WHERE instr(chat_dobrar(c.titulo), ?) > 0
-          OR EXISTS (SELECT 1 FROM chat_mensagens m WHERE m.conversa_id = c.id AND instr(chat_dobrar(m.texto), ?) > 0) ${ordem}`)
-      .all(alvo, alvo) as unknown as ConversaReg[]).map(conversaDaLinha);
+    const achadas = new Set<string>();
+    const proxima = this.db.prepare('SELECT ordem, texto FROM chat_mensagens WHERE conversa_id = ? AND ordem > ? ORDER BY ordem LIMIT 1');
+    let parar = performance.now() + fatia;
+    for (const c of this.listar()) {
+      let achou = dobrar(c.titulo).includes(alvo);
+      let ordem = -1;
+      while (!achou) {
+        const m = proxima.get(c.id, ordem) as { ordem: number; texto: string } | undefined;
+        if (!m) break;
+        ordem = m.ordem;
+        achou = dobrar(m.texto).includes(alvo);
+        if (performance.now() < parar) continue;
+        await new Promise((r) => { setImmediate(r); });
+        if (!vale()) return null;
+        parar = performance.now() + fatia;
+      }
+      if (achou) achadas.add(c.id);
+    }
+    return this.listar().filter((c) => achadas.has(c.id)); // de novo: no meio pode ter mudado o nome, a ordem ou sumido alguma
   }
 
   obter(id: string): ConversaReg | null {

@@ -129,6 +129,29 @@ for (const jeito of JEITOS) {
     await l.p.encerrar();
   });
 
+  teste('encerrar no meio da resposta: interrompe antes de fechar a entrada', async (_t, cena) => {
+    const c = cena();
+    const l = ligar(c, 5000);
+    l.p.perguntar('LENTO', null);
+    await ate(() => l.m.texto.length > 10, 'texto');
+    const t0 = Date.now();
+    await l.p.encerrar();
+    assert.ok(Date.now() - t0 < 3000, 'saiu sozinho');
+    assert.deepEqual(c.entrada().map((x) => x.type), ['user', 'control_request']);
+  });
+
+  teste('desistir de ler a versão encerra o processo na hora', async (_t, cena) => {
+    const c = cena({ FALSO_VERSAO: 'travada' });
+    const d = new AbortController();
+    const leitura = lerVersao(c.comando(c.caminho, ['--version'], c.env), c.pasta, 30_000, d.signal);
+    await ate(() => c.vivos() === 1, 'aberto');
+    d.abort();
+    assert.equal(await leitura, null);
+    await ate(() => c.vivos() === 0, 'encerrado', 1000);
+    assert.equal(await lerVersao(c.comando(c.caminho, ['--version'], c.env), c.pasta, 30_000, d.signal), null);
+    assert.equal(c.abertos(), 1, 'quem já desistiu não abre outro');
+  });
+
   teste('processo que ignora tudo é morto com os filhos, dentro do prazo', async (_t, cena) => {
     const c = cena();
     const l = ligar(c, 300);

@@ -43,7 +43,7 @@ for (const [versao, extra] of [[1, ''], [2, "ALTER TABLE terminais ADD COLUMN no
     assert.deepEqual(b.listarProjetos().map((p) => p.caminho), ['C:\\dev\\x']);
     assert.deepEqual(b.listarTerminais(1).map((x) => [x.id, x.nome]), [['t1', versao === 2 ? 'revisor' : null]]);
     assert.equal(b.listarEventos('t1').length, 1);
-    assert.deepEqual(b.chat.listar(''), []);
+    assert.deepEqual(b.chat.listar(), []);
     conversar(b, 'c1', 'Oi', 'oi', 'olá', 1);
     b.fechar();
     const c = new Banco(arq); // reabrir não migra de novo
@@ -74,7 +74,7 @@ test('falha no meio da migração do Chat desfaz as tabelas novas e mantém a ve
   v.close();
   const b = new Banco(arq);
   assert.equal(b.listarEventos('t1').length, 1);
-  assert.deepEqual(b.chat.listar(''), []);
+  assert.deepEqual(b.chat.listar(), []);
   b.fechar();
 });
 
@@ -82,9 +82,9 @@ test('conversas da mais recente para a mais antiga; mensagens na ordem em que fo
   const b = new Banco(':memory:');
   conversar(b, 'a', 'A', 'a1', 'r1', 100);
   conversar(b, 'b', 'B', 'b1', 'r1', 200);
-  assert.deepEqual(b.chat.listar('').map((c) => c.id), ['b', 'a']);
+  assert.deepEqual(b.chat.listar().map((c) => c.id), ['b', 'a']);
   conversar(b, 'a', 'A', 'a2', 'r2', 300);
-  assert.deepEqual(b.chat.listar('').map((c) => [c.id, c.criadaEm, c.atualizadaEm]), [['a', 100, 300], ['b', 200, 200]]);
+  assert.deepEqual(b.chat.listar().map((c) => [c.id, c.criadaEm, c.atualizadaEm]), [['a', 100, 300], ['b', 200, 200]]);
   conversar(b, 'a', 'A', 'a3', 'r3', 50);
   assert.deepEqual(b.chat.mensagens('a').map((m) => m.texto), ['a1', 'r1', 'a2', 'r2', 'a3', 'r3']);
   assert.deepEqual(b.chat.mensagens('a')[0], msg('a-p100', 'a', 'pessoa', 'a1', 100));
@@ -103,7 +103,7 @@ test('criar e acrescentar são tudo ou nada', () => {
   assert.equal(b.chat.obter('a')!.atualizadaEm, 1);
   assert.throws(() => b.chat.acrescentar(msg('z1', 'sumiu', 'pessoa', 'x', 9), msg('z2', 'sumiu', 'claude', '', 9)));
   conversar(b, 'b', 'B', 'depois da falha', 'ok', 2); // a transação que falhou não ficou aberta
-  assert.equal(b.chat.listar('').length, 2);
+  assert.equal(b.chat.listar().length, 2);
 });
 
 test('gravarResposta muda texto, estado e erro; mensagem apagada não volta', () => {
@@ -128,25 +128,24 @@ test('app fechado no meio: resposta "escrevendo" vira "parada" com o texto que j
   assert.deepEqual(b.chat.mensagens('b').map((m) => m.estado), ['completa', 'completa']);
 });
 
-test('busca no nome e nas mensagens, sem diferença de acento nem de maiúscula, e com % e _ literais', () => {
+test('busca no nome e nas mensagens, sem diferença de acento nem de maiúscula, e com % e _ literais', async () => {
   const b = new Banco(':memory:');
   conversar(b, 'a', 'Desfazer commit', 'como desfaço?', 'A OPERAÇÃO mantém os arquivos', 1);
   conversar(b, 'b', 'Regex de e-mail', 'desconto de 100%', 'use a_b, não aXb', 2);
   conversar(b, 'c', 'Emoji 👩‍💻', 'c', 'aXb e 100 por cento', 3);
-  const ids = (t: string) => b.chat.listar(t).map((c) => c.id);
-  assert.deepEqual(ids('operação'), ['a']);
-  assert.deepEqual(ids('operacao'), ['a']);
-  assert.deepEqual(ids('OPERAC\u0327A\u0303O'), ['a'], 'acento separado da letra (NFD)');
-  assert.deepEqual(ids('DESFAZER'), ['a']);
-  assert.deepEqual(ids('100%'), ['b']);
-  assert.deepEqual(ids('%'), ['b']);
-  assert.deepEqual(ids('a_b'), ['b']);
-  assert.deepEqual(ids('_'), ['b']);
-  assert.deepEqual(ids("' OR 1=1 --"), []);
-  assert.deepEqual(ids('👩‍💻'), ['c']);
-  assert.deepEqual(ids('  commit  '), ['a'], 'espaços em volta não contam');
-  assert.deepEqual(ids('   '), ['c', 'b', 'a']);
-  assert.deepEqual(ids('\u0301'), [], 'só um acento solto não é busca vazia');
+  const ids = async (t: string) => (await b.chat.buscar(t, () => true))!.map((c) => c.id);
+  assert.deepEqual(await ids('operação'), ['a']);
+  assert.deepEqual(await ids('operacao'), ['a']);
+  assert.deepEqual(await ids('OPERAC\u0327A\u0303O'), ['a'], 'acento separado da letra (NFD)');
+  assert.deepEqual(await ids('DESFAZER'), ['a']);
+  assert.deepEqual(await ids('100%'), ['b']);
+  assert.deepEqual(await ids('%'), ['b']);
+  assert.deepEqual(await ids('a_b'), ['b']);
+  assert.deepEqual(await ids('_'), ['b']);
+  assert.deepEqual(await ids("' OR 1=1 --"), []);
+  assert.deepEqual(await ids('👩‍💻'), ['c']);
+  assert.deepEqual(await ids('  commit  '), ['a'], 'espaços em volta não contam');
+  assert.deepEqual(await ids('\u0301'), [], 'só um acento solto não é busca vazia');
 });
 
 test('apagar não deixa o texto em tabela nenhuma nem nos bytes do arquivo e do WAL', (t) => {
@@ -185,4 +184,29 @@ test('nome da conversa: primeira linha com texto, até 60 caracteres, sem partir
   assert.equal(tituloDaPergunta('a'.repeat(59) + '👩‍💻 fim'), 'a'.repeat(59));
   assert.equal(tituloDaPergunta('texto \u202einvertido'), 'texto invertido');
   assert.equal(tituloDaPergunta('\u200b'), 'Conversa');
+});
+
+test('refazer é tudo ou nada', () => {
+  const b = new Banco(':memory:');
+  conversar(b, 'a', 'A', 'a1', 'resposta de antes', 1);
+  const antes = b.chat.mensagens('a');
+  const marcar = Object.getPrototypeOf(b.chat).marcarHora as unknown;
+  Object.assign(b.chat, { marcarHora: () => { throw new Error('disco cheio'); } });
+  assert.throws(() => b.chat.refazer({ ...antes[1]!, texto: '', estado: 'escrevendo', criadaEm: 9 }));
+  assert.deepEqual(b.chat.mensagens('a'), antes, 'a resposta anterior continua');
+  Object.assign(b.chat, { marcarHora: marcar });
+  b.chat.refazer({ ...antes[1]!, texto: '', estado: 'escrevendo', criadaEm: 9 });
+  assert.equal(b.chat.obter('a')!.atualizadaEm, 9);
+});
+
+test('busca em fatias: apagada e renomeada no meio saem certas, e quem desiste não lê o resto', async () => {
+  const b = new Banco(':memory:');
+  for (const id of ['a', 'b', 'c']) conversar(b, id, id, 'alvo', 'x', 1);
+  const busca = b.chat.buscar('alvo', () => true, 0);
+  b.chat.apagar('a');
+  b.chat.renomear('b', 'novo nome');
+  assert.deepEqual((await busca)!.map((c) => [c.id, c.titulo]), [['c', 'c'], ['b', 'novo nome']]);
+  let vezes = 0;
+  assert.equal(await b.chat.buscar('nada', () => ++vezes < 2, 0), null);
+  assert.equal(vezes, 2);
 });

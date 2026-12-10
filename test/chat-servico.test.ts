@@ -14,7 +14,7 @@ import type { EnvioChat, EventoChat, MensagemChat } from '../src/shared/chat.ts'
 import type { Resp } from '../src/shared/api.ts';
 import { ate, espera } from './apoio/chat.ts';
 
-const TEMPOS_TESTE = { ocioso: 60_000, parar: 60, gravar: 20, fechar: 50, silencio: 60_000, pesquisa: 60_000 };
+const TEMPOS_TESTE = { ocioso: 60_000, parar: 60, gravar: 20, fechar: 50, silencio: 60_000, pesquisa: 60_000, saida: 300 };
 
 /** Processo na memória: o teste dita o que o Claude responde e quando ele sai. */
 class Simulado implements ProcessoDoChat {
@@ -174,7 +174,7 @@ test('com 3 respondendo, a quarta pergunta é recusada com explicação e não f
   await c.enviar(null, 'b');
   await c.enviar(null, 'c');
   assert.match(erro(await c.s.enviar(null, 'd')), /^Três conversas já estão respondendo\./);
-  assert.equal(dados(c.s.listar('')).length, 3);
+  assert.equal(dados(await c.s.listar('')).length, 3);
   (await c.proc(0)).responder('ok');
   await c.enviar(null, 'd');
   assert.equal(a.conversa.respondendo, true);
@@ -377,7 +377,7 @@ test('apagar no meio da resposta: encerra o processo, não sobra texto e nada ma
   p.sair();
   assert.equal(c.eventos.length, n);
   assert.equal(p.prazos.length, 1);
-  assert.deepEqual(dados(c.s.listar('')).map((x) => x.id), [outra.conversa.id]);
+  assert.deepEqual(dados(await c.s.listar('')).map((x) => x.id), [outra.conversa.id]);
   assert.deepEqual(c.banco.chat.mensagens(e.conversa.id), []);
   assert.equal(erro(c.s.abrir(e.conversa.id)), 'Conversa não encontrada.');
   assert.equal(erro(await c.s.enviar(e.conversa.id, 'x')), 'Conversa não encontrada.');
@@ -430,7 +430,7 @@ test('sair enquanto uma pergunta espera vaga ou a versão do Claude não abre pr
   soltar('2.1.341');
   assert.equal(erro(await envio), 'O aplicativo está fechando.');
   assert.equal(c.procs.length, 0);
-  assert.deepEqual(c.banco.chat.listar(''), []);
+  assert.deepEqual(c.banco.chat.listar(), []);
 });
 
 test('disponível: não instalado, antigo, versão ilegível e certo; a versão boa só é lida uma vez', async (t) => {
@@ -453,7 +453,7 @@ test('disponível: não instalado, antigo, versão ilegível e certo; a versão 
   const antes = leituras;
   await c.conversar(null, 'um', 0);
   assert.equal(leituras, antes);
-  assert.deepEqual(dados(c.s.listar('')).length, 1, 'o que foi recusado não entrou no histórico');
+  assert.deepEqual(dados(await c.s.listar('')).length, 1, 'o que foi recusado não entrou no histórico');
 });
 
 test('quem recebe os eventos pode falhar sem derrubar a resposta; pasta que não dá para criar vira erro na conversa', async (t) => {
@@ -538,4 +538,181 @@ test('parar e terminar desligam o limite de silêncio', async (t) => {
   assert.deepEqual(c.finais().map((x) => x.mensagem.estado), ['completa', 'parada']);
   assert.ok(c.procs[0]!.vivo && c.procs[1]!.vivo, 'processos seguem para a próxima pergunta');
   assert.ok(e);
+});
+
+// ---- revisão 1
+
+test('a versão é lida uma vez para todos que perguntam juntos, e sair do app encerra a leitura', async (t) => {
+  const sinais: AbortSignal[] = [];
+  const c = montar(t, {
+    lerVersao: (_c, _p, _l, desistir) => new Promise((r) => { sinais.push(desistir!); desistir!.addEventListener('abort', () => r(null)); }),
+  });
+  const pedidos = [c.s.disponivel(), c.s.disponivel(), c.s.enviar(null, 'um')];
+  await espera(5);
+  assert.equal(sinais.length, 1);
+  await c.s.encerrar();
+  assert.equal(sinais[0]!.aborted, true);
+  assert.equal(erro(await pedidos[2]!), 'O aplicativo está fechando.');
+  assert.equal(dados(await c.s.disponivel()).disponivel, false);
+  assert.equal(sinais.length, 1, 'saindo, nenhuma leitura nova');
+});
+
+test('sair do app tem limite, mesmo com processo que nunca termina', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, saida: 80 } });
+  await c.conversar(null, 'um', 0);
+  c.procs[0]!.obediente = false;
+  const t0 = Date.now();
+  await c.s.encerrar();
+  const durou = Date.now() - t0;
+  assert.ok(durou >= 70 && durou < 1000, String(durou));
+});
+
+test('resposta que ficou "escrevendo" no banco sem ninguém respondendo aparece parada e aceita tentar de novo', async (t) => {
+  const c = montar(t);
+  const falhar = c.banco.chat.pararInterrompidas;
+  const agora = Date.now();
+  const comum = { conversaId: 'a', erro: null, criadaEm: agora };
+  c.banco.chat.criar({ id: 'a', titulo: 'A', criadaEm: agora, atualizadaEm: agora },
+    { ...comum, id: 'p', papel: 'pessoa', texto: 'oi', estado: 'completa' }, { ...comum, id: 'r', papel: 'claude', texto: 'pela met', estado: 'escrevendo' });
+  c.banco.chat.pararInterrompidas = () => { throw new Error('disco cheio'); };
+  const s = new ServicoChat(c.opcoes);
+  c.banco.chat.pararInterrompidas = falhar;
+  assert.deepEqual(resumo(dados(s.abrir('a')).mensagens), [['pessoa', 'oi', 'completa'], ['claude', 'pela met', 'parada']]);
+  dados(await s.tentarDeNovo('a'));
+  assert.equal(dados(s.abrir('a')).mensagens[1]!.estado, 'escrevendo', 'com a resposta em andamento, é isso mesmo');
+  (await c.proc(0)).responder('agora sim');
+  assert.deepEqual(resumo(dados(s.abrir('a')).mensagens)[1], ['claude', 'agora sim', 'completa']);
+  await s.encerrar();
+});
+
+test('processo reaproveitado que sai no instante da pergunta: ela vai uma vez para um novo, com a conversa', async (t) => {
+  const c = montar(t);
+  const e = await c.conversar(null, 'um', 0);
+  const f = await c.enviar(e.conversa.id, 'dois');
+  (await c.proc(0, 2)).sair();
+  const novo = await c.proc(1);
+  assert.equal(novo.perguntas[0]!.pergunta, 'dois');
+  assert.match(novo.perguntas[0]!.contexto!, /R\(um\)/);
+  assert.equal(c.finais().length, 1, 'nenhum erro apareceu');
+  novo.sair();
+  await ate(() => c.finais().length === 2, 'fim', 2000);
+  assert.deepEqual([c.finais()[1]!.mensagem.id, c.finais()[1]!.mensagem.erro], [f.resposta.id, ERRO_GENERICO], 'na segunda vez, explica');
+  await espera(20);
+  assert.equal(c.procs.length, 2);
+});
+
+test('processo que cai depois de começar a responder, ou logo ao abrir, não repete a pergunta', async (t) => {
+  const c = montar(t);
+  const e = await c.conversar(null, 'um', 0);
+  await c.enviar(e.conversa.id, 'dois');
+  const p = await c.proc(0, 2);
+  p.texto('metade');
+  p.sair();
+  assert.deepEqual([c.finais()[1]!.mensagem.texto, c.finais()[1]!.mensagem.erro], ['metade', ERRO_GENERICO]);
+  await c.enviar(null, 'outra');
+  (await c.proc(1)).sair();
+  assert.equal(c.finais()[2]!.mensagem.erro, ERRO_GENERICO);
+  await espera(20);
+  assert.equal(c.procs.length, 2);
+});
+
+test('parar enquanto a pergunta passa para outro processo: fica parada e nada abre', async (t) => {
+  const c = montar(t);
+  const e = await c.conversar(null, 'um', 0);
+  await c.enviar(e.conversa.id, 'dois');
+  (await c.proc(0, 2)).sair();
+  c.s.parar(e.conversa.id);
+  assert.deepEqual([c.finais()[1]!.mensagem.estado, c.finais()[1]!.mensagem.erro], ['parada', null]);
+  await espera(20);
+  assert.equal(c.procs.length, 1);
+});
+
+test('queda do processo durante o "Parar" é parada, sem erro', async (t) => {
+  const c = montar(t);
+  const e = await c.enviar(null, 'um');
+  const p = await c.proc(0);
+  p.texto('metade');
+  c.s.parar(e.conversa.id);
+  p.sair();
+  assert.deepEqual(c.finais().map((x) => [x.mensagem.texto, x.mensagem.estado, x.mensagem.erro]), [['metade', 'parada', null]]);
+  // O mesmo com o processo reaproveitado, que poderia repetir a pergunta.
+  const f = await c.conversar(null, 'a', 1);
+  await c.enviar(f.conversa.id, 'b');
+  const q = await c.proc(1, 2);
+  c.s.parar(f.conversa.id);
+  q.sair();
+  await espera(20);
+  assert.deepEqual([c.finais()[2]!.mensagem.estado, c.procs.length], ['parada', 2]);
+});
+
+test('pergunta nova desliga o relógio de inatividade: o processo não é encerrado no meio da resposta', async (t) => {
+  const c = montar(t, { tempos: { ...TEMPOS_TESTE, ocioso: 60 } });
+  const e = await c.conversar(null, 'um', 0);
+  await c.enviar(e.conversa.id, 'dois');
+  const p = await c.proc(0, 2);
+  await espera(150);
+  assert.deepEqual([p.vivo, p.prazos], [true, []]);
+  p.responder('ok');
+  assert.equal(c.finais()[1]!.mensagem.estado, 'completa');
+  assert.equal(c.procs.length, 1);
+});
+
+test('o que um processo trocado ainda diz, e a saída dele, não contam para a resposta nova', async (t) => {
+  const c = montar(t);
+  const e = await c.enviar(null, 'um');
+  const velho = await c.proc(0);
+  velho.obediente = false;
+  velho.texto('resposta velha');
+  c.s.parar(e.conversa.id);
+  await ate(() => c.finais().length === 1, 'parada', 2000);
+  dados(await c.s.tentarDeNovo(e.conversa.id));
+  const novo = await c.proc(1);
+  novo.texto('nova');
+  velho.texto(' FANTASMA');
+  velho.fim();
+  velho.sair();
+  assert.equal(dados(c.s.abrir(e.conversa.id)).mensagens[1]!.texto, 'nova');
+  assert.equal(c.finais().length, 1, 'a resposta nova continua');
+  novo.texto(' resposta');
+  novo.fim();
+  assert.deepEqual([c.finais()[1]!.mensagem.texto, c.finais()[1]!.mensagem.estado], ['nova resposta', 'completa']);
+});
+
+test('sair do app grava a resposta que o banco tinha recusado', async (t) => {
+  const c = montar(t);
+  const gravar = c.banco.chat.gravarResposta;
+  const e = await c.enviar(null, 'um');
+  const p = await c.proc(0);
+  c.banco.chat.gravarResposta = () => { throw new Error('disco cheio'); };
+  p.responder('não perder');
+  assert.equal(c.finais()[0]!.salva, false);
+  c.banco.chat.gravarResposta = gravar;
+  assert.equal(c.banco.chat.mensagens(e.conversa.id)[1]!.texto, '');
+  await c.s.encerrar();
+  assert.deepEqual(resumo(c.banco.chat.mensagens(e.conversa.id))[1], ['claude', 'não perder', 'completa']);
+});
+
+test('busca nova derruba a anterior; a lista comum não; e o resto do app roda no meio', async (t) => {
+  const c = montar(t);
+  const agora = Date.now();
+  for (let i = 0; i < 120; i++) {
+    const comum = { conversaId: `c${i}`, erro: null, criadaEm: agora };
+    c.banco.chat.criar({ id: `c${i}`, titulo: `T${i}`, criadaEm: agora, atualizadaEm: agora + i }, { ...comum, id: `p${i}`, papel: 'pessoa', texto: 'oi', estado: 'completa' },
+      { ...comum, id: `r${i}`, papel: 'claude', texto: `${'ação não é só coração '.repeat(3000)}${i === 7 ? 'agulha' : ''}`, estado: 'completa' });
+  }
+  let voltas = 0;
+  const contar = () => { voltas++; relogio = setImmediate(contar); };
+  let relogio = setImmediate(contar);
+  const velha = c.s.listar('agulha');
+  const nova = c.s.listar('AGULHA');
+  const lista = c.s.listar('');
+  assert.equal(dados(await lista).length, 120);
+  assert.equal(dados(await c.s.listar('  \n')).length, 120, 'só espaços é a lista comum');
+  assert.equal(erro(await velha), 'Uma busca mais nova tomou o lugar desta.');
+  assert.deepEqual(dados(await nova).map((x) => x.id), ['c7']);
+  clearImmediate(relogio);
+  assert.ok(voltas >= 5, `o laço de eventos rodou ${voltas} vezes`);
+  const saindo = c.s.listar('agulha');
+  await c.s.encerrar();
+  assert.equal(erro(await saindo), 'O aplicativo está fechando.');
 });

@@ -31,8 +31,10 @@ interface Tempos {
   silencio: number;
   /** O mesmo durante uma pesquisa, em que o Claude Code não repassa os sinais. */
   pesquisa: number;
+  /** Quanto a saída do app pode esperar o Chat. Pedir, matar a árvore e ler o resto levam no máximo 8 s. */
+  saida: number;
 }
-const TEMPOS: Tempos = { ocioso: 5 * 60_000, parar: 3_000, gravar: 2_000, fechar: 2_000, silencio: 60_000, pesquisa: 90_000 };
+const TEMPOS: Tempos = { ocioso: 5 * 60_000, parar: 3_000, gravar: 2_000, fechar: 2_000, silencio: 60_000, pesquisa: 90_000, saida: 10_000 };
 
 export interface OpcoesChat {
   historico: HistoricoChat;
@@ -54,6 +56,8 @@ interface Turno {
   montador: Montador;
   /** A pergunta já foi para o processo. */
   enviada: boolean;
+  /** Repete a pergunta num processo novo. Só enquanto ela está com um processo reaproveitado que ainda não disse nada. */
+  repetir: (() => void) | null;
   parar: boolean;
   relogioParar: NodeJS.Timeout | null;
   relogioGravar: NodeJS.Timeout | null;
@@ -90,6 +94,10 @@ export class ServicoChat {
   /** Respostas prontas que o banco recusou: valem no lugar do que está gravado até a gravação dar certo. */
   private naoSalvas = new Map<string, MensagemChat>();
   private versaoBoa: string | null = null;
+  /** Leituras da versão em andamento, pelo arquivo: quem pergunta junto espera a mesma. */
+  private versoes = new Map<string, Promise<string | null>>();
+  private desistir = new AbortController();
+  private buscas = 0;
   private usos = 0;
   private saindo = false;
 
@@ -107,8 +115,13 @@ export class ServicoChat {
     return ok('motivo' in v ? { disponivel: false, motivo: v.motivo } : { disponivel: true, motivo: null });
   }
 
-  listar(busca: string): Resp<ConversaChat[]> {
-    return ok(this.o.historico.listar(busca).map((c) => this.comEstado(c)));
+  /** Com texto, uma busca por vez: a mais nova derruba a anterior. */
+  async listar(busca: string): Promise<Resp<ConversaChat[]>> {
+    if (busca.trim() === '') return ok(this.o.historico.listar().map((c) => this.comEstado(c)));
+    const esta = ++this.buscas;
+    const achadas = await this.o.historico.buscar(busca, () => esta === this.buscas && !this.saindo);
+    if (achadas) return ok(achadas.map((c) => this.comEstado(c)));
+    return this.saindo ? SAINDO : falha('Uma busca mais nova tomou o lugar desta.');
   }
 
   abrir(id: string): Resp<{ conversa: ConversaChat; mensagens: MensagemChat[] }> {
@@ -120,12 +133,13 @@ export class ServicoChat {
     return { ...c, respondendo: Boolean(this.ativas.get(c.id)?.turno) };
   }
 
-  /** As do banco, com o texto de agora da resposta em andamento. */
+  /** As do banco, com o texto de agora da resposta em andamento. "Escrevendo" sem ninguém respondendo é sobra de uma queda. */
   private mensagens(id: string): MensagemChat[] {
     this.salvarPendentes();
     const t = this.ativas.get(id)?.turno;
     return this.o.historico.mensagens(id).map((m) =>
-      (t?.resposta.id === m.id ? { ...t.resposta, texto: t.montador.texto } : this.naoSalvas.get(m.id) ?? m));
+      (t?.resposta.id === m.id ? { ...t.resposta, texto: t.montador.texto }
+        : this.naoSalvas.get(m.id) ?? (m.estado === 'escrevendo' ? { ...m, estado: 'parada' } : m)));
   }
 
   // ---- ações
@@ -222,7 +236,7 @@ export class ServicoChat {
     return ok(null);
   }
 
-  /** Saída do app: grava já o que veio e espera os processos saírem. Depois disso o banco pode fechar. */
+  /** Saída do app: grava já o que veio e espera os processos saírem, até o limite. Depois disso o banco pode fechar. */
   async encerrar(): Promise<void> {
     this.saindo = true;
     for (const a of [...this.ativas.values()]) {
@@ -231,7 +245,11 @@ export class ServicoChat {
       if (t) this.concluir(a, t, 'parada', null);
     }
     this.salvarPendentes();
-    await Promise.all([...this.vivos].map((p) => p.encerrar()));
+    this.desistir.abort();
+    let relogio: NodeJS.Timeout | undefined;
+    const limite = new Promise<void>((r) => { relogio = setTimeout(r, this.tempos.saida); });
+    await Promise.race([Promise.allSettled([...[...this.vivos].map((p) => p.encerrar()), ...this.versoes.values()]), limite]);
+    clearTimeout(relogio);
   }
 
   // ---- resposta
@@ -245,7 +263,7 @@ export class ServicoChat {
 
   private comecar(c: ConversaReg, pergunta: MensagemChat, resposta: MensagemChat, anteriores: MensagemChat[], caminho: string): EnvioChat {
     const a: Ativa = this.ativas.get(c.id) ?? { conversa: c, turno: null, processo: null, relogioOcioso: null, uso: 0 };
-    const t: Turno = { resposta, montador: new Montador(), enviada: false, parar: false, relogioParar: null, relogioGravar: null, relogioSilencio: null };
+    const t: Turno = { resposta, montador: new Montador(), enviada: false, repetir: null, parar: false, relogioParar: null, relogioGravar: null, relogioSilencio: null };
     this.ativas.set(c.id, a);
     a.conversa = c;
     a.turno = t;
@@ -254,20 +272,25 @@ export class ServicoChat {
     const conversa = this.comEstado(c);
     this.emitir({ tipo: 'conversa', conversa });
     this.emitir({ tipo: 'atividade', conversaId: c.id, mensagemId: resposta.id, atividade: t.montador.atividade });
-    // setImmediate: a resposta desta chamada sai antes dos eventos do Claude.
+    this.agendar(a, t, pergunta.texto, anteriores, caminho);
+    return { conversa, pergunta, resposta };
+  }
+
+  /** setImmediate: a resposta da chamada sai antes dos eventos do Claude. */
+  private agendar(a: Ativa, t: Turno, pergunta: string, anteriores: MensagemChat[], caminho: string): void {
     setImmediate(() => {
-      this.perguntar(a, t, pergunta.texto, anteriores, caminho).catch(() => {
+      this.perguntar(a, t, pergunta, anteriores, caminho).catch(() => {
         if (a.turno !== t) return;
         this.soltar(a);
         this.concluir(a, t, 'erro', ERRO_GENERICO);
       });
     });
-    return { conversa, pergunta, resposta };
   }
 
   private async perguntar(a: Ativa, t: Turno, pergunta: string, anteriores: MensagemChat[], caminho: string): Promise<void> {
     if (a.turno !== t) return;
     let contexto: string | null = null;
+    t.repetir = a.processo && ((): void => this.agendar(a, t, pergunta, anteriores, caminho));
     if (!a.processo) {
       this.esperandoVaga++;
       try {
@@ -306,6 +329,7 @@ export class ServicoChat {
   private aoItem(a: Ativa, i: ItemClaude): void {
     const t = a.turno;
     if (!t?.enviada) return;
+    t.repetir = null;
     const de = { conversaId: a.conversa.id, mensagemId: t.resposta.id };
     for (const m of t.montador.receber(i)) {
       this.emitir({ ...de, ...m });
@@ -378,13 +402,20 @@ export class ServicoChat {
 
   /** Programa e versão. A versão boa é lembrada enquanto o arquivo não muda; a ruim é lida de novo, porque a pessoa pode atualizar. */
   private async verificarClaude(): Promise<{ caminho: string } | { motivo: string }> {
+    if (this.saindo) return { motivo: SAINDO.erro };
     const caminho = (this.o.acharClaude ?? acharClaude)(this.env);
     if (!caminho) return { motivo: ERRO_SEM_CLAUDE };
     const s = statSync(caminho, { throwIfNoEntry: false });
     const arquivo = `${caminho}|${s?.mtimeMs}|${s?.size}`;
     if (arquivo === this.versaoBoa) return { caminho };
     try { mkdirSync(this.o.pasta, { recursive: true }); } catch { /* a leitura da versão ou a abertura do processo falha e avisa */ }
-    const versao = await (this.o.lerVersao ?? lerVersao)((this.o.comando ?? montarComando)(caminho, ['--version'], this.env), this.o.pasta);
+    let leitura = this.versoes.get(arquivo);
+    if (!leitura) {
+      leitura = (this.o.lerVersao ?? lerVersao)((this.o.comando ?? montarComando)(caminho, ['--version'], this.env), this.o.pasta, undefined, this.desistir.signal)
+        .finally(() => this.versoes.delete(arquivo));
+      this.versoes.set(arquivo, leitura);
+    }
+    const versao = await leitura;
     if (versao === null) return { motivo: ERRO_VERSAO_ILEGIVEL };
     if (!versaoServe(versao)) return { motivo: ERRO_VERSAO_ANTIGA };
     this.versaoBoa = arquivo;
@@ -408,6 +439,12 @@ export class ServicoChat {
     a.processo = null;
     a.relogioOcioso = limpar(a.relogioOcioso);
     const t = a.turno;
+    if (t?.enviada && t.repetir && !t.parar) {
+      this.pararRelogios(t);
+      t.enviada = false;
+      t.repetir();
+      return;
+    }
     // Saiu antes de receber a pergunta: perguntar() abre outro.
     if (t?.enviada) this.concluir(a, t, t.parar ? 'parada' : 'erro', t.parar ? null : f.opcaoDesconhecida ? ERRO_VERSAO_ANTIGA : ERRO_GENERICO);
     else if (!t) this.esquecer(a);
