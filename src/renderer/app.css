@@ -462,6 +462,10 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
   .ed-contraste { overflow: visible; }
 }
 
+.cf-bloco { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
+.cf-bloco-t { font-size: var(--fs-nome); }
+.cf-bloco .tela-sub { margin: -8px 0 0; font-size: var(--fs-sm); }
+
 /* Valores de reserva; o JS sobrescreve cada --t-* com as cores do tema do cartão. */
 .ap-tema {
   --t-fundo: var(--fundo); --t-painel: var(--painel); --t-principal: var(--principal); --t-borda: var(--borda); --t-bordaCampo: var(--borda-campo);

@@ -57,6 +57,7 @@ const ICONES = {
   clis: 'M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
   uso: 'M4 20h16M7 20v-7M12 20V6M17 20v-10',
   aparencia: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2s0-2 1.5-2h2a3 3 0 003-3c0-6-4-11-8-11z',
+  configuracoes: 'M12 9a3 3 0 100 6 3 3 0 000-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.9 2.9l-.1-.1a1.7 1.7 0 00-2.8 1.2V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-2.9-1.2l-.1.1a2 2 0 11-2.8-2.9l.1-.1A1.7 1.7 0 003 14H3a2 2 0 110-4h.1a1.7 1.7 0 001.2-2.9l-.1-.1a2 2 0 112.9-2.8l.1.1a1.7 1.7 0 002.8-1.2V3a2 2 0 114 0v.1a1.7 1.7 0 002.8 1.2l.1-.1a2 2 0 112.9 2.8l-.1.1a1.7 1.7 0 001.2 2.9h.1a2 2 0 110 4H21a1.7 1.7 0 00-1.6 1z',
   recolherLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M16 10l-2 2 2 2',
   expandirLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M13 10l2 2-2 2',
   seta: 'M9 6l6 6-6 6',
@@ -344,6 +345,7 @@ export function montarLateral(estado: EstadoLateral): Lateral {
     nav.append(criarItem({ tela: 'clis', rotulo: 'CLIs e modelos', breve: true }, atual, recolhida));
     nav.append(criarItem({ tela: 'uso', rotulo: 'Uso e custos', breve: true }, atual, recolhida));
     nav.append(criarItem({ tela: 'aparencia', rotulo: 'Aparência e temas' }, atual, recolhida));
+    nav.append(criarItem({ tela: 'configuracoes', rotulo: 'Configurações' }, atual, recolhida));
     filhos.push(nav);
 
     const rodape = document.createElement('div');

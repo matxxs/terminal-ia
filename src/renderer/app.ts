@@ -8,6 +8,7 @@ import { nomeDaConfig } from '../shared/nome.ts';
 import type { Resp } from '../shared/api.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
+import { montarConfiguracoes } from './telas/configuracoes.ts';
 import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
 import { montarSemProjeto, montarTerminais, pedirFocoTerminal } from './telas/terminais.ts';
 import { assinaturaTerminais } from './telas/terminais-logica.ts';
@@ -17,10 +18,11 @@ import type { Projeto, TerminalReg } from '../main/db.ts';
 const TITULOS: Record<Tela, string> = {
   inicio: 'Início', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
   memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', uso: 'Uso e custos',
+  configuracoes: 'Configurações',
 };
 
 type Boas = Parameters<typeof montarBoasVindas>[2];
-interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void; aparencia: (raiz: HTMLElement) => () => void }
+interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void; aparencia: (raiz: HTMLElement) => () => void; configuracoes: (raiz: HTMLElement) => void }
 
 // Limpeza da tela atual (a de terminais solta xterm e assinaturas; os PTYs seguem vivos no main).
 let limparTela: (() => void) | null = null;
@@ -32,6 +34,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   if (tela === 'inicio') { montarBoasVindas(principal, m.aoConcluir, m.boasVindas()); return; }
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
   if (tela === 'aparencia') { limparTela = m.aparencia(principal); return; }
+  if (tela === 'configuracoes') { m.configuracoes(principal); return; }
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
   principal.replaceChildren(h);
@@ -146,6 +149,9 @@ async function iniciar(): Promise<void> {
   });
   const aparencia = (raiz: HTMLElement): (() => void) =>
     montarAparencia(raiz, { nomeUsuario: () => nome, temas: () => temas, aoMudarTemas: (t) => { temas = t; } });
+  const configuracoes = (raiz: HTMLElement): void => {
+    montarConfiguracoes(raiz, { nomeSalvo: nome, aoSalvarNome: (n) => { nome = n; redesenhar(); } });
+  };
   const terminais = (raiz: HTMLElement): (() => void) => {
     const projeto = projetos.find((p) => p.id === ativo);
     if (!projeto) return montarSemProjeto(raiz, () => { void adicionar(); });
@@ -160,7 +166,7 @@ async function iniciar(): Promise<void> {
       aoFecharProjeto: () => { ativo = null; irPara('inicio'); },
     });
   };
-  aoMudarTela((t) => desenharTela(t, { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, aparencia }));
+  aoMudarTela((t) => desenharTela(t, { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, aparencia, configuracoes }));
   if (lidos.descartados > 0) avisar(`${lidos.descartados} tema(s) importado(s) inválido(s) foram ignorados.`);
   irPara(nome === '' ? 'inicio' : 'terminais');
   // irPara move o foco para #principal; no primeiro uso, o campo de nome é o destino seguinte.
