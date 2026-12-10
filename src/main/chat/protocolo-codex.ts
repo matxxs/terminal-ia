@@ -19,8 +19,8 @@ export type ItemCodex =
   | { tipo: 'reconexao'; motivo: string; semConexao: boolean }
   /** Erro que não é uma nova tentativa: costuma vir antes do turn.failed. */
   | { tipo: 'erro'; mensagem: string }
-  /** Aviso do próprio Codex como item (troca de transporte, modo de código), sem nada para a pessoa. */
-  | { tipo: 'nota' }
+  /** Aviso do próprio Codex como item (troca de transporte, modo de código), sem nada para a pessoa. `transporte`: caiu do WebSocket para o HTTPS. */
+  | { tipo: 'nota'; transporte?: boolean }
   | { tipo: 'fim'; ok: boolean; mensagem: string | null };
 
 type Obj = Record<string, unknown>;
@@ -40,7 +40,7 @@ function doItem(item: Obj, fim: boolean): ItemCodex[] {
       const acao = obj(item.action);
       return [{ tipo: 'pesquisa', fim, termo: termoDaPesquisa(item) ?? termoDaPesquisa(acao) }];
     }
-    case 'error': return [{ tipo: 'nota' }];
+    case 'error': return [{ tipo: 'nota', transporte: /falling back from websockets/i.test(txt(item.message)) }];
     default: return [{ tipo: 'ferramenta', fim }];
   }
 }

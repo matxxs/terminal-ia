@@ -210,10 +210,41 @@ test('Codex: WebSocket recusado, ele cai para HTTPS e responde aos 75 s: as tent
   p.item({ tipo: 'inicio-turno' });
   p.item({ tipo: 'inicio-turno' });
   for (let i = 0; i < 4; i++) { await espera(15); p.item({ tipo: 'reconexao', motivo: WEBSOCKET_RECUSADO, semConexao: false }); }
-  p.item({ tipo: 'nota' }); // "Falling back from WebSockets to HTTPS transport"
+  p.item({ tipo: 'nota', transporte: true }); // "Falling back from WebSockets to HTTPS transport"
   await viva(750);
   c.codexResponde(p, 'Resposta que demorou.');
   assert.deepEqual([c.finais()[0]!.estado, c.finais()[0]!.texto], ['completa', 'Resposta que demorou.']);
+});
+
+// Antivírus, firewall ou proxy que corta o WebSocket ("os error 10054") com o HTTPS funcionando: as tentativas do WebSocket
+// parecem sem conexão, mas depois da troca para HTTPS a resposta vem calada até chegar inteira.
+const WEBSOCKET_CORTADO = 'stream disconnected before completion: forçadamente cancelada pelo host remoto. (os error 10054), url: wss://SERVIDOR/v1/responses';
+
+test('Codex: WebSocket cortado pelo firewall (os error), ele cai para HTTPS e responde aos 75 s', async (t) => {
+  const { c, p, viva } = await perguntarAoCodex(t);
+  p.item({ tipo: 'inicio-turno' });
+  for (let i = 0; i < 4; i++) { await espera(15); p.item({ tipo: 'reconexao', motivo: WEBSOCKET_CORTADO, semConexao: true }); }
+  p.item({ tipo: 'nota', transporte: true }); // "Falling back from WebSockets to HTTPS transport"
+  await viva(750);
+  c.codexResponde(p, 'Resposta que demorou.');
+  assert.deepEqual([c.finais()[0]!.estado, c.finais()[0]!.texto], ['completa', 'Resposta que demorou.']);
+});
+
+test('Codex sem conexão antes e depois da troca para HTTPS: termina uns 60 s depois da primeira tentativa pelo HTTPS', async (t) => {
+  const { c, p, ms } = await perguntarAoCodex(t);
+  p.item({ tipo: 'inicio-turno' });
+  for (let i = 0; i < 4; i++) { await espera(15); p.item({ tipo: 'reconexao', motivo: WEBSOCKET_CORTADO, semConexao: true }); }
+  p.item({ tipo: 'nota', transporte: true });
+  await espera(10);
+  const t1 = ms();
+  p.item({ tipo: 'reconexao', motivo: 'Connection failed: error sending request', semConexao: true });
+  const tentar = setInterval(() => { p.item({ tipo: 'reconexao', motivo: 'Connection failed: error sending request', semConexao: true }); }, 100);
+  t.after(() => clearInterval(tentar));
+  await ate(() => c.finais().length === 1, 'desistiu', 3_000);
+  clearInterval(tentar);
+  const levou = ms() - t1;
+  assert.ok(levou >= 590 && levou < 1_200, `terminou ${levou / 10} s depois da primeira tentativa pelo HTTPS (aos ${ms() / 10} s)`);
+  assert.deepEqual([c.finais()[0]!.estado, c.finais()[0]!.erro], ['erro', ERRO_REDE_CODEX]);
 });
 
 test('Codex: queda no meio e a resposta refeita leva 90 s: vale o prazo do pedido inteiro, do último sinal', async (t) => {

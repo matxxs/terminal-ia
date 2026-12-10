@@ -17,7 +17,7 @@ export class MontadorCodex {
    * Ele fica calado enquanto o modelo escreve a resposta inteira: vale o limite do pedido sem stream (servico.ts). Desliga
    * quando ele tenta de novo sem conseguir conectar, com o limite curto contado da primeira dessas tentativas: sem rede, ele
    * tentaria sem fim. Outra nova tentativa (queda no meio, WebSocket recusado antes de cair para HTTPS) não mexe no prazo:
-   * a resposta refeita vem calada como a primeira.
+   * a resposta refeita vem calada como a primeira. A troca para HTTPS religa (as tentativas sem conexão eram do WebSocket).
    */
   semStream = true;
   /** As mensagens; as de antes da última ferramenta já não se perdem numa nova tentativa. */
@@ -55,7 +55,12 @@ export class MontadorCodex {
       case 'erro':
         if (i.mensagem !== '') this.ultimoErro = i.mensagem;
         return [];
-      case 'nota': case 'inicio-turno': return [];
+      case 'nota':
+        // Caiu do WebSocket para o HTTPS: as tentativas sem conexão eram do WebSocket (antivírus ou firewall que o corta com
+        // "os error"); pelo HTTPS a resposta vem calada até chegar inteira, então volta o prazo do pedido inteiro, daqui.
+        if (i.transporte === true && !this.semStream) { this.semStream = true; this.ultimoSinal = Date.now(); }
+        return [];
+      case 'inicio-turno': return [];
       case 'fim': {
         const ok = i.ok && this.texto.trim() !== '';
         this.fim = { ok, categoria: null, mensagem: ok ? null : (i.mensagem ?? this.ultimoErro), status: null, renovaEm: null, recusada: false, demorou: false };

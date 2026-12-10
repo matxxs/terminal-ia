@@ -90,8 +90,9 @@ test('real: erros conhecidos viram português; sem rede, só o limite do Chat te
   }
 });
 
-test('sinal de vida: o que avança conta; das tentativas, só a primeira (começa o prazo delas); erro e aviso não', () => {
-  assert.deepEqual(ler('erro-rede').sinais, [true, true, true, false, false, false, false, false, false]);
+test('sinal de vida: o que avança conta; das tentativas sem conexão, só a primeira (começa o prazo delas); a troca para HTTPS recomeça; erro e outro aviso não', () => {
+  // erro-rede: início, turno, 4 tentativas do WebSocket, "Falling back… HTTPS" (recomeça), 2 tentativas pelo HTTPS (a 1ª começa o prazo curto).
+  assert.deepEqual(ler('erro-rede').sinais, [true, true, true, false, false, false, true, true, false]);
   assert.deepEqual(ler('pesquisa').sinais, [true, true, true, true, true, true, true, true, false]);
 });
 
@@ -130,6 +131,25 @@ test('real: só as tentativas sem conexão ganham o limite curto; erro do servid
     [{ tipo: 'reconexao', motivo: 'stream disconnected before completion: recusou ativamente. (os error 10061)', semConexao: true }]);
   assert.deepEqual(sem('Reconnecting... 2/5 (unexpected status 404 Not Found: Unknown error, url: ws://SERVIDOR/v1/responses)'),
     [{ tipo: 'reconexao', motivo: 'unexpected status 404 Not Found: Unknown error, url: ws://SERVIDOR/v1/responses', semConexao: false }]);
+  // O aviso de troca para HTTPS vem como item de erro; outros avisos do mesmo jeito não recomeçam nada.
+  const aviso = (message: string) => interpretarLinhaCodex(JSON.stringify({ type: 'item.completed', item: { id: 'item_0', type: 'error', message } }));
+  assert.deepEqual(aviso('Falling back from WebSockets to HTTPS transport. stream disconnected before completion: cancelada (os error 10054)'), [{ tipo: 'nota', transporte: true }]);
+  assert.deepEqual(aviso('Outro aviso do Codex.'), [{ tipo: 'nota', transporte: false }]);
+});
+
+test('troca para HTTPS depois de tentativas sem conexão: o prazo do pedido inteiro recomeça; sem tentativas antes, nada muda', () => {
+  const m = new MontadorCodex();
+  m.ultimoSinal = 1;
+  m.receber({ tipo: 'reconexao', motivo: 'stream disconnected before completion: cancelada (os error 10054)', semConexao: true });
+  assert.equal(m.semStream, false);
+  m.ultimoSinal = 5;
+  m.receber({ tipo: 'nota', transporte: true });
+  assert.ok(m.semStream && m.ultimoSinal > 5, 'pelo HTTPS, a resposta vem calada: vale o prazo do pedido inteiro, daqui');
+  const n = new MontadorCodex();
+  n.ultimoSinal = 1;
+  n.receber({ tipo: 'nota', transporte: true });
+  n.receber({ tipo: 'nota', transporte: false });
+  assert.deepEqual([n.semStream, n.ultimoSinal], [true, 1], 'sem tentativa sem conexão antes, a troca não é sinal de vida');
 });
 
 test('textos de erro: limite com e sem hora, outros como mensagem do Codex, demora sem motivo', () => {
