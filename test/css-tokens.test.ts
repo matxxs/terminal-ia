@@ -35,7 +35,7 @@ test('tokens.css define as 13 cores de tema', () => {
   }
 });
 
-import { TEMAS } from '../src/shared/temas.ts';
+import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
 import type { Tema } from '../src/shared/temas.ts';
 
 test('escala --fs-* em px, todas >= 12px, --fs-xs = 12px', () => {
@@ -84,7 +84,13 @@ test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre 
     assert.match(corpo, /background: var\(--principal\)/, s);
     assert.equal(corDoTexto(s), 'texto', s);
   }
-  assert.doesNotMatch(css, /background(?:-color)?: var\(--borda(?:-campo)?\)/);
+  const sobreBorda = [...css.matchAll(/([^{}\n]+) \{[^}]*background(?:-color)?: var\(--borda(?:-campo)?\)/g)].map((m) => m[1]!.trim());
+  assert.deepEqual(sobreBorda, ['.ab-x:hover .icone']);
+});
+
+test('X da aba com o mouse: é um ícone, sem texto, e tem 3:1 sobre o quadrado na cor de borda em todos os temas', () => {
+  assert.equal(corDoTexto('.ab-x:hover'), 'texto');
+  for (const t of TEMAS) assert.ok(razaoContraste(t.texto, t.borda) >= 3, t.id);
 });
 
 test('avisos no canto não bloqueiam o clique no que está atrás', () => {

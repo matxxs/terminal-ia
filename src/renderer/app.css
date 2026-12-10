@@ -191,7 +191,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ab-x { position: absolute; top: 4px; right: 2px; display: grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); cursor: pointer; visibility: hidden; }
 .ab-x .icone { width: 20px; height: 20px; padding: 3px; border-radius: 4px; }
 .ab-x:hover { color: var(--texto); }
-.ab-x:hover .icone { background: var(--btn-hover); }
+.ab-x:hover .icone { background: var(--borda); }
 .ab-item:is(:hover, :focus-within) > .ab-x, .ab-aba[aria-selected="true"] + .ab-x { visibility: visible; }
 .ab-item:is(:hover, :focus-within) > .ab-aba, .ab-aba[aria-selected="true"] { padding-right: 28px; }
 .ab-antes::before, .ab-depois::after { position: absolute; z-index: 1; top: 0; bottom: 1px; width: 20px; font-size: var(--fs-base); line-height: 37px; color: var(--texto); pointer-events: none; }
