@@ -57,8 +57,16 @@ export interface OpcoesFila {
 
 interface EstadoArquivo { offset: number; resto: Buffer; pulando: boolean; ino: bigint; criadoEm: number }
 
-function chaveDe(s: SinalSubagente): string {
-  return s.tipo === 'sessao-fim' ? `${s.terminalId}|${s.sessionId}|sessao-fim` : `${s.terminalId}|${s.agentId}|${s.tipo}`;
+/** Ao iniciar o app, com ou sem painéis: um hook que roda depois de o app sair deixa uma fila que ninguém mais lê. */
+export function apagarFilasVelhas(pasta: string): void {
+  let nomes: string[];
+  try { nomes = readdirSync(pasta); } catch { return; } // os painéis nunca foram preparados
+  for (const n of nomes) if (n.endsWith('.jsonl')) try { rmSync(path.join(pasta, n), { force: true }); } catch { /* presa: fica para o próximo início */ }
+}
+
+/** Sinal que só vale uma vez. O fim da sessão não tem chave: uma sessão retomada termina de novo. */
+function chaveDe(s: SinalSubagente): string | null {
+  return s.tipo === 'sessao-fim' ? null : `${s.terminalId}|${s.agentId}|${s.tipo}`;
 }
 
 export class ObservadorFila {
@@ -207,8 +215,10 @@ export class ObservadorFila {
     if (r.tipo === 'invalido') { this.descartar(r.motivo); return; }
     if (r.tipo === 'ignorado') return;
     const chave = chaveDe(r.sinal);
-    if (this.vistos.has(chave)) return;
-    this.vistos.add(chave);
+    if (chave !== null) {
+      if (this.vistos.has(chave)) return;
+      this.vistos.add(chave);
+    }
     try { this.o.aoSinal(r.sinal); } catch { /* o consumidor não pode perder as linhas seguintes */ }
   }
 }

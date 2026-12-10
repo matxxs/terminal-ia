@@ -62,16 +62,13 @@ test('sem id, id inválido, evento desconhecido ou JSON quebrado: não grava nad
   } finally { await apagar(p.dir); }
 });
 
-test('last_assistant_message acima de 4096 bytes é descartado; abaixo é mantido', async () => {
+test('a resposta do subagente e a pasta do projeto nunca vão para a fila; campo acima de 4096 caracteres também não', async () => {
   const p = preparar();
   try {
     const base = JSON.parse(fixture('hook-subagent-stop.json'));
-    rodar(p.hook, 'SubagentStop', JSON.stringify({ ...base, last_assistant_message: 'x'.repeat(5000) }), 't-1');
-    rodar(p.hook, 'SubagentStop', JSON.stringify({ ...base, last_assistant_message: 'pronto' }), 't-1');
-    const [grande, pequeno] = linhas(p.fila('t-1'));
-    assert.equal('last_assistant_message' in grande, false);
-    assert.equal(pequeno.last_assistant_message, 'pronto');
-    assert.equal(pequeno.agent_id, base.agent_id);
+    rodar(p.hook, 'SubagentStop', JSON.stringify({ ...base, last_assistant_message: 'resposta secreta', cwd: 'C:\\pasta secreta', agent_type: 'x'.repeat(5000) }), 't-1');
+    assert.doesNotMatch(readFileSync(p.fila('t-1'), 'utf8'), /secreta|xxx/);
+    assert.equal(linhas(p.fila('t-1'))[0].agent_id, base.agent_id);
   } finally { await apagar(p.dir); }
 });
 
@@ -130,10 +127,10 @@ test('as 4 fixtures geram a linha esperada', async () => {
   const p = preparar();
   try {
     const casos: [string, string, string[]][] = [
-      ['SessionStart', 'hook-session-start.json', ['session_id', 'transcript_path', 'cwd', 'hook_event_name', 'source']],
-      ['SubagentStart', 'hook-subagent-start.json', ['session_id', 'transcript_path', 'cwd', 'agent_id', 'agent_type', 'hook_event_name']],
-      ['SubagentStop', 'hook-subagent-stop.json', ['session_id', 'transcript_path', 'cwd', 'agent_id', 'agent_type', 'hook_event_name', 'stop_hook_active', 'agent_transcript_path', 'last_assistant_message']],
-      ['SessionEnd', 'hook-session-end.json', ['session_id', 'transcript_path', 'cwd', 'hook_event_name', 'reason']],
+      ['SessionStart', 'hook-session-start.json', ['session_id', 'transcript_path']],
+      ['SubagentStart', 'hook-subagent-start.json', ['session_id', 'transcript_path', 'agent_id', 'agent_type']],
+      ['SubagentStop', 'hook-subagent-stop.json', ['session_id', 'transcript_path', 'agent_id', 'agent_type']],
+      ['SessionEnd', 'hook-session-end.json', ['session_id', 'transcript_path']],
     ];
     for (const [ev, arq, campos] of casos) {
       rodar(p.hook, ev, fixture(arq), 't-f');

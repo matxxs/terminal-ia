@@ -83,6 +83,19 @@ test('lê linhas novas, guarda linha parcial até o \\n e não repete sinal', as
   } finally { m.limpar(); }
 });
 
+test('a mesma sessão pode terminar mais de uma vez (retomada com /resume): cada SessionEnd vira sinal', () => {
+  const m = montar();
+  try {
+    m.obs.iniciar();
+    const arq = join(m.pasta, 't1.jsonl');
+    for (const n of [1, 2]) {
+      appendFileSync(arq, linhaDe('SessionEnd', 'hook-session-end.json') + '\n');
+      m.obs.varrerAgora();
+      assert.deepEqual(m.sinais.map((s) => s.tipo), Array(n).fill('sessao-fim'));
+    }
+  } finally { m.limpar(); }
+});
+
 test('arquivo com nome inválido é ignorado; linha inválida conta como descartada', () => {
   const m = montar();
   try {

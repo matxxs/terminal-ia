@@ -43,12 +43,14 @@ function gravarSeMudou(arquivo: string, conteudo: string): void {
   }
 }
 
+export const pastaDaFila = (pastaUserData: string): string => path.join(pastaUserData, 'hooks', 'fila');
+
 export function prepararHooks(o: OpcoesHooks): ResultadoHooks {
   if (!o.nodeDisponivel) return { ok: false, motivo: 'Node.js não encontrado no PATH.' };
   const pastaHooks = path.join(o.pastaUserData, 'hooks');
   const arquivoHook = path.join(pastaHooks, 'hook.cjs');
   const arquivoSettings = path.join(pastaHooks, 'claude-settings.json');
-  const pastaFila = path.join(pastaHooks, 'fila');
+  const pastaFila = pastaDaFila(o.pastaUserData);
   const seguro = caminhoSeguroParaComando(arquivoHook);
   if (!seguro || !caminhoSeguroParaComando(arquivoSettings)) {
     return { ok: false, motivo: 'A pasta de dados do app tem um caractere que o Windows não aceita num comando.' };
