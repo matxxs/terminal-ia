@@ -1,4 +1,4 @@
-export type Tela = 'inicio' | 'terminais' | 'aparencia' | 'orquestrar' | 'memoria' | 'permissoes' | 'clis' | 'uso' | 'configuracoes';
+export type Tela = 'inicio' | 'chat' | 'terminais' | 'aparencia' | 'orquestrar' | 'memoria' | 'permissoes' | 'clis' | 'uso' | 'configuracoes';
 
 const ouvintes: ((t: Tela) => void)[] = [];
 let guarda: (() => Promise<boolean>) | null = null;
@@ -24,7 +24,9 @@ export async function podeSair(): Promise<boolean> {
 
 function trocar(tela: Tela): void {
   for (const cb of ouvintes) cb(tela);
-  document.getElementById('principal')?.focus();
+  // A tela que tem um campo para começar a escrever diz qual é.
+  const principal = document.getElementById('principal');
+  (principal?.querySelector<HTMLElement>('[data-foco-inicial]:enabled') ?? principal)?.focus();
 }
 
 export function irPara(tela: Tela): void {

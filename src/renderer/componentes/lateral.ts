@@ -33,6 +33,7 @@ function icone(d: string): SVGElement {
 const ICONES = {
   marca: 'M5 6.3l6 5.6-6 5.6M12.2 17.4h6.2',
   inicio: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
+  chat: 'M5 4.5h14a1.5 1.5 0 011.5 1.5v9.5A1.5 1.5 0 0119 17h-7.5L7 20.8V17H5a1.5 1.5 0 01-1.5-1.5V6A1.5 1.5 0 015 4.5z',
   pasta: 'M3 5.5h5.6l2.2 2H21v11.3H3z',
   mais: 'M12 5v14M5 12h14',
   terminais: 'M3 5h18v14H3zM7 9.5l2.8 2.5L7 14.5M11.5 15h4',
@@ -172,6 +173,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
     nav.setAttribute('aria-label', 'Principal');
     nav.addEventListener('scroll', esconderDica, { passive: true });
     nav.append(criarItem({ tela: 'inicio', rotulo: 'Início' }, atual, recolhida));
+    nav.append(criarItem({ tela: 'chat', rotulo: 'Chat' }, atual, recolhida));
 
     nav.append(secao('PROJETOS (PASTAS)'));
     for (const p of estado.projetos) {

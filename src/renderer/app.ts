@@ -8,13 +8,14 @@ import { nomeDaConfig } from '../shared/nome.ts';
 import type { Resp } from '../shared/api.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
+import { montarChat } from './telas/chat.ts';
 import { montarConfiguracoes } from './telas/configuracoes.ts';
 import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
 import { montarSemProjeto, montarTerminais } from './telas/terminais.ts';
 import type { Projeto } from '../main/db.ts';
 
 const TITULOS: Record<Tela, string> = {
-  inicio: 'Início', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
+  inicio: 'Início', chat: 'Chat', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
   memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', uso: 'Uso e custos',
   configuracoes: 'Configurações',
 };
@@ -30,6 +31,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   limparTela?.();
   limparTela = null;
   if (tela === 'inicio') { montarBoasVindas(principal, m.aoConcluir, m.boasVindas()); return; }
+  if (tela === 'chat') { limparTela = montarChat(principal); return; }
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
   if (tela === 'aparencia') { limparTela = m.aparencia(principal); return; }
   if (tela === 'configuracoes') { m.configuracoes(principal); return; }
