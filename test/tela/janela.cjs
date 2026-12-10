@@ -196,6 +196,10 @@ const testes = {
     assert.deepEqual([await j.vista(), (await j.abas()).length], ['t3', 3]);
     await j.ate(`document.querySelectorAll('.ab-aba').length === 2`, 'fechou');
     assert.deepEqual([await j.vista(), await j.foco()], ['t3', 'Entrada do terminal Codex #3']);
+    await j.clicar(X('t3')); await j.clicar('#modal-acoes .btn-primario');
+    await j.clicar(MAIS); // fechou o que estava à vista, com o menu já aberto: o menu continua
+    await j.ate(`document.querySelectorAll('.ab-aba').length === 1`, 'fechou');
+    assert.deepEqual([await j.vista(), (await j.menu())?.length, await j.foco()], ['t2', 5, 'Claude Code']);
   },
 
   async '"+" com o mouse: abre abaixo dele, cria com um clique no fim da barra, já à vista e com o foco'(abre) {
@@ -360,8 +364,11 @@ const testes = {
     assert.equal(await j.rodape(), 'exemplo · ramo main · Nenhum terminal');
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.tt-vazio .op')].map((o) => [o.querySelector('.op-nome').textContent, o.getAttribute('aria-disabled')])`),
       [['Claude Code', null], ['Codex', 'true'], ['Gemini', 'true'], ['OpenCode', 'true'], ['Terminal', null]]);
+    j.apertar(await j.meio('.tt-vazio .op'), 2); // clique duplo em "Fechar terminal", do último: o segundo cai numa opção
+    await esperar(150);
+    assert.deepEqual((await j.pedidos()).criar, []);
     await j.demorar('criar', 600);
-    await j.cliqueDuplo('.tt-vazio .op'); // a resposta demora: o segundo clique não cria outro
+    for (let i = 0; i < 2; i++) await j.clicar('.tt-vazio .op'); // a resposta demora: clicar de novo não cria outro
     await j.ate(`document.activeElement.getAttribute('aria-label') === 'Entrada do terminal Claude Code'`, 'foco no terminal');
     assert.deepEqual([(await j.pedidos()).criar, await j.abas()], [[[1, 'claude']], ['Claude Code']]);
   },
