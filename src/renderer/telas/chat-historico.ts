@@ -19,6 +19,7 @@ export interface GanchosHistorico {
 
 export interface PainelHistorico {
   el: HTMLElement;
+  nova: HTMLButtonElement;
   pintar(h: Historico, aberta: string | null): void;
   /** Na conversa aberta; se ela não está na lista, em "Nova conversa". */
   focar(): void;
@@ -154,7 +155,7 @@ export function montarHistorico(ganchos: GanchosHistorico): PainelHistorico {
   };
 
   return {
-    el: raiz,
+    el: raiz, nova,
     pintar(h, novaAberta) {
       const agora = Date.now();
       const chave = `${h.versao} ${novaAberta} ${h.busca} ${new Date(agora).toDateString()}`;

@@ -13,7 +13,7 @@ import { cpu } from './cpu-estado.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
 import { montarAtalhos } from './telas/atalhos.ts';
-import { montarChat } from './telas/chat.ts';
+import { montarChat, novaConversa } from './telas/chat.ts';
 import { montarConfiguracoes } from './telas/configuracoes.ts';
 import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
 import { montarSemProjeto, montarTerminais } from './telas/terminais.ts';
@@ -99,6 +99,7 @@ async function iniciar(): Promise<void> {
     },
     avisarSemProjeto: () => { avisar('Para criar um terminal, primeiro abra uma pasta ou escolha um projeto na barra lateral.'); },
     abrirPasta: estado.aoEscolherPasta,
+    novaConversa: () => { void (async () => { if (await podeSair()) novaConversa(() => irPara('chat')); })(); },
     alternarLateral: estado.aoAlternarLateral,
     abrirConfiguracoes: () => { irPara('configuracoes'); },
     nada: () => {},

@@ -19,7 +19,8 @@ histórico desses chats iniciados".
 
 1. **"Chat" no menu lateral**, logo abaixo de Início, também no menu recolhido. Não precisa de projeto aberto.
 2. **Abrir o Chat** mostra uma conversa nova, vazia, com o cursor no campo. Ela só entra no histórico quando a primeira pergunta
-   é enviada. Voltar de outra tela mostra a conversa em que a pessoa estava, com o rascunho.
+   é enviada. Voltar de outra tela mostra a conversa em que a pessoa estava, com o rascunho. O atalho "Nova conversa no Chat"
+   (Ctrl+Shift+L, configurável) abre uma conversa nova de qualquer tela.
 3. **Enviar:** Enter envia, Shift+Enter pula linha, e o Enter que confirma um acento ou composição (IME) não envia. O campo cresce
    até umas 8 linhas. Com resposta em andamento dá para escrever, mas não para enviar.
 4. **Resposta ao vivo**, enquanto é escrita, com "Pensando…" ou "Pesquisando: <termo>" antes do texto. "Parar" interrompe e mantém o

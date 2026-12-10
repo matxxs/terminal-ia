@@ -201,7 +201,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 12. Atalhos
 
 - [ ] Abra "Atalhos", em "MINHA CONTA".
-  Esperado: 13 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
+  Esperado: 14 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
 - [ ] De dentro de um terminal e, depois, de outra tela (ex.: "Configurações"), aperte `Ctrl+Shift+N`.
   Esperado: aparece a tela de terminais do projeto com o "+" aberto e o foco na primeira opção; `Esc` fecha. Sem projeto aberto, um aviso pede para abrir uma pasta ou escolher um projeto.
 - [ ] Com um Codex à vista, aperte `Ctrl+Shift+T` e depois `Ctrl+Shift+W`, segurando a tecla nos dois.
@@ -210,6 +210,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: passa pelas abas, dando a volta no fim, sempre com o foco no terminal que aparece. Com a tecla segurada, continua passando.
 - [ ] Aperte `Ctrl+Shift+O`, `Ctrl+Shift+B` e `Ctrl+,` de dentro de um terminal.
   Esperado: abrir pasta, recolher ou expandir a barra lateral e "Configurações". Nada é escrito no terminal.
+- [ ] De dentro de um terminal, aperte `Ctrl+Shift+L`. No Chat, abra uma conversa do histórico, escreva algo sem enviar e aperte de novo.
+  Esperado: abre o Chat numa conversa nova, com o cursor no campo, e nada é escrito no terminal. Na segunda vez, ao voltar à conversa do histórico, o que você escreveu continua lá.
 - [ ] Em "Atalhos", clique em "Alterar" em "Novo terminal" e aperte `Ctrl+Shift+Y`. Volte aos terminais.
   Esperado: vale na hora, e `Ctrl+Shift+N` deixa de abrir o "+". A dica do "+" passa a "Novo terminal (Ctrl+Shift+Y)". A linha fica marcada "Personalizado" e ganha "Restaurar".
 - [ ] Altere "Novo terminal" para `Ctrl+Shift+T`, que já é de outra ação; depois altere "Copiar no terminal" para `Ctrl+C`.

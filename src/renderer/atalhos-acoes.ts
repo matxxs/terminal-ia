@@ -28,7 +28,7 @@ export type EfeitoTerminais =
   | 'abrirMenuNovo' | 'criarIgual' | 'fechar' | 'renomear' | 'avisarNomeAutomatico' | 'proximaAba' | 'abaAnterior'
   | 'sairProximo' | 'sairAnterior' | 'copiar' | 'colar';
 /** Feito pelo app, em qualquer tela. 'nada': a tecla é do app, mas não há o que fazer. */
-export type EfeitoApp = 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'alternarLateral' | 'abrirConfiguracoes' | 'nada';
+export type EfeitoApp = 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'novaConversa' | 'alternarLateral' | 'abrirConfiguracoes' | 'nada';
 export type Efeito = EfeitoTerminais | EfeitoApp;
 
 /** O que a tela de terminais aberta oferece aos atalhos. */
@@ -52,6 +52,7 @@ export function efeitoDoAtalho(id: IdAcao, s: Situacao): Efeito | null {
     case 'terminal.copiar': return t?.foco === 'xterm' && t.selecao ? 'copiar' : null;
     case 'terminal.colar': return t?.foco === 'xterm' && t.vivo ? 'colar' : null;
     case 'app.abrirPasta': return 'abrirPasta';
+    case 'app.novaConversa': return 'novaConversa';
     case 'app.lateral': return 'alternarLateral';
     case 'app.configuracoes': return s.tela === 'configuracoes' ? 'nada' : 'abrirConfiguracoes';
   }

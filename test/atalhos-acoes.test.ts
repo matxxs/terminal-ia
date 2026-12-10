@@ -10,7 +10,7 @@ const naTela = (t: Partial<SituacaoTerminais> = {}): Situacao =>
 const todos = (s: Situacao): Partial<Record<IdAcao, Efeito>> =>
   Object.fromEntries(ACOES.map((a) => [a.id, efeitoDoAtalho(a.id, s)]).filter(([, e]) => e !== null));
 
-const DO_APP = { 'app.abrirPasta': 'abrirPasta', 'app.lateral': 'alternarLateral', 'app.configuracoes': 'abrirConfiguracoes' };
+const DO_APP = { 'app.abrirPasta': 'abrirPasta', 'app.novaConversa': 'novaConversa', 'app.lateral': 'alternarLateral', 'app.configuracoes': 'abrirConfiguracoes' };
 
 test('tela de terminais, com o foco no terminal: todas as ações agem', () => {
   assert.deepEqual(todos(naTela()), {
@@ -21,13 +21,20 @@ test('tela de terminais, com o foco no terminal: todas as ações agem', () => {
 });
 
 test('outras telas: só novo terminal, que vai à tela de terminais, e as ações do app; as outras teclas seguem', () => {
-  for (const tela of ['inicio', 'aparencia', 'atalhos'] satisfies Tela[]) {
+  for (const tela of ['inicio', 'chat', 'aparencia', 'atalhos'] satisfies Tela[]) {
     assert.deepEqual(todos({ tela, projeto: true, terminais: null }), { ...DO_APP, 'terminal.novo': 'irParaNovo' }, tela);
   }
 });
 
 test('em Configurações, o atalho dela não recomeça a tela (o nome que se digita ficaria perdido)', () => {
   assert.equal(efeitoDoAtalho('app.configuracoes', { tela: 'configuracoes', projeto: true, terminais: null }), 'nada');
+});
+
+test('nova conversa no Chat: em qualquer tela, com ou sem projeto, e com o foco no terminal', () => {
+  for (const tela of ['inicio', 'chat', 'configuracoes', 'terminais'] satisfies Tela[]) {
+    for (const projeto of [true, false]) assert.equal(efeitoDoAtalho('app.novaConversa', { tela, projeto, terminais: null }), 'novaConversa', tela);
+  }
+  assert.equal(efeitoDoAtalho('app.novaConversa', naTela()), 'novaConversa');
 });
 
 test('sem projeto aberto: novo terminal avisa, em qualquer tela; o da mesma CLI também, na tela de terminais', () => {

@@ -96,7 +96,10 @@ async function abrir(terminais, {
     descer(keyCode, modifiers = []) {
       assert.ok(!usaTransferencia(keyCode, modifiers), `${[...modifiers, keyCode].join('+')} usaria a área de transferência do usuário: use j.sintetica`);
       pagina.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
-      const char = { Enter: '\r', Space: ' ' }[keyCode] ?? (keyCode.length === 1 ? keyCode : null);
+      // Como no Windows: com Ctrl, uma letra vira o caractere de controle dela (Ctrl+W = 0x17), que nenhum campo escreve.
+      const soCtrl = modifiers.includes('control') && !modifiers.includes('alt');
+      const letra = !soCtrl ? keyCode : /^[a-z]$/i.test(keyCode) ? String.fromCharCode(keyCode.charCodeAt(0) & 0x1f) : '';
+      const char = { Enter: '\r', Space: ' ' }[keyCode] ?? (keyCode.length === 1 ? letra : '');
       if (char) pagina.sendInputEvent({ type: 'char', keyCode: char, modifiers });
     },
     async tecla(keyCode, modifiers = []) {

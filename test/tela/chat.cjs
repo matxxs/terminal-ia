@@ -15,6 +15,7 @@ const tres = () => [conversa('a', 'Alfa', 1), conversa('b', 'Beta', 12, Date.now
 
 const CAMPO = '#ch-campo';
 const CHAT = '[data-foco="nav-chat"]';
+const CS = ['control', 'shift'];
 const item = (id) => `.ch-item[data-id="${id}"] .ch-abrir`;
 const opcoes = (id) => `.ch-item[data-id="${id}"] .ch-mais`;
 
@@ -471,6 +472,155 @@ module.exports = {
     await c.fim(id, { texto: 'Vazio:\n\n```\n   \n\n```' });
     await j.clicar('.ch-ultima .md-codigo-topo .copiar');
     assert.deepEqual([(await j.avisos()).at(-1), (await j.copiados()).length], ['Não há texto para copiar.', 2], 'o que o usuário tinha copiado fica');
+  },
+
+  async 'Chat: os atalhos valem como nas outras telas, e os de terminal não mexem no terminal que não está à vista'(abre) {
+    const { c, ...j } = await abrirChat(abre);
+    const recolhida = () => j.js(`document.getElementById('app').classList.contains('lateral-recolhida')`);
+    const titulo = () => j.js(`document.querySelector('#principal h1').textContent`);
+    const nosTerminais = async () => { const p = await j.pedidos(); return [p.criar, p.fechar, p.renomear, p.escrever, p.colar]; };
+    await c.escrever('oi');
+    const antes = (await j.pedidos()).redimensionar.length;
+    for (const [k, m] of [['W', CS], ['T', CS], ['F2', []], ['F6', []], ['F6', ['shift']], ['Tab', ['control']], ['Tab', CS]]) {
+      await j.tecla(k, m);
+      assert.deepEqual([await j.modal(), await j.menu(), await titulo(), await c.noCampo(), await c.campo()], [null, null, 'Chat: Nova conversa', true, 'oi'], [...m, k].join('+'));
+    }
+    // Copiar e colar do navegador, por eventos criados na página: no campo, a tecla continua sendo dele.
+    for (const letra of ['C', 'V']) assert.equal(await j.sintetica(letra, { shift: true }), false, letra);
+    assert.deepEqual([await nosTerminais(), (await j.pedidos()).redimensionar.length], [[[], [], [], [], 0], antes]);
+    // F2 num item do histórico renomeia a conversa, e não o terminal.
+    await j.focar(item('a')); await j.tecla('F2');
+    assert.equal(await j.modal(), 'Renomear conversa');
+    for (const k of ['L', 'N', 'O']) await j.tecla(k, CS);
+    assert.deepEqual([await j.modal(), (await j.pedidos()).escolher], ['Renomear conversa', 0], 'com a pergunta aberta, nenhum age');
+    await j.tecla('Escape');
+
+    await j.focar(CAMPO);
+    await j.segurar('B', 3, CS); await j.assentar();
+    assert.deepEqual([await recolhida(), await c.noCampo(), await c.campo()], [true, true, 'oi']);
+    await j.tecla('B', CS);
+    await j.segurar('O', 3, CS);
+    assert.deepEqual([await recolhida(), (await j.pedidos()).escolher, await c.noCampo()], [false, 1, true]);
+    await j.tecla(',', ['control']);
+    assert.equal(await titulo(), 'Configurações');
+    await j.clicar(CHAT);
+    assert.deepEqual([await c.noCampo(), await c.campo()], [true, 'oi']);
+    await j.tecla('N', CS);
+    assert.deepEqual([await titulo(), (await j.menu())?.length], ['Terminais de exemplo', 5]);
+    assert.deepEqual(await nosTerminais(), [[], [], [], [], 0]);
+  },
+
+  async 'Chat: nenhum atalho escolhido muda o que se escreve no campo, o Enter, o Shift+Enter nem os acentos'(abre) {
+    const atalhos = {
+      'terminal.novo': 'Enter', 'app.abrirPasta': 'A', 'app.lateral': 'Space', 'app.novaConversa': 'Shift+Enter', 'app.configuracoes': 'É',
+      'terminal.fechar': 'Backspace', 'terminal.renomear': 'Shift+A', 'aba.proxima': '~', 'aba.anterior': 'ArrowLeft',
+    };
+    const { c, ...j } = await abrirChat(abre, { config: { atalhos } });
+    const agiu = async () => [(await j.pedidos()).escolher, await j.js(`document.getElementById('app').classList.contains('lateral-recolhida')`), await j.js(`document.querySelector('#principal h1').textContent.startsWith('Chat')`)];
+    await j.focar(CAMPO);
+    await j.tecla('a'); await j.tecla('Space'); await j.tecla('A', ['shift']); await j.tecla('Enter', ['shift']); await j.tecla('b'); await j.tecla('c'); await j.tecla('Backspace');
+    assert.deepEqual([await c.campo(), await c.pedidos('enviar'), await agiu()], ['a A\nb', [], [0, false, true]]);
+    const d = j.pagina.debugger;
+    d.attach('1.3');
+    const tecla = async (type, key, code, vk, extra = {}) => { await d.sendCommand('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, ...extra }); };
+    // ´ e depois e: o Windows entrega "é" já pronto. E o acento solto, que o Enter só confirma.
+    await tecla('rawKeyDown', 'Dead', 'BracketLeft', 219); await tecla('keyUp', 'Dead', 'BracketLeft', 219);
+    await tecla('keyDown', 'é', 'KeyE', 69, { text: 'é' }); await tecla('keyUp', 'é', 'KeyE', 69);
+    await tecla('rawKeyDown', 'Dead', 'Quote', 222); await tecla('keyUp', 'Dead', 'Quote', 222);
+    await tecla('keyDown', 'Enter', 'Enter', 13, { text: '\r' }); await tecla('keyUp', 'Enter', 'Enter', 13);
+    await esperar(80);
+    d.detach();
+    assert.deepEqual([await c.campo(), await c.pedidos('enviar'), await agiu()], ['a A\nbé', [], [0, false, true]]);
+    await j.tecla('Enter');
+    assert.deepEqual([await c.pedidos('enviar'), await c.campo(), await agiu()], [[[null, 'a A\nbé']], '', [0, false, true]]);
+    // Na busca também. Nos botões e no menu, Enter continua acionando o que tem o foco.
+    await j.focar('#ch-busca'); await j.tecla('a'); await j.tecla('Space');
+    assert.deepEqual([await j.js(`document.getElementById('ch-busca').value`), await agiu()], ['a ', [0, false, true]]);
+    await j.tecla('Escape'); await j.ate(`document.querySelectorAll('.ch-item').length === 4`, 'busca limpa');
+    await j.focar(item('a')); await j.tecla('Enter');
+    assert.equal(await c.aberta(), 'a');
+    await j.focar(opcoes('a')); await j.tecla('Enter'); await j.tecla('Enter');
+    assert.equal(await j.modal(), 'Renomear conversa');
+    await j.tecla('Escape');
+    assert.deepEqual([await agiu(), (await j.pedidos()).criar, (await j.pedidos()).fechar], [[0, false, true], [], []]);
+  },
+
+  async 'atalho Nova conversa no Chat: de qualquer tela, com o cursor no campo e sem perder o rascunho da anterior'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'codex')], { projetos, chat: { conversas: tres() } });
+    const aberta = () => j.js(`document.querySelector('.ch-abrir[aria-current]')?.closest('.ch-item').dataset.id ?? null`);
+    const campo = () => j.js(`[document.activeElement.id === 'ch-campo', document.querySelector('${CAMPO}')?.value]`);
+    const carregado = () => j.ate(`document.querySelectorAll('.ch-item').length >= 3`, 'histórico');
+    const ir = async (tela) => { const s = `[data-foco="nav-${tela}"]`; await j.js(`document.querySelector('${s}').scrollIntoView({ block: 'center' })`); await j.clicar(s); };
+    await j.clicar('#ct-t1-aba');
+    await j.segurar('L', 3, CS); await carregado();
+    assert.deepEqual([await campo(), await aberta(), (await j.pedidos()).escrever], [[true, ''], null, []]);
+    await j.pagina.insertText('rascunho da nova');
+    await j.clicar(item('a')); await j.pagina.insertText('rascunho da Alfa');
+    // Com o Chat aberto, a tela não recomeça: a busca e os elementos continuam.
+    await j.js(`window.antes = document.querySelector('.ch')`);
+    await j.tecla('L', CS);
+    assert.deepEqual([await campo(), await aberta(), await j.js(`window.antes.isConnected`)], [[true, 'rascunho da nova'], null, true]);
+    await j.clicar(item('a'));
+    assert.deepEqual(await campo(), [true, 'rascunho da Alfa']);
+    for (const tela of ['inicio', 'terminais', 'aparencia', 'atalhos', 'configuracoes']) {
+      await ir('chat'); await carregado(); await j.clicar(item('a')); await ir(tela);
+      await j.tecla('L', CS); await carregado();
+      assert.deepEqual([await campo(), await aberta()], [[true, 'rascunho da nova'], null], tela);
+    }
+    // No meio de uma resposta, ela continua chegando na conversa dela.
+    await j.clicar(item('b')); await j.pagina.insertText('outra'); await j.tecla('Enter');
+    await j.tecla('L', CS);
+    await j.js(`falso.chat.texto('b', 'chegou depois')`); await j.js(`falso.chat.fim('b')`); await esperar(100);
+    assert.deepEqual([await campo(), await aberta()], [[true, 'rascunho da nova'], null]);
+    await j.clicar(item('b'));
+    assert.equal(await j.js(`document.querySelector('.ch-ultima .md').textContent`), 'chegou depois');
+
+    // Editor de tema com mudanças: pergunta antes. Quem fica não perde o tema nem a conversa em que estava.
+    await ir('aparencia'); await j.clicar('#ap-aba-criar'); await j.clicar('#ed-nome'); await j.tecla('a');
+    await j.tecla('L', CS);
+    assert.equal(await j.modal(), 'Sair sem salvar?');
+    await j.tecla('Escape');
+    assert.deepEqual([await j.modal(), await j.js(`document.getElementById('ed-nome').value`)], [null, 'a']);
+    await ir('chat'); await j.clicar('#modal-acoes .btn-primario'); await carregado();
+    assert.equal(await aberta(), 'b');
+    await ir('aparencia'); await j.clicar('#ap-aba-criar'); await j.clicar('#ed-nome'); await j.tecla('a');
+    await j.tecla('L', CS); await j.clicar('#modal-acoes .btn-primario'); await carregado();
+    assert.deepEqual([await campo(), await aberta(), await j.modal()], [[true, 'rascunho da nova'], null, null]);
+  },
+
+  async 'atalho Nova conversa no Chat: fecha o menu e a lista da janela estreita, e a dica mostra a tecla escolhida'(abre) {
+    const { c, ...j } = await abrirChat(abre, { largura: 884, altura: 561 });
+    const listaAberta = () => j.js(`document.querySelector('.ch-abrir-lista').getAttribute('aria-expanded')`);
+    const dicas = () => j.js(`[document.querySelector('.ch-nova').title, document.querySelector('.ch-barra .btn-icone').title]`);
+    assert.deepEqual(await dicas(), Array(2).fill('Nova conversa (Ctrl+Shift+L)'));
+    await j.clicar('.ch-abrir-lista'); await j.clicar(item('a')); await j.clicar('.ch-abrir-lista');
+    await j.focar(opcoes('a')); await j.tecla('Enter');
+    assert.deepEqual([await listaAberta(), await j.menu()], ['true', ['Renomear', 'Apagar']]);
+    await j.tecla('L', CS);
+    assert.deepEqual([await listaAberta(), await j.menu(), await c.noCampo(), await c.aberta()], ['false', null, true, null]);
+    // Sem o Claude não há campo: o foco vai para o botão que verifica de novo.
+    await j.js(`falso.chat.disponivel(false, 'Claude não encontrado.')`);
+    await j.clicar('[data-foco="nav-inicio"]'); await j.tecla('L', CS);
+    await j.ate(`document.activeElement.textContent === 'Verificar de novo'`, 'foco em Verificar de novo');
+    // Tecla trocada na tela Atalhos, e depois nenhuma.
+    const trocar = async (s) => { await j.js(`document.querySelector('[data-foco="nav-atalhos"]').scrollIntoView({ block: 'center' })`); await j.clicar('[data-foco="nav-atalhos"]'); await j.js(`document.querySelector('${s}').scrollIntoView({ block: 'center' })`); await j.clicar(s); };
+    await trocar('[data-acao="app.novaConversa"] .at-acoes .btn'); await j.tecla('F9');
+    await j.ate(`!document.querySelector('.at-aberta')`, 'salvo');
+    assert.deepEqual((await j.pedidos()).salvar.at(-1), ['atalhos', { 'app.novaConversa': 'F9' }]);
+    await j.tecla('L', CS);
+    assert.equal(await j.js(`document.querySelector('#principal h1').textContent`), 'Atalhos', 'a tecla antiga não vale mais');
+    await j.tecla('F9');
+    assert.deepEqual(await dicas(), Array(2).fill('Nova conversa (F9)'));
+    await trocar('[aria-label="Remover o atalho de Nova conversa no Chat"]');
+    await j.js(`document.querySelector('${CHAT}').scrollIntoView({ block: 'center' })`); await j.clicar(CHAT);
+    assert.deepEqual(await dicas(), Array(2).fill('Nova conversa'));
+  },
+
+  async 'atalho Nova conversa no Chat: quem já usava Ctrl+Shift+L para outra ação continua com ela'(abre) {
+    const { c, ...j } = await abrirChat(abre, { config: { atalhos: { 'app.lateral': 'Ctrl+Shift+L' } } });
+    await c.abrir('a'); await j.tecla('L', CS); await j.assentar();
+    assert.deepEqual([await j.js(`document.getElementById('app').classList.contains('lateral-recolhida')`), await c.aberta(), await j.dica('.ch-nova')], [true, 'a', 'Nova conversa']);
+    assert.deepEqual((await j.pedidos()).salvar.filter(([k]) => k === 'atalhos'), [], 'nada é regravado sozinho');
   },
 
   async 'Chat: o que já está na tela não é refeito enquanto a resposta chega'(abre) {

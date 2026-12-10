@@ -1,8 +1,10 @@
 // Tela do Chat: dúvidas rápidas ao Claude, sem abrir um projeto. O histórico fica à esquerda e a conversa à direita; na
 // janela estreita, o histórico abre por cima dela. O estado (chat-estado.ts) vive fora da tela, e voltar mostra a mesma
 // conversa, com o rascunho e, se for o caso, a resposta que continuou chegando.
+import { comTecla } from '../../shared/atalhos.ts';
 import { MAX_TITULO_CONVERSA } from '../../shared/chat.ts';
 import type { ConversaChat } from '../../shared/chat.ts';
+import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
 import { el } from '../componentes/dom.ts';
@@ -16,6 +18,14 @@ import { anuncioDoFim, validarTitulo } from './chat-logica.ts';
 
 let estadoDaJanela: EstadoChat | null = null;
 const estadoGlobal = (): EstadoChat => (estadoDaJanela ??= criarEstadoChat(window.api.chat, (t) => avisar(t, 'erro')));
+
+let comecarNaTela: (() => void) | null = null; // só com a tela aberta
+/** Conversa nova com o cursor no campo, de qualquer tela. A anterior fica como estava, com o rascunho. */
+export function novaConversa(abrirTela: () => void): void {
+  if (comecarNaTela) { comecarNaTela(); return; }
+  estadoGlobal().nova();
+  abrirTela();
+}
 
 const ICONE_CONVERSAS = 'M4 6h16M4 12h16M4 18h10';
 /** Abaixo disso, o histórico ao lado deixaria a conversa apertada. */
@@ -104,6 +114,9 @@ export function montarChat(raiz: HTMLElement): () => void {
   btnNova.addEventListener('click', comecarNova);
   const barra = el('div', 'ch-barra');
   barra.append(btnLista, nome, btnNova);
+  const pintarDicas = (): void => { for (const b of [historico.nova, btnNova]) b.title = comTecla('Nova conversa', atalhos.mapa()['app.novaConversa']); };
+  pintarDicas();
+  const pararDicas = atalhos.aoMudar(pintarDicas);
 
   const veu = el('div', 'ch-veu');
   veu.addEventListener('mousedown', (e) => { e.preventDefault(); mostrarLista(false); focarConversa(); });
@@ -191,9 +204,12 @@ export function montarChat(raiz: HTMLElement): () => void {
   pintar();
   void estado.conferir();
   estado.carregar();
+  comecarNaTela = comecarNova;
 
   return () => {
+    comecarNaTela = null;
     parar();
+    pararDicas();
     clearTimeout(timer);
     clearTimeout(timerFala);
     window.removeEventListener('focus', aoVoltar);
