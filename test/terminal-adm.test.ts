@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Projeto } from '../src/main/db.ts';
 import {
-  caminhoCmd, caminhoPowerShell, CODIGO_CANCELADO, ERRO_CANCELADO, ERRO_FALHA, literalPs, montarPedidoAdm, pastaLiteralNoCmd,
+  caminhoCmd, caminhoPowerShell, CATCH_ADM, CODIGO_CANCELADO, ERRO_CANCELADO, ERRO_EXPIROU, ERRO_FALHA, literalPs, unidadeDeRedeReal, montarPedidoAdm, pastaLiteralNoCmd,
   raizDoWindows, registrarIpcAdm, tratarTerminalAdm, type Lancador,
 } from '../src/main/terminal-adm.ts';
 
@@ -26,9 +26,10 @@ const criar = (...partes: string[]): string => { const p = path.join(temp, ...pa
 const NOMES: [string, string][] = [
   ['aspas simples', "it's o'k"], ['aspas curvas', 'a\u2018b\u2019c\u201Ad\u201Be'], ['espaços', 'duas  palavras e mais'], ['cifrão', 'a$b $(calc) $env'],
   ['percentual', '%TEMP%x'], ['e comercial', 'a&b&&c'], ['circunflexo', 'a^b^^c'], ['exclamação', 'a!b!'], ['ponto e vírgula', 'a;b;c'],
-  ['crase', 'a`b`n'], ['acentos', 'Ação ç ñ ü é 日本'], ['parênteses e colchetes', '(a) [b] {c}'], ['maior e pipe', 'a,b=c@d#e+f~g'],
+  ['crase', 'a`b`n'], ['acentos', 'Ação ç ñ ü é 日本'], ['parênteses e colchetes', '(a) [b] {c}'], ['colchetes', '[b]'], ['colchete aberto', 'x[y'], ['maior e pipe', 'a,b=c@d#e+f~g'],
 ];
 const pastas = new Map<string, string>();
+criar('b'); // vizinha de "[b]": o Start-Process do 5.1 trataria "[b]" como curinga e iria a ela
 for (const [rotulo, nome] of NOMES) pastas.set(rotulo, criar(nome));
 // Caminho longo: muitos níveis, abaixo do limite de 260 caracteres do Windows.
 const longa = (() => { let p = temp; while (p.length < 235) p = path.join(p, 'nivel-muito-comprido-de-pasta'); mkdirSync(p, { recursive: true }); return p; })();
@@ -71,6 +72,21 @@ test('literalPs dobra as aspas simples, inclusive as curvas que o PowerShell tra
   assert.equal(literalPs('sem aspas $x `y'), "'sem aspas $x `y'");
 });
 
+const CATCH_ESPERADO = [
+  '} catch {',
+  '  $codigo = 0',
+  '  $e = $_.Exception',
+  '  while ($e) {',
+  '    if ($e -is [System.ComponentModel.Win32Exception]) { $codigo = $e.NativeErrorCode; break }',
+  '    $e = $e.InnerException',
+  '  }',
+  '  if ($codigo -eq 1223 -or $_.Exception.Message.Contains((New-Object System.ComponentModel.Win32Exception 1223).Message)) { exit 1223 }',
+  '  [Console]::Error.WriteLine("win32=$codigo")',
+  '  exit 1',
+  '}',
+];
+const ABRE = ["$ErrorActionPreference = 'Stop'", 'try {', '  $psi = New-Object System.Diagnostics.ProcessStartInfo'];
+
 test('PowerShell: o argv é exato (só o necessário) e os dois roteiros, decodificados, são os esperados', () => {
   const pasta = 'C:\\projetos\\meu app';
   const p = montarPedidoAdm('powershell', pasta, RAIZ);
@@ -81,18 +97,16 @@ test('PowerShell: o argv é exato (só o necessário) e os dois roteiros, decodi
   assert.match(p.args[3]!, /^[A-Za-z0-9+/]+=*$/);
   const interno = Buffer.from(`Set-Location -LiteralPath 'C:\\projetos\\meu app'`, 'utf16le').toString('base64');
   assert.equal(decodificar(p.args[3]!), [
-    "$ErrorActionPreference = 'Stop'",
-    'try {',
-    `  Start-Process -FilePath '${POWERSHELL}' -Verb RunAs -WorkingDirectory 'C:\\projetos\\meu app' -ArgumentList @('-NoExit', '-EncodedCommand', '${interno}')`,
-    '} catch {',
-    '  $e = $_.Exception',
-    '  while ($e) {',
-    '    if ($e -is [System.ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 1223) { exit 1223 }',
-    '    $e = $e.InnerException',
-    '  }',
-    '  exit 1',
-    '}',
+    ...ABRE,
+    `  $psi.FileName = '${POWERSHELL}'`,
+    `  $psi.Arguments = '-NoExit -EncodedCommand ${interno}'`,
+    "  $psi.WorkingDirectory = 'C:\\projetos\\meu app'",
+    '  $psi.UseShellExecute = $true',
+    "  $psi.Verb = 'runas'",
+    '  [void][System.Diagnostics.Process]::Start($psi)',
+    ...CATCH_ESPERADO,
   ].join('\n'));
+  assert.equal(CATCH_ESPERADO.slice(1, -1).join('\n'), CATCH_ADM);
 });
 
 test('Prompt de Comando: o argv é exato e o roteiro eleva o cmd.exe com /k cd /d "pasta"', () => {
@@ -101,8 +115,16 @@ test('Prompt de Comando: o argv é exato e o roteiro eleva o cmd.exe com /k cd /
   assert.equal(p.pastaAplicada, true);
   assert.deepEqual(p.args.slice(0, 3), ['-NoProfile', '-NonInteractive', '-EncodedCommand']);
   assert.equal(p.args.length, 4);
-  assert.match(decodificar(p.args[3]!),
-    new RegExp(`^\\$ErrorActionPreference = 'Stop'\\ntry \\{\\n  Start-Process -FilePath '${CMD.replaceAll('\\', '\\\\')}' -Verb RunAs -WorkingDirectory 'C:\\\\projetos\\\\meu app' -ArgumentList '/k cd /d "C:\\\\projetos\\\\meu app"'\\n\\} catch \\{`));
+  assert.equal(decodificar(p.args[3]!), [
+    ...ABRE,
+    `  $psi.FileName = '${CMD}'`,
+    `  $psi.Arguments = '/k cd /d "C:\\projetos\\meu app"'`,
+    "  $psi.WorkingDirectory = 'C:\\projetos\\meu app'",
+    '  $psi.UseShellExecute = $true',
+    "  $psi.Verb = 'runas'",
+    '  [void][System.Diagnostics.Process]::Start($psi)',
+    ...CATCH_ESPERADO,
+  ].join('\n'));
 });
 
 test('PowerShell: a pasta chega como um só literal, nos dois roteiros, e nada vira comando (análise do PowerShell real, sem executar)', { skip: !ehWindows }, () => {
@@ -111,16 +133,16 @@ test('PowerShell: a pasta chega como um só literal, nos dois roteiros, e nada v
   for (const [, pasta] of casos) {
     const p = montarPedidoAdm('powershell', pasta, RAIZ);
     const externo = decodificar(p.args[3]!);
-    roteiros.push(externo, decodificar(/'([A-Za-z0-9+/=]+)'\)\n\} catch/.exec(externo)![1]!));
+    roteiros.push(externo, decodificar(/-NoExit -EncodedCommand ([A-Za-z0-9+/=]+)'/.exec(externo)![1]!));
   }
   const r = analisar(roteiros);
   assert.equal(r.length, roteiros.length);
   casos.forEach(([rotulo, pasta], i) => {
     const [fora, dentro] = [r[2 * i]!, r[2 * i + 1]!];
     assert.equal(fora.erros, 0, rotulo);
-    assert.deepEqual(fora.comandos, ['Start-Process'], rotulo);
-    assert.deepEqual(fora.parametros, ['FilePath', 'Verb', 'WorkingDirectory', 'ArgumentList'], rotulo);
-    assert.deepEqual(fora.constantes.filter((c) => c === pasta), [pasta], `${rotulo}: -WorkingDirectory`);
+    assert.ok(fora.comandos.every((c) => c === 'New-Object'), `${rotulo}: ${fora.comandos}`); // nenhum Start-Process, e a pasta nunca é comando
+    assert.deepEqual(fora.constantes.filter((c) => c === pasta), [pasta], `${rotulo}: WorkingDirectory`);
+    assert.ok(fora.constantes.some((c) => c.startsWith('-NoExit -EncodedCommand ')), rotulo);
     assert.equal(dentro.erros, 0, rotulo);
     assert.deepEqual(dentro.comandos, ['Set-Location'], rotulo);
     assert.deepEqual(dentro.parametros, ['LiteralPath'], rotulo);
@@ -135,13 +157,50 @@ test('Prompt de Comando: a pasta é um só literal no roteiro e o argumento é /
   casos.forEach(([rotulo, pasta], i) => {
     const sem = !pastaLiteralNoCmd(pasta);
     assert.equal(r[i]!.erros, 0, rotulo);
-    assert.deepEqual(r[i]!.comandos, ['Start-Process'], rotulo);
-    assert.deepEqual(r[i]!.parametros, sem ? ['FilePath', 'Verb', 'WorkingDirectory'] : ['FilePath', 'Verb', 'WorkingDirectory', 'ArgumentList'], rotulo);
-    assert.ok(r[i]!.constantes.includes(pasta), `${rotulo}: -WorkingDirectory`);
+    assert.ok(r[i]!.comandos.every((c) => c === 'New-Object'), rotulo);
+    assert.deepEqual(r[i]!.constantes.filter((c) => c === pasta), [pasta], `${rotulo}: WorkingDirectory`);
     assert.equal(r[i]!.constantes.includes(`/k cd /d "${pasta}"`), !sem, rotulo);
     assert.equal(montarPedidoAdm('cmd', pasta, RAIZ).pastaAplicada, !sem, rotulo);
   });
   assert.deepEqual(casos.filter(([, p]) => !pastaLiteralNoCmd(p)).map(([r]) => r), ['percentual', 'exclamação']);
+});
+
+// O roteiro de produção, de verdade, no powershell.exe real, trocando só o programa (um que não existe) e o verbo (nenhum): o
+// Windows não eleva nem pergunta nada, e a única coisa que falha é achar o programa.
+const rodar = (args: string[]) => spawnSync(POWERSHELL, args, { encoding: 'utf8', windowsHide: true, timeout: 60_000 });
+test('o roteiro de produção roda no PowerShell real: toda pasta chega ao WorkingDirectory sem erro de curinga; só falta o programa (win32=2, saída 1)', { skip: !ehWindows }, () => {
+  const inexistente = path.join(temp, 'nao-existe', 'programa.exe');
+  for (const [rotulo, pasta] of pastas) {
+    for (const shell of ['powershell', 'cmd'] as const) {
+      const r = rodar(montarPedidoAdm(shell, pasta, RAIZ, { exe: inexistente, verbo: '' }).args);
+      assert.equal(r.status, 1, `${rotulo}/${shell}: ${r.stderr}`);
+      assert.match(r.stderr, /^(#< CLIXML\r?\n)?win32=2\r?\n/, `${rotulo}/${shell}`);
+    }
+  }
+});
+
+test('o catch do roteiro: 1223 (solta, embrulhada como no 5.1, ou só na mensagem) sai com 1223; arquivo não achado, com 1', { skip: !ehWindows }, () => {
+  const com = (lancar: string): { status: number | null; stderr: string } => {
+    const roteiro = ["$ErrorActionPreference = 'Stop'", 'try {', `  ${lancar}`, '} catch {', CATCH_ADM, '}'].join('\n');
+    return rodar(['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(roteiro, 'utf16le').toString('base64')]);
+  };
+  const w = (n: number) => `(New-Object System.ComponentModel.Win32Exception ${n})`;
+  const embrulhos: [string, string][] = [
+    ['solta', `throw ${w(1223)}`],
+    ['dentro de MethodInvocationException (Process.Start)', `throw (New-Object System.Management.Automation.MethodInvocationException 'x', ${w(1223)})`],
+    ['InvalidOperationException sem interna, só a mensagem (Start-Process 5.1)', `throw (New-Object System.InvalidOperationException ('This command cannot be run due to the error: ' + ${w(1223)}.Message))`],
+  ];
+  for (const [nome, l] of embrulhos) assert.equal(com(l).status, 1223, nome);
+  const nao = com(`throw (New-Object System.Management.Automation.MethodInvocationException 'x', ${w(2)})`);
+  assert.equal(nao.status, 1);
+  assert.match(nao.stderr, /win32=2/);
+  assert.equal(com("throw 'qualquer outra coisa'").status, 1);
+  // E de ponta a ponta: o Process.Start de verdade, sem verbo, num programa que não existe.
+  assert.equal(com("$psi = New-Object System.Diagnostics.ProcessStartInfo; $psi.FileName = 'C:\\nao\\existe.exe'; $psi.UseShellExecute = $true; [void][System.Diagnostics.Process]::Start($psi)").status, 1);
+});
+
+test('o verbo de produção é "runas" e nada no pedido o troca sozinho', () => {
+  assert.ok(decodificar(montarPedidoAdm('cmd', 'C:\\a', RAIZ).args[3]!).includes("$psi.Verb = 'runas'"));
 });
 
 test('o cmd.exe de verdade (sem elevar) entende o cd /d "pasta" de cada nome em que o app o passa', { skip: !ehWindows }, () => {
@@ -165,34 +224,45 @@ test('só os caracteres que o cmd expande dentro de aspas (% e !) tiram o cd', (
 
 // --- o canal -----------------------------------------------------------------------------------------------------------
 type Chamada = [string, string[]];
-function montar(caminho = pastas.get('espaços')!, resposta: () => Promise<{ codigo: number | null }> = async () => ({ codigo: 0 })) {
+function montar(caminho = pastas.get('espaços')!, resposta: () => Promise<{ codigo: number | null; expirou?: boolean }> = async () => ({ codigo: 0 }), rede = false) {
   const chamadas: Chamada[] = [];
   const lancar: Lancador = async (a, args) => { chamadas.push([a, args]); return resposta(); };
   const pagina = {};
   let janela: { isDestroyed(): boolean; webContents: unknown } | null = { isDestroyed: () => false, webContents: pagina };
   const projetos = (): Projeto[] => [{ id: 7, nome: 'x', caminho } as Projeto];
-  const pedir = (...a: unknown[]) => tratarTerminalAdm(projetos, janela, pagina, a, lancar, RAIZ);
+  const pedir = (...a: unknown[]) => tratarTerminalAdm(projetos, janela, pagina, a, lancar, RAIZ, async () => rede);
   return { chamadas, pagina, pedir, tirarJanela: () => { janela = null; }, destruir: () => { janela = { isDestroyed: () => true, webContents: pagina }; },
-    comoOutra: (...a: unknown[]) => tratarTerminalAdm(projetos, janela, {}, a, lancar, RAIZ) };
+    comoOutra: (...a: unknown[]) => tratarTerminalAdm(projetos, janela, {}, a, lancar, RAIZ, async () => rede) };
 }
 
 test('canal: abre o PowerShell e o Prompt de Comando com o argv do pedido, e a pasta vem do banco', async () => {
   const t = montar();
-  assert.deepEqual(await t.pedir(7, 'powershell'), { ok: true, dados: { pastaAplicada: true } });
-  assert.deepEqual(await t.pedir(7, 'cmd'), { ok: true, dados: { pastaAplicada: true } });
+  assert.deepEqual(await t.pedir(7, 'powershell'), { ok: true, dados: { pastaAplicada: true, unidadeDeRede: false } });
+  assert.deepEqual(await t.pedir(7, 'cmd'), { ok: true, dados: { pastaAplicada: true, unidadeDeRede: false } });
   const pasta = pastas.get('espaços')!;
   assert.deepEqual(t.chamadas, [
     [POWERSHELL, montarPedidoAdm('powershell', pasta, RAIZ).args],
     [POWERSHELL, montarPedidoAdm('cmd', pasta, RAIZ).args],
   ]);
-  assert.ok(decodificar(t.chamadas[0]![1][3]!).includes(`-WorkingDirectory ${literalPs(pasta)}`));
+  assert.ok(decodificar(t.chamadas[0]![1][3]!).includes(`$psi.WorkingDirectory = ${literalPs(pasta)}`));
 });
 
 test('canal: pasta com % no Prompt de Comando abre, avisa que a pasta pode ser outra e não passa cd', async () => {
   const t = montar(pastas.get('percentual'));
-  assert.deepEqual(await t.pedir(7, 'cmd'), { ok: true, dados: { pastaAplicada: false } });
+  assert.deepEqual(await t.pedir(7, 'cmd'), { ok: true, dados: { pastaAplicada: false, unidadeDeRede: false } });
   assert.ok(!decodificar(t.chamadas[0]![1][3]!).includes('-ArgumentList'));
-  assert.deepEqual(await t.pedir(7, 'powershell'), { ok: true, dados: { pastaAplicada: true } });
+  assert.deepEqual(await t.pedir(7, 'powershell'), { ok: true, dados: { pastaAplicada: true, unidadeDeRede: false } });
+});
+
+test('canal: pasta numa unidade de rede abre e avisa que a janela elevada pode não enxergá-la', async () => {
+  assert.deepEqual(await montar(undefined, undefined, true).pedir(7, 'cmd'), { ok: true, dados: { pastaAplicada: true, unidadeDeRede: true } });
+  assert.equal(await unidadeDeRedeReal('relativo'), false);
+  assert.equal(await unidadeDeRedeReal('C:\\Windows'), false); // só pergunta o tipo da unidade; nada é aberto
+});
+
+test('canal: o tempo acabou com a confirmação aberta: mensagem própria', async () => {
+  assert.deepEqual(await montar(undefined, async () => ({ codigo: null, expirou: true })).pedir(7, 'cmd'), { ok: false, erro: ERRO_EXPIROU });
+  assert.equal(ERRO_EXPIROU, 'A confirmação do Windows ficou aberta; se aprovar, a janela ainda abre.');
 });
 
 test('canal: recusar a confirmação do Windows (1223) vira "Cancelado no Windows"; outras falhas, a mensagem curta', async () => {
@@ -234,7 +304,7 @@ test('canal: registrarIpcAdm responde em terminal:abrirAdm e nunca deixa uma exc
   registrarIpcAdm({ handle: (c, f) => { canais.set(c, f); } }, () => [{ id: 7, nome: 'x', caminho: pastas.get('acentos')! } as Projeto],
     () => ({ isDestroyed: () => false, webContents: pagina }), async (a, args) => { chamadas.push([a, args]); return { codigo: 0 }; }, () => RAIZ);
   assert.deepEqual([...canais.keys()], ['terminal:abrirAdm']);
-  assert.deepEqual(await canais.get('terminal:abrirAdm')!({ sender: pagina }, 7, 'powershell'), { ok: true, dados: { pastaAplicada: true } });
+  assert.deepEqual(await canais.get('terminal:abrirAdm')!({ sender: pagina }, 7, 'powershell'), { ok: true, dados: { pastaAplicada: true, unidadeDeRede: false } });
   assert.equal(chamadas.length, 1);
   registrarIpcAdm({ handle: (c, f) => { canais.set(c, f); } }, () => { throw new Error('banco'); }, () => ({ isDestroyed: () => false, webContents: pagina }));
   assert.deepEqual(await canais.get('terminal:abrirAdm')!({ sender: pagina }, 7, 'cmd'), { ok: false, erro: ERRO_FALHA });

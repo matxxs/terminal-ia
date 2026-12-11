@@ -381,6 +381,8 @@ Quem eleva é o Windows: o app só abre a janela e não lê nem escreve nela. Pr
   Esperado: o app avisa "Cancelado no Windows" e nenhuma janela fica aberta.
 - [ ] Abra uma pasta de projeto com nome difícil (por exemplo `C:\teste 'aspas' $env & ^ ; ç`) e abra os dois terminais de administrador nela.
   Esperado: os dois chegam exatamente nessa pasta, e nada do nome é executado como comando. Numa pasta com `%` ou `!` no nome, o Prompt de Comando abre sem trocar de pasta e o app avisa "A janela pode ter aberto em outra pasta"; confira a pasta antes de usar.
+- [ ] Se tiver uma pasta de projeto numa unidade de rede mapeada (por exemplo `Z:\\proj`), abra um terminal de administrador nela. Abra também uma pasta com `[` ou `]` no nome (por exemplo `C:\\teste [b]`).
+  Esperado: o app avisa "A pasta do projeto está numa unidade de rede. A janela de administrador pode não enxergar essa unidade." (o Windows costuma esconder as unidades mapeadas de quem é administrador), e a janela pode abrir em outra pasta. Com `[` ou `]` no nome, as duas janelas abrem exatamente nessa pasta.
 - [ ] Use só o teclado: `Tab` até o "+", seta para cima (abre pelo fim) e `Enter` na opção.
   Esperado: o foco aparece nas opções, `Enter` pede a confirmação do Windows uma única vez, e segurar `Enter` ao abrir o menu não escolhe nada sozinho.
 

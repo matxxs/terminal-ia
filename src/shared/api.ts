@@ -49,9 +49,9 @@ export interface Api {
                /**
                 * Abre o PowerShell ou o Prompt de Comando como administrador, numa janela própria do Windows, na pasta do projeto,
                 * com a confirmação do Windows. dados.pastaAplicada false: o Prompt de Comando pode ter aberto em outra pasta.
-                * Recusar a confirmação volta com codigo 'cancelado'.
+                * unidadeDeRede true: a pasta está numa unidade de rede, que a janela de administrador pode não enxergar. Recusar a confirmação volta com codigo 'cancelado'.
                 */
-               abrirAdm(projetoId: number, shell: 'powershell' | 'cmd'): Promise<Resp<{ pastaAplicada: boolean }>> };
+               abrirAdm(projetoId: number, shell: 'powershell' | 'cmd'): Promise<Resp<{ pastaAplicada: boolean; unidadeDeRede: boolean }>> };
   cpu: {
     /** Liga ou desliga a medição desta janela (recarregar ou fechar a janela desliga). Medidas chegam por aoMedir. */
     ligar(ligar: boolean): Promise<Resp<null>>;

@@ -378,6 +378,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     abrindoAdm = false;
     if (!r.ok) { avisar(r.erro, r.codigo === 'cancelado' ? 'info' : 'erro'); return; }
     if (!r.dados.pastaAplicada) avisar('Aberto como administrador. A janela pode ter aberto em outra pasta: confira antes de usar.');
+    if (r.dados.unidadeDeRede) avisar('A pasta do projeto está numa unidade de rede. A janela de administrador pode não enxergar essa unidade.');
   }
 
   // As opções já estão na tela com o que se sabia: aqui só se corrige. Se a procura falhar, fica como estava.

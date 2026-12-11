@@ -259,7 +259,7 @@ contextBridge.exposeInMainWorld('api', {
       await demora('adm');
       if (falhas.has('admCancelado')) return { ok: false, erro: 'Cancelado no Windows', codigo: 'cancelado' };
       if (falhas.has('adm')) return erro;
-      return ok({ pastaAplicada: !falhas.has('admSemPasta') });
+      return ok({ pastaAplicada: !falhas.has('admSemPasta'), unidadeDeRede: falhas.has('admRede') });
     },
     criar: async (projetoId, tipo) => {
       pedidos.criar.push([projetoId, tipo]);

@@ -52,6 +52,10 @@ const cenarios = {
     await j.clicar(MAIS); await j.clicar(CMD);
     await j.ate(`document.querySelectorAll('.aviso').length > 2`, 'o aviso da pasta');
     assert.match((await j.avisos())[2], /pode ter aberto em outra pasta/);
+    await j.falhar('admSemPasta', false); await j.falhar('admRede');
+    await j.clicar(MAIS); await j.clicar(PS);
+    await j.ate(`document.querySelectorAll('.aviso').length > 3`, 'o aviso da unidade de rede');
+    assert.equal((await j.avisos())[3], 'A pasta do projeto está numa unidade de rede. A janela de administrador pode não enxergar essa unidade.');
     j.fechar();
   },
 
