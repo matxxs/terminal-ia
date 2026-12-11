@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api, MedidaCpu } from '../shared/api.ts';
 import { dadosSubagenteValidos } from '../shared/eventos.ts';
+import { mudancaValida } from '../shared/arquivos.ts';
 import type { EventoChat } from '../shared/chat.ts';
 import type { Evento } from '../shared/eventos.ts';
 
@@ -74,6 +75,18 @@ const api: Api = {
     const h = (_e: unknown, d: unknown) => { if (dadosSubagenteValidos(d)) cb(d); };
     ipcRenderer.on('subagente:dados', h);
     return () => { ipcRenderer.removeListener('subagente:dados', h); };
+  },
+  arquivos: {
+    listar: (projetoId, pasta, esperar = false) => ipcRenderer.invoke('arquivos:listar', projetoId, pasta, esperar),
+    filtrar: (projetoId, texto) => ipcRenderer.invoke('arquivos:filtrar', projetoId, texto),
+    ler: (projetoId, caminho, esperar = false) => ipcRenderer.invoke('arquivos:ler', projetoId, caminho, esperar),
+    mostrarNaPasta: (projetoId, caminho) => ipcRenderer.invoke('arquivos:mostrarNaPasta', projetoId, caminho),
+    vigiar: (projetoId, ligar) => ipcRenderer.invoke('arquivos:vigiar', projetoId, ligar),
+    aoMudar: (cb) => {
+      const h = (_e: unknown, m: unknown) => { if (mudancaValida(m)) cb(m); };
+      ipcRenderer.on('arquivos:mudou', h);
+      return () => { ipcRenderer.removeListener('arquivos:mudou', h); };
+    },
   },
 };
 

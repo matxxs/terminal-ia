@@ -3,7 +3,7 @@
 // As abas que continuam nunca são recriadas: status, nome, criar e fechar não tiram o foco nem perdem um clique.
 import { indiceDaTecla } from '../a11y.ts';
 import { restoDasAbas, rotuloDaAba, temStatus, type Aba } from '../telas/abas-logica.ts';
-import { el } from './dom.ts';
+import { el, icone } from './dom.ts';
 import { logoCli } from './logo-cli.ts';
 import { botao, ICONES, rotular } from './pecas.ts';
 
@@ -14,9 +14,13 @@ export interface GanchosBarra {
   aoRenomear: (id: string) => void;
 }
 
+/** Aba de leitura de um arquivo do projeto (painel Arquivos): fica depois das dos terminais. */
+export interface AbaArquivo { id: string; nome: string; caminho: string }
+export const ICONE_ARQUIVO = 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6';
+
 export interface BarraAbas {
   el: HTMLElement;
-  pintar(abas: Aba[], vista: string | null): void;
+  pintar(abas: Aba[], vista: string | null, arquivos?: readonly AbaArquivo[]): void;
   /** Foco na aba do terminal à vista. */
   focar(): void;
   /** O elemento é a aba desse terminal ou o X dela. */
@@ -84,6 +88,31 @@ export function montarBarra(rotuladaPor: string, ganchos: GanchosBarra): BarraAb
     return { el: item, aba, x, status, inicio, nome, numero, pintado: '' };
   };
 
+  const criarArquivo = (a: AbaArquivo): Item => {
+    const item = el('div', 'ab-item ab-item-arquivo');
+    item.dataset.id = a.id;
+    const aba = botao('ab-aba');
+    aba.id = idDaAba(a.id);
+    aba.setAttribute('role', 'tab');
+    aba.setAttribute('aria-controls', idDoCorpo(a.id));
+    const logo = icone(ICONE_ARQUIVO);
+    logo.classList.add('ab-logo');
+    const nome = el('span', 'ab-nome');
+    nome.dir = 'auto';
+    aba.append(logo, nome);
+    const x = botao('ab-x', '', ICONES.fechar);
+    item.append(aba, x);
+    return { el: item, aba, x, status: null, inicio: el('span'), nome, numero: el('span'), pintado: '' };
+  };
+  const pintarArquivo = (i: Item, a: AbaArquivo): void => {
+    if (i.pintado === a.caminho) return;
+    i.pintado = a.caminho;
+    i.aba.setAttribute('aria-label', `${a.nome}, só leitura`);
+    i.aba.title = `${a.caminho} (só leitura)`;
+    rotular(i.x, `Fechar ${a.nome}`);
+    i.nome.textContent = a.nome;
+  };
+
   const pintarItem = (i: Item, a: Aba): void => {
     const rotulo = rotuloDaAba(a);
     const chave = JSON.stringify([rotulo, a.texto]);
@@ -142,23 +171,34 @@ export function montarBarra(rotuladaPor: string, ganchos: GanchosBarra): BarraAb
 
   return {
     el: caixa,
-    pintar(abas, novaVista) {
+    pintar(abas, novaVista, arquivos = []) {
       let mudou = novaVista !== vista;
       vista = novaVista;
-      for (const [id, i] of itens) if (!abas.some((a) => a.id === id)) { i.el.remove(); itens.delete(id); mudou = true; }
-      // Ordem de criação: uma aba que já existe não muda de posição, então só as novas entram no DOM.
+      const ids = [...abas.map((a) => a.id), ...arquivos.map((a) => a.id)];
+      for (const [id, i] of itens) if (!ids.includes(id)) { i.el.remove(); itens.delete(id); mudou = true; }
+      // Ordem de criação: uma aba que já existe não muda de posição, então só as novas entram no DOM. As dos arquivos
+      // ficam depois das dos terminais.
       let proximo = lista.nextElementSibling;
+      const colocar = (i: Item, id: string): void => {
+        if (i.el === proximo) proximo = proximo.nextElementSibling; else trilho.insertBefore(i.el, proximo);
+        i.aba.setAttribute('aria-selected', String(id === vista));
+        i.aba.tabIndex = i.x.tabIndex = id === vista ? 0 : -1;
+      };
       for (const a of abas) {
         let i = itens.get(a.id);
         if (!i) { i = criar(a); itens.set(a.id, i); mudou = true; }
-        if (i.el === proximo) proximo = proximo.nextElementSibling; else trilho.insertBefore(i.el, proximo);
         pintarItem(i, a);
-        i.aba.setAttribute('aria-selected', String(a.id === vista));
-        i.aba.tabIndex = i.x.tabIndex = a.id === vista ? 0 : -1;
+        colocar(i, a.id);
       }
-      caixa.hidden = abas.length === 0;
+      for (const a of arquivos) {
+        let i = itens.get(a.id);
+        if (!i) { i = criarArquivo(a); itens.set(a.id, i); mudou = true; }
+        pintarArquivo(i, a);
+        colocar(i, a.id);
+      }
+      caixa.hidden = ids.length === 0;
       if (!mudou) return;
-      lista.setAttribute('aria-owns', abas.map((a) => idDaAba(a.id)).join(' '));
+      lista.setAttribute('aria-owns', ids.map((id) => idDaAba(id)).join(' '));
       trazer();
     },
     focar,

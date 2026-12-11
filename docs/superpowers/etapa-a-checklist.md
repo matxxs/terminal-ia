@@ -350,7 +350,22 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
 - [ ] Só com o teclado: `Tab` até o menu interno, setas para cima e para baixo, `Home`, `End`, `Enter`. Depois deixe a janela no menor tamanho.
   Esperado: as setas só levam o anel de foco (bem visível); `Enter` ou `Espaço` abre a seção e o foco fica no item. Na janela pequena o menu vai para cima da seção, numa linha, com as duas linhas em pé; nada fica cortado nem passa da largura.
 
-## 20. Versão para distribuir: instalar no lugar do Terminal IA atual
+## 20. Painel Arquivos e leitura de arquivo
+
+- [ ] Abra um projeto Delphi de verdade, com git, e alguns arquivos mudados desde o último commit. Na barra das abas, clique no botão de painel (à direita, antes do "⋯"). Saia do app e abra de novo.
+  Esperado: o painel "Arquivos" abre à direita do terminal, com as pastas primeiro e depois os arquivos, em ordem alfabética. `.git`, `__history`, `bin` e afins não aparecem e estão listadas em "Escondidas: …". Os arquivos mudados têm "M" e os novos "A", iguais ao que o TortoiseGit mostra. Ao reabrir, o painel continua aberto.
+- [ ] Abra um `.pas` com acentos gravado em Windows-1252 (o padrão do Delphi) e um arquivo salvo em UTF-8.
+  Esperado: os acentos aparecem certos nos dois; a barra de baixo diz "Pascal · Windows-1252 · só leitura · N linhas" (e "UTF-8" no outro). Palavras-chave, textos e comentários têm cores diferentes e se leem bem no seu tema. Não dá para digitar no arquivo.
+- [ ] Num arquivo com "M", compare com o "Diff" do TortoiseGit. Use "Próxima mudança", "Mudança anterior" (ou `F7` e `Shift+F7`) e desligue "Mostrar mudanças".
+  Esperado: as mesmas linhas marcadas: verde com "+" (nova), amarelo com "~" (alterada, com a versão antiga logo acima, em vermelho com "−") e vermelho com "−" onde algo foi apagado. Desligado, aparece só o arquivo como está.
+- [ ] Com a aba do arquivo aberta, peça ao Claude ou ao Codex, num terminal, para editar esse arquivo; depois, para apagá-lo.
+  Esperado: em um ou dois segundos a aba mostra o texto novo, no mesmo ponto em que você estava, e as marcas e o "M" se atualizam sozinhos. Apagado, a aba diz "Este arquivo não existe mais." e o arquivo some do painel. Confira no `git status` que o app não mexeu em nada.
+- [ ] Abra uma imagem ou um `.exe` pelo painel e aperte "Mostrar na pasta". Digite parte de um nome em "Filtrar arquivos…", sem acento.
+  Esperado: "Este arquivo não é texto e não dá para mostrar aqui."; o Explorer abre com o arquivo selecionado. O filtro acha o arquivo em qualquer pasta, com ou sem acento.
+- [ ] Use só o teclado: `Tab` até o botão do painel e `Enter`; setas na árvore, `Enter` num arquivo; `F6` para passar entre painel, arquivo e abas; `Ctrl+Shift+W` na aba do arquivo. Repita na janela mínima e com dois projetos lado a lado.
+  Esperado: o foco aparece sempre; o leitor de tela fala "alterado"/"novo" nos arquivos e "linha nova"/"linha alterada"/"linha apagada" nas linhas. A aba do arquivo fecha sem perguntar e nunca vai para o histórico. Na janela mínima nada fica cortado; lado a lado, cada projeto tem o seu painel.
+
+## 21. Versão para distribuir: instalar no lugar do Terminal IA atual
 
 Faça esta seção num computador de teste que já tenha o Terminal IA atual (0.1.x) instalado, nunca no computador de quem desenvolve: o instalador novo substitui o atual.
 Nunca rode o instalador nem o desinstalador com `--delete-app-data`: essa opção apaga a pasta de dados do app.
@@ -366,8 +381,8 @@ Nunca rode o instalador nem o desinstalador com `--delete-app-data`: essa opçã
   Esperado: abre a tela de boas-vindas, já no tema Clássico, com as cores do Terminal IA de antes (fundo quase preto, destaque azul). O ícone ">_" aparece na barra de título, num só botão na barra de tarefas e na bandeja, perto do relógio; em 16 px ele continua legível. O título da janela e a dica da bandeja dizem "Terminal IA" (sem "v2", que fica só no `npm start`). Os projetos do app de antes não aparecem: o novo guarda os dados à parte e começa vazio.
 - [ ] Em "Configurações" > "Tema".
   Esperado: "Clássico" é o primeiro da biblioteca e está "Em uso"; "Instalados (3)" mostra Clássico, Grafite e Claro, nenhum com "Remover".
-- [ ] Abra uma pasta de projeto, crie um terminal comum e rode `echo ok`, `dir` e `git status`. Depois crie um terminal do Claude Code (ou do Codex).
-  Esperado: o terminal mostra o prompt, roda os comandos e mostra a saída, com as cores legíveis; o Claude Code abre dentro da aba e responde.
+- [ ] Abra uma pasta de projeto, crie um terminal comum e rode `echo ok`, `dir` e `git status`. Depois crie um terminal do Claude Code (ou do Codex) e abra um arquivo pelo painel "Arquivos".
+  Esperado: o terminal mostra o prompt, roda os comandos e mostra a saída, com as cores legíveis; o Claude Code abre dentro da aba e responde; o arquivo abre na aba de leitura, com as cores da sintaxe e as mudanças marcadas.
 - [ ] Saia pelo ícone da bandeja ("Sair") e olhe `%APPDATA%` no Explorer.
   Esperado: a pasta `terminal-ia` (dados do app de antes) continua lá; os dados do novo ficam em `terminal-ia-v2`.
 - [ ] Abra o portátil, `TerminalIA-0.2.0-portable.exe`, de qualquer pasta.

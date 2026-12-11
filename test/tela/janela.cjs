@@ -118,7 +118,7 @@ const testes = {
       await j.tecla('F6');
       assert.equal(await j.foco(), 'Terminal', 'F6');
     }
-    for (const nome of ['Fechar Terminal', 'Novo terminal', 'Opções do projeto']) { await j.tecla('Tab'); assert.equal(await j.foco(), nome); }
+    for (const nome of ['Fechar Terminal', 'Novo terminal', 'Arquivos', 'Opções do projeto']) { await j.tecla('Tab'); assert.equal(await j.foco(), nome); }
     await j.tecla('F6'); assert.equal(await j.foco(), 'Entrada do terminal Terminal');
     await j.clicar(aba('t2'));
     assert.equal(await j.foco(), 'Entrada do terminal Codex');
@@ -354,7 +354,7 @@ const testes = {
     await j.tecla('Escape');
     assert.deepEqual([await expandido(), await j.menu(), await j.foco()], ['false', null, 'Novo terminal']);
     await j.tecla('Up'); assert.equal(await j.foco(), 'Terminal'); // a seta para cima abre pelo fim
-    await j.tecla('Tab'); assert.deepEqual([await j.menu(), await j.foco()], [null, 'Opções do projeto']);
+    await j.tecla('Tab'); assert.deepEqual([await j.menu(), await j.foco()], [null, 'Arquivos']);
     await j.focar(MAIS); await j.tecla('Down'); await j.tecla('F6');
     assert.deepEqual([await j.menu(), await j.foco()], [null, 'Entrada do terminal Claude Code']);
     await j.focar(MAIS); await j.tecla('Space'); await j.tecla('End'); await j.tecla('Enter');
@@ -462,7 +462,7 @@ const testes = {
   async 'rodapé na janela mínima, com o nome do projeto comprido: as contagens ficam inteiras'(abre) {
     const terminais = Array.from({ length: 12 }, (_v, i) => term(i + 1, 'claude', { estado: i % 2 ? 'pergunta' : 'ocupado' }));
     const j = await abre(terminais, { projetos: [projeto(1, 'um-nome-de-projeto-bem-comprido-'.repeat(4))], largura: 884, altura: 561 });
-    const partes = await j.js(`[...document.querySelectorAll('.tt-rodape p:not(.tt-encolhe)')].map((p) => [p.textContent, p.scrollWidth <= p.clientWidth && p.getBoundingClientRect().right <= innerWidth])`);
+    const partes = await j.js(`[...document.querySelectorAll('.tt-rodape p:not(.tt-encolhe, [hidden])')].map((p) => [p.textContent, p.scrollWidth <= p.clientWidth && p.getBoundingClientRect().right <= innerWidth])`);
     assert.deepEqual(partes, [['12 terminais', true], ['6 trabalhando', true], ['6 precisam da sua resposta', true]]);
   },
 
@@ -532,7 +532,7 @@ const testes = {
 };
 
 Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./chat-ias.cjs'), require('./lados.cjs'),
-  require('./medidor.cjs'), require('./pastas.cjs'), require('./configuracoes.cjs'));
+  require('./medidor.cjs'), require('./pastas.cjs'), require('./configuracoes.cjs'), require('./arquivos.cjs'));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);

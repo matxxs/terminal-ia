@@ -21,6 +21,9 @@ import { registrarCpu } from './cpu/ipc-cpu.ts';
 import type { JanelaCpu } from './cpu/ipc-cpu.ts';
 import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/servico.ts';
 import { raizProjetosClaude } from './subagentes/transcript.ts';
+import { acharGit, criarExecutorGit, type ExecutorGit } from './arquivos/git-status.ts';
+import { registrarIpcArquivos } from './arquivos/ipc.ts';
+import { criarServicoArquivos, type ServicoArquivos } from './arquivos/servico.ts';
 
 // Instalado ou npm start: id na barra de tarefas, nome fora da página e ícone da janela.
 const marca = identidade(app.isPackaged, __dirname);
@@ -88,11 +91,12 @@ if (!app.requestSingleInstanceLock()) {
   let cpu: { parar(): void } | null = null;
   let subagentes: ServicoSubagentes | null = null; // só na instância única: ao iniciar ele apaga todas as filas
   let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
+  let arquivos: ServicoArquivos | null = null; // as vigias das pastas dos projetos
   // Todo pedido de saída passa por aqui. Nesta ordem: fechar os terminais encerra os subagentes deles, o que ainda vai
   // para o banco e apaga as filas.
   const saida = criarSaida({
     chat: () => chat,
-    depois: [() => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; }],
+    depois: [() => arquivos?.parar(), () => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; }],
     sair: () => app.quit(), reabrir: () => app.relaunch(),
   });
   const abrir = (): void => { if (!saida.reabrir() && gerenciador) mostrar(gerenciador); };
@@ -119,7 +123,19 @@ if (!app.requestSingleInstanceLock()) {
     subagentes = sub;
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes, extrasClaude: sub.extrasClaude, aoTerminalEncerrado: sub.aoTerminalEncerrado });
     gerenciador = g;
-    registrarIpc(b, g, nomes, () => win, sub);
+    // Painel Arquivos: só leitura. O git é procurado no PATH na primeira vez que faz falta (sem ele, sem marcas).
+    let git: ExecutorGit | null | undefined;
+    const arq = criarServicoArquivos({
+      caminhoDoProjeto: (id) => b.listarProjetos().find((p) => p.id === id)?.caminho ?? null,
+      git: () => {
+        if (git === undefined) { const c = acharGit(); git = c ? criarExecutorGit(c) : null; }
+        return git;
+      },
+      mostrarNaPasta: (c) => { shell.showItemInFolder(c); },
+    });
+    arquivos = arq;
+    registrarIpc(b, g, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
+    registrarIpcArquivos(ipcMain, arq, () => win);
     cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null,
       projetoDe: (id) => b.obterTerminal(id)?.projetoId ?? null });
     const c = new ServicoChat({

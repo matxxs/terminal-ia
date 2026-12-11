@@ -1,6 +1,7 @@
 import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
+import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } from './arquivos.ts';
 
 /** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu). */
 export type CodigoErro = 'inexistente';
@@ -68,5 +69,20 @@ export interface Api {
   };
   /** Texto novo do transcript de um subagente; sempre chega antes do evento subagente.encerrado. */
   aoDadosSubagente(cb: (d: DadosSubagente) => void): () => void;
+  /**
+   * Painel Arquivos e aba de leitura (shared/arquivos.ts). Só leitura, só dentro da pasta do projeto; caminhos com "/" a partir
+   * dela ("" é a própria pasta). Cada vigiar(id, true) precisa de um vigiar(id, false); recarregar a página desliga todos.
+   */
+  arquivos: {
+    /** `esperar`: espera o git (a resposta sem ele pode vir com git 'lendo'). */
+    listar(projetoId: number, pasta: string, esperar?: boolean): Promise<Resp<ListaPasta>>;
+    filtrar(projetoId: number, texto: string): Promise<Resp<ResultadoFiltro>>;
+    ler(projetoId: number, caminho: string, esperar?: boolean): Promise<Resp<LeituraArquivo>>;
+    /** O Explorador com o arquivo selecionado; o arquivo nunca é aberto nem executado. */
+    mostrarNaPasta(projetoId: number, caminho: string): Promise<Resp<null>>;
+    /** dados: ao ligar, se a pasta está sendo vigiada (false: a atualização automática não funciona agora). */
+    vigiar(projetoId: number, ligar: boolean): Promise<Resp<boolean>>;
+    aoMudar(cb: (m: MudancaArquivos) => void): () => void;
+  };
 }
 declare global { interface Window { api: Api } }
