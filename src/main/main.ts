@@ -25,9 +25,12 @@ import { acharGit, criarExecutorGit, type ExecutorGit } from './arquivos/git-sta
 import { registrarIpcArquivos } from './arquivos/ipc.ts';
 import { registrarIpcAdm } from './terminal-adm.ts';
 import { criarServicoArquivos, type ServicoArquivos } from './arquivos/servico.ts';
+import { criarAtualizador, criarLogEmArquivo, registrarIpcAtualizacao } from './atualizacao.ts';
+import { importarPastas01, registrarIpcImportacao } from './importacao-01.ts';
 
-// Instalado ou npm start: id na barra de tarefas, nome fora da página e ícone da janela.
-const marca = identidade(app.isPackaged, __dirname);
+// Instalado, portátil ou npm start: id na barra de tarefas, nome fora da página, ícone da janela e se ele se atualiza sozinho.
+const marca = identidade(app.isPackaged, __dirname, process.env);
+// Nome e pasta de dados fixos: não dependem do name do package.json, que é terminal-ia, o mesmo do 0.1.
 app.setName('terminal-ia-v2');
 app.setAppUserModelId(marca.idModelo);
 // Também no app instalado: a pasta do Terminal IA 0.1 (%APPDATA%\terminal-ia) não é tocada.
@@ -111,6 +114,9 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler(() => false);
     const b = new Banco(caminhoBanco());
     banco = b;
+    // Antes de a tela listar as pastas. Uma vez só; se o banco do 0.1 não abrir agora, tenta na próxima abertura.
+    let importadas = importarPastas01(b, path.join(app.getPath('appData'), 'terminal-ia', 'terminal-ia.db'), Date.now(),
+      (m) => console.warn(`[importacao] ${m}`))?.importadas ?? 0;
     const cb = criarCallbacks(b, () => win);
     const nomes = new NomesDoClaude({ gravar: (id, nome) => { b.renomearTerminal(id, nome); }, avisar: cb.aoEvento });
     // Painéis de subagente do Claude: se algo faltar (ex.: node fora do PATH), o app segue sem eles.
@@ -148,8 +154,17 @@ if (!app.requestSingleInstanceLock()) {
     chat = c;
     registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url), () => win);
     registrarIpcIasChat(ipcMain, c, () => win);
+    registrarIpcImportacao(ipcMain, () => win, () => { const n = importadas; importadas = 0; return n; });
+    const atualizador = criarAtualizador({
+      modo: marca.atualizacao, versao: app.getVersion(),
+      carregar: () => require('electron-updater').autoUpdater,
+      enviar: (e) => { const w = win; if (w && !w.isDestroyed()) w.webContents.send('atualizacao:evento', e); },
+      log: criarLogEmArquivo(path.join(app.getPath('userData'), 'logs', 'atualizacao.log')),
+    });
+    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos());
     bandeja = criarBandeja(marca.nome, abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
+    atualizador.iniciar();
   }).catch((erro: unknown) => {
     // Sem esta caixa o app só sumiria (ex.: banco corrompido ou travado por outro processo).
     try {
