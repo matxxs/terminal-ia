@@ -5,7 +5,9 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,19 +20,29 @@ const pacoteReal = JSON.parse(readFileSync(path.join(RAIZ, 'package.json'), 'utf
 const temp = mkdtempSync(path.join(tmpdir(), 'publicar '));
 after(() => { rmSync(temp, { recursive: true, force: true }); });
 
-// git isolado da configuração de quem roda (hooks, assinatura, autocrlf), e nenhuma credencial no ambiente.
+// git isolado da configuração de quem roda (hooks, assinatura, autocrlf), e nenhuma credencial no ambiente. Os commits
+// têm data fixa (1º/1/2026): o pacote, escrito agora, é sempre mais novo que eles, menos onde o teste muda isso. O npm
+// do teste do npm run publicar não procura versão nova nem fala com o registro.
 const configGit = path.join(temp, 'gitconfig');
 writeFileSync(configGit, '[user]\n\tname = Teste\n\temail = teste@exemplo.invalid\n[core]\n\tautocrlf = false\n');
-const env: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: configGit };
+const DATA_COMMITS = '2026-01-01T00:00:00Z';
+const env: NodeJS.ProcessEnv = {
+  ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: configGit, GIT_AUTHOR_DATE: DATA_COMMITS, GIT_COMMITTER_DATE: DATA_COMMITS,
+  npm_config_update_notifier: 'false', npm_config_offline: 'true',
+};
 for (const k of Object.keys(env)) if (/^(gh|github)_token$/i.test(k)) delete env[k];
 
 const git = (dir: string, ...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { env, encoding: 'utf8' }).trim();
+/** O mesmo, com outra data no commit. */
+const gitEm = (data: string, dir: string, ...args: string[]): string =>
+  execFileSync('git', ['-C', dir, ...args], { env: { ...env, GIT_AUTHOR_DATE: data, GIT_COMMITTER_DATE: data }, encoding: 'utf8' }).trim();
+const LEMBRETE = 'Fez o ensaio da atualização (README)? Publicar envia a versão para todos em até 4 horas.';
 const sha512 = (b: Buffer): string => createHash('sha512').update(b).digest('base64');
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
-const latestYml = (versao: string, nome: string, b: Buffer, o: { sha?: string; tamanho?: number } = {}): string => {
+const latestYml = (versao: string, nome: string, b: Buffer, o: { sha?: string; tamanho?: number | null; url?: string } = {}): string => {
   const sha = o.sha ?? sha512(b);
-  const tamanho = o.tamanho ?? b.length;
-  return `version: ${versao}\nfiles:\n  - url: ${nome}\n    sha512: ${sha}\n    size: ${tamanho}\npath: ${nome}\nsha512: ${sha}\nreleaseDate: '2026-12-11T15:36:10.359Z'\n`;
+  const tamanho = o.tamanho === null ? '' : `    size: ${o.tamanho ?? b.length}\n`;
+  return `version: ${versao}\nfiles:\n  - url: ${o.url ?? nome}\n    sha512: ${sha}\n${tamanho}path: ${nome}\nsha512: ${sha}\nreleaseDate: '2026-12-11T15:36:10.359Z'\n`;
 };
 
 interface Cenario { repo: string; pacote: string; inst: string; arquivos: string[]; conteudo: Map<string, Buffer> }
@@ -46,6 +58,8 @@ function cenario(o: { versao?: string; comoNpm?: boolean } = {}): Cenario {
   const pkg = { name: 'terminal-ia', version: versao, ...(o.comoNpm ? { scripts: { publicar: pacoteReal.scripts.publicar } } : {}), build: pacoteReal.build };
   writeFileSync(path.join(repo, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
   if (o.comoNpm) { mkdirSync(path.join(repo, 'scripts')); copyFileSync(SCRIPT, path.join(repo, 'scripts', 'publicar.ps1')); }
+  mkdirSync(path.join(repo, 'src'));
+  writeFileSync(path.join(repo, 'src', 'main.ts'), 'export {};\n');
   writeFileSync(path.join(repo, 'notas-da-versao', `${versao}.md`), '## Novidades\n- Tela nova, com acentuação.\n');
   writeFileSync(path.join(repo, '.gitignore'), 'pacote/\n');
   git(repo, 'init', '-q', '-b', 'main');
@@ -68,19 +82,26 @@ interface Saida { codigo: number | null; saida: string; erro: string }
  * Roda o script com -Simular via -Command, com o console em UTF-8 (num console escondido: o do teste fica como está),
  * para ler os acentos. Caminhos vão por variável de ambiente, sem aspas para escapar.
  */
-function publicar(c: Cenario): Saida {
+/**
+ * Com `digitar` (texto, ou null para nada na entrada), a variável que só os testes definem faz o -Simular pedir a
+ * confirmação que a publicação de verdade pede, e o texto vai pela entrada padrão.
+ */
+function publicar(c: Cenario, o: { digitar?: string | null } = {}): Saida {
+  const confirmar = o.digitar !== undefined;
   const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
     '[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; '
     + '& $env:PUBLICAR_SCRIPT -Simular -Raiz $env:PUBLICAR_RAIZ -Pacote $env:PUBLICAR_PACOTE; exit $LASTEXITCODE'], {
-    env: { ...env, PUBLICAR_SCRIPT: SCRIPT, PUBLICAR_RAIZ: c.repo, PUBLICAR_PACOTE: c.pacote },
-    encoding: 'utf8', windowsHide: true, timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...env, PUBLICAR_SCRIPT: SCRIPT, PUBLICAR_RAIZ: c.repo, PUBLICAR_PACOTE: c.pacote, ...(confirmar ? { TERMINAL_IA_TESTE_CONFIRMAR: '1' } : {}) },
+    encoding: 'utf8', windowsHide: true, timeout: 30_000,
+    ...(typeof o.digitar === 'string' ? { input: `${o.digitar}\r\n` } : { stdio: ['ignore', 'pipe', 'pipe'] as const }),
   });
   return { codigo: r.status, saida: r.stdout, erro: r.stderr };
 }
+/** Recusa antes do plano: só o lembrete saiu. */
 function recusa(r: Saida, motivo: string): void {
   assert.equal(r.codigo, 1, `${r.saida}\n${r.erro}`);
   assert.equal(r.erro.trim(), `Não publicado: ${motivo}`);
-  assert.equal(r.saida, '', 'nada do plano aparece');
+  assert.equal(r.saida.trim(), LEMBRETE, 'nada do plano aparece');
 }
 
 test('tudo certo: mostra o plano (versão, tag, commit, repositório, os 4 arquivos com tamanho e sha256) e não envia nada', () => {
@@ -90,14 +111,54 @@ test('tudo certo: mostra o plano (versão, tag, commit, repositório, os 4 arqui
   assert.equal(r.erro, '');
   const commit = git(c.repo, 'rev-parse', 'HEAD').slice(0, 7);
   const linhas = r.saida.trim().split(/\r?\n/);
-  assert.equal(linhas[0], `Terminal IA 0.2.0 (tag v0.2.0) no commit ${commit}, para github.com/matxxs/terminal-ia`);
+  assert.equal(linhas[0], LEMBRETE, 'o lembrete do ensaio vem primeiro');
+  assert.equal(linhas[1], `Terminal IA 0.2.0 (tag v0.2.0) no commit ${commit}, para github.com/matxxs/terminal-ia`);
   assert.deepEqual(c.arquivos, ['TerminalIA-0.2.0-x64.exe', 'TerminalIA-0.2.0-portable.exe', 'TerminalIA-0.2.0-x64.exe.blockmap', 'latest.yml']);
   c.arquivos.forEach((nome, i) => {
     const b = c.conteudo.get(nome)!;
-    assert.equal(linhas[i + 1], `  ${nome}  ${b.length} bytes  sha256 ${sha256(b)}`);
+    assert.equal(linhas[i + 2], `  ${nome}  ${b.length} bytes  sha256 ${sha256(b)}`);
   });
-  assert.equal(linhas[5], 'Notas: notas-da-versao\\0.2.0.md (2 linhas)');
+  assert.equal(linhas[6], 'Notas: notas-da-versao\\0.2.0.md (2 linhas)');
   assert.equal(linhas.at(-1), 'Simulação: as conferências locais passaram. Nada foi enviado.');
+  assert.doesNotMatch(r.saida, /digite a versão/, 'no -Simular, só o lembrete: não pede a versão');
+});
+
+test('publicar de verdade pede a versão digitada; errada ou nada digitado recusa antes da rede (simulado pela variável dos testes)', () => {
+  const c = cenario();
+  const pergunta = 'Para publicar, digite a versão (0.2.0): ';
+  const certo = publicar(c, { digitar: '0.2.0' });
+  assert.equal(certo.codigo, 0, certo.erro);
+  assert.ok(certo.saida.includes(pergunta), certo.saida);
+  assert.match(certo.saida, /Nada foi enviado\.\r?\n$/);
+  for (const [digitar, motivo] of [['0.2.1', 'a versão digitada (0.2.1) não é a 0.2.0.'], ['', 'a versão não foi digitada.'],
+    [null, 'a versão não foi digitada.'], ['sim', 'a versão digitada (sim) não é a 0.2.0.']] as const) {
+    const r = publicar(c, { digitar });
+    assert.equal(r.codigo, 1, `${String(digitar)}: ${r.saida}\n${r.erro}`);
+    assert.equal(r.erro.trim(), `Não publicado: ${motivo}`, String(digitar));
+    assert.ok(r.saida.startsWith(LEMBRETE) && r.saida.includes(pergunta), r.saida);
+    assert.doesNotMatch(r.saida, /Simulação/);
+  }
+});
+
+test('pacote mais antigo que o código recusa; commit só das notas depois do npm run dist passa', () => {
+  const c = cenario();
+  const inst = path.join(c.pacote, c.inst);
+  const quando = (iso: string): void => { const d = new Date(iso); utimesSync(inst, d, d); };
+  const velho = 'O pacote é mais antigo que o código. Rode npm run dist de novo.';
+  quando('2025-12-31T23:59:00Z'); // o código é de 1º/1/2026
+  recusa(publicar(c), velho);
+  quando('2026-01-01T12:00:00Z');
+  assert.equal(publicar(c).codigo, 0, 'gerado depois do último commit');
+  const enviar = (msg: string): void => {
+    gitEm('2026-01-02T00:00:00Z', c.repo, 'commit', '-q', '-am', msg);
+    git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  };
+  writeFileSync(path.join(c.repo, 'notas-da-versao', '0.2.0.md'), '## Novidades\n- Notas escritas depois do dist.\n');
+  enviar('notas');
+  assert.equal(publicar(c).codigo, 0, 'as notas não entram no pacote');
+  writeFileSync(path.join(c.repo, 'src', 'main.ts'), 'export const mudou = 1;\n');
+  enviar('código depois do dist');
+  recusa(publicar(c), velho);
 });
 
 test('npm run publicar -- -Simular, sem -Raiz nem -Pacote: acha o repositório pelo lugar do script e usa pacote/', () => {
@@ -144,15 +205,50 @@ test('latest.yml que não bate com o instalador: sha512, nome ou tamanho', () =>
   recusa(publicar(c), `o tamanho no latest.yml não é o do ${c.inst}.`);
   writeFileSync(path.join(c.pacote, 'latest.yml'), latestYml('0.2.0', c.inst, b, { sha: sha512(Buffer.from('outro')) }));
   recusa(publicar(c), `o sha512 do latest.yml não é o do ${c.inst}. Rode npm run dist de novo.`);
+  // files[].url é o que o electron-updater baixa: tem de ser o instalador, como o path.
+  writeFileSync(path.join(c.pacote, 'latest.yml'), latestYml('0.2.0', c.inst, b, { url: 'TerminalIA-0.1.9-x64.exe' }));
+  recusa(publicar(c), `o latest.yml aponta para TerminalIA-0.1.9-x64.exe, não para ${c.inst}.`);
+  writeFileSync(path.join(c.pacote, 'latest.yml'), latestYml('0.2.0', c.inst, b, { tamanho: null }));
+  recusa(publicar(c), 'o latest.yml não diz o tamanho do instalador. Rode npm run dist de novo.');
 });
 
-test('mudança não commitada: arquivo alterado ou novo', () => {
+test('mudança não commitada: qualquer arquivo acompanhado, ou novo no que entra no pacote; os arquivos da pessoa fora disso não atrapalham', () => {
   const c = cenario();
+  // Como no checkout de verdade: pastas e arquivos que são da pessoa, fora do git e fora do pacote.
+  for (const p of ['.claude/settings.local.json', 'dist-0.1/publish-0.1.8.ps1', 'aprendizado/diario/x.md', 'mapa/a.json', '.assets/a.png']) {
+    mkdirSync(path.join(c.repo, path.dirname(p)), { recursive: true });
+    writeFileSync(path.join(c.repo, p), 'x');
+  }
+  writeFileSync(path.join(c.repo, 'CLAUDE.md'), '# x\n');
+  assert.equal(publicar(c).codigo, 0, 'arquivos da pessoa fora do pacote passam');
+
+  const novo = (p: string, motivo: string): void => {
+    mkdirSync(path.join(c.repo, path.dirname(p)), { recursive: true });
+    writeFileSync(path.join(c.repo, p), 'x');
+    recusa(publicar(c), `há mudanças não commitadas (git status): ${motivo}.`);
+    rmSync(path.join(c.repo, p.split('/')[0]!), { recursive: true, force: true });
+    git(c.repo, 'checkout', '--', '.');
+  };
+  novo('src/x.ts', '?? src/x.ts');
+  novo('src/novo/y.ts', '?? src/novo/');
+  novo('assets/z.png', '?? assets/');
+  novo('build/a.nsh', '?? build/');
+  novo('scripts/b.mjs', '?? scripts/');
+  novo('tsconfig.json', '?? tsconfig.json');
+  novo('electron-builder.yml', '?? electron-builder.yml');
+  writeFileSync(path.join(c.repo, 'notas-da-versao', '0.2.1.md'), 'x');
+  recusa(publicar(c), 'há mudanças não commitadas (git status): ?? notas-da-versao/0.2.1.md.');
+  rmSync(path.join(c.repo, 'notas-da-versao', '0.2.1.md'));
+
   appendFileSync(path.join(c.repo, 'notas-da-versao', '0.2.0.md'), '- Mais uma.\n');
   recusa(publicar(c), 'há mudanças não commitadas (git status): M notas-da-versao/0.2.0.md.');
+  git(c.repo, 'add', '-A', 'notas-da-versao');
+  recusa(publicar(c), 'há mudanças não commitadas (git status): M  notas-da-versao/0.2.0.md.');
+  git(c.repo, 'reset', '-q', '--hard');
+  writeFileSync(path.join(c.repo, '.gitignore'), 'pacote/\nmudou/\n');
+  recusa(publicar(c), 'há mudanças não commitadas (git status): M .gitignore.');
   git(c.repo, 'checkout', '--', '.');
-  writeFileSync(path.join(c.repo, 'esquecido.txt'), 'x');
-  recusa(publicar(c), 'há mudanças não commitadas (git status): ?? esquecido.txt.');
+  assert.equal(publicar(c).codigo, 0);
 });
 
 test('HEAD fora do main do GitHub: commit ainda não enviado, ou sem origin/main', () => {
@@ -215,7 +311,7 @@ test('versão e nomes saem do package.json: outra versão, outros arquivos; vers
   const c = cenario({ versao: '0.2.1' });
   const r = publicar(c);
   assert.equal(r.codigo, 0, r.erro);
-  assert.match(r.saida, /^Terminal IA 0\.2\.1 \(tag v0\.2\.1\)/);
+  assert.match(r.saida, /^Fez o ensaio[^\n]*\n\s*Terminal IA 0\.2\.1 \(tag v0\.2\.1\)/);
   for (const nome of ['TerminalIA-0.2.1-x64.exe', 'TerminalIA-0.2.1-portable.exe', 'TerminalIA-0.2.1-x64.exe.blockmap']) {
     assert.match(r.saida, new RegExp(`  ${nome.replace(/\./g, '\\.')}  `));
   }
@@ -248,18 +344,40 @@ test('a parte com rede, no texto: credencial só depois do -Simular e nunca most
   // Sem nada fixo: repositório e tag vêm do package.json.
   assert.doesNotMatch(s, /matxxs|terminal-ia['"/]|0\.1\.|0\.2\./);
   assert.match(s, /\$api = "https:\/\/api\.github\.com\/repos\/\$repositorio"/);
-  // O fluxo do publish-0.1.8.ps1, na ordem.
+  // A ordem: confirmação digitada, fim do -Simular, e só então o GitHub, no fluxo do publish-0.1.8.ps1 com as conferências
+  // novas (versão mais nova antes do rascunho e de novo antes do make_latest; tag do GitHub no commit publicado).
+  const um = (trecho: string): number => {
+    const i = s.indexOf(trecho);
+    assert.ok(i >= 0, trecho);
+    assert.equal(s.indexOf(trecho, i + 1), -1, `uma vez só: ${trecho}`);
+    return i;
+  };
   const ordem = [
-    /if \(\$release -and -not \$release\.draft\) \{ Recusar "a tag \$tag já tem release publicada/,
-    /tag_name = \$tag; target_commitish = \$commit; name = "Terminal IA \$versao"; body = \$notas; draft = \$true; prerelease = \$false/,
-    /"https:\/\/uploads\.github\.com\/repos\/\$repositorio\/releases\/\$\(\$release\.id\)\/assets\?name=\$\(\[uri\]::EscapeDataString\(\$nome\)\)"/,
-    /\$asset\.size -ne \$arquivo\.Length -or \$asset\.digest -ne "sha256:\$\(\$sha256\[\$nome\]\)"/,
-    /-Method Patch -Uri "\$api\/releases\/\$\(\$release\.id\)"[^\n]*-Body '\{"draft":false,"make_latest":"true"\}'/,
-    /Invoke-RestMethod -Uri "\$api\/releases\/latest"/,
-    /if \(\$ultima\.tag_name -ne \$tag -or \$ultima\.draft\)/,
-  ].map((re) => { const m = s.match(re); assert.ok(m, String(re)); return m.index!; });
-  assert.ok(ordem[0]! > simular);
-  assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b), 'na ordem do 0.1');
-  // Toda chamada de rede vem depois do -Simular.
-  for (const m of s.matchAll(/Invoke-RestMethod|Invoke-WebRequest|Net\.WebClient|curl/g)) assert.ok(m.index! > simular);
+    'Recusar "a versão digitada', 'if ($Simular) {', 'Recusar "a tag $tag já tem release publicada', 'ConferirMaisNova $situacao',
+    'GitHub Get "$api/git/ref/tags/$tag"', 'target_commitish = $alvo; name = "Terminal IA $versao"; body = $notas; draft = $true',
+    'EnviarArquivo $nome', 'ConferirMaisNova $rascunho', `GitHub Patch "$api/releases/$($release.id)" '{"draft":false,"make_latest":"true"}'`,
+    'if ($ultima.tag_name -ne $tag -or $ultima.draft)',
+  ].map(um);
+  assert.deepEqual(ordem, [...ordem].sort((a, b) => a - b), 'na ordem');
+  // Toda chamada de rede vem depois do -Simular e da confirmação: só pela função GitHub, que é definida depois dele.
+  for (const m of s.matchAll(/Invoke-RestMethod|Invoke-WebRequest|Net\.WebClient|curl|GitHub (Get|Post|Patch|Delete)\b/g)) {
+    assert.ok(m.index! > simular, m[0]);
+  }
+  assert.equal([...s.matchAll(/Invoke-RestMethod/g)].length, 1);
+  // Versão mais nova que a publicada (404: nenhuma ainda); tag anotada do GitHub lida até o commit.
+  assert.match(s, /catch \{ if \(NaoExiste \$_\) \{ return \}; Recusar/);
+  assert.match(s, /if \(\[version\]\$versao -le \[version\]\$publicada\) \{ Recusar "a versão \$versao não é mais nova que a publicada/);
+  assert.match(s, /if \(\$ref\.object\.type -eq 'tag'\) \{ \$doGitHub = \[string\]\(GitHub Get "\$api\/git\/tags\/\$doGitHub"\)\.object\.sha \}/);
+  assert.match(s, /if \(\$doGitHub -ne \$alvo\) \{ Recusar "a tag \$tag no GitHub está no commit/);
+  // Envio: o que está no rascunho igual fica; diferente ou pela metade é apagado e enviado de novo; duas tentativas.
+  assert.match(s, /\$esperado = "sha256:\$\(\$sha256\[\$nome\]\)"/);
+  assert.match(s, /"https:\/\/uploads\.github\.com\/repos\/\$repositorio\/releases\/\$\(\$release\.id\)\/assets\?name=\$\(\[uri\]::EscapeDataString\(\$nome\)\)"/);
+  assert.match(s, /if \(\$asset -and \$asset\.state -eq 'uploaded' -and \$asset\.size -eq \$arquivo\.Length -and \$asset\.digest -eq \$esperado\) \{ return \}/);
+  assert.match(s, /if \(\$asset\) \{ GitHub Delete "\$api\/releases\/assets\/\$\(\$asset\.id\)" \| Out-Null \}/);
+  assert.match(s, /for \(\$tentativa = 1; \$tentativa -le 2; \$tentativa\+\+\)/);
+  assert.match(s, /\$rascunho Se o erro voltar, apague o arquivo \$nome do rascunho da release \$tag no GitHub/);
+  // O que acontece com a release quando a rede falha no meio, em português.
+  assert.match(s, /\$rascunho = 'A versão ficou como rascunho no GitHub, invisível para os apps\. Rode npm run publicar de novo para continuar\.'/);
+  assert.match(s, /catch \{ Recusar "não foi possível publicar a release \(\$\(\$_\.Exception\.Message\)\)\. \$rascunho" \}/);
+  assert.match(s, /catch \{ Recusar "não foi possível criar a release \(\$\(\$_\.Exception\.Message\)\)\. \$nada" \}/);
 });
