@@ -588,7 +588,9 @@ const cenarios = {
   },
 
   async 'git: junção parada: o aviso e "Nada foi perdido"; C e "✓ pronto"; Resolver com a IA do Chat abre o terminal dela; Desfazer pergunta; Concluir só sem C'(abre) {
-    const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO, marca: 'M', trechos: [] } } } };
+    // um trecho desde o último commit, tantos quanto os conflitos: a aba mostra os conflitos, não o trecho
+    const trechos = [{ linha: 4, novas: 5, antigas: ['  Result := Soma;'] }];
+    const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO, marca: 'M', trechos } } } };
     const j = await abre([term(1, 'claude')], base({ arquivos, chat: { ia: 'codex' } }, { juncao: JUNCAO, mudancas: [] }));
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
     await j.clicar(BOTAO);
@@ -612,6 +614,11 @@ const cenarios = {
     assert.deepEqual([await texto(j, `${VISTA} .aq-conta`), await j.js(`[...document.querySelectorAll('${VISTA} .aq-regua-marcas span')].map((s) => s.className)`)],
       ['1 conflito neste arquivo', ['cj-seu', 'cj-chega']]);
     assert.equal(await j.js(`document.querySelector('${VISTA} .aq-l.cj-seu .so-leitor').textContent`), 'o seu: ');
+    // a parte de um ramo não é um trecho desde o commit: o mouse sobre ela não oferece "Desfazer este trecho"
+    // (o movimento vai também à mão, e a resposta na hora: a vista se redesenha quando o git avisa, e isso solta o mouse)
+    await j.mouse(`${VISTA} .aq-l.cj-seu`);
+    assert.equal(await j.js(`(() => { document.querySelector('${VISTA} .aq-l.cj-seu').dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+      return document.querySelector('${VISTA} > .aq-desfazer').hidden; })()`), true, 'sem desfazer no conflito');
     // Resolver com a IA: um terminal novo, à vista
     await j.clicar('.gc-resolver');
     await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'resolverComIa')`, 'resolver pedido');

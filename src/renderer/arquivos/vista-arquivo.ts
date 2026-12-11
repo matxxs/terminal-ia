@@ -380,10 +380,13 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   }
 
   // ---------- desfazer um trecho ou as linhas marcadas (lendo) ----------
-  /** O que dá para desfazer agora: arquivo mudado desde o commit, com os trechos à vista, editável e sem editar. */
+  /**
+   * O que dá para desfazer agora: arquivo mudado desde o commit, com os trechos à vista, editável e sem editar. Com conflito
+   * à vista, nada: as linhas marcadas são as partes de cada ramo, não os trechos desde o commit.
+   */
   function dadosDoDesfazer(): { vista: Vista; trechos: readonly Trecho[] } | null {
     const l = textoLido();
-    if (!l || editor || desfazendo || l.marca !== 'M' || l.git !== 'sim' || !l.trechos || l.versao === null || l.bloqueio) return null;
+    if (!l || cf || editor || desfazendo || l.marca !== 'M' || l.git !== 'sim' || !l.trechos || l.versao === null || l.bloqueio) return null;
     if (vista.inicios.length !== l.trechos.length) return null; // trechos que não batem com o texto
     return { vista, trechos: l.trechos };
   }
