@@ -14,8 +14,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: título "Bem-vindo ao Terminal IA", campo "Seu nome" (até 40 caracteres) com o botão "Continuar"; nome vazio, só com espaços ou só com caracteres invisíveis mostra o erro junto ao campo.
 - [ ] Salve um nome (ex.: "Ana Souza"). Aperte `Enter` duas vezes seguidas.
   Esperado: um único aviso "Nome salvo."; o título muda para a saudação pela hora local ("Bom dia, Ana" das 5h às 11h, "Boa tarde, Ana" das 12h às 17h, "Boa noite, Ana" no resto); o avatar da lateral e o rodapé dela mostram "AS" e "Ana Souza"; o botão passa a ser "Salvar".
-- [ ] Clique no seu nome, no pé da barra lateral: abre "Configurações" (o mesmo que o item com a engrenagem em "MINHA CONTA"). Troque o nome no campo "Nome" (botão "Salvar nome") e volte ao Início.
-  Esperado: a saudação e a lateral usam o nome novo. O campo não está mais em "Aparência e temas".
+- [ ] Clique no seu nome, no pé da barra lateral: abre "Configurações" > "Conta" (a engrenagem em "MINHA CONTA" abre a mesma tela). Troque o nome no campo "Nome" (botão "Salvar nome") e volte ao Início.
+  Esperado: a saudação e a lateral usam o nome novo. O campo não está em "Configurações" > "Tema".
 
 ## 2. Teclado e foco
 
@@ -71,7 +71,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: aparece o aviso "Codex foi encerrado" (um aviso só, se vários terminarem juntos). Não há aviso para o terminal que está à vista, para o que você fecha no X nem para o terminal comum. Indo para outro projeto antes do aviso, ele não aparece lá.
 - [ ] Observe o rodapé.
   Esperado: uma linha fina com o nome do projeto, o ramo e a quantidade de terminais ("3 terminais"); só quando houver, também "1 trabalhando" e, em destaque, "1 precisa da sua resposta". O terminal comum conta como terminal, mas não nesses dois.
-- [ ] Deixe à vista uma aba do meio, vá a outro projeto e volte; faça o mesmo com outra tela ("Aparência e temas").
+- [ ] Deixe à vista uma aba do meio, vá a outro projeto e volte; faça o mesmo com outra tela ("Configurações" > "Tema").
   Esperado: cada projeto volta com a aba que estava à vista (até fechar o app; ao abrir o app, é a do terminal criado por último).
 
 ## 5. Nome dos terminais
@@ -117,7 +117,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 
 ## 8. Temas
 
-- [ ] Quem já usava o app: abra "Aparência e temas" logo depois de atualizar.
+- [ ] Quem já usava o app: abra "Configurações" > "Tema" logo depois de atualizar.
   Esperado: o tema de antes continua aplicado e, com os importados, aparece em "Instalados (N)", junto de Grafite e Claro.
 - [ ] Na aba "Explorar biblioteca", clique em "Baixar" no Dracula e depois em "Aplicar".
   Esperado: "Baixar" não usa internet; o botão vira "Aplicar" e o número de "Instalados" sobe. Ao aplicar, o cartão mostra "Em uso ✓" e o botão "Em uso". Só com o teclado, o foco fica no mesmo botão.
@@ -188,8 +188,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: o app abre já com a barra recolhida, sem mostrar antes a barra larga nem animar. Expanda, saia e abra de novo: ela volta expandida.
 - [ ] Com "Efeitos de animação" desligado no Windows (seção 9), alterne a barra.
   Esperado: a largura muda na hora, sem animação.
-- [ ] Com a barra recolhida, abra Início, Aparência e temas e Configurações.
-  Esperado: as telas usam a largura extra normalmente; o item da tela atual continua destacado na barra.
+- [ ] Com a barra recolhida, abra Início e "Configurações" (as seções "Tema" e "Parâmetros").
+  Esperado: as telas usam a largura extra normalmente; o item da tela atual continua destacado na barra, e o menu de Configurações fica ao lado da seção, com a mesma largura de antes.
 
 ## 11. Terminais fora da barra lateral
 
@@ -200,7 +200,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 
 ## 12. Atalhos
 
-- [ ] Abra "Atalhos", em "MINHA CONTA".
+- [ ] Abra "Configurações" > "Atalhos".
   Esperado: 15 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
 - [ ] De dentro de um terminal e, depois, de outra tela (ex.: "Configurações"), aperte `Ctrl+Shift+N`.
   Esperado: aparece a tela de terminais do projeto com o "+" aberto e o foco na primeira opção; `Esc` fecha. Sem projeto aberto, um aviso pede para abrir uma pasta ou escolher um projeto.
@@ -217,7 +217,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Altere "Novo terminal" para `Ctrl+Shift+T`, que já é de outra ação; depois altere "Copiar no terminal" para `Ctrl+C`.
   Esperado: no primeiro caso, a linha diz de quem é a tecla e oferece "Trocar". No segundo, diz o que se perde e oferece "Usar mesmo assim"; aceitando, `Ctrl+C` copia quando há seleção e, sem ela, continua interrompendo o programa.
 - [ ] Remova o atalho de "Colar no terminal" e aperte `Ctrl+Shift+V` dentro de um terminal.
-  Esperado: nada é colado. Num campo do app (ex.: o nome, em "Configurações"), `Ctrl+V` e `Ctrl+Shift+V` continuam colando.
+  Esperado: nada é colado. Num campo do app (ex.: o nome, em "Configurações" > "Conta"), `Ctrl+V` e `Ctrl+Shift+V` continuam colando.
 - [ ] Com a pergunta de fechar um terminal aberta, aperte outros atalhos.
   Esperado: nenhum age.
 - [ ] Saia por completo, abra de novo, confira os atalhos trocados e use "Restaurar todos".
@@ -225,7 +225,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 
 ## 13. Consumo na barra de baixo
 
-- [ ] Em "Configurações", em "Terminais", marque só "Mostrar consumo na barra de baixo" e volte aos terminais (com um Claude, um Codex e um terminal comum).
+- [ ] Em "Configurações" > "Parâmetros", em "Terminais", marque só "Mostrar consumo na barra de baixo" e volte aos terminais (com um Claude, um Codex e um terminal comum).
   Esperado: as duas caixas ("nas pastas do menu" e "na barra de baixo") ficam juntas e vêm desmarcadas; quem usava a caixa de antes marcada encontra as duas marcadas. Marcada esta, a barra de baixo mostra à direita "Computador: CPU … · RAM …" e, em até 7 segundos, "Computador: CPU 71% · RAM 84%", atualizado a cada 3 segundos; o menu da esquerda fica como antes. Parando o mouse em cima aparecem a CPU e a memória em uso do computador, a CPU deste projeto com a de cada IA (ex.: "CPU neste projeto: 12% (Claude Code 8% · Codex 4%)") e cada terminal, pelo nome. Quando um número passa de 8% para 12%, o texto anda só a largura de um algarismo; o resto da barra não se mexe.
 - [ ] Chegue a esse texto com `Tab`; com leitor de tela, ouça.
   Esperado: o texto ganha o contorno de foco e a mesma dica aparece em cima dele; `Esc` a fecha. O leitor de tela lê o computador, a CPU deste projeto e cada terminal, sem repetir a cada 3 segundos. Com o foco nele, minimize a janela por uns 15 segundos e volte: o foco continua ali, e o texto fica "Computador: CPU … · RAM …" até a próxima medida.
@@ -265,7 +265,7 @@ Precisa do Claude Code instalado e com a sua conta. Cada pergunta usa um pouco d
 
 ## 15. Dois projetos lado a lado
 
-- [ ] Com dois projetos que tenham terminais, marque em "Configurações" a opção "Mostrar dois projetos lado a lado" e volte aos terminais.
+- [ ] Com dois projetos que tenham terminais, marque em "Configurações" > "Parâmetros" a opção "Mostrar dois projetos lado a lado" e volte aos terminais.
   Esperado: a opção vem desmarcada. Marcada, o projeto aberto fica à esquerda e outro à direita, cada um com o nome, um X, as abas, o "+" e o "⋯". Nenhum terminal novo é criado.
 - [ ] Clique num lado, depois no outro, e digite em cada um.
   Esperado: o lado em que você clicou tem uma linha colorida em cima e o nome em negrito; no menu, ele tem a marca forte e o outro, uma barra fina. O rodapé e a CPU são do lado em uso. O que você digita vai sempre para o terminal em que clicou.
@@ -305,7 +305,7 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
 
 ## 17. Consumo de cada pasta (menu lateral)
 
-- [ ] Abra duas pastas com terminais. Na primeira, rode no terminal comum algo que ocupe um núcleo (ex.: `node -e "while(true);"`); na segunda, deixe o Claude parado. Marque "Mostrar consumo nas pastas do menu" em "Configurações".
+- [ ] Abra duas pastas com terminais. Na primeira, rode no terminal comum algo que ocupe um núcleo (ex.: `node -e "while(true);"`); na segunda, deixe o Claude parado. Marque "Mostrar consumo nas pastas do menu" em "Configurações" > "Parâmetros".
   Esperado: em até 7 segundos, no lugar do ícone de cada pasta com terminal aberto aparece uma faixa sem moldura, da altura da linha, que enche de baixo para cima com a CPU da pasta, com o percentual no meio, num fundo pequeno (em 100%, só "100"), que se lê de relance mesmo quando o enchimento passa por ele (ex.: 48% não parece 40%): cinza abaixo de 30%, amarelo de 30% a 59% e vermelho a partir de 60%, em tons suaves. Cada pasta continua numa linha só, da mesma altura; o nome começa no mesmo lugar das pastas sem faixa e nada aparece embaixo dele. Dá para ver qual pasta está ocupada sem olhar a cor: a faixa dela está mais cheia e o número é maior. A pasta sem terminal fica como antes. Nome comprido termina em "…" e aparece inteiro parando o mouse; o nome que cabe não tem dica. Marcar ou desmarcar a caixa da barra de baixo não faz as faixas sumirem.
 - [ ] Abra o Gerenciador de Tarefas (`Ctrl+Shift+Esc`). Na aba "Detalhes", ache o `node.exe` do passo anterior.
   Esperado: a CPU da primeira pasta fica perto da coluna "CPU" do `node.exe` (alguns pontos de diferença: cada um mede num momento). Na pasta aberta, o número da faixa é o mesmo de "CPU neste projeto" na dica da barra de baixo (com a caixa dela marcada).
@@ -321,8 +321,6 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
   Esperado: a faixa sai na hora e não volta. Desmarcada a caixa das pastas, o menu fica como era antes deste recurso (a barra de baixo segue conforme a caixa dela), e os terminais não mudam de tamanho em nenhum momento.
 
 ## 18. Configurações com menu interno
-
-Nos passos acima que mandam abrir "Aparência e temas" ou "Atalhos" no menu lateral, use agora "Configurações" > "Tema" ou "Atalhos".
 
 - [ ] Olhe o menu lateral, aberto e recolhido.
   Esperado: não há mais "Uso e custos", "Aparência e temas" nem "Atalhos". Em MINHA CONTA ficam só "CLIs e modelos" (em breve) e "Configurações". No rodapé continuam o seu nome e "Perfil local".
@@ -343,7 +341,7 @@ Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu in
 
 Anote e envie:
 
-- A tela (boas-vindas, chat, terminais, aparência e temas, atalhos, configurações) e o passo deste checklist.
+- A tela (boas-vindas, chat, terminais, configurações e a seção dela) e o passo deste checklist.
 - O que era esperado e o que aconteceu (print ajuda).
 - O tema ativo no momento (principalmente em problema de legibilidade).
 - A CLI envolvida (Claude Code, Codex, terminal comum...) e a versão, em problemas de digitação ou de status.
