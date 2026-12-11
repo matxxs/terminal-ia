@@ -413,6 +413,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       return {
         vista: t?.reg().tipo ?? (arq.vista() !== null ? 'comum' : null), foco: foco(), vivo: t !== undefined && aceitaEntrada(t.estado()),
         selecao: comFoco?.temSelecao() ?? false, selecaoAoLado: aoLado.some((x) => x.temSelecao()),
+        mudancas: arq.contem(document.activeElement) && arq.temMudancas(),
       };
     },
     fazer: {
@@ -435,6 +436,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       abaAnterior: () => { andar(-1); },
       sairProximo: () => { sair(1); },
       sairAnterior: () => { sair(-1); },
+      proximaMudanca: () => { arq.irParaMudanca(1); },
+      mudancaAnterior: () => { arq.irParaMudanca(-1); },
       copiar: () => {
         const todos = comTexto();
         todos.find((x) => x.temSelecao())?.copiar();

@@ -873,17 +873,20 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .aq-filtro input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--texto); font-size: var(--fs-sm); }
 .aq-filtro input:focus-visible { outline: none; }
 .aq-filtro input::placeholder { color: var(--tenue); opacity: 1; }
-.aq-arvore-rolagem { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 10px; }
+/* Só a árvore rola, na vertical: os textos só para o leitor de tela (.so-leitor, position: absolute) ficam presos à linha
+   deles. Sem uma linha posicionada, eles iam para a página na altura da linha, e a janela inteira ganhava rolagem. */
+.aq-arvore-rolagem { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 0 6px 10px; }
 .aq-arvore { --nivel: 0; } /* cada linha traz o próprio nível (style) */
-.aq-item { display: flex; align-items: center; gap: 6px; min-height: var(--alvo-min); padding: 0 12px 0 calc(8px + var(--nivel) * 16px); border-radius: 6px; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
-.aq-item:not(.aq-item-pasta) { padding-left: calc(30px + var(--nivel) * 16px); }
+/* O recuo para em metade da largura: numa pasta muito funda o nome continua à vista, cortado com reticências (inteiro na dica). */
+.aq-item { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--alvo-min); padding: 0 12px 0 min(calc(8px + var(--nivel) * 16px), calc(50% - 22px)); overflow: hidden; border-radius: 6px; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
+.aq-item:not(.aq-item-pasta) { padding-left: min(calc(30px + var(--nivel) * 16px), 50%); }
 .aq-item:hover { background: var(--principal); }
 .aq-item[aria-current="true"] { background: var(--principal); box-shadow: inset 3px 0 var(--acento-texto); }
 .aq-item:focus-visible { outline: var(--foco-anel); outline-offset: -2px; }
-.aq-item .icone { width: 16px; height: 16px; stroke-width: 2; color: var(--suave); }
+.aq-item .icone { flex: none; width: 16px; height: 16px; stroke-width: 2; color: var(--suave); }
 .aq-nome, .aq-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .aq-sub { flex: 1; color: var(--suave); font-size: var(--fs-xs); }
-.aq-marca { margin-left: auto; padding-left: 8px; font-family: var(--fonte-ui); font-size: var(--fs-xs); font-weight: 600; }
+.aq-marca { flex: none; margin-left: auto; padding-left: 8px; font-family: var(--fonte-ui); font-size: var(--fs-xs); font-weight: 600; }
 .aq-marca-M { color: var(--amarelo); }
 .aq-marca-A { color: var(--verde); }
 .aq-painel-nota, .aq-escondidas { margin: 10px 8px 0; color: var(--suave); font-size: var(--fs-xs); }
@@ -901,19 +904,19 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .aq-caminho { flex: 1 1 160px; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--fonte-mono); }
 .aq-caminho strong { color: var(--texto); font-weight: 500; }
 .aq-acoes { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; }
-.aq-alternar { display: inline-flex; align-items: center; gap: 8px; height: var(--alvo-min); padding: 0 12px; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; cursor: pointer; }
-.aq-alternar .icone { width: 14px; height: 14px; stroke-width: 2.4; visibility: hidden; }
-.aq-alternar:hover { background: var(--principal); color: var(--texto); }
-.aq-alternar[aria-pressed="true"] { background: var(--lateral-ativo); box-shadow: inset 0 0 0 1px var(--btn-borda); color: var(--texto); }
-.aq-alternar[aria-pressed="true"] .icone { visibility: visible; }
 .aq-conta { margin: 0; padding: 0 8px; white-space: nowrap; }
 .aq-avisos:empty { display: none; }
 .aq-nota { margin: 0; padding: 4px 16px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); line-height: 1.35; }
 .aq-corpo { flex: 1; min-height: 0; display: flex; }
-.aq-texto { flex: 1; min-width: 0; overflow: auto; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); line-height: 21px; tab-size: 4; }
+/* O texto rola nas duas direções, mas a barra vertical é a régua ao lado (.aq-regua); a do sistema fica só na horizontal.
+   scrollbar-color volta a auto porque #principal o define (e ele passa aos filhos), e com ele as regras abaixo não valeriam. */
+.aq-texto { position: relative; flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: auto; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); line-height: 21px; tab-size: 4; }
+.aq-texto::-webkit-scrollbar { width: 0; height: 12px; }
+.aq-texto::-webkit-scrollbar-track, .aq-texto::-webkit-scrollbar-corner { background: var(--fundo); }
+.aq-texto::-webkit-scrollbar-thumb { border: 3px solid var(--fundo); border-radius: 6px; background: var(--borda-campo); }
 .aq-texto:focus-visible { outline: var(--foco-anel); outline-offset: -2px; }
 .aq-linhas { width: max-content; min-width: 100%; padding: 10px 0; }
-.aq-l { display: flex; height: 21px; white-space: pre; }
+.aq-l { position: relative; display: flex; height: 21px; white-space: pre; }
 .aq-n { position: relative; flex: none; width: 52px; padding-right: 16px; color: var(--linha-num); text-align: right; user-select: none; }
 .aq-c { padding-right: 24px; }
 .aq-l .so-leitor { user-select: none; }
@@ -932,10 +935,17 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .sx-c { color: var(--sx-comentario); font-style: italic; }
 .sx-n { color: var(--sx-numero); }
 .sx-t { color: var(--sx-tipo); }
-.aq-regua { position: relative; flex: none; width: 8px; margin: 10px 6px; border-radius: 4px; background: var(--painel); }
-.aq-regua > span { position: absolute; left: 0; right: 0; min-height: 3px; }
-.aq-regua > .nova { background: var(--dif-marca-novo); }
-.aq-regua > .alterada { background: var(--dif-marca-alterado); }
-.aq-regua > .apagada { background: var(--dif-marca-apagado); }
+/* A régua: a barra de rolagem do texto e o mapa das mudanças num trilho só (como a do VS Code). O polegar (contorno na
+   cor suave, 3:1 ou mais sobre o fundo em todo tema) mostra a parte à vista; as marcas ficam por cima dele, com folga dos
+   lados para o contorno aparecer, e não pegam o mouse. Sem animação: clicar no trilho pula direto. */
+.aq-regua { position: relative; flex: none; width: 14px; overflow: clip; border-left: 1px solid var(--borda); background: var(--fundo); touch-action: none; }
+.aq-polegar { position: absolute; top: 0; right: 1px; left: 1px; border-radius: 3px; background: color-mix(in srgb, var(--suave) 22%, transparent); box-shadow: inset 0 0 0 1px var(--suave); }
+.aq-regua:hover .aq-polegar { background: color-mix(in srgb, var(--suave) 32%, transparent); }
+.aq-polegar.arrastando { background: color-mix(in srgb, var(--suave) 42%, transparent); }
+.aq-regua-marcas { position: absolute; inset: 0; pointer-events: none; }
+.aq-regua-marcas > span { position: absolute; right: 3px; left: 3px; min-height: 3px; border-radius: 1px; }
+.aq-regua-marcas > .nova { background: var(--dif-marca-novo); }
+.aq-regua-marcas > .alterada { background: var(--dif-marca-alterado); }
+.aq-regua-marcas > .apagada { background: var(--dif-marca-apagado); }
 .aq-mensagem { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; color: var(--suave); text-align: center; }
 .aq-mensagem p { max-width: 46ch; margin: 0; }
