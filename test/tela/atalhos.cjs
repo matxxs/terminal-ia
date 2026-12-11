@@ -8,8 +8,9 @@ const C = ['control'];
 const MENU_LATERAL = '[data-foco="nav-inicio"]';
 /** Na janela baixa, o item do menu ou a linha da tela Atalhos pode estar fora do que a rolagem mostra. */
 const clicarRolando = async (j, s) => { await j.js(`document.querySelector(${JSON.stringify(s)}).scrollIntoView({ block: 'center' })`); await j.clicar(s); };
-// Aparência e temas e Atalhos viraram seções de Configurações.
-const SECAO = { aparencia: 'tema', atalhos: 'atalhos' };
+// Aparência e temas e Atalhos viraram seções de Configurações. "configuracoes" vai sempre à Conta (onde está #cf-nome):
+// pelo item do menu, Configurações abriria a última seção usada, que pode ser Atalhos, e repetiria a ida anterior.
+const SECAO = { aparencia: 'tema', atalhos: 'atalhos', configuracoes: 'conta' };
 const ir = (j, tela) => (SECAO[tela] ? j.configuracoes(SECAO[tela]) : clicarRolando(j, `[data-foco="nav-${tela}"]`));
 const titulo = (j) => j.js(`document.querySelector('#principal h1').textContent`);
 const entrada = (nome) => `Entrada do terminal ${nome}`;

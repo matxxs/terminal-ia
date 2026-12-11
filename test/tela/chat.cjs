@@ -734,8 +734,8 @@ module.exports = {
     await j.ate(`!document.querySelector('.at-aberta')`, 'salvo');
     assert.deepEqual((await j.pedidos()).salvar.at(-1), ['atalhos', { 'app.novaConversa': 'F9' }]);
     await j.tecla('L', CS);
-    // Atalhos é uma seção de Configurações: o título dela é o h2 (o h1 é "Configurações").
-    assert.equal(await j.js(`document.querySelector('#principal h2').textContent`), 'Atalhos', 'a tecla antiga não vale mais');
+    // Atalhos é uma seção de Configurações: o título é o da seção (o h1 é "Configurações").
+    assert.equal(await j.js(`document.querySelector('#principal #at-titulo')?.textContent`), 'Atalhos', 'a tecla antiga não vale mais');
     await j.tecla('F9');
     assert.deepEqual(await dicas(), Array(2).fill('Nova conversa (F9)'));
     await trocar('[aria-label="Remover o atalho de Nova conversa no Chat"]');
