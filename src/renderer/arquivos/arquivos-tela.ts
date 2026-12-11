@@ -60,8 +60,9 @@ export interface ArquivosDaTela {
   /** O botão Commit, logo depois do Arquivos (só numa pasta com git), e o painel dele. */
   botaoCommit: HTMLButtonElement;
   painelCommit: HTMLElement;
-  /** O ramo no rodapé, que abre o menu do ramo (só numa pasta com git). */
+  /** O ramo no rodapé, que abre o menu do ramo (só numa pasta com git), e esse menu, que vai fora do rodapé. */
   ramo: HTMLElement;
+  menuRamo: HTMLElement;
   /** O texto do rodapé do app com a aba de arquivo à vista. */
   rodape: HTMLElement;
   /** O painel lembrado já está aberto (a tela espera por isso antes de medir os terminais). */
@@ -254,6 +255,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     botaoCommit: git.botao,
     painelCommit: git.painel.el,
     ramo: git.rodape,
+    menuRamo: git.menuRodape,
     rodape,
     pronto,
     vista: () => emVista,

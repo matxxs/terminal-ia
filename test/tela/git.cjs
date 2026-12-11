@@ -116,12 +116,14 @@ const cenarios = {
     // o ramo no rodapé vira botão com ↓n ↑n
     assert.deepEqual(await j.js(`(() => { const b = document.querySelector('.tt-ramo'); return [b.textContent, b.getAttribute('aria-label'), b.getAttribute('aria-haspopup'), b.checkVisibility()]; })()`),
       ['main ↓2 ↑1', 'Ramo main, 2 commits para puxar, 1 para enviar: menu do ramo', 'menu', true]);
+    // o texto do rodapé é só o que se vê nele: o ramo uma vez só, e o menu do ramo fora do rodapé
+    assert.deepEqual([await j.rodape(), await j.js(`document.querySelector('.tt-rodape .menu') === null`)], ['erp-vendas · main ↓2 ↑1 · 1 terminal', true]);
     j.fechar();
     // fora do git: nem botão, nem ramo-botão; o rodapé mostra o ramo como texto, como antes
     const k = await abre([term(1, 'claude')], { projetos, arquivos: ARQS });
     await esperar(300);
-    assert.deepEqual([await k.js(`document.querySelector('${BOTAO}').hidden`), await k.js(`document.querySelector('.tt-ramo-lugar').hidden`)], [true, true]);
-    assert.ok((await k.rodape()).includes('main'), await k.rodape());
+    assert.deepEqual([await k.js(`document.querySelector('${BOTAO}').hidden`), await k.js(`document.querySelector('.tt-ramo') === null`)], [true, true]);
+    assert.equal(await k.rodape(), 'erp-vendas · ramo main · 1 terminal');
     assert.ok((await k.pedidos()).git.some(([n]) => n === 'estado'));
     k.fechar();
   },

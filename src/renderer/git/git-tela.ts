@@ -37,8 +37,11 @@ export interface GanchosGit {
 export interface GitDaTela {
   botao: HTMLButtonElement;
   painel: PainelCommit;
-  /** O ramo no rodapé (botão, com o menu logo depois dele). */
+  /** O ramo no rodapé: o botão que abre o menu do ramo. */
   rodape: HTMLElement;
+  /** O menu do ramo do rodapé. Fica fora do rodapé, para o texto do rodapé ser só o que se vê nele; o popover se
+   *  prende ao botão e segue logo depois dele no Tab, onde quer que esteja no DOM. */
+  menuRodape: HTMLElement;
   estado(): EstadoRepo | null;
   /** Lê o estado de novo; sem `logo`, espera um pouco, e várias mudanças juntas fazem uma leitura. */
   reler(logo?: boolean): void;
@@ -90,7 +93,8 @@ export function montarGit(g: GanchosGit): GitDaTela {
   const btnRamo = botao('tt-ramo', '', ICONE_RAMO);
   const textoRamo = el('span', 'tt-ramo-texto');
   btnRamo.append(textoRamo);
-  rodape.append(btnRamo, montarMenuRamo(btnRamo, acoesRamo, `${g.prefixo}-menu-ramo-rodape`, true));
+  rodape.append(btnRamo);
+  const menuRodape = montarMenuRamo(btnRamo, acoesRamo, `${g.prefixo}-menu-ramo-rodape`, true);
 
   const painel = montarPainelCommit({
     prefixo: g.prefixo,
@@ -307,6 +311,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     botao: btn,
     painel,
     rodape,
+    menuRodape,
     estado: () => estado,
     reler,
     aoAbrir() {

@@ -152,7 +152,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     projetoId: projeto.id, prefixo: lugar.prefixo, colocar: (e) => { pilha.append(e); }, mostrar: (id, f) => { mostrar(id, f); },
     abrirTerminal: (reg) => { receberTerminal(reg); },
     aoMudarRepositorio: (repositorio) => {
-      ramoTexto.hidden = repositorio; // no git, o ramo é o botão do menu do ramo
+      // No git, o ramo é o botão do menu do ramo; fora dele, só o texto. Um de cada vez: o texto do rodapé é o que se vê.
+      ramo.replaceChildren(repositorio ? arq.ramo : ramoTexto);
       if (repositorio) ramo.hidden = false;
     },
   });
@@ -190,7 +191,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const ramo = el('p', 'tt-encolhe'); // preenchido quando o main responder
   ramo.hidden = true;
   const ramoTexto = el('span');
-  ramo.append(ramoTexto, arq.ramo);
+  ramo.append(ramoTexto);
   const total = el('p', '', 'Carregando terminais…');
   const trabalhando = el('p');
   const pedindo = el('p', 'tt-pedindo');
@@ -206,7 +207,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     });
   }
 
-  secao.append(titulo, faixa, area, rodape);
+  secao.append(titulo, faixa, area, rodape, arq.menuRamo); // o menu do ramo do rodapé fica fora dele (git-tela.ts)
   lugar.colocar(secao);
 
   function podeRenomear(id: string | null): id is string {
