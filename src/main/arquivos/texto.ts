@@ -1,5 +1,5 @@
-// Ler um arquivo do projeto como texto: binário, formato (UTF-16 com BOM; UTF-8 com ou sem BOM; senão Windows-1252) e o
-// corte do arquivo grande. Só abre para leitura (quem grava é gravar.ts).
+// Ler um arquivo do projeto como texto: binário, formato (UTF-16 com BOM; só ASCII; UTF-8 com ou sem BOM; senão
+// Windows-1252) e o corte do arquivo grande. Só abre para leitura (quem grava é gravar.ts).
 import { open, stat } from 'node:fs/promises';
 import type { Codificacao } from '../../shared/arquivos.ts';
 import { LIMITE_BYTES, LIMITE_LINHAS } from '../../shared/arquivos.ts';
@@ -24,20 +24,26 @@ function decodificarUtf16(bytes: Uint8Array, ordem: 'utf-16le' | 'utf-16be'): st
   return new TextDecoder(ordem).decode(bytes.subarray(0, bytes.length - (bytes.length % 2))); // o BOM sai sozinho
 }
 
+/** Só bytes abaixo de 0x80: o mesmo texto em Windows-1252 e em UTF-8. */
+export const soAscii = (bytes: Uint8Array): boolean => bytes.every((b) => b < 0x80);
+
 /**
- * UTF-16 com BOM vira UTF-16; UTF-8 válido (com ou sem BOM), UTF-8; qualquer outra sequência, Windows-1252, que aceita todo
- * byte. `partido`: o corte do arquivo grande pode ter partido o último caractere, que não faz o resto parecer Windows-1252.
+ * UTF-16 com BOM vira UTF-16; só ASCII (sem BOM), ASCII; UTF-8 válido (com ou sem BOM), UTF-8; qualquer outra sequência,
+ * Windows-1252, que aceita todo byte. `partido`: o corte do arquivo grande pode ter partido o último caractere, que não faz
+ * o resto parecer Windows-1252. `como1252`: o UTF-8 sem BOM que o commit diz ser Windows-1252 ("Ã©" gravado pelo Delphi).
  */
-export function decodificar(bytes: Uint8Array, partido = false): { texto: string; codificacao: Codificacao } {
+export function decodificar(bytes: Uint8Array, partido = false, como1252 = false): { texto: string; codificacao: Codificacao } {
   const u16 = bomUtf16(bytes);
   if (u16) return { texto: decodificarUtf16(bytes, u16), codificacao: 'UTF-16' };
   const bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-  try {
-    const texto = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: partido });
-    return { texto, codificacao: bom ? 'UTF-8 com BOM' : 'UTF-8' };
-  } catch {
-    return { texto: new TextDecoder('windows-1252').decode(bytes), codificacao: 'Windows-1252' };
+  if (!bom && soAscii(bytes)) return { texto: new TextDecoder('utf-8').decode(bytes), codificacao: 'ASCII' };
+  if (!como1252 || bom) {
+    try {
+      const texto = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: partido });
+      return { texto, codificacao: bom ? 'UTF-8 com BOM' : 'UTF-8' };
+    } catch { /* não é UTF-8: Windows-1252 */ }
   }
+  return { texto: new TextDecoder('windows-1252').decode(bytes), codificacao: 'Windows-1252' };
 }
 
 /** Linhas do texto (CRLF, LF ou CR); a quebra no fim do arquivo não conta como uma linha vazia a mais. */
@@ -58,14 +64,14 @@ export type Bruto =
   | { tipo: 'texto'; texto: string; linhas: string[]; codificacao: Codificacao; cortado: { bytesLidos: number; bytesTotal: number } | null }
   | { tipo: 'binario'; bytesTotal: number };
 
-/** Texto já decodificado, com o corte de linhas aplicado. `total`: tamanho do arquivo inteiro. */
-export function textoDeBytes(lidos: Uint8Array, total: number): Bruto {
+/** Texto já decodificado, com o corte de linhas aplicado. `total`: tamanho do arquivo inteiro. `como1252`: decodificar(). */
+export function textoDeBytes(lidos: Uint8Array, total: number, como1252 = false): Bruto {
   if (ehBinario(lidos)) return { tipo: 'binario', bytesTotal: total };
   const grande = total > lidos.length;
   const u16 = bomUtf16(lidos);
   if (u16) return textoUtf16(lidos, u16, grande, total);
   const bytes = grande ? cortarNaLinha(lidos) : lidos;
-  const { texto, codificacao } = decodificar(bytes, grande && bytes.at(-1) !== 0x0a);
+  const { texto, codificacao } = decodificar(bytes, grande && bytes.at(-1) !== 0x0a, como1252);
   const linhas = separarLinhas(texto);
   if (linhas.length > LIMITE_LINHAS) {
     // os bytes que as linhas mostradas ocupam, para o aviso dizer até onde foi
@@ -114,11 +120,23 @@ function unidadesAteLinha(texto: string, n: number): number {
   return texto.length;
 }
 
+/** Preso (EBUSY): o app gravando, com a alça exclusiva (gravar.ts), ou outro programa por um instante. Tenta por ~0,5 s. */
+const TENTATIVAS_PRESO = 20;
+const ESPERA_PRESO_MS = 25;
+async function abrirTentando(caminho: string): Promise<Awaited<ReturnType<typeof open>>> {
+  for (let i = 1; ; i++) {
+    try { return await open(caminho, 'r'); } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code !== 'EBUSY' || i >= TENTATIVAS_PRESO) throw e;
+      await new Promise((r) => setTimeout(r, ESPERA_PRESO_MS));
+    }
+  }
+}
+
 /** Lê até LIMITE_BYTES do começo de um arquivo comum (abre só para leitura). Não é arquivo comum: null. `somenteLeitura`: o
  * atributo do Windows (o Node tira a permissão de escrita do modo). */
 export async function lerComeco(caminho: string, limite = LIMITE_BYTES): Promise<{ bytes: Uint8Array; total: number; somenteLeitura: boolean } | null> {
   if (!(await stat(caminho)).isFile()) return null; // pasta, dispositivo: nem abre
-  const f = await open(caminho, 'r');
+  const f = await abrirTentando(caminho);
   try {
     const st = await f.stat();
     if (!st.isFile()) return null;

@@ -23,7 +23,7 @@ import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/ser
 import { raizProjetosClaude } from './subagentes/transcript.ts';
 import { acharGit, criarExecutorGit, type ExecutorGit } from './arquivos/git-status.ts';
 import { registrarIpcArquivos } from './arquivos/ipc.ts';
-import { CANAL_ANTES_DE_SAIR, criarGuardaNaoSalvos } from './arquivos/nao-salvos.ts';
+import { CANAL_ANTES_DE_SAIR, aoFimDaSessao, criarGuardaNaoSalvos } from './arquivos/nao-salvos.ts';
 import { registrarIpcAdm } from './terminal-adm.ts';
 import { criarServicoArquivos, type ServicoArquivos } from './arquivos/servico.ts';
 
@@ -88,6 +88,9 @@ function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
       /* notificação é opcional */
     }
   });
+  // o Windows vai desligar ou sair da conta: com arquivo não salvo, o fim da sessão espera a pergunta (o Windows diz que o app
+  // está impedindo); resolvido, o app sai
+  w.on('query-session-end', (ev) => { aoFimDaSessao(naoSalvos, ev, () => { saindo = true; app.quit(); }); });
   w.on('closed', () => { if (win === w) win = null; });
   return w;
 }

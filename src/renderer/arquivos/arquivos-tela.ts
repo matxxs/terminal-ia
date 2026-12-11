@@ -3,7 +3,7 @@
 // terminal); só o painel aberto ou fechado de cada projeto é lembrado entre aberturas, na chave `arquivos.painel`.
 import type { AbaArquivo } from '../componentes/barra-abas.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
-import { aoMudarEdicoes, edicaoDe, esquecerEdicao, esquecerEdicoesDoProjeto, naoSalvo, podeFechar } from './edicoes.ts';
+import { aoMudarEdicoes, edicaoDe, esquecerEdicao, esquecerEdicoesDoProjeto, esquecerEscolha, naoSalvo, podeFechar } from './edicoes.ts';
 import { montarPainel } from './painel.ts';
 import { montarVistaArquivo, type VistaArquivo } from './vista-arquivo.ts';
 
@@ -221,6 +221,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       const v = vistas.get(id);
       const e = v ? edicaoDe(g.projetoId, v.caminho) : undefined;
       if (!e) return true;
+      v?.cancelarSalvar(); // quem salva agora é a pergunta (ou, com "Salvar sozinho", o salvar dela)
       if (!(await podeFechar(e))) return false;
       esquecerEdicao(e);
       return true;
@@ -232,6 +233,11 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       velhas.delete(id);
       v.destruir();
       v.el.remove();
+      // a última aba do arquivo: o main esquece que ele foi lido, e a codificação escolhida vai junto
+      if (idDe(v.caminho) === null) {
+        esquecerEscolha(g.projetoId, v.caminho);
+        void api.arquivos.esquecer(g.projetoId, v.caminho).catch(() => {});
+      }
       if (emVista === id) emVista = null;
       sincronizar();
       vigiar();

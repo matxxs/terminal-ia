@@ -31,7 +31,19 @@ export interface ResultadoFiltro {
   incompleto: boolean;
 }
 
-export type Codificacao = 'UTF-8' | 'UTF-8 com BOM' | 'UTF-16' | 'Windows-1252';
+/** 'ASCII': só bytes abaixo de 0x80, sem BOM; ainda não diz se o arquivo é Windows-1252 ou UTF-8 (a escolha vem ao gravar um acento). */
+export type Codificacao = 'ASCII' | 'UTF-8' | 'UTF-8 com BOM' | 'UTF-16' | 'Windows-1252';
+export const CODIFICACOES: readonly Codificacao[] = ['ASCII', 'UTF-8', 'UTF-8 com BOM', 'UTF-16', 'Windows-1252'];
+/** O que a pessoa escolhe para o arquivo só ASCII que ganha um acento, quando nem o commit nem a extensão dizem. */
+export type EscolhaAscii = 'Windows-1252' | 'UTF-8';
+/** Ao gravar: como a tela leu o texto (o main só grava se lê os bytes do mesmo jeito) e a escolha, se houve. */
+export interface FormatoGravar { lida: Codificacao; escolha: EscolhaAscii | null }
+export function formatoGravarValido(f: unknown): f is FormatoGravar {
+  if (typeof f !== 'object' || f === null || Array.isArray(f)) return false;
+  const o = f as Record<string, unknown>;
+  return Object.keys(o).length === 2 && CODIFICACOES.includes(o.lida as Codificacao)
+    && (o.escolha === null || o.escolha === 'Windows-1252' || o.escolha === 'UTF-8');
+}
 
 /**
  * Um trecho mudado desde o último commit: a partir da linha `linha` (0 = a primeira) do arquivo de agora, `novas` linhas
@@ -141,7 +153,8 @@ function trechoValido(t: unknown): t is Trecho {
   return conta(o.linha) && conta(o.novas) && Array.isArray(o.antigas) && o.antigas.length <= LIMITE_LINHAS
     && o.antigas.every((a) => typeof a === 'string' && a.length <= MAX_TEXTO);
 }
-/** O que a tela manda desfazer: de 1 a MAX_PEDACOS trechos, cada um com unidades que existem nele, sem repetir. */
+/** O que a tela manda desfazer: de 1 a MAX_PEDACOS trechos, cada um com unidades que existem nele, sem repetir; nem o mesmo
+ * trecho duas vezes, nem dois trechos um por cima do outro (desfeitos de baixo para cima, sairiam linhas trocadas). */
 export function pedacosValidos(p: unknown): p is PedacoDesfazer[] {
   if (!Array.isArray(p) || p.length === 0 || p.length > MAX_PEDACOS) return false;
   let tamanho = 0;
@@ -154,6 +167,11 @@ export function pedacosValidos(p: unknown): p is PedacoDesfazer[] {
     if (!Array.isArray(unidades) || unidades.length === 0) return false;
     const n = unidadesDoTrecho(trecho);
     if (!unidades.every((u) => Number.isSafeInteger(u) && u >= 0 && u < n) || new Set(unidades).size !== unidades.length) return false;
+  }
+  const trechos = (p as PedacoDesfazer[]).map((x) => x.trecho).sort((a, b) => a.linha - b.linha);
+  for (let i = 1; i < trechos.length; i++) {
+    const a = trechos[i - 1]!;
+    if (trechos[i]!.linha < a.linha + Math.max(a.novas, 1)) return false;
   }
   return tamanho <= MAX_TEXTO;
 }

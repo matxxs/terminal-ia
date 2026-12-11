@@ -431,8 +431,8 @@ test('IPC: só a página da janela do app; projeto, caminho e argumentos conferi
   const v = vigiaFalsa();
   const { s } = servico({ observar: v.observar });
   registrarIpcArquivos({ handle: (c, f) => { canais.set(c, f); } }, s, () => janela);
-  assert.deepEqual([...canais.keys()].sort(), ['arquivos:desfazer', 'arquivos:filtrar', 'arquivos:gravar', 'arquivos:ler', 'arquivos:listar',
-    'arquivos:mostrarNaPasta', 'arquivos:trazerDeVolta', 'arquivos:vigiar']);
+  assert.deepEqual([...canais.keys()].sort(), ['arquivos:desfazer', 'arquivos:esquecer', 'arquivos:filtrar', 'arquivos:gravar', 'arquivos:ler',
+    'arquivos:listar', 'arquivos:mostrarNaPasta', 'arquivos:trazerDeVolta', 'arquivos:vigiar']);
   const pedir = (canal: string, sender: unknown, ...a: unknown[]): unknown => canais.get(`arquivos:${canal}`)!({ sender }, ...a);
   assert.equal(((await pedir('listar', pagina, 1, '')) as Resp<ListaPasta>).ok, true);
   const INVALIDA = { ok: false, erro: 'Janela inválida.' };

@@ -62,6 +62,14 @@ export function pedacosDasUnidades(trechos: readonly Trecho[], marcadas: readonl
   return [...por].sort((a, b) => a[0] - b[0]).map(([k, s]) => ({ trecho: trechos[k]!, unidades: [...s].sort((a, b) => a - b) }));
 }
 
+/** Nomes numa frase: "a.pas", "a.pas e b.txt", "a.pas, b.txt e c.ts"; mais de 5, os 4 primeiros "e mais N". */
+export function listaDeNomes(nomes: readonly string[]): string {
+  const n = nomes.length;
+  if (n <= 1) return nomes[0] ?? '';
+  if (n > 5) return `${nomes.slice(0, 4).join(', ')} e mais ${n - 4}`;
+  return `${nomes.slice(0, -1).join(', ')} e ${nomes[n - 1]!}`;
+}
+
 /** O rodapé com a aba editando: "Pascal · Windows-1252 · CRLF · não salvo · Ctrl+S salva". */
 export function textoDoRodapeEditando(linguagem: string, codificacao: Codificacao, quebra: Quebra | null, naoSalvo: boolean): string {
   return [linguagem, codificacao, ...(quebra ? [quebra] : []), naoSalvo ? 'não salvo' : 'salvo', 'Ctrl+S salva'].join(' · ');

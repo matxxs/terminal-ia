@@ -2,7 +2,7 @@
 // atendida, e todo canal responde { ok, dados | erro }. Fechar, recarregar ou derrubar a página para as vigias dela e esquece
 // os arquivos que ela tinha sem salvar.
 import type { Resp } from '../../shared/api.ts';
-import { MAX_FILTRO, MAX_TEXTO, ehVersao, partesDoCaminho, pedacosValidos } from '../../shared/arquivos.ts';
+import { MAX_FILTRO, MAX_TEXTO, ehVersao, formatoGravarValido, partesDoCaminho, pedacosValidos } from '../../shared/arquivos.ts';
 import { MAX_NAO_SALVOS, type GuardaNaoSalvos } from './nao-salvos.ts';
 import type { Dono, ServicoArquivos } from './servico.ts';
 
@@ -79,16 +79,25 @@ export function registrarIpcArquivos(ipc: ReceptorIpc, servico: ServicoArquivos,
     ouvir(pagina);
     return servico.vigiar(pagina, id, ligar);
   });
-  // gravar(id, caminho, texto, versao)
-  gravando('gravar', 1, (id, c, versao, [texto]) => {
+  // gravar(id, caminho, texto, versao, formato)
+  gravando('gravar', 2, (id, c, versao, [texto, , formato]) => {
     if (typeof texto !== 'string' || texto.length > MAX_TEXTO) return Promise.resolve(falha('Texto inválido.'));
-    return servico.gravar(id, c, texto, versao);
+    if (!formatoGravarValido(formato)) return Promise.resolve(falha('Pedido inválido.'));
+    return servico.gravar(id, c, texto, versao, formato);
   });
   // desfazer(id, caminho, versao, pedacos)
   gravando('desfazer', 1, (id, c, versao, [, pedacos]) =>
     (pedacosValidos(pedacos) ? servico.desfazer(id, c, versao, pedacos) : Promise.resolve(falha('Trechos inválidos.'))));
   // trazerDeVolta(id, caminho, versao)
   gravando('trazerDeVolta', 0, (id, c, versao) => servico.trazerDeVolta(id, c, versao));
+  // esquecer(id, caminho): a última aba do arquivo fechou
+  canal('esquecer', 'Não foi possível fechar o arquivo.', async (_p, id, caminho, ...resto) => {
+    if (resto.length > 0) return falha('Pedido inválido.');
+    if (!ehId(id)) return falha('Projeto inválido.');
+    if (!ehArquivo(caminho)) return falha('Caminho inválido.');
+    servico.esquecerArquivo(id, caminho);
+    return { ok: true, dados: null };
+  });
   if (!guarda) return;
   canal('naoSalvos', 'Não foi possível guardar os arquivos não salvos.', async (pagina, quantos, ...resto) => {
     if (resto.length > 0) return falha('Pedido inválido.');

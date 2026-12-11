@@ -23,7 +23,7 @@ contextBridge.executeInMainWorld({
 
 const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0 };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [] };
 const esperas = { adm: 0, detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set() };
@@ -158,6 +158,27 @@ const gitDe = (p, esperar) => {
   if (esperar) p.gitLido = true;
   return p.gitEstado ?? 'sim';
 };
+/** A leitura do arquivo agora, como o main responderia. */
+function lerAgora(projetoId, caminho, esperar) {
+  const p = doProjeto(projetoId);
+  const d = p.arquivos[caminho];
+  if (!d) return ok({ tipo: 'ausente' });
+  if (d.binario) return ok({ tipo: 'binario', bytesTotal: d.binario });
+  if (d.head !== undefined && !d.marcasFeitas) refazerMarcas(d);
+  const texto = textoDe(d);
+  const linhas = texto.split(/\r\n|\n/).length - (/\n$/.test(texto) ? 1 : 0);
+  const git = gitDe(p, esperar);
+  const marca = git === 'sim' ? d.marca ?? null : null;
+  const trechos = d.demais ? null : d.trechos ?? (marca === 'A' ? [{ linha: 0, novas: linhas, antigas: [] }] : null);
+  // como o main: a versão (hash) só vai para o arquivo que dá para editar; o bloqueio diz por que não dá
+  const bloqueio = d.bloqueio ? BLOQUEIOS[d.bloqueio] : d.cortado ? BLOQUEIOS.grande : null;
+  const edicao = { versao: bloqueio ? null : versaoDe(texto), quebra: /\r\n/.test(texto) ? 'CRLF' : /\n/.test(texto) ? 'LF' : null, bloqueio };
+  // como o main: sem esperar, o arquivo alterado vem sem a comparação, que precisa do git
+  if (p.gitDevagar && !esperar && marca === 'M') return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: null, git: 'lendo', demais: false, ...edicao });
+  return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: marca ? trechos : null, git, demais: !!d.demais, ...edicao });
+}
+let lerPreso = null; // as respostas de ler esperando soltar (falso.segurarLer)
+let vigiaAoGravar = true;
 const apiArquivos = {
   listar: async (projetoId, pasta, esperar = false) => {
     if (esperar) pedidos.listarEsperando.push([projetoId, pasta]);
@@ -190,31 +211,36 @@ const apiArquivos = {
   },
   ler: async (projetoId, caminho, esperar = false) => {
     pedidos.ler.push(esperar ? [projetoId, caminho, true] : [projetoId, caminho]);
-    const p = doProjeto(projetoId);
-    const d = p.arquivos[caminho];
-    if (!d) return ok({ tipo: 'ausente' });
-    if (d.binario) return ok({ tipo: 'binario', bytesTotal: d.binario });
-    if (d.head !== undefined && !d.marcasFeitas) refazerMarcas(d);
-    const texto = textoDe(d);
-    const linhas = texto.split(/\r\n|\n/).length - (/\n$/.test(texto) ? 1 : 0);
-    const git = gitDe(p, esperar);
-    const marca = git === 'sim' ? d.marca ?? null : null;
-    const trechos = d.demais ? null : d.trechos ?? (marca === 'A' ? [{ linha: 0, novas: linhas, antigas: [] }] : null);
-    // como o main: a versão (hash) só vai para o arquivo que dá para editar; o bloqueio diz por que não dá
-    const bloqueio = d.bloqueio ? BLOQUEIOS[d.bloqueio] : d.cortado ? BLOQUEIOS.grande : null;
-    const edicao = { versao: bloqueio ? null : versaoDe(texto), quebra: /\r\n/.test(texto) ? 'CRLF' : /\n/.test(texto) ? 'LF' : null, bloqueio };
-    // como o main: sem esperar, o arquivo alterado vem sem a comparação, que precisa do git
-    if (p.gitDevagar && !esperar && marca === 'M') return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: null, git: 'lendo', demais: false, ...edicao });
-    return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: marca ? trechos : null, git, demais: !!d.demais, ...edicao });
+    const r = lerAgora(projetoId, caminho, esperar); // o disco de agora; com a leitura presa, a resposta só sai ao soltar
+    if (lerPreso) await new Promise((f) => { lerPreso.push(f); });
+    return r;
   },
   mostrarNaPasta: async (projetoId, caminho) => { pedidos.mostrarNaPasta.push([projetoId, caminho]); return ok(null); },
   vigiar: async (projetoId, ligar) => { pedidos.vigiar.push([projetoId, ligar]); return ok(ligar && !doProjeto(projetoId).semVigia); },
   aoMudar: ouvir(ouvintes.arquivos),
-  gravar: async (projetoId, caminho, texto, versao) => {
-    pedidos.gravar.push([projetoId, caminho, texto, versao]);
+  gravar: async (projetoId, caminho, texto, versao, formato) => {
+    pedidos.gravar.push([projetoId, caminho, texto, versao, formato]);
     await demora('gravar');
-    return gravarNoFalso(projetoId, caminho, versao, (_atual, quebra) => texto.replace(/\n/g, quebra));
+    // como o main: o arquivo só ASCII que ganha um acento vai no formato da extensão ou da escolha; sem os dois, pede a escolha
+    const d = doProjeto(projetoId).arquivos[caminho];
+    let codificacao = d?.codificacao ?? 'UTF-8';
+    if (d && (d.eraAscii || codificacao === 'ASCII')) {
+      const ext = caminho.split('.').at(-1).toLowerCase();
+      codificacao = !/[^\u0000-\u007f]/.test(texto) ? 'ASCII' : ['pas', 'dfm', 'dpr', 'dpk', 'inc'].includes(ext) ? 'Windows-1252'
+        : ['ts', 'js', 'json', 'md', 'html', 'css'].includes(ext) ? 'UTF-8' : formato?.escolha ?? null;
+      if (codificacao === null && !d.binario && versaoDe(textoDe(d)) === versao) {
+        return { ok: false, erro: `Escolha a codificação para salvar ${caminho.split('/').at(-1)}.`, codigo: 'codificacao' };
+      }
+    }
+    const r = gravarNoFalso(projetoId, caminho, versao, (_atual, quebra) => texto.replace(/\n/g, quebra));
+    if (r.ok) {
+      if (d.codificacao === 'ASCII') d.eraAscii = true;
+      d.codificacao = codificacao;
+      r.dados.codificacao = codificacao;
+    }
+    return r;
   },
+  esquecer: async (projetoId, caminho) => { pedidos.esquecer.push([projetoId, caminho]); return ok(null); },
   desfazer: async (projetoId, caminho, versao, pedacos) => {
     pedidos.desfazer.push([projetoId, caminho, versao, pedacos]);
     await demora('desfazer');
@@ -318,8 +344,8 @@ function gravarNoFalso(projetoId, caminho, versao, fazer, recusa) {
   d.texto = novo;
   delete d.gerar;
   refazerMarcas(d);
-  setTimeout(() => { for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [caminho], git: false }); }, 30);
-  return ok({ versao: versaoDe(novo) });
+  if (vigiaAoGravar) setTimeout(() => { for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [caminho], git: false }); }, 30);
+  return ok({ versao: versaoDe(novo), codificacao: d.codificacao ?? 'UTF-8' });
 }
 
 contextBridge.exposeInMainWorld('api', {
@@ -492,4 +518,10 @@ contextBridge.exposeInMainWorld('falso', {
   pedirParaSair: () => { for (const cb of pedidosDeSair) cb(); },
   /** Um aviso qualquer da vigia (ex.: { caminhos: null, git: false, vigia: true }). */
   avisoArquivos: (projetoId, m) => { for (const cb of ouvintes.arquivos) cb({ projetoId, ...m }); },
+  /** As próximas leituras de arquivo leem o disco na hora, mas só respondem em soltarLer() (uma leitura lenta). */
+  segurarLer: () => { lerPreso ??= []; },
+  soltarLer: () => { const presas = lerPreso ?? []; lerPreso = null; for (const f of presas) f(); },
+  lerPresos: () => lerPreso?.length ?? 0,
+  /** false: gravar não traz o aviso da vigia logo depois (a leitura presa é a única a caminho). */
+  vigiaAoGravar: (sim) => { vigiaAoGravar = sim; },
 });

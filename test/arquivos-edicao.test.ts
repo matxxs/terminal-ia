@@ -4,8 +4,8 @@ import type { LeituraArquivo } from '../src/shared/arquivos.ts';
 import { trechosDaDiferenca } from '../src/shared/diff-linhas.ts';
 import { montarVista } from '../src/renderer/arquivos/linhas-logica.ts';
 import {
-  achar, indentar, marcasDaMargem, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, textoDoRodapeEditando, trechoParaIr,
-  unidadeDaLinha, unidadeDeRecuo,
+  achar, indentar, listaDeNomes, marcasDaMargem, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, textoDoRodapeEditando,
+  trechoParaIr, unidadeDaLinha, unidadeDeRecuo,
 } from '../src/renderer/arquivos/edicao-logica.ts';
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
@@ -51,6 +51,14 @@ test('linha da vista → trecho e unidade: a anterior da alterada é a mesma uni
 test('rodapé editando: linguagem, formato, quebra, salvo ou não e o lembrete do Ctrl+S', () => {
   assert.equal(textoDoRodapeEditando('Pascal', 'Windows-1252', 'CRLF', true), 'Pascal · Windows-1252 · CRLF · não salvo · Ctrl+S salva');
   assert.equal(textoDoRodapeEditando('SQL', 'UTF-8', null, false), 'SQL · UTF-8 · salvo · Ctrl+S salva');
+  assert.equal(textoDoRodapeEditando('Texto', 'ASCII', 'CRLF', false), 'Texto · ASCII · CRLF · salvo · Ctrl+S salva');
+});
+
+test('nomes numa frase (a pergunta de remover a pasta que sumiu com arquivos não salvos)', () => {
+  assert.equal(listaDeNomes(['a.pas']), 'a.pas');
+  assert.equal(listaDeNomes(['a.pas', 'b.txt']), 'a.pas e b.txt');
+  assert.equal(listaDeNomes(['a', 'b', 'c', 'd', 'e']), 'a, b, c, d e e');
+  assert.equal(listaDeNomes(['a', 'b', 'c', 'd', 'e', 'f', 'g']), 'a, b, c, d e mais 3');
 });
 
 test('próxima e anterior mudança a partir da linha do cursor, dando a volta', () => {

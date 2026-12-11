@@ -240,11 +240,13 @@ test('Arquivos: a página lista, lê e vigia a pasta do projeto pelo main de ver
     trechos: null, git: 'nao', demais: false, versao, quebra: 'CRLF', bloqueio: null } });
   assert.equal((await app.api.arquivos.ler(id, 'src/uPedido.pas', true)).ok, true);
   // salvar pelo main de verdade: o mesmo arquivo, em Windows-1252 com CRLF; fora do projeto, nada
-  const salvo = await app.api.arquivos.gravar(id, 'src/uPedido.pas', 'unit uPedido; // ação\nend.\n', versao!);
+  const formato = { lida: 'Windows-1252', escolha: null } as const;
+  const salvo = await app.api.arquivos.gravar(id, 'src/uPedido.pas', 'unit uPedido; // ação\nend.\n', versao!, formato);
   assert.ok(salvo.ok, JSON.stringify(salvo));
   assert.deepEqual(readFileSync(path.join(app.pastas.projeto, 'src', 'uPedido.pas')), Buffer.from('unit uPedido; // a\xe7\xe3o\r\nend.\r\n', 'latin1'));
-  assert.deepEqual(await app.api.arquivos.gravar(id, 'src/uPedido.pas', 'x', versao!), { ok: false, erro: 'O arquivo mudou no disco depois que foi aberto.', codigo: 'mudou' });
-  assert.deepEqual(await app.pedir('arquivos:gravar', id, '../fora.txt', 'x', versao), { ok: false, erro: 'Caminho inválido.' });
+  assert.deepEqual(await app.api.arquivos.gravar(id, 'src/uPedido.pas', 'x', versao!, formato), { ok: false, erro: 'O arquivo mudou no disco depois que foi aberto.', codigo: 'mudou' });
+  assert.deepEqual(await app.pedir('arquivos:gravar', id, '../fora.txt', 'x', versao, formato), { ok: false, erro: 'Caminho inválido.' });
+  assert.deepEqual(await app.api.arquivos.esquecer(id, 'src/uPedido.pas'), { ok: true, dados: null });
   assert.equal(readFileSync(path.join(app.pastas.raiz, 'fora.txt'), 'utf8'), 'segredo');
   assert.deepEqual(await app.api.arquivos.ler(id, '../fora.txt'), { ok: false, erro: 'Caminho inválido.' });
   assert.deepEqual(await app.pedir('arquivos:ler', id, path.join(app.pastas.raiz, 'fora.txt')), { ok: false, erro: 'Caminho inválido.' });
@@ -271,7 +273,12 @@ test('Arquivos: com arquivo não salvo, sair espera a página perguntar e, liber
   app.sair(); // pediu de novo enquanto a pergunta está aberta: pergunta de novo, e nada sai
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual([perguntas, app.saiu], [2, false]);
-  assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null }); // a pessoa salvou ou descartou tudo
+  // liberou, mas a página ainda diz que há um não salvo (digitou no meio): pergunta de novo, e nada sai
+  assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([perguntas, app.saiu], [3, false]);
+  assert.deepEqual(await app.api.arquivos.naoSalvos(0), { ok: true, dados: null }); // a pessoa salvou ou descartou tudo
+  assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
   await saindo;
   assert.equal(app.saiu, true);
   parar();

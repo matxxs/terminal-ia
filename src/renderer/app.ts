@@ -15,7 +15,8 @@ import { ligarAcoes, type ControleTerminais, type EfeitoApp, type EfeitoTerminai
 import { atalhos } from './atalhos-registro.ts';
 import { cpu } from './cpu-estado.ts';
 import { opcaoPaineis } from './opcao-paineis.ts';
-import { esquecerEdicoesDoProjeto, instalarSaida, podeFecharProjeto } from './arquivos/edicoes.ts';
+import { listaDeNomes } from './arquivos/edicao-logica.ts';
+import { esquecerEdicoesDoProjeto, instalarSaida, naoSalvosDoProjeto, podeFecharProjeto } from './arquivos/edicoes.ts';
 import { opcaoSalvar } from './arquivos/opcao-salvar.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { salvarConfig } from './telas/aparencia.ts';
@@ -168,14 +169,24 @@ async function iniciar(): Promise<void> {
     return true;
   }
 
-  // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade).
-  async function removerRecente(id: number, aviso: string): Promise<void> {
-    if (!(await tirarDoApp(id, await terminaisDe(id)))) return;
+  // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade). Com arquivo editado e não
+  // salvo (que não dá mais para gravar), pergunta antes: a pessoa pode voltar e copiar o texto. false: voltou.
+  async function removerRecente(id: number, aviso: string): Promise<boolean> {
+    const nomes = naoSalvosDoProjeto(id);
+    if (nomes.length > 0 && !(await confirmar({
+      titulo: 'A pasta do projeto não existe mais',
+      texto: [`As alterações não salvas em ${listaDeNomes(nomes)} serão perdidas: a pasta sumiu, e elas não podem mais ser gravadas.`,
+        'Volte para copiar o texto que precisar.'],
+      sim: 'Remover e perder as alterações',
+      nao: 'Voltar',
+    }))) return false;
+    if (!(await tirarDoApp(id, await terminaisDe(id)))) return false;
     for (const x of lados.vista().ids) if (x === id || !projetos.some((p) => p.id === x)) lados.mudar(tirar(lados.vista(), x));
     telaLados?.pintar(); // o outro lado, se há, fica com a largura toda
     telaPastas?.pintar();
     redesenhar();
     avisar(aviso, 'erro');
+    return true;
   }
 
   // A pessoa pediu (menu, "Organizar pastas" ou o "⋯" do projeto): sempre pergunta antes. Se ela estava aberta na tela de
@@ -264,7 +275,7 @@ async function iniciar(): Promise<void> {
       try { r = await window.api.projetos.adicionar(p.caminho); } catch { r = { ok: false, erro: 'Não foi possível abrir o projeto.' }; }
       const d = decidirAbertura(r, p);
       if (d.acao === 'remover') {
-        await removerRecente(d.id, d.aviso);
+        if (!(await removerRecente(d.id, d.aviso))) return; // voltou para copiar o texto não salvo: a tela fica
         if (telaLados && lados.vista().ids.length > 0) terminaisAbertos?.focar(); else irPara('inicio');
         return;
       }
@@ -296,7 +307,7 @@ async function iniciar(): Promise<void> {
       await recontar();
       redesenhar();
     },
-    aoRemoverProjeto: removerRecente,
+    aoRemoverProjeto: async (id, aviso) => { await removerRecente(id, aviso); },
   });
   // Getters: cada seção lê o valor da hora em que abre.
   const configuracoes = (raiz: HTMLElement): (() => void) => montarConfiguracoes(raiz, {

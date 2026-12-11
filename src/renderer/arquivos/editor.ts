@@ -39,6 +39,8 @@ export interface Editor {
   /** Troca o texto todo (descartar, ficar com a do disco): o desfazer do navegador recomeça. */
   definirTexto(t: string): void;
   definirReferencia(r: readonly string[] | null): void;
+  /** O arquivo sumiu ou não grava mais: o texto fica à vista para copiar, sem mudar. */
+  definirSoLeitura(sim: boolean): void;
   irParaMudanca(passo: 1 | -1): void;
   /** A camada acompanha o textarea; chame ao aparecer (escondido, ele não tem tamanho). */
   desenhar(): void;
@@ -270,7 +272,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     if (e.isComposing) return;
     const so = !e.ctrlKey && !e.altKey && !e.metaKey;
     const ctrl = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
-    if (e.key === 'Tab' && so) { e.preventDefault(); tab(e.shiftKey); return; }
+    if (e.key === 'Tab' && so && !ta.readOnly) { e.preventDefault(); tab(e.shiftKey); return; } // só leitura: Tab sai do texto
     if (ctrl && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); irParaMudanca(e.key === 'ArrowDown' ? 1 : -1); return; }
     if (e.key === 'F7' && so) { e.preventDefault(); irParaMudanca(e.shiftKey ? -1 : 1); }
   });
@@ -356,6 +358,12 @@ export function montarEditor(o: OpcoesEditor): Editor {
       if (!busca.hidden) buscar(false);
     },
     definirReferencia(r) { referencia = r; marcarAgora(); },
+    definirSoLeitura(sim) {
+      if (ta.readOnly === sim) return;
+      ta.readOnly = sim;
+      raiz.classList.toggle('ed-so-leitura', sim);
+      ta.setAttribute('aria-label', sim ? `Texto de ${o.nome}, não dá para salvar` : `Texto de ${o.nome}, editando`);
+    },
     irParaMudanca,
     desenhar: agendar,
     destruir() {

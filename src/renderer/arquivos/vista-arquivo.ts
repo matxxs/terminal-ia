@@ -10,8 +10,8 @@ import { botao, rotular } from '../componentes/pecas.ts';
 import { ICONE_DESFAZER, montarDesfazer } from './desfazer-ui.ts';
 import { referenciaDaLeitura, textoDoRodapeEditando } from './edicao-logica.ts';
 import {
-  aoLerDoDisco, aoMudarEdicoes, comecarEdicao, edicaoDe, esquecerEdicao, naoSalvo, notificar, podeFechar, resolverConflito, salvar,
-  salvarResolvendo, type Edicao,
+  aoLerDoDisco, aoMudarEdicoes, comecarEdicao, definirSemSalvar, edicaoDe, esquecerEdicao, naoSalvo, notificar, podeFechar, problemaDe,
+  resolverConflito, salvar, salvarResolvendo, type Edicao,
 } from './edicoes.ts';
 import { montarEditor, type Editor } from './editor.ts';
 import {
@@ -45,6 +45,8 @@ export interface VistaArquivo {
   definirAVista(v: boolean): void;
   /** A vigia da pasta parou (true) ou voltou: um aviso diz que o texto não se atualiza sozinho. */
   definirSemVigia(sem: boolean): void;
+  /** Antes de fechar a aba: o "Salvar sozinho" que esperava a pausa não roda mais (quem salva é a pergunta de fechar). */
+  cancelarSalvar(): void;
   destruir(): void;
 }
 
@@ -234,14 +236,25 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
 
   function pintarAvisos(): void {
     const texto = textoLido();
-    const notas = [...(semVigia ? [TEXTO_SEM_VIGIA] : []), ...(texto ? avisosDaLeitura(texto, atuais.length) : [])];
+    const motivo = editor ? edicao?.semSalvar ?? null : null; // a nota forte já diz o motivo; não repete
+    const notas = [...(semVigia ? [TEXTO_SEM_VIGIA] : []), ...(texto ? avisosDaLeitura(texto, atuais.length) : [])].filter((a) => a !== motivo);
     const els = notas.map((a) => el('p', 'aq-nota', a));
-    if (editor && edicao?.mudouNoDisco) {
-      const p = el('p', 'aq-nota aq-nota-forte', MUDOU_EDITANDO);
-      const b = botao('btn aq-nota-btn', 'Ver as duas versões');
-      b.addEventListener('click', () => { if (edicao) void resolverConflito(edicao); });
-      p.append(' ', b);
+    const forte = (t: string, rotulo?: string, acao?: () => void): void => {
+      const p = el('p', 'aq-nota aq-nota-forte', t);
+      if (rotulo && acao) {
+        const b = botao('btn aq-nota-btn', rotulo);
+        b.addEventListener('click', acao);
+        p.append(' ', b);
+      }
       els.push(p);
+    };
+    if (motivo) forte(`${motivo} O texto não pode ser salvo agora; copie o que precisar.`);
+    else if (editor && edicao?.mudouNoDisco) forte(MUDOU_EDITANDO, 'Ver as duas versões', () => { if (edicao) void resolverConflito(edicao); });
+    else if (editor && edicao) {
+      // o "Salvar sozinho" não conseguiu salvar este texto: fica à vista até o texto mudar
+      const p = problemaDe(edicao);
+      if (p?.escolher) forte(`${p.erro} O "Salvar sozinho" espera a escolha.`, 'Escolher e salvar', () => { void salvarAgora(); });
+      else if (p) forte(`Não foi salvo: ${p.erro}`);
     }
     avisos.replaceChildren(...els);
   }
@@ -253,13 +266,14 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       ? (trechosEditando === null ? null : textoDosTrechos(texto?.marca === 'A' ? 'A' : 'M', trechosEditando))
       : texto ? textoDosTrechos(texto.marca, texto.trechos) : null;
     const podeEditar = texto !== null && texto.versao !== null && texto.bloqueio === null;
-    btnEditar.hidden = texto === null;
+    const lendoGit = texto !== null && texto.versao === null && texto.bloqueio === null && texto.git === 'lendo';
+    btnEditar.hidden = texto === null && !editando;
     btnEditar.setAttribute('aria-pressed', String(editando));
     btnEditar.lastChild!.textContent = editando ? 'Editando' : 'Editar';
     btnEditar.setAttribute('aria-disabled', String(!podeEditar && !editando));
     btnEditar.title = podeEditar || editando ? (editando ? 'Parar de editar (Ctrl+S salva)' : 'Editar o arquivo (Ctrl+S salva)')
-      : texto?.bloqueio ?? 'Este arquivo não pode ser editado no app.';
-    acoes.hidden = texto === null;
+      : lendoGit ? 'Lendo o arquivo…' : texto?.bloqueio ?? 'Este arquivo não pode ser editado no app.';
+    acoes.hidden = texto === null && !editando;
     conta.hidden = contagem === null;
     conta.textContent = contagem ?? '';
     btnMudancas.hidden = editando || texto?.trechos == null;
@@ -272,7 +286,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     pintarAvisos();
     corpo.hidden = texto === null || editor !== null;
     caixaEditor.hidden = editor === null;
-    mensagem.hidden = texto !== null;
+    mensagem.hidden = texto !== null || editor !== null; // o arquivo sumiu com texto não salvo: o editor fica (só leitura)
     btnPasta.hidden = leitura?.tipo !== 'binario';
     msgTexto.textContent = erro ?? (leitura?.tipo === 'binario' ? 'Este arquivo não é texto e não dá para mostrar aqui.'
       : leitura?.tipo === 'ausente' ? 'Este arquivo não existe mais.' : leitura === null ? 'Carregando…' : '');
@@ -285,11 +299,18 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   /** Lê o arquivo; sem `esperar`, o texto vem na hora e, se as mudanças dependem do git, uma segunda leitura espera por ele. */
   async function carregar(esperar = false): Promise<void> {
     const meu = ++pedido;
-    if (edicao?.salvando) await edicao.salvando.catch(() => {}); // o que o próprio app gravou não é "mudou no disco"
+    const salvando = edicaoDe(projetoId, caminho)?.salvando;
+    if (salvando) await salvando.catch(() => {}); // o que o próprio app gravou não é "mudou no disco"
+    if (!vivo || meu !== pedido) return;
+    const e0 = edicaoDe(projetoId, caminho);
+    const g0 = e0?.geracao;
     let r: Awaited<ReturnType<typeof api.arquivos.ler>>;
     try { r = await api.arquivos.ler(projetoId, caminho, esperar); } catch { r = { ok: false, erro: 'Não foi possível ler o arquivo.' }; }
     if (!vivo || meu !== pedido) return;
-    if (!r.ok) { erro = r.erro; leitura = null; pintar(); return; }
+    // o app salvou, descartou ou ficou com a do disco enquanto o disco era lido: a leitura pode ser de antes, e lê de novo
+    const e1 = edicaoDe(projetoId, caminho);
+    if (e1 !== e0 || (e1 && (e1.geracao !== g0 || e1.salvando))) { void carregar(esperar); return; }
+    if (!r.ok) { erro = r.erro; leitura = null; sincronizarEdicao(); pintar(); return; }
     erro = null;
     const antes = textoLido()?.texto ?? null;
     leitura = r.dados;
@@ -394,6 +415,13 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   btnTrazer.addEventListener('click', () => { void trazerDeVolta(); });
 
   // ---------- editar ----------
+  /** Por que o texto editado não pode ser salvo agora, pela leitura (o arquivo sumiu, ficou somente leitura…). */
+  function motivoSemSalvar(l: Extract<LeituraArquivo, { tipo: 'texto' }> | null): string {
+    if (erro !== null) return erro;
+    if (leitura?.tipo === 'ausente') return 'O arquivo foi apagado ou renomeado.';
+    if (leitura?.tipo === 'binario') return 'O arquivo deixou de ser texto.';
+    return l?.bloqueio ?? 'Este arquivo não pode mais ser editado no app.';
+  }
   /** Abre ou fecha o editor conforme a edição guardada (que vive fora da vista: a tela vai e volta). */
   let sincronizando = false;
   function sincronizarEdicao(): void {
@@ -403,22 +431,33 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       const e = edicaoDe(projetoId, caminho) ?? null;
       const l = textoLido();
       edicao = e;
-      if (e && e.editando && l && l.versao !== null && !l.bloqueio) {
+      if (!e || !e.editando) { if (editor) fecharEditor(); return; }
+      // a leitura sem o git de um arquivo que só o commit diz como ler (sem versão ainda): espera a que vem com o git
+      if (l && l.versao === null && l.bloqueio === null && l.git === 'lendo' && erro === null) return;
+      if (l && l.versao !== null && !l.bloqueio) {
         const novo = editor === null;
         const ed = editor ?? abrirEditor(e, l);
+        ed.definirSoLeitura(false);
+        definirSemSalvar(e, null);
         if (aoLerDoDisco(e, l) === 'trocou' && ed.texto() !== e.texto) ed.definirTexto(e.texto);
         if (!novo) ed.definirReferencia(referenciaDaLeitura(l, atuais));
-      } else if (editor) fecharEditor();
+        return;
+      }
+      // o arquivo sumiu, ficou somente leitura, deixou de ser texto ou não deu para ler. Sem nada a perder, o editor fecha (e
+      // volta se o arquivo voltar); com texto não salvo, ele fica, só leitura, para copiar, e fechar ainda pergunta
+      if (!naoSalvo(e)) { definirSemSalvar(e, null); if (editor) fecharEditor(); return; }
+      definirSemSalvar(e, motivoSemSalvar(l));
+      (editor ?? abrirEditor(e, l)).definirSoLeitura(true);
     } finally { sincronizando = false; }
   }
-  function abrirEditor(e: Edicao, l: Extract<LeituraArquivo, { tipo: 'texto' }>): Editor {
+  function abrirEditor(e: Edicao, l: Extract<LeituraArquivo, { tipo: 'texto' }> | null): Editor {
     desfazerUi.marcarTrecho(null);
     document.getSelection()?.removeAllRanges();
     const ed = montarEditor({
       nome,
       texto: e.texto,
       linguagem: linguagem(),
-      referencia: referenciaDaLeitura(l, atuais),
+      referencia: l ? referenciaDaLeitura(l, atuais) : null,
       aoMudar: (t) => {
         if (!edicao) return;
         edicao.texto = t;
@@ -478,10 +517,11 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     if (!opcaoSalvar.ligada()) return;
     timerSalvar = setTimeout(() => { void salvarSozinho(); }, ESPERA_SALVAR_MS);
   }
+  /** Calado: o que impedir de salvar vira uma nota que fica até o texto mudar (não um aviso a cada pausa). */
   async function salvarSozinho(): Promise<void> {
     const e = edicao;
-    if (!e || !naoSalvo(e) || e.mudouNoDisco || !opcaoSalvar.ligada()) return;
-    if ((await salvar(e)) === 'mudou' && vivo) pintarAvisos();
+    if (!e || !naoSalvo(e) || e.mudouNoDisco || e.semSalvar || !opcaoSalvar.ligada()) return;
+    if ((await salvar(e, { calado: true })) !== 'salvo' && vivo) pintarAvisos();
   }
   const soltarEdicoes = aoMudarEdicoes(() => {
     if (!vivo) return;
@@ -556,6 +596,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       semVigia = sem;
       pintarAvisos();
     },
+    cancelarSalvar() { clearTimeout(timerSalvar); },
     destruir() {
       // a tela vai embora com a aba editando: "Salvar sozinho" salva já; o texto não salvo fica guardado em edicoes.ts
       if (edicao && opcaoSalvar.ligada()) { clearTimeout(timerSalvar); void salvarSozinho(); }

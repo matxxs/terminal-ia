@@ -49,9 +49,14 @@ const ARQUIVOS = {
       'src/Vendas/uTravado.pas': { ...pas(), bloqueio: 'so-leitura' },
       'dados/grande.sql': { texto: '', gerar: { modelo: "insert into pedidos values ({i}, 'Pedido {i}');\n", vezes: 2000 }, cortado: { bytesLidos: 1047552, bytesTotal: 3617587 } },
       'README.md': { texto: '# erp-vendas\n\nSistema de vendas.\n' },
+      'docs/notas.txt': { texto: 'notas do pedido\r\n', codificacao: 'ASCII' },
     },
   },
 };
+const CLIENTE = 'src/Vendas/uCliente.pas';
+const NAO_SALVA = ' O texto não pode ser salvo agora; copie o que precisar.';
+/** Põe `t` no lugar da seleção do editor, como se fosse digitado (o Chromium de teste não digita "ç" nem "中" pelas teclas). */
+const inserir = (j, t, ini = 0) => j.js(`(() => { const x = document.querySelector('${TEXTO}'); x.setRangeText(${JSON.stringify(t)}, ${ini}, ${ini}, 'end'); x.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 const projetos = [projeto(1, 'erp-vendas')];
 const base = (o = {}) => ({ projetos, arquivos: ARQUIVOS, ...o });
 
@@ -418,6 +423,188 @@ const cenarios = {
     assert.deepEqual([await j.modal(), await e.disco()], [null, 'abcd' + original]);
   },
 };
+
+// Rodada de correção 1: a leitura que chega depois do salvar, o arquivo que some no meio da edição, o só ASCII que ganha
+// um acento, o "Salvar sozinho" que não consegue salvar e a pasta do projeto que sumiu com arquivo não salvo.
+Object.assign(cenarios, {
+  async 'edição: a leitura pedida antes de salvar e respondida depois não volta o texto de antes nem acusa "mudou no disco"'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const original = (await e.disco(CLIENTE)).replace(/\r\n/g, '\n');
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('a');
+    await j.js('window.falso.vigiaAoGravar(false)'); // só a leitura presa está a caminho
+    const presa = async () => {
+      await j.js('window.falso.segurarLer()');
+      await j.js(`window.falso.avisoArquivos(1, { caminhos: ['${CLIENTE}'], git: false })`);
+      await j.ate('window.falso.lerPresos() === 1', 'leitura presa');
+    };
+    const mudouNoDisco = () => j.js(`[...document.querySelectorAll('${VISTA} .aq-nota')].some((p) => p.textContent.startsWith('O arquivo mudou no disco'))`);
+    // a leitura saiu antes do Ctrl+S, com o texto de antes; a resposta chega depois de salvo
+    await presa();
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 1 && document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uCliente.pas, editando'`, 'salvou');
+    await j.js('window.falso.soltarLer()');
+    await j.ate(`window.falso.pedidos().ler.length >= 3`, 'leu de novo');
+    await j.assentar();
+    assert.deepEqual([await e.valor(), await mudouNoDisco(), await e.abas()], ['a' + original, false, ['uCliente.pas, editando *']]);
+    // de novo, com texto não salvo quando a resposta chega
+    await e.digitar('b');
+    await presa();
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 2`, 'salvou de novo');
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uCliente.pas, editando'`, 'salvo');
+    await e.digitar('c');
+    await j.js('window.falso.soltarLer()');
+    await esperar(300);
+    assert.deepEqual([await e.valor(), await mudouNoDisco(), await e.abas()], ['abc' + original, false, ['uCliente.pas, não salvo *']]);
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 3`, 'o terceiro salvar não acha conflito');
+    assert.equal(await e.disco(CLIENTE), ('abc' + original).replace(/\n/g, '\r\n'));
+  },
+
+  async 'edição: o arquivo apagado, renomeado ou que ficou somente leitura no meio da edição: o texto fica à vista, só leitura, e fechar pergunta'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const disco = await e.disco(CLIENTE);
+    const original = disco.replace(/\r\n/g, '\n');
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('x');
+    // apagado (ou renomeado: para a aba, é o mesmo): o editor fica, só leitura, com o texto da pessoa
+    await j.js(`window.falso.mudarArquivo(1, '${CLIENTE}', null)`);
+    await j.ate(`document.querySelector('${TEXTO}')?.readOnly === true`, 'só leitura');
+    assert.deepEqual(await e.notas(), ['O arquivo foi apagado ou renomeado.' + NAO_SALVA]);
+    assert.deepEqual([await e.valor(), await j.js(`document.querySelector('${VISTA} .aq-mensagem').hidden`), await e.abas()],
+      ['x' + original, true, ['uCliente.pas, não salvo *']]);
+    assert.equal(await j.js(`document.querySelector('${TEXTO}').getAttribute('aria-label')`), 'Texto de uCliente.pas, não dá para salvar');
+    await j.foto('apagado-editando-grafite');
+    await j.focar(TEXTO);
+    await e.digitar('y');
+    assert.equal(await e.valor(), 'x' + original, 'só leitura: digitar não muda');
+    await j.tecla('S', ['control']);
+    await j.ate(`[...document.querySelectorAll('.aviso')].some((a) => a.textContent === 'O arquivo foi apagado ou renomeado.')`, 'Ctrl+S diz por quê');
+    assert.equal((await j.pedidos()).gravar.length, 0);
+    // voltou (renomeado de volta): edita de novo, com o texto da pessoa
+    await j.js(`window.falso.mudarArquivo(1, '${CLIENTE}', ${JSON.stringify({ texto: disco, codificacao: 'Windows-1252' })})`);
+    await j.ate(`document.querySelector('${TEXTO}').readOnly === false`, 'edita de novo');
+    assert.deepEqual([await e.valor(), await e.notas()], ['x' + original, []]);
+    // somente leitura no Windows
+    await j.js(`window.falso.mudarArquivo(1, '${CLIENTE}', ${JSON.stringify({ texto: disco, codificacao: 'Windows-1252', bloqueio: 'so-leitura' })})`);
+    await j.ate(`document.querySelector('${TEXTO}').readOnly === true`, 'só leitura de novo');
+    assert.deepEqual(await e.notas(), ['Não dá para editar nem desfazer mudanças: o arquivo está marcado como somente leitura no Windows.' + NAO_SALVA]);
+    // fechar a aba: não há como salvar, só voltar ou descartar
+    await j.mouse(ABA_ARQ);
+    await j.clicar('.ab-item-arquivo .ab-x');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
+    assert.deepEqual([await j.modal(), await e.botoes(), await j.foco()], ['As alterações em uCliente.pas não foram salvas', ['Voltar', 'Descartar alterações'], 'Voltar']);
+    assert.match(await j.js(`document.getElementById('modal-corpo').textContent`), /volte e copie o texto se precisar\.$/);
+    await e.clicarNoModal('Voltar');
+    assert.deepEqual([await j.modal(), await e.abas()], [null, ['uCliente.pas, não salvo *']]);
+    // a pasta renomeada: o arquivo sumiu com ela
+    await j.js(`window.falso.apagarPasta(1, 'src/Vendas')`);
+    await j.ate(`[...document.querySelectorAll('${VISTA} .aq-nota')].some((p) => p.textContent.startsWith('O arquivo foi apagado ou renomeado.'))`, 'pasta renomeada');
+    assert.equal(await e.valor(), 'x' + original);
+    await j.mouse(ABA_ARQ);
+    await j.clicar('.ab-item-arquivo .ab-x');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta de novo');
+    await e.clicarNoModal('Descartar alterações');
+    await j.ate(`document.querySelectorAll('${ABA_ARQ}').length === 0`, 'fechou');
+    assert.deepEqual((await j.pedidos()).esquecer, [[1, CLIENTE]], 'o main esquece o arquivo');
+  },
+
+  async 'edição: arquivo só ASCII: o rodapé diz ASCII; com um acento, salvar pergunta a codificação uma vez e lembra até a aba fechar'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir('docs/notas.txt');
+    assert.match(await j.rodape(), / · ASCII · só leitura · 1 linha$/);
+    await e.editar();
+    assert.match(await j.rodape(), / · ASCII · CRLF · salvo · Ctrl\+S salva$/);
+    await inserir(j, 'ç', 5);
+    await j.tecla('S', ['control']);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta da codificação');
+    assert.deepEqual([await j.modal(), await e.botoes()], ['Em que codificação salvar notas.txt?', ['Voltar', 'UTF-8', 'Windows-1252 (Delphi e ERP)']]);
+    await j.foto('codificacao-grafite');
+    // Voltar: nada gravado, a edição continua
+    await e.clicarNoModal('Voltar');
+    assert.deepEqual([await j.modal(), await e.disco('docs/notas.txt'), await e.abas()], [null, 'notas do pedido\r\n', ['notas.txt, não salvo *']]);
+    await j.tecla('S', ['control']);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta de novo');
+    await e.clicarNoModal('Windows-1252 (Delphi e ERP)');
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'notas.txt, editando'`, 'salvou');
+    assert.deepEqual((await j.pedidos()).gravar.map((g) => g[4]), [{ lida: 'ASCII', escolha: null }, { lida: 'ASCII', escolha: null },
+      { lida: 'ASCII', escolha: 'Windows-1252' }]);
+    assert.match(await j.rodape(), / · Windows-1252 · CRLF · salvo · /);
+    // sem o acento volta a ser ASCII; com outro, a escolha já feita vale, sem perguntar
+    await j.js(`(() => { const x = document.querySelector('${TEXTO}'); x.setRangeText('', 5, 6, 'end'); x.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 4 && / · ASCII · /.test([...document.querySelectorAll('.tt-rodape p:not([hidden])')].map((p) => p.textContent).join(' · '))`, 'ASCII de novo');
+    await inserir(j, 'ã', 5);
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 5 && document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'notas.txt, editando'`, 'salvou sem perguntar');
+    assert.deepEqual([await j.modal(), (await j.pedidos()).gravar[4][4]], [null, { lida: 'ASCII', escolha: 'Windows-1252' }]);
+  },
+
+  async 'edição: com "Salvar sozinho", o que impede de salvar vira uma nota que fica até o texto mudar, sem um aviso a cada pausa'(abre) {
+    const j = await abre([term(1, 'claude')], base({ config: { 'arquivos.salvarSozinho': true } }));
+    const e = ed(j);
+    const INVALIDO = 'Não foi salvo: O caractere “中” (linha 1) não existe em Windows-1252, o formato deste arquivo. Troque-o para salvar.';
+    await e.abrir();
+    await e.editar();
+    await inserir(j, '中');
+    await j.ate(`[...document.querySelectorAll('${VISTA} .aq-nota-forte')].some((p) => p.textContent === ${JSON.stringify(INVALIDO)})`, 'a nota');
+    await esperar(1500);
+    assert.deepEqual([await e.notas(), await j.avisos(), (await j.pedidos()).gravar.length], [[INVALIDO], [], 0], 'nenhum aviso, nada gravado');
+    // o texto mudou: a nota sai; uma pausa depois, o mesmo problema volta (como nota, de novo sem aviso)
+    await j.focar(TEXTO);
+    await j.tecla('End');
+    await e.digitar('x');
+    assert.deepEqual(await e.notas(), []);
+    await j.ate(`document.querySelectorAll('${VISTA} .aq-nota-forte').length === 1`, 'a nota de novo');
+    assert.deepEqual(await j.avisos(), []);
+    // tirou o caractere: salva sozinho e a nota some
+    await j.js(`(() => { const x = document.querySelector('${TEXTO}'); x.setRangeText('', 0, 1, 'start'); x.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await j.ate(`window.falso.pedidos().gravar.length === 1`, 'salvou sozinho');
+    await j.ate(`document.querySelectorAll('${VISTA} .aq-nota-forte').length === 0`, 'sem nota');
+    // o só ASCII com um acento: a nota tem o botão que pergunta a codificação e salva
+    await e.abrir('docs/notas.txt');
+    await e.editar();
+    await inserir(j, 'é', 5);
+    await j.ate(`!!document.querySelector('${VISTA} .aq-nota-forte .aq-nota-btn')`, 'a nota com o botão');
+    assert.deepEqual([await e.notas(), await j.avisos(), await j.modal()],
+      [['Escolha a codificação para salvar notas.txt. O "Salvar sozinho" espera a escolha.'], [], null]);
+    assert.equal(await j.js(`document.querySelector('${VISTA} .aq-nota-btn').textContent`), 'Escolher e salvar');
+    await j.clicar(`${VISTA} .aq-nota-btn`);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
+    await e.clicarNoModal('UTF-8');
+    await j.ate(`document.querySelector('${VISTA} .aq-nota-forte') === null && /notas\\.txt, editando/.test(document.querySelector('${ABA_ARQ}[aria-selected="true"]').getAttribute('aria-label'))`, 'salvou');
+    assert.deepEqual((await j.pedidos()).gravar.at(-1)[4], { lida: 'ASCII', escolha: 'UTF-8' });
+  },
+
+  async 'edição: a pasta do projeto sumiu com arquivo não salvo: tirar dos recentes pergunta antes, com o nome do arquivo'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('z');
+    await j.js(`window.falso.sumir('C:\\\\projetos\\\\erp-vendas')`);
+    await j.clicar('[data-foco="projeto-1"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
+    assert.deepEqual([await j.modal(), await e.botoes()], ['A pasta do projeto não existe mais', ['Voltar', 'Remover e perder as alterações']]);
+    assert.match(await j.js(`document.getElementById('modal-corpo').textContent`), /^As alterações não salvas em uCliente\.pas serão perdidas/);
+    // Voltar: o projeto e o texto ficam, para copiar
+    await e.clicarNoModal('Voltar');
+    assert.deepEqual([await j.modal(), await e.abas(), await j.js(`!!document.querySelector('[data-foco="projeto-1"]')`), await j.avisos()],
+      [null, ['uCliente.pas, não salvo *'], true, []]);
+    await j.clicar('[data-foco="projeto-1"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta de novo');
+    await e.clicarNoModal('Remover e perder as alterações');
+    await j.ate(`!document.querySelector('[data-foco="projeto-1"]')`, 'saiu dos recentes');
+    assert.deepEqual(await j.avisos(), ['A pasta C:\\projetos\\erp-vendas não existe mais e foi removida dos recentes.']);
+    assert.deepEqual((await j.pedidos()).naoSalvos.at(-1), 0, 'o main sabe que não sobrou nada por salvar');
+  },
+});
 
 Object.assign(cenarios, {
   async 'edição: botões, avisos, busca e margem com textos de 12px ou mais e contraste AA nos 13 temas'(abre) {
