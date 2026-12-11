@@ -335,6 +335,21 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
 - [ ] Com dois projetos lado a lado, remova o que está em uso; depois, sozinho na tela, remova o projeto aberto.
   Esperado: no primeiro caso, o outro lado fica com a largura toda, com os mesmos terminais. No segundo, o app volta ao Início.
 
+## 19. Painel Arquivos e leitura de arquivo
+
+- [ ] Abra um projeto Delphi de verdade, com git, e alguns arquivos mudados desde o último commit. Na barra das abas, clique no botão de painel (à direita, antes do "⋯"). Saia do app e abra de novo.
+  Esperado: o painel "Arquivos" abre à direita do terminal, com as pastas primeiro e depois os arquivos, em ordem alfabética. `.git`, `__history`, `bin` e afins não aparecem e estão listadas em "Escondidas: …". Os arquivos mudados têm "M" e os novos "A", iguais ao que o TortoiseGit mostra. Ao reabrir, o painel continua aberto.
+- [ ] Abra um `.pas` com acentos gravado em Windows-1252 (o padrão do Delphi) e um arquivo salvo em UTF-8.
+  Esperado: os acentos aparecem certos nos dois; a barra de baixo diz "Pascal · Windows-1252 · só leitura · N linhas" (e "UTF-8" no outro). Palavras-chave, textos e comentários têm cores diferentes e se leem bem no seu tema. Não dá para digitar no arquivo.
+- [ ] Num arquivo com "M", compare com o "Diff" do TortoiseGit. Use "Próxima mudança", "Mudança anterior" (ou `F7` e `Shift+F7`) e desligue "Mostrar mudanças".
+  Esperado: as mesmas linhas marcadas: verde com "+" (nova), amarelo com "~" (alterada, com a versão antiga logo acima, em vermelho com "−") e vermelho com "−" onde algo foi apagado. Desligado, aparece só o arquivo como está.
+- [ ] Com a aba do arquivo aberta, peça ao Claude ou ao Codex, num terminal, para editar esse arquivo; depois, para apagá-lo.
+  Esperado: em um ou dois segundos a aba mostra o texto novo, no mesmo ponto em que você estava, e as marcas e o "M" se atualizam sozinhos. Apagado, a aba diz "Este arquivo não existe mais." e o arquivo some do painel. Confira no `git status` que o app não mexeu em nada.
+- [ ] Abra uma imagem ou um `.exe` pelo painel e aperte "Mostrar na pasta". Digite parte de um nome em "Filtrar arquivos…", sem acento.
+  Esperado: "Este arquivo não é texto e não dá para mostrar aqui."; o Explorer abre com o arquivo selecionado. O filtro acha o arquivo em qualquer pasta, com ou sem acento.
+- [ ] Use só o teclado: `Tab` até o botão do painel e `Enter`; setas na árvore, `Enter` num arquivo; `F6` para passar entre painel, arquivo e abas; `Ctrl+Shift+W` na aba do arquivo. Repita na janela mínima e com dois projetos lado a lado.
+  Esperado: o foco aparece sempre; o leitor de tela fala "alterado"/"novo" nos arquivos e "linha nova"/"linha alterada"/"linha apagada" nas linhas. A aba do arquivo fecha sem perguntar e nunca vai para o histórico. Na janela mínima nada fica cortado; lado a lado, cada projeto tem o seu painel.
+
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## Se algo estiver errado
