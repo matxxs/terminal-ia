@@ -21,9 +21,9 @@ contextBridge.executeInMainWorld({
   },
 });
 
-const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
+const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {}, git: gits = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [], git: [] };
 const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set() };
@@ -208,8 +208,99 @@ const apiArquivos = {
   aoMudar: ouvir(ouvintes.arquivos),
 };
 
+// Git de cada projeto, em memória: { [projetoId]: estado como o main manda, mais `diverge` (puxar pergunta se junta),
+// `conflitos` (juntar para com eles), `ramos` (a lista de ramos) }. Nenhum git de verdade: ele está em
+// test/git-servico.test.ts. window.falso.git muda o estado e faz a próxima resposta de uma ação ser outra (um erro).
+const respostasGit = {};
+const doGit = (id) => gits[id] ?? null;
+const estadoGit = (id) => {
+  const g = doGit(id);
+  if (!g) return { repositorio: false };
+  const { diverge, conflitos, ramos, id: _id, ...e } = g;
+  return structuredClone(e);
+};
+const avisarGit = (projetoId) => { for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: null, git: true }); };
+/** Cada ação: o pedido é contado; uma resposta combinada (window.falso.git.responder) vale uma vez; senão, `fazer`. */
+const acaoGit = (nome, fazer) => async (id, ...args) => {
+  pedidos.git.push([nome, id, ...args]);
+  await new Promise((f) => { setTimeout(f, esperas[`git.${nome}`] ?? 0); });
+  if (respostasGit[nome]) { const r = respostasGit[nome]; delete respostasGit[nome]; return r; }
+  const g = doGit(id);
+  if (!g) return { ok: false, erro: 'Esta pasta não é um repositório do git.' };
+  const aviso = fazer(g, ...args);
+  if (aviso && typeof aviso === 'object') return aviso; // resposta pronta (ex.: puxar que divergiu)
+  avisarGit(id);
+  return ok({ estado: estadoGit(id), aviso: aviso ?? null });
+};
+const apiGit = {
+  estado: async (id) => { pedidos.git.push(['estado', id]); return ok(estadoGit(id)); },
+  buscar: async (id) => {
+    pedidos.git.push(['buscar', id]);
+    if (respostasGit.buscar) { const r = respostasGit.buscar; delete respostasGit.buscar; return r; }
+    return ok(estadoGit(id));
+  },
+  puxar: acaoGit('puxar', (g, juntar) => {
+    if (g.diverge && !juntar) return ok({ estado: estadoGit(g.id), aviso: null, divergiu: true });
+    if (g.diverge) { g.diverge = false; g.enviar += 1; }
+    g.puxar = 0;
+    return juntar ? 'Junção feita com o servidor.' : 'Ramo em dia com o servidor.';
+  }),
+  enviar: acaoGit('enviar', (g) => { const n = g.enviar; g.enviar = 0; return `Enviado: ${n} commit${n === 1 ? '' : 's'}.`; }),
+  publicar: acaoGit('publicar', (g) => { g.servidor = `origin/${g.ramo}`; return `Ramo ${g.ramo} publicado.`; }),
+  commit: acaoGit('commit', (g, _mensagem, caminhos) => {
+    g.mudancas = g.mudancas.filter((m) => !caminhos.includes(m.caminho));
+    g.enviar += 1;
+    return `Commit feito: ${caminhos.length} arquivo${caminhos.length === 1 ? '' : 's'}.`;
+  }),
+  sugerir: async (id, caminhos) => {
+    pedidos.git.push(['sugerir', id, caminhos]);
+    await new Promise((f) => { setTimeout(f, esperas['git.sugerir'] ?? 0); });
+    if (respostasGit.sugerir) { const r = respostasGit.sugerir; delete respostasGit.sugerir; return r; }
+    return ok({ ia: 'claude', mensagem: `feat: ${caminhos.length} arquivo(s) com desconto à vista` });
+  },
+  ramos: async (id) => {
+    pedidos.git.push(['ramos', id]);
+    const g = doGit(id);
+    return ok(g?.ramos ?? { atual: g?.ramo ?? null, locais: [g?.ramo].filter(Boolean), remotos: [], soNoServidor: [] });
+  },
+  trocar: acaoGit('trocar', (g, ramo) => {
+    g.ramo = ramo.replace(/^origin\//, '');
+    g.servidor = `origin/${g.ramo}`;
+    if (g.ramos) g.ramos.atual = g.ramo;
+    return null;
+  }),
+  criarRamo: acaoGit('criarRamo', (g, ramo) => {
+    g.ramo = ramo;
+    g.servidor = null;
+    if (g.ramos) { g.ramos.atual = ramo; g.ramos.locais.push(ramo); }
+    return null;
+  }),
+  juntar: acaoGit('juntar', (g, ramo) => {
+    if (!g.conflitos) return `Junção de ${ramo} feita.`;
+    g.juncao = { chega: ramo, conflitos: g.conflitos };
+    return null;
+  }),
+  desfazerJuncao: acaoGit('desfazerJuncao', (g) => { g.juncao = null; return 'Junção desfeita.'; }),
+  concluirJuncao: acaoGit('concluirJuncao', (g) => {
+    if (g.juncao?.conflitos.some((c) => !c.pronto)) return { ok: false, erro: 'Ainda há arquivos com conflito.' };
+    g.juncao = null;
+    g.enviar += 1;
+    return 'Junção concluída.';
+  }),
+  resolverComIa: async (id) => {
+    pedidos.git.push(['resolverComIa', id]);
+    if (respostasGit.resolverComIa) { const r = respostasGit.resolverComIa; delete respostasGit.resolverComIa; return r; }
+    const n = 1 + Math.max(0, ...terminais.filter((t) => t.projetoId === id).map((t) => parseInt(t.titulo, 10)));
+    const t = { id: `p${id}n${n}`, projetoId: id, tipo: 'claude', titulo: `${n} · ${NOMES.claude}`, nome: null, criadoEm: Date.now(), estado: 'ocioso' };
+    terminais.push(t);
+    return ok(registro(t));
+  },
+};
+for (const [id, g] of Object.entries(gits)) g.id = Number(id);
+
 contextBridge.exposeInMainWorld('api', {
   arquivos: apiArquivos,
+  git: apiGit,
   config: {
     obter: async (chave, padrao) => config[chave] ?? padrao,
     salvar: async (chave, valor) => {
@@ -371,4 +462,11 @@ contextBridge.exposeInMainWorld('falso', {
   },
   /** Um aviso qualquer da vigia (ex.: { caminhos: null, git: false, vigia: true }). */
   avisoArquivos: (projetoId, m) => { for (const cb of ouvintes.arquivos) cb({ projetoId, ...m }); },
+  git: {
+    /** Muda o estado do git do projeto (por fora do app, como num terminal) e avisa como a vigia do main. */
+    mudar: (projetoId, parcial) => { Object.assign(gits[projetoId], parcial); avisarGit(projetoId); },
+    /** A próxima chamada de `acao` responde isto (ex.: { ok: false, erro, detalhe }). */
+    responder: (acao, resposta) => { respostasGit[acao] = resposta; },
+    estado: (projetoId) => estadoGit(projetoId),
+  },
 });

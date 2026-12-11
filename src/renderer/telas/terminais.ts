@@ -146,9 +146,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const pilha = el('div', 'tt-pilha');
   const arq = montarArquivos({
     projetoId: projeto.id, prefixo: lugar.prefixo, colocar: (e) => { pilha.append(e); }, mostrar: (id, f) => { mostrar(id, f); },
+    abrirTerminal: (reg) => { receberTerminal(reg); },
+    aoMudarRepositorio: (repositorio) => {
+      ramoTexto.hidden = repositorio; // no git, o ramo é o botão do menu do ramo
+      if (repositorio) ramo.hidden = false;
+    },
   });
   const faixa = el('div', 'tt-barra');
-  faixa.append(barra.el, btnNovo, menuNovo, arq.botao, btnProjeto, menuProjeto);
+  faixa.append(barra.el, btnNovo, menuNovo, arq.botao, arq.botaoCommit, btnProjeto, menuProjeto);
   // Dicas com as teclas configuradas.
   const teclaRenomear = el('span', 'menu-tecla');
   itemRenomear.append(teclaRenomear);
@@ -172,7 +177,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const opcoesVazio = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
   cartao.append(h2, el('p', 'tt-vazio-texto', 'Escolha o que abrir na pasta do projeto.'), ...opcoesVazio.botoes);
   vazio.append(cartao);
-  area.append(pilha, vazio, arq.painel);
+  area.append(pilha, vazio, arq.painel, arq.painelCommit);
 
   // Faltando espaço, o nome do projeto e o ramo encolhem; as contagens ficam sempre inteiras.
   const rodape = el('footer', 'tt-rodape');
@@ -180,6 +185,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   nomeProjeto.title = projeto.nome;
   const ramo = el('p', 'tt-encolhe'); // preenchido quando o main responder
   ramo.hidden = true;
+  const ramoTexto = el('span');
+  ramo.append(ramoTexto, arq.ramo);
   const total = el('p', '', 'Carregando terminais…');
   const trabalhando = el('p');
   const pedindo = el('p', 'tt-pedindo');
@@ -365,6 +372,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     segurarFoco(); // se ele estava numa opção da tela sem terminais, ela acabou de sumir
   }
 
+  /** Terminal que o main já criou por outro caminho (o painel Commit, em "Resolver com o Claude"): entra e fica à vista. */
+  function receberTerminal(reg: TerminalReg): void {
+    if (reg.tipo === 'claude') subagentes.aposCriar(reg.id);
+    if (!montada) { avisarQuantidade(); return; }
+    adicionar(reg, true);
+    mostrar(reg.id, true);
+  }
+
   // As opções já estão na tela com o que se sabia: aqui só se corrige. Se a procura falhar, fica como estava.
   async function detectar(): Promise<void> {
     try { detectadas = await api.clis.detectar(); } catch { return; }
@@ -490,8 +505,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     let r: Resp<string | null> | null = null;
     try { r = await api.projetos.ramo(projeto.id); } catch { r = null; }
     if (!montada) return;
-    ramo.textContent = textoRamo(r);
-    ramo.title = ramo.textContent; // inteiro (até 80 caracteres) quando o CSS corta com reticências
+    ramoTexto.textContent = textoRamo(r);
+    ramoTexto.title = ramoTexto.textContent; // inteiro (até 80 caracteres) quando o CSS corta com reticências
     ramo.hidden = false;
   })();
 

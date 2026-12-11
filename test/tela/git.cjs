@@ -1,0 +1,570 @@
+// Painel Commit, menu do ramo, ramo no rodapé e junção parada (src/renderer/git/), com o git do projeto em memória
+// (preload-falso.cjs). Nenhum git de verdade roda aqui: isso está em test/git-servico.test.ts.
+const assert = require('node:assert/strict');
+const { aba, esperar, projeto, term } = require('./apoio.cjs');
+
+const BOTAO = '.tt-commit';
+const ARQUIVOS = '.tt-arquivos';
+const PAINEL = '.gc-painel';
+const PAINEL_ARQ = '.aq-painel:not(.gc-painel)';
+const LINHA = (c) => `.gc-item[data-caminho="${c}"]`;
+const CAIXA = (c) => `${LINHA(c)} .gc-caixa`;
+const VISTA = '.aq-vista:not([hidden])';
+const TEMAS = ['classico', 'grafite', 'claro', 'dracula', 'nord', 'tokyo-night', 'catppuccin-mocha', 'one-dark', 'gruvbox-dark', 'solarized-dark',
+  'solarized-light', 'github-light', 'catppuccin-latte'];
+
+const MUDANCAS = [
+  { caminho: 'src/Vendas/uPedido.pas', marca: 'M' },
+  { caminho: 'src/Vendas/uCliente.pas', marca: 'M' },
+  { caminho: 'src/Banco/uConexao.pas', marca: 'D' },
+  { caminho: 'scripts/pedidos.sql', marca: 'A' },
+  { caminho: 'README.md', marca: 'M' },
+];
+const estado = (o = {}) => ({ repositorio: true, ramo: 'main', servidor: 'origin/main', temRemoto: true, puxar: 2, enviar: 1, mudancas: MUDANCAS, cortado: false, juncao: null, ...o });
+const CONFLITO = ['unit uPedido;', '', 'function TPedido.Total: Currency;', 'begin', '<<<<<<< HEAD', '  Result := Soma * 0.95; // desconto à vista',
+  '=======', '  Result := SomaValidada; // só itens válidos', '>>>>>>> feature/desconto', 'end;', ''].join('\r\n');
+const JUNCAO = { chega: 'feature/desconto', conflitos: [{ caminho: 'src/Vendas/uPedido.pas', pronto: false }, { caminho: 'scripts/pedidos.sql', pronto: true }] };
+const ARQS = {
+  1: {
+    git: true, escondidas: {},
+    arquivos: {
+      'src/Vendas/uPedido.pas': { texto: 'unit uPedido;\r\n\r\ninterface\r\n\r\nend.\r\n', marca: 'M', trechos: [{ linha: 2, novas: 1, antigas: ['implementation'] }] },
+      'src/Vendas/uCliente.pas': { texto: 'unit uCliente;\r\nend.\r\n', marca: 'M', trechos: [{ linha: 1, novas: 1, antigas: [] }] },
+      'scripts/pedidos.sql': { texto: 'alter table pedidos add desconto_vista number(5,2);\n', marca: 'A' },
+      'README.md': { texto: '# erp-vendas\n', marca: 'M', trechos: [] },
+    },
+  },
+};
+const projetos = [projeto(1, 'erp-vendas')];
+const base = (o = {}, g = {}) => ({ projetos, arquivos: ARQS, git: { 1: estado(g) }, ...o });
+
+/** A árvore das mudanças como se vê: recuo, marcação ([x], [-], [ ]), nome e marca. */
+const arvore = (j) => j.js(`[...document.querySelectorAll('.gc-item')].map((i) => '  '.repeat(Number(i.getAttribute('aria-level')) - 1)
+  + ({ true: '[x]', false: '[ ]', mixed: '[-]' })[i.getAttribute('aria-checked')] + ' ' + i.querySelector('.aq-nome').textContent
+  + (i.querySelector('.aq-marca') ? ' ' + i.querySelector('.aq-marca').textContent : ''))`);
+/** O que a caixa mostra em cada linha (✓, − ou nada): a marcação não está só na cor. */
+const caixas = (j) => j.js(`[...document.querySelectorAll('.gc-item .gc-caixa > span')].map((s) => s.textContent || '_').join('')`);
+const pedidosGit = async (j, nome) => (await j.pedidos()).git.filter(([n]) => n === nome);
+const texto = (j, s) => j.js(`document.querySelector(${JSON.stringify(s)})?.textContent ?? null`);
+const visivel = (j, s) => j.js(`!!document.querySelector(${JSON.stringify(s)})?.checkVisibility()`);
+/** Clica, com o mouse, no botão do modal (ou no item do menu aberto) com este texto. */
+async function clicarTexto(j, raiz, rotulo) {
+  const ok = await j.js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(raiz)})].find((x) => x.textContent.trim().startsWith(${JSON.stringify(rotulo)}));
+    if (!b) return false; document.querySelectorAll('[data-teste]').forEach((x) => delete x.dataset.teste); b.dataset.teste = 'alvo'; return true; })()`);
+  assert.ok(ok, `"${rotulo}" em ${raiz}`);
+  await j.clicar('[data-teste="alvo"]');
+}
+const noModal = (j, rotulo) => clicarTexto(j, '#modal-acoes button', rotulo);
+const noMenu = (j, rotulo) => clicarTexto(j, '.menu:popover-open [role="menuitem"]', rotulo);
+const corpoModal = (j) => j.js(`[...document.querySelectorAll('#modal-corpo p, #modal-corpo pre')].map((p) => p.textContent)`);
+/** Rola só o painel, o mínimo, até a linha ficar inteira à vista (como a roda do mouse), e clica na caixa dela. */
+async function marcar(j, c) {
+  await j.js(`(() => { const r = document.querySelector('.gc-rolagem'); const a = r.getBoundingClientRect();
+    const i = document.querySelector(${JSON.stringify(LINHA(c))}).getBoundingClientRect();
+    r.scrollTop += i.top < a.top ? i.top - a.top : i.bottom > a.bottom ? i.bottom - a.bottom : 0; })()`);
+  await j.clicar(CAIXA(c));
+}
+async function abrirPainel(j) {
+  await j.clicar(BOTAO);
+  await j.ate(`!!document.querySelector('${PAINEL}')?.checkVisibility() && document.querySelectorAll('.gc-item').length > 0`, 'painel Commit com a árvore');
+}
+
+/** Medidas de rolagem: o documento, o corpo e cada ancestral da parte que rola do painel Commit. */
+const MEDIR_ROLAGEM = `(() => {
+  const r = [];
+  const ver = (e) => { const n = e === document.scrollingElement ? 'documento' : e.id ? '#' + e.id : '.' + [...e.classList].join('.');
+    r.push({ n, sh: e.scrollHeight, ch: e.clientHeight, sw: e.scrollWidth, cw: e.clientWidth, st: e.scrollTop, sl: e.scrollLeft }); };
+  ver(document.scrollingElement); ver(document.body);
+  for (let e = document.querySelector('.gc-rolagem').parentElement; e && e !== document.body; e = e.parentElement) ver(e);
+  return r;
+})()`;
+
+/** Na página, o que não passa: texto com contraste abaixo de 4,5:1 ou menor que 12px (como em configuracoes.cjs). */
+const ruins = (j, raiz) => j.js(`(() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true });
+  const cor = (c, sobre) => { g.clearRect(0, 0, 1, 1); if (sobre) { g.fillStyle = 'rgb(' + sobre.join() + ')'; g.fillRect(0, 0, 1, 1); } g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; };
+  const fundo = (e) => { const pilha = []; for (let p = e; p; p = p.parentElement) pilha.unshift(getComputedStyle(p).backgroundColor); return pilha.reduce((s, c) => cor(c, s).slice(0, 3), [255, 255, 255]); };
+  const lum = (c) => { const [r, v, b] = c.map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * v + .0722 * b; };
+  const ruins = [];
+  for (const e of document.querySelectorAll(${JSON.stringify(raiz)})) {
+    if (!e.checkVisibility() || e.closest('.so-leitor') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
+    const s = getComputedStyle(e), f = fundo(e), [a, b] = [lum(cor(s.color, f).slice(0, 3)), lum(f)].sort((x, y) => y - x), razao = (a + .05) / (b + .05);
+    if (razao < 4.5 || parseFloat(s.fontSize) < 12) ruins.push(e.className + '|' + e.textContent.slice(0, 20) + ' ' + razao.toFixed(2) + ' ' + s.fontSize);
+  }
+  return ruins;
+})()`);
+/** Alvos de clique menores que 32px (o ramo do rodapé fica de fora: o rodapé tem 28px; ver o relatório). */
+const pequenos = (j, raiz) => j.js(`[...document.querySelectorAll(${JSON.stringify(raiz)})].filter((e) => e.checkVisibility())
+  .map((e) => { const b = e.getBoundingClientRect(); return [e.className || e.tagName, Math.round(b.width), Math.round(b.height)]; }).filter(([, l, a]) => l < 32 || a < 32)`);
+
+const cenarios = {
+  async 'git: o botão Commit (só ícone, logo depois do Arquivos) só numa pasta com git, com o número de mudados no canto e no nome'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    const [arq, com, proj] = [await j.caixa(ARQUIVOS), await j.caixa(BOTAO), await j.caixa('.tt-projeto')];
+    assert.ok(com.x >= arq.direita && com.direita <= proj.x, JSON.stringify([arq, com, proj]));
+    assert.ok(com.largura >= 32 && com.altura >= 32, JSON.stringify(com));
+    assert.deepEqual(await j.js(`(() => { const b = document.querySelector('${BOTAO}');
+      return [b.getAttribute('aria-label'), b.title, b.getAttribute('aria-pressed'), b.querySelector('.tt-selo').textContent, b.querySelector('.tt-selo').ariaHidden, b.querySelector('svg') !== null]; })()`),
+    ['Commit, 5 arquivos mudados', 'Commit', 'false', '5', 'true', true]);
+    // o selo some sem mudanças, e o nome diz só "Commit"
+    await j.js(`window.falso.git.mudar(1, { mudancas: [] })`);
+    await j.ate(`document.querySelector('${BOTAO} .tt-selo').hidden`, 'selo some');
+    assert.equal(await j.js(`document.querySelector('${BOTAO}').getAttribute('aria-label')`), 'Commit');
+    await j.js(`window.falso.git.mudar(1, { mudancas: [${JSON.stringify(MUDANCAS[0])}] })`);
+    await j.ate(`document.querySelector('${BOTAO}').getAttribute('aria-label') === 'Commit, 1 arquivo mudado'`, 'um arquivo');
+    // o ramo no rodapé vira botão com ↓n ↑n
+    assert.deepEqual(await j.js(`(() => { const b = document.querySelector('.tt-ramo'); return [b.textContent, b.getAttribute('aria-label'), b.getAttribute('aria-haspopup'), b.checkVisibility()]; })()`),
+      ['main ↓2 ↑1', 'Ramo main, 2 commits para puxar, 1 para enviar: menu do ramo', 'menu', true]);
+    j.fechar();
+    // fora do git: nem botão, nem ramo-botão; o rodapé mostra o ramo como texto, como antes
+    const k = await abre([term(1, 'claude')], { projetos, arquivos: ARQS });
+    await esperar(300);
+    assert.deepEqual([await k.js(`document.querySelector('${BOTAO}').hidden`), await k.js(`document.querySelector('.tt-ramo-lugar').hidden`)], [true, true]);
+    assert.ok((await k.rodape()).includes('main'), await k.rodape());
+    assert.ok((await k.pedidos()).git.some(([n]) => n === 'estado'));
+    k.fechar();
+  },
+
+  async 'git: Commit e Arquivos dividem o lugar: um abre e fecha o outro; clicar no aberto fecha; o app lembra qual; abrir busca novidades'(abre) {
+    const j = await abre([term(1, 'claude')], base({ lembrar: true }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    const [painel, terminal] = [await j.caixa(PAINEL), await j.caixa('.tt-pilha')];
+    assert.deepEqual([painel.largura, painel.x >= terminal.direita], [296, true]);
+    assert.deepEqual([await j.js(`document.querySelector('${BOTAO}').getAttribute('aria-pressed')`), await visivel(j, PAINEL_ARQ)], ['true', false]);
+    assert.equal(await texto(j, `${PAINEL} h2`), 'Commit');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'buscar')`, 'buscou ao abrir');
+    // Arquivos: troca
+    await j.clicar(ARQUIVOS);
+    await j.ate(`document.querySelector('${PAINEL_ARQ}').checkVisibility()`, 'painel Arquivos');
+    assert.deepEqual([await visivel(j, PAINEL), await j.js(`document.querySelector('${BOTAO}').getAttribute('aria-pressed')`), await j.js(`document.querySelector('${ARQUIVOS}').getAttribute('aria-pressed')`)], [false, 'false', 'true']);
+    let salvos = (await j.pedidos()).salvar.filter(([k]) => k === 'arquivos.painel' || k === 'commit.painel');
+    assert.deepEqual(salvos.slice(-2), [['arquivos.painel', [1]], ['commit.painel', []]]);
+    // de volta ao Commit e recarregar: ele volta aberto
+    await j.clicar(BOTAO);
+    await j.ate(`document.querySelector('${PAINEL}').checkVisibility()`, 'Commit de novo');
+    const pronta = new Promise((r) => { j.pagina.once('did-finish-load', r); });
+    j.pagina.reload();
+    await pronta;
+    await j.ate(`document.querySelector('${PAINEL}')?.checkVisibility() && document.querySelectorAll('.gc-item').length > 0 && document.querySelectorAll('.xterm-screen').length === 1`, 'de volta, com o Commit');
+    assert.deepEqual([await visivel(j, PAINEL_ARQ), await j.js(`document.querySelector('${BOTAO}').getAttribute('aria-pressed')`)], [false, 'true']);
+    // clicar no aberto fecha; o X fecha e devolve o foco ao botão pelo teclado
+    await j.clicar(BOTAO);
+    assert.equal(await visivel(j, PAINEL), false);
+    salvos = (await j.pedidos()).salvar.filter(([k]) => k === 'commit.painel');
+    assert.deepEqual(salvos.at(-1), ['commit.painel', []]);
+    await j.focar(BOTAO); await j.tecla('Enter');
+    await j.ate(`document.activeElement.closest('${PAINEL}') !== null`, 'foco no painel pelo teclado');
+    assert.equal(await j.foco(), 'Mensagem do commit');
+    await j.focar(`${PAINEL} [aria-label="Fechar o painel Commit"]`); await j.tecla('Enter');
+    assert.deepEqual([await visivel(j, PAINEL), await j.foco()], [false, 'Commit, 5 arquivos mudados']);
+    // F6 dá a volta pelo painel aberto
+    await j.tecla('Enter');
+    await j.ate(`document.activeElement.closest('${PAINEL}') !== null`, 'painel aberto pelo teclado');
+    await j.tecla('F6'); assert.equal(await j.foco(), 'Entrada do terminal Claude Code');
+    await j.tecla('F6', ['shift']); assert.equal(await j.foco(), 'Mensagem do commit');
+  },
+
+  async 'git: árvore das mudanças toda marcada no começo; pasta em parte fica "−"; nada marcado não faz commit; sem mensagem pede a mensagem; vai só o marcado'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    assert.equal(await texto(j, `${PAINEL} .gc-mudancas h3`), 'Mudanças (5)');
+    assert.deepEqual(await arvore(j), [
+      '[x] scripts', '  [x] pedidos.sql A', '[x] src', '  [x] Banco', '    [x] uConexao.pas D', '  [x] Vendas', '    [x] uCliente.pas M', '    [x] uPedido.pas M', '[x] README.md M',
+    ]);
+    assert.equal(await caixas(j), '✓✓✓✓✓✓✓✓✓');
+    assert.equal(await texto(j, '.gc-fazer'), 'Commit de 5 arquivos');
+    // tirar um arquivo: a pasta dele e a de cima ficam em parte ("−", e mixed para o leitor de tela)
+    await marcar(j, ('src/Vendas/uPedido.pas'));
+    assert.deepEqual((await arvore(j)).slice(2, 8), ['[-] src', '  [x] Banco', '    [x] uConexao.pas D', '  [-] Vendas', '    [x] uCliente.pas M', '    [ ] uPedido.pas M']);
+    assert.equal(await caixas(j), '✓✓−✓✓−✓_✓');
+    assert.equal(await texto(j, '.gc-fazer'), 'Commit de 4 arquivos');
+    // espaço na pasta em parte: põe tudo dela; de novo: tira tudo
+    await j.focar(LINHA('src')); await j.tecla('Space');
+    assert.deepEqual((await arvore(j)).slice(2, 8), ['[x] src', '  [x] Banco', '    [x] uConexao.pas D', '  [x] Vendas', '    [x] uCliente.pas M', '    [x] uPedido.pas M']);
+    await j.tecla('Space');
+    assert.equal((await arvore(j))[2], '[ ] src');
+    assert.equal(await j.foco(), 'src');
+    // setas e Enter: fechar a pasta esconde o de dentro; abrir mostra
+    await j.tecla('Left');
+    assert.deepEqual([(await arvore(j)).length, await j.js(`document.querySelector('${LINHA('src')}').ariaExpanded`)], [4, 'false']);
+    await j.tecla('Right');
+    assert.deepEqual((await arvore(j)).length, 9);
+    await j.tecla('Down');
+    assert.equal(await j.foco(), 'Banco');
+    // nada marcado: o botão diz o que fazer e não faz nada
+    await marcar(j, ('scripts'));
+    await marcar(j, ('README.md'));
+    assert.deepEqual([await texto(j, '.gc-fazer'), await j.js(`document.querySelector('.gc-fazer').getAttribute('aria-disabled')`)], ['Marque o que vai no commit', 'true']);
+    await j.clicar('.gc-fazer');
+    assert.equal(await texto(j, '.gc-aviso'), 'Marque o que vai no commit.');
+    assert.deepEqual(await pedidosGit(j, 'commit'), []);
+    // marca de novo uma pasta e um arquivo; sem mensagem, pede a mensagem
+    await marcar(j, ('src/Vendas'));
+    await marcar(j, ('README.md'));
+    assert.equal(await texto(j, '.gc-fazer'), 'Commit de 3 arquivos');
+    await j.clicar('.gc-fazer');
+    assert.deepEqual([await texto(j, '.gc-aviso'), await j.foco()], ['Escreva a mensagem do commit.', 'Mensagem do commit']);
+    assert.deepEqual(await pedidosGit(j, 'commit'), []);
+    for (const c of 'desconto no pedido') await j.tecla(c === ' ' ? 'Space' : c);
+    assert.equal(await texto(j, '.gc-aviso'), '');
+    await j.clicar('.gc-fazer');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'commit')`, 'commit pedido');
+    assert.deepEqual(await pedidosGit(j, 'commit'), [['commit', 1, 'desconto no pedido', ['src/Vendas/uPedido.pas', 'src/Vendas/uCliente.pas', 'README.md']]]);
+    await j.ate(`document.querySelectorAll('.gc-item').length === 5`, 'árvore depois do commit');
+    assert.deepEqual(await arvore(j), ['[x] scripts', '  [x] pedidos.sql A', '[x] src', '  [x] Banco', '    [x] uConexao.pas D']);
+    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await texto(j, '.gc-situacao')], ['', 'Commit feito: 3 arquivos.']);
+    assert.equal(await j.js(`document.querySelector('${BOTAO}').getAttribute('aria-label')`), 'Commit, 2 arquivos mudados');
+  },
+
+  async 'git: clicar no nome abre a aba de leitura com as mudanças marcadas; Enter também; a linha do arquivo à vista fica marcada'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    await j.clicar(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`);
+    await j.ate(`!!document.querySelector('${VISTA}') && document.querySelectorAll('${VISTA} .aq-l').length > 0`, 'aba de leitura');
+    assert.equal(await j.js(`document.querySelector('${VISTA} .aq-caminho strong').textContent`), 'uPedido.pas');
+    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l.alterada, ${VISTA} .aq-l.apagada').length`), 2);
+    assert.equal(await texto(j, `${VISTA} .aq-conta`), '1 trecho desde o último commit');
+    assert.equal(await j.js(`document.querySelector('${LINHA('src/Vendas/uPedido.pas')}').getAttribute('aria-current')`), 'true');
+    // clicar na caixa não abre nada
+    const antes = (await j.pedidos()).ler.length;
+    await marcar(j, ('README.md'));
+    assert.equal((await j.pedidos()).ler.length, antes);
+    // Enter num arquivo: abre e leva o foco ao texto
+    await j.focar(LINHA('scripts/pedidos.sql')); await j.tecla('Enter');
+    await j.ate(`document.querySelector('${VISTA} .aq-caminho strong')?.textContent === 'pedidos.sql'`, 'pedidos.sql');
+    assert.equal(await j.js(`document.activeElement.closest('.aq-vista') !== null`), true, 'o foco vai para a aba');
+  },
+
+  async 'git: a IA sugere a mensagem só com o que está marcado, e nada vai para o commit sem o clique'(abre) {
+    const j = await abre([term(1, 'claude')], base({ demoras: { 'git.sugerir': 300 } }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    assert.equal(await j.js(`document.querySelector('.gc-sugerir').closest('.gc-campo') !== null`), true, 'o botão fica dentro do campo');
+    assert.equal(await texto(j, '.gc-sugerir'), 'Sugerir a mensagem com a IA');
+    await marcar(j, ('src/Banco'));
+    await j.clicar('.gc-sugerir');
+    assert.deepEqual([await j.js(`document.querySelector('.gc-sugerir').getAttribute('aria-busy')`), await texto(j, '.gc-sugerida')], ['true', 'A IA está escrevendo a mensagem…']);
+    await j.ate(`document.querySelector('.gc-mensagem').value !== ''`, 'mensagem sugerida');
+    assert.deepEqual(await pedidosGit(j, 'sugerir'), [['sugerir', 1, ['src/Vendas/uPedido.pas', 'src/Vendas/uCliente.pas', 'scripts/pedidos.sql', 'README.md']]]);
+    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await texto(j, '.gc-sugerida'), await j.foco()],
+      ['feat: 4 arquivo(s) com desconto à vista', 'Sugerida pelo Claude. Revise antes do commit.', 'Mensagem do commit']);
+    assert.deepEqual(await pedidosGit(j, 'commit'), []);
+    // erro da IA: o resumo e o texto original
+    await j.js(`window.falso.git.responder('sugerir', { ok: false, erro: 'O Claude não respondeu.', detalhe: 'claude: exit 1' })`);
+    await j.clicar('.gc-sugerir');
+    await j.ate(`!document.querySelector('.gc-erro').hidden`, 'erro');
+    assert.deepEqual([await texto(j, '.gc-erro-resumo'), await texto(j, '.gc-erro-texto')], ['O Claude não respondeu.', 'claude: exit 1']);
+    assert.equal(await j.js(`document.querySelector('.gc-mensagem').value`), 'feat: 4 arquivo(s) com desconto à vista', 'a mensagem fica');
+    assert.deepEqual(await pedidosGit(j, 'commit'), []);
+  },
+
+  async 'git: puxar, enviar e publicar perguntam antes, com as contas; ramos que mudaram dos dois lados perguntam se juntam'(abre) {
+    const j = await abre([term(1, 'claude')], base({}, { diverge: true }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.gc-contas > button')].map((b) => [b.getAttribute('aria-label'), b.title, b.textContent])`),
+      [['Buscar novidades no servidor', 'Buscar novidades', ''], ['Puxar 2 commits', 'Puxar', '2'], ['Enviar 1 commit', 'Enviar', '1']]);
+    // puxar: o servidor e o ramo mudaram; a pergunta, e "Agora não" não junta
+    await j.clicar('[aria-label="Puxar 2 commits"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta de juntar');
+    assert.equal(await j.modal(), 'Juntar com o servidor');
+    assert.equal((await corpoModal(j))[0], 'Seu ramo e o do servidor mudaram. Juntar agora?');
+    await noModal(j, 'Agora não');
+    assert.deepEqual((await pedidosGit(j, 'puxar')).map(([, , juntar]) => juntar), [false]);
+    await j.clicar('[aria-label="Puxar 2 commits"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta de juntar');
+    await noModal(j, 'Juntar');
+    await j.ate(`window.falso.pedidos().git.filter(([n]) => n === 'puxar').length === 3`, 'juntou');
+    assert.deepEqual((await pedidosGit(j, 'puxar')).map(([, , juntar]) => juntar), [false, false, true]);
+    await j.ate(`document.querySelector('.gc-situacao').textContent === 'Junção feita com o servidor.'`, 'aviso da junção');
+    // enviar: a pergunta com as contas; Cancelar não envia
+    await j.ate(`!!document.querySelector('[aria-label="Enviar 2 commits"]')`, 'dois para enviar');
+    await j.clicar('[aria-label="Enviar 2 commits"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta de enviar');
+    assert.equal((await corpoModal(j))[0], 'Enviar 2 commits para origin/main?');
+    await noModal(j, 'Cancelar');
+    assert.deepEqual(await pedidosGit(j, 'enviar'), []);
+    await j.clicar('[aria-label="Enviar 2 commits"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta de enviar');
+    await noModal(j, 'Enviar');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'enviar')`, 'enviou');
+    // ramo sem par no servidor: publicar, com a pergunta
+    await j.js(`window.falso.git.mudar(1, { ramo: 'feature/desconto', servidor: null, enviar: 0, puxar: 0 })`);
+    await j.ate(`!!document.querySelector('[aria-label="Publicar o ramo"]')`, 'publicar');
+    await j.clicar('[aria-label="Publicar o ramo"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta de publicar');
+    assert.equal((await corpoModal(j))[0], 'Publicar o ramo feature/desconto no servidor?');
+    await noModal(j, 'Publicar');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'publicar')`, 'publicou');
+    // erro do envio: resumido em português, com o texto do git logo abaixo
+    await j.js(`window.falso.git.mudar(1, { enviar: 1 })`);
+    await j.js(`window.falso.git.responder('enviar', { ok: false, erro: 'O servidor tem commits que você ainda não tem. Puxe antes de enviar.', detalhe: ' ! [rejected]        HEAD -> feature/desconto (fetch first)' })`);
+    await j.ate(`!!document.querySelector('[aria-label="Enviar 1 commit"]')`, 'um para enviar');
+    await j.clicar('[aria-label="Enviar 1 commit"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta de enviar');
+    await noModal(j, 'Enviar');
+    await j.ate(`!document.querySelector('.gc-erro').hidden`, 'erro do envio');
+    assert.deepEqual([await texto(j, '.gc-erro-resumo'), await texto(j, '.gc-erro-git-titulo'), await texto(j, '.gc-erro-texto')],
+      ['O servidor tem commits que você ainda não tem. Puxe antes de enviar.', 'O git disse:', ' ! [rejected]        HEAD -> feature/desconto (fetch first)']);
+    assert.equal(await j.js(`document.querySelector('.gc-erro').getAttribute('role')`), 'alert');
+  },
+
+  async 'git: menu do ramo pelo "main ▾" e pelo rodapé; trocar com mudanças avisa e não troca; criar ramo; juntar outro ramo; erro com o texto do git'(abre) {
+    const ramos = { atual: 'main', locais: ['main', 'feature/desconto'], remotos: ['origin/main', 'origin/feature/desconto'], soNoServidor: ['origin/relatorios'] };
+    const j = await abre([term(1, 'claude')], base({}, { ramos }));
+    await j.ate(`!document.querySelector('.tt-ramo-lugar').hidden`, 'ramo no rodapé');
+    // pelo rodapé
+    await j.clicar('.tt-ramo');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu do ramo');
+    assert.deepEqual(await j.js(`(() => { const m = document.querySelector('.menu:popover-open');
+      return [m.querySelector('.gm-titulo').textContent, m.querySelector('.gm-contas').textContent,
+        ...[...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => i.querySelector('.gm-texto').textContent + (i.querySelector('.gm-conta').textContent ? ' ' + i.querySelector('.gm-conta').textContent : ''))]; })()`),
+    ['Ramo main', '2 commits para puxar · 1 para enviar', 'Puxar 2 commits ↓2', 'Enviar 1 commit ↑1', 'Trocar de ramo…', 'Criar ramo…', 'Juntar outro ramo em main…']);
+    const caixaMenu = await j.caixa('.menu:popover-open');
+    const caixaRodape = await j.caixa('.tt-rodape');
+    assert.ok(caixaMenu.baixo <= caixaRodape.y + 1, `o menu do rodapé abre para cima: ${JSON.stringify([caixaMenu, caixaRodape])}`);
+    // trocar com mudanças: avisa (com o painel fechado, num modal) e não troca
+    await noMenu(j, 'Trocar de ramo');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'aviso de mudanças');
+    assert.deepEqual([await j.modal(), (await corpoModal(j))[0]], ['Trocar de ramo', 'Há mudanças sem commit. Faça o commit delas antes de trocar de ramo.']);
+    await noModal(j, 'Fechar');
+    assert.deepEqual([await pedidosGit(j, 'trocar'), await pedidosGit(j, 'ramos')], [[], []]);
+    // sem mudanças: a lista dos ramos (os daqui e os só do servidor); trocar
+    await j.js(`window.falso.git.mudar(1, { mudancas: [] })`);
+    await j.ate(`document.querySelector('${BOTAO}').getAttribute('aria-label') === 'Commit'`, 'sem mudanças');
+    await j.clicar(BOTAO);
+    await j.ate(`document.querySelector('${PAINEL}').checkVisibility()`, 'painel aberto');
+    assert.equal(await texto(j, '.gc-mudancas .gc-nota'), 'Nada mudou desde o último commit.');
+    await j.clicar('.gc-ramo');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu pelo main ▾');
+    assert.equal(await j.js(`document.querySelector('.gc-ramo').getAttribute('aria-label')`), 'Ramo main: menu do ramo');
+    await noMenu(j, 'Trocar de ramo');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'lista de ramos');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('#modal-corpo .gm-opcao')].map((l) => l.textContent)`), ['feature/desconto', 'origin/relatorios (só no servidor)']);
+    await j.clicar('#modal-corpo .gm-opcao:nth-of-type(2)');
+    await noModal(j, 'Trocar');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'trocar')`, 'trocou');
+    assert.deepEqual(await pedidosGit(j, 'trocar'), [['trocar', 1, 'origin/relatorios']]);
+    await j.ate(`document.querySelector('.tt-ramo').textContent.startsWith('relatorios')`, 'rodapé com o ramo novo');
+    // criar ramo: nome pelo teclado, Enter cria
+    await j.clicar('.gc-ramo');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu');
+    await noMenu(j, 'Criar ramo');
+    await j.ate(`document.activeElement?.id === 'gm-nome'`, 'campo do nome');
+    for (const c of 'desconto') await j.tecla(c);
+    await j.tecla('Enter');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'criarRamo')`, 'criou');
+    assert.deepEqual(await pedidosGit(j, 'criarRamo'), [['criarRamo', 1, 'desconto']]);
+    await j.ate(`document.querySelector('.gc-ramo-nome').textContent === 'desconto'`, 'painel com o ramo novo');
+    // erro do git ao criar: resumo e texto original (com o painel aberto, nele)
+    await j.js(`window.falso.git.responder('criarRamo', { ok: false, erro: 'Já existe um ramo com esse nome.', detalhe: "fatal: a branch named 'main' already exists" })`);
+    await j.clicar('.gc-ramo');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu');
+    await noMenu(j, 'Criar ramo');
+    await j.ate(`document.activeElement?.id === 'gm-nome'`, 'campo do nome');
+    for (const c of 'main') await j.tecla(c);
+    await j.tecla('Enter');
+    await j.ate(`!document.querySelector('.gc-erro').hidden`, 'erro');
+    assert.deepEqual([await texto(j, '.gc-erro-resumo'), await texto(j, '.gc-erro-texto')], ['Já existe um ramo com esse nome.', "fatal: a branch named 'main' already exists"]);
+    // nome que nem chega ao git
+    await j.clicar('.gc-ramo');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu');
+    await noMenu(j, 'Criar ramo');
+    await j.ate(`document.activeElement?.id === 'gm-nome'`, 'campo do nome');
+    for (const c of 'meu') await j.tecla(c);
+    await j.tecla('Space'); await j.tecla('x'); await j.tecla('Enter');
+    await j.ate(`document.querySelector('.gc-erro-resumo').textContent.startsWith('Esse nome não serve')`, 'nome recusado');
+    assert.equal((await pedidosGit(j, 'criarRamo')).length, 2);
+    // juntar outro ramo: a lista sem o atual
+    await j.clicar('.gc-ramo');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu');
+    await noMenu(j, 'Juntar outro ramo em desconto');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'lista para juntar');
+    assert.equal(await j.modal(), 'Juntar outro ramo em desconto');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('#modal-corpo .gm-opcao')].map((l) => l.textContent)`),
+      ['main', 'feature/desconto', 'origin/main (do servidor)', 'origin/feature/desconto (do servidor)']);
+    await noModal(j, 'Juntar');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'juntar')`, 'juntou');
+    assert.deepEqual(await pedidosGit(j, 'juntar'), [['juntar', 1, 'main']]);
+  },
+
+  async 'git: junção parada: o aviso e "Nada foi perdido"; C e "✓ pronto"; Resolver com a IA do Chat abre o terminal dela; Desfazer pergunta; Concluir só sem C'(abre) {
+    const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO, marca: 'M', trechos: [] } } } };
+    const j = await abre([term(1, 'claude')], base({ arquivos, chat: { ia: 'codex' } }, { juncao: JUNCAO, mudancas: [] }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await j.clicar(BOTAO);
+    await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção parada');
+    await j.ate(`document.querySelector('.gc-resolver').textContent === 'Resolver com o Codex'`, 'IA do Chat');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.gc-parou > *')].map((e) => e.textContent)`),
+      ['A junção parou: 2 arquivos com conflito', 'Nada foi perdido. Resolva com a IA, resolva você mesmo nos arquivos, ou desfaça a junção.', 'Resolver com o Codex', 'Desfazer a junção']);
+    assert.deepEqual(await j.js(`[document.querySelector('.gc-juntando').textContent, document.querySelector('.gc-commit').checkVisibility(), document.querySelector('.gc-contas').checkVisibility()]`), ['mainjuntando feature/desconto', false, false]);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.gc-conflito')].map((b) => [...b.children].map((c) => c.textContent).join('|'))`),
+      ['src/Vendas/uPedido.pas|C|, com conflito', 'scripts/pedidos.sql|✓ pronto|, pronto']);
+    assert.deepEqual([await texto(j, '.gc-concluir'), await j.js(`document.querySelector('.gc-concluir').getAttribute('aria-disabled')`)], ['Concluir a junção (falta 1 arquivo)', 'true']);
+    assert.ok((await texto(j, '.gc-legenda-conflito')).startsWith('C conflito.'));
+    await j.clicar('.gc-concluir');
+    assert.deepEqual(await pedidosGit(j, 'concluirJuncao'), []);
+    assert.ok((await texto(j, '.gc-situacao')).startsWith('Ainda há 1 arquivo com conflito (C).'));
+    // o arquivo com conflito: cada lado marcado e com o nome
+    await j.clicar('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');
+    await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito marcado');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-l')].map((l) => ([...l.classList].find((c) => c.startsWith('cj-')) ?? '-') + (l.querySelector('.cj-rotulo') ? ' ' + l.querySelector('.cj-rotulo').textContent : ''))`),
+      ['-', '-', '-', '-', 'cj-marca o seu: main', 'cj-seu', 'cj-marca o que chega: feature/desconto', 'cj-chega', 'cj-marca fim do conflito', '-']);
+    assert.deepEqual([await texto(j, `${VISTA} .aq-conta`), await j.js(`[...document.querySelectorAll('${VISTA} .aq-regua-marcas span')].map((s) => s.className)`)],
+      ['1 conflito neste arquivo', ['cj-seu', 'cj-chega']]);
+    assert.equal(await j.js(`document.querySelector('${VISTA} .aq-l.cj-seu .so-leitor').textContent`), 'o seu: ');
+    // Resolver com a IA: um terminal novo, à vista
+    await j.clicar('.gc-resolver');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'resolverComIa')`, 'resolver pedido');
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 2`, 'terminal novo');
+    assert.equal(await j.vista(), 'p1n2');
+    // Desfazer: pergunta antes
+    await j.clicar('.gc-desfazer');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
+    assert.equal(await j.modal(), 'Desfazer a junção');
+    await noModal(j, 'Continuar a junção');
+    assert.deepEqual(await pedidosGit(j, 'desfazerJuncao'), []);
+    // sem C: concluir funciona
+    await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify({ ...JUNCAO, conflitos: JUNCAO.conflitos.map((c) => ({ ...c, pronto: true })) })} })`);
+    await j.ate(`document.querySelector('.gc-concluir').getAttribute('aria-disabled') === 'false'`, 'concluir livre');
+    assert.equal(await texto(j, '.gc-concluir'), 'Concluir a junção');
+    await j.clicar('.gc-concluir');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'concluirJuncao')`, 'concluiu');
+    await j.ate(`document.querySelector('.gc-commit').checkVisibility()`, 'de volta ao commit');
+    // e desfazer, numa junção nova, com o sim
+    await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify(JUNCAO)} })`);
+    await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção de novo');
+    await j.clicar('.gc-desfazer');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
+    await noModal(j, 'Desfazer a junção');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'desfazerJuncao')`, 'desfez');
+  },
+
+  async 'git: juntar que para em conflito abre o painel Commit'(abre) {
+    const ramos = { atual: 'main', locais: ['main', 'feature/desconto'], remotos: [], soNoServidor: [] };
+    const j = await abre([term(1, 'claude')], base({}, { ramos, mudancas: [], conflitos: JUNCAO.conflitos }));
+    await j.ate(`!document.querySelector('.tt-ramo-lugar').hidden`, 'ramo no rodapé');
+    await j.clicar('.tt-ramo');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu');
+    await noMenu(j, 'Juntar outro ramo em main');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'lista');
+    await noModal(j, 'Juntar');
+    await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'painel com a junção parada');
+    assert.equal(await j.js(`document.querySelector('${BOTAO}').getAttribute('aria-pressed')`), 'true');
+    // com a junção parada, o menu do ramo não faz nada além de dizer onde resolver
+    await j.clicar('.tt-ramo');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu');
+    assert.equal(await j.js(`document.querySelector('.menu:popover-open .gm-contas').textContent`), 'Junção parada: conclua ou desfaça a junção no painel Commit.');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.menu:popover-open [role="menuitem"]:not([hidden])')].map((i) => i.getAttribute('aria-disabled'))`), ['true', 'true', 'true', 'true', 'true']);
+  },
+
+  async 'git: só os painéis rolam: com muitas mudanças, a janela nunca rola e o painel Commit rola por dentro'(abre) {
+    const muitas = Array.from({ length: 120 }, (_v, i) => ({ caminho: `src/modulo-${String(i % 6).padStart(2, '0')}/unidade-com-nome-comprido-${String(i).padStart(3, '0')}.pas`, marca: 'M' }));
+    for (const [largura, altura] of [[1280, 800], [900, 600]]) {
+      const j = await abre([term(1, 'claude')], base({ largura, altura }, { mudancas: muitas }));
+      await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+      await abrirPainel(j);
+      await j.clicar(`${LINHA('src/modulo-00/unidade-com-nome-comprido-000.pas')} .aq-nome`);
+      await j.ate(`!!document.querySelector('${VISTA}')`, 'aba de leitura');
+      await j.assentar();
+      const conferir = async (quando) => {
+        const r = await j.js(MEDIR_ROLAGEM);
+        const rolam = r.filter((x) => x.sh > x.ch || x.sw > x.cw || x.st !== 0 || x.sl !== 0);
+        assert.deepEqual(rolam, [], `${largura}x${altura}, ${quando}: a janela e os ancestrais da rolagem do painel não rolam`);
+        const p = await j.js(`(() => { const a = document.querySelector('.gc-rolagem'); return [a.scrollHeight > a.clientHeight, a.scrollWidth <= a.clientWidth, a.scrollLeft]; })()`);
+        assert.deepEqual(p, [true, true, 0], `${largura}x${altura}, ${quando}: o painel rola só na vertical`);
+      };
+      await conferir('aberto');
+      const m = await j.meio('.gc-rolagem');
+      for (const d of [4000, 4000, -4000, 4000]) { j.pagina.sendInputEvent({ type: 'mouseWheel', ...m, deltaX: 0, deltaY: -d, canScroll: true }); await esperar(60); }
+      await j.assentar();
+      assert.ok(await j.js(`document.querySelector('.gc-rolagem').scrollTop > 0`), 'a roda rolou o painel');
+      await conferir('depois da roda');
+      // o alto do painel (título, ramo e contas) e a legenda ficam no lugar
+      const [cab, leg, painel] = [await j.caixa(`${PAINEL} .aq-painel-cab`), await j.caixa(`${PAINEL} .gc-legenda`), await j.caixa(PAINEL)];
+      assert.ok(cab.y >= painel.y && leg.baixo <= painel.baixo + 1, JSON.stringify([cab, leg, painel]));
+      // nomes compridos: reticências, sem rolar de lado
+      assert.equal(await j.js(`[...document.querySelectorAll('.gc-item')].filter((i) => i.scrollWidth > i.clientWidth).length`), 0);
+      await j.foto(`commit-muitas-${largura}x${altura}`);
+      j.fechar();
+    }
+  },
+
+  async 'git: textos de 12px ou mais, alvos de 32px e contraste AA nos 13 temas (painel, junção, menu e rodapé)'(abre) {
+    for (const tema of TEMAS) {
+      const j = await abre([term(1, 'claude')], base({ tema }));
+      await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+      await abrirPainel(j);
+      await marcar(j, ('src/Vendas/uPedido.pas'));
+      const tudo = `${PAINEL} *, ${BOTAO} *, .tt-ramo *, .tt-ramo`;
+      assert.deepEqual(await ruins(j, tudo), [], `${tema}: painel Commit`);
+      assert.deepEqual(await pequenos(j, `${PAINEL} button, ${PAINEL} [role="treeitem"], ${BOTAO}`), [], `${tema}: alvos`);
+      // sem nada marcado (botão parado) e com um erro
+      await j.js(`window.falso.git.responder('buscar', { ok: false, erro: 'O servidor pediu login. Faça o login uma vez pelo git.', detalhe: 'fatal: Authentication failed' })`);
+      await j.clicar('[aria-label="Buscar novidades no servidor"]');
+      await j.ate(`!document.querySelector('.gc-erro').hidden`, 'erro');
+      for (const c of ['scripts', 'src', 'src', 'README.md']) await marcar(j, c); // src em parte: põe tudo, depois tira
+      await j.ate(`document.querySelector('.gc-fazer').getAttribute('aria-disabled') === 'true'`, 'nada marcado');
+      assert.deepEqual(await ruins(j, `${PAINEL} *`), [], `${tema}: nada marcado e erro`);
+      // menu do ramo
+      await j.clicar('.gc-ramo');
+      await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu');
+      assert.deepEqual(await ruins(j, '.menu:popover-open *'), [], `${tema}: menu do ramo`);
+      assert.deepEqual(await pequenos(j, '.menu:popover-open [role="menuitem"]'), [], `${tema}: itens do menu`);
+      await j.tecla('Escape');
+      // junção parada e o arquivo com conflito
+      await j.js(`window.falso.criarArquivos(1, { 'src/Vendas/uPedido.pas': { texto: ${JSON.stringify(CONFLITO)}, marca: 'M', trechos: [] } })`);
+      await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify(JUNCAO)} })`);
+      await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção');
+      await j.clicar('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');
+      await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito');
+      assert.deepEqual(await ruins(j, `${PAINEL} *, ${VISTA} .aq-l *`), [], `${tema}: junção`);
+      assert.deepEqual(await pequenos(j, `${PAINEL} button`), [], `${tema}: alvos da junção`);
+      j.fechar();
+    }
+  },
+};
+
+// Fotos para conferir a olho (TELA_FOTOS=<pasta>, TELA_SO="git, fotos").
+if (process.env.TELA_FOTOS) {
+  const CLAUDE = '\x1b[2mClaude Code · erp-vendas\x1b[0m\r\n\r\n> Aplique 5% de desconto à vista no total do pedido\r\n\r\n'
+    + '\x1b[38;5;147m●\x1b[0m Lendo src/Vendas/uPedido.pas\r\n'
+    + '\x1b[33m✎\x1b[0m Editando src/Vendas/uPedido.pas \x1b[32m+12\x1b[0m \x1b[31m−3\x1b[0m\r\n'
+    + '\x1b[32m✎\x1b[0m Criando scripts/pedidos.sql\r\n\r\n'
+    + '\x1b[32m✓\x1b[0m Pronto. O total já sai com o desconto, e o script cria a coluna nova.\r\n';
+  Object.assign(cenarios, {
+    async 'git, fotos: o painel Commit com a árvore, o menu do ramo e a junção parada, em Grafite e em Claro, 1280x800'(abre) {
+      for (const tema of ['grafite', 'claro']) {
+        const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO, marca: 'M', trechos: [] } } } };
+        const j = await abre([term(1, 'codex'), term(2, 'claude', { nome: 'Desconto à vista' })], base({ tema, arquivos }));
+        await j.js(`window.falso.dados('t2', ${JSON.stringify(CLAUDE)})`);
+        await j.clicar(aba('t2'));
+        await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+        await abrirPainel(j);
+        await marcar(j, ('src/Banco'));
+        await j.clicar('.gc-sugerir');
+        await j.ate(`document.querySelector('.gc-mensagem').value !== ''`, 'mensagem');
+        await j.js(`document.activeElement.blur()`);
+        await j.foto(`commit-${tema}`);
+        await j.clicar('.tt-ramo');
+        await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu');
+        await j.foto(`menu-do-ramo-${tema}`);
+        await j.tecla('Escape');
+        await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify(JUNCAO)}, mudancas: [] })`);
+        await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção');
+        await j.clicar(aba('t2'));
+        await j.foto(`conflito-${tema}`);
+        await j.clicar('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');
+        await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito');
+        await j.foto(`conflito-arquivo-${tema}`);
+        j.fechar();
+      }
+    },
+  });
+}
+
+module.exports = cenarios;

@@ -1,0 +1,497 @@
+// Painel Commit, no lugar do painel Arquivos (um ou outro): o ramo e as contas com o servidor no alto, a mensagem (com a
+// sugestão da IA dentro do campo), o botão do commit e a árvore das mudanças com uma marcação por linha (a pasta em parte
+// fica "−"). Numa junção parada, o painel mostra os arquivos com conflito e as saídas: resolver com a IA, desfazer ou
+// concluir. A árvore é a do painel Arquivos (arvore-logica.ts): treeview do APG, com aria-checked em cada linha. Nada aqui
+// fala com o git: as ações são de quem monta (git-tela.ts).
+import type { EstadoGit, MarcaMudanca } from '../../shared/git.ts';
+import { el, icone } from '../componentes/dom.ts';
+import { montarMenu } from '../componentes/menu.ts';
+import { botao, ICONES, rotular } from '../componentes/pecas.ts';
+import { acaoDaTecla, indiceDoCaminho } from '../arquivos/arvore-logica.ts';
+import {
+  alternar, arvoreDasMudancas, linhasDasMudancas, NOME_MUDANCA, textoConcluir, textoDoCommit, textoParou, vaoNoCommit, type ArvoreMudancas,
+  type LinhaMudanca,
+} from './commit-logica.ts';
+
+export const ICONE_RAMO = 'M6 3v12M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9c0 5-6 5-12 8';
+const ICONE_BUSCAR = 'M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5';
+const ICONE_PUXAR = 'M12 4v14M6 12l6 6 6-6';
+const ICONE_ENVIAR = 'M12 20V6M6 12l6-6 6 6';
+const ICONE_SETA = 'M6 9l6 6 6-6';
+const ICONE_SUGERIR = 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2';
+const ICONE_ABERTA = 'M6 9l6 6 6-6';
+const ICONE_FECHADA = 'M9 6l6 6-6 6';
+const CAIXA: Readonly<Record<LinhaMudanca['marcacao'], string>> = { sim: '✓', nao: '', misto: '−' };
+
+export interface AcoesPainelCommit {
+  abrirArquivo(caminho: string, teclado: boolean): void;
+  fechar(teclado: boolean): void;
+  buscar(): void;
+  puxar(): void;
+  enviar(): void;
+  /** true: o commit foi feito (a mensagem e as marcações recomeçam). */
+  commit(mensagem: string, caminhos: string[], enviarDepois: boolean): Promise<boolean>;
+  /** A mensagem sugerida e quem sugeriu; null: não deu (o erro já foi mostrado). */
+  sugerir(caminhos: string[]): Promise<{ mensagem: string; ia: string } | null>;
+  resolver(): void;
+  desfazer(): void;
+  concluir(): void;
+}
+
+export interface PainelCommit {
+  el: HTMLElement;
+  /** O "main ▾": quem monta põe nele o menu do ramo (o menu vai logo depois dele). */
+  botaoRamo: HTMLButtonElement;
+  abrir(): void;
+  fechar(): void;
+  aberto(): boolean;
+  focar(): void;
+  pintar(e: EstadoGit | null): void;
+  /** O nome da IA do Chat, para "Resolver com o Claude". */
+  definirIa(nome: string): void;
+  /** Resumo do erro e o texto original do git; null: some. */
+  mostrarErro(erro: string | null, detalhe?: string): void;
+  /** Uma linha de situação ("Puxando…", "Commit feito."), que o leitor de tela lê. */
+  situacao(texto: string): void;
+  /** Uma ação em andamento: os botões dela não fazem nada até acabar. */
+  ocupado(sim: boolean): void;
+  marcarAtual(caminho: string | null): void;
+  destruir(): void;
+}
+
+export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommit }): PainelCommit {
+  const a = o.acoes;
+  let aberto = false;
+  let estado: EstadoGit | null = null;
+  let arvore: ArvoreMudancas = arvoreDasMudancas([]);
+  let linhas: LinhaMudanca[] = [];
+  const fora = new Set<string>(); // o que a pessoa tirou do commit (o resto vai)
+  const fechadas = new Set<string>(); // pastas que a pessoa fechou (as outras ficam abertas)
+  let focado: string | null = null;
+  let atual: string | null = null;
+  let comTab: HTMLElement | null = null;
+  let emAndamento = false;
+  let sugerindo = false;
+  let nomeIa = 'Claude';
+
+  const painel = el('aside', 'aq-painel gc-painel');
+  painel.hidden = true;
+  const idTitulo = `${o.prefixo}-commit-titulo`;
+  painel.setAttribute('aria-labelledby', idTitulo);
+  const cab = el('div', 'aq-painel-cab');
+  const h2 = el('h2', '', 'Commit');
+  h2.id = idTitulo;
+  const btnFechar = botao('btn-icone', '', ICONES.fechar);
+  rotular(btnFechar, 'Fechar o painel Commit');
+  cab.append(h2, btnFechar);
+
+  // O ramo e as contas com o servidor.
+  const topo = el('div', 'gc-topo');
+  const botaoRamo = botao('gc-ramo', '', ICONE_RAMO);
+  const nomeRamo = el('span', 'gc-ramo-nome');
+  botaoRamo.append(nomeRamo, icone(ICONE_SETA));
+  const juntando = el('p', 'gc-juntando');
+  const contas = el('span', 'gc-contas');
+  const btnBuscar = botao('btn-icone', '', ICONE_BUSCAR);
+  rotular(btnBuscar, 'Buscar novidades');
+  btnBuscar.setAttribute('aria-label', 'Buscar novidades no servidor');
+  const btnPuxar = botao('gc-conta', '', ICONE_PUXAR);
+  const nPuxar = el('span', '', '0');
+  btnPuxar.append(nPuxar);
+  btnPuxar.title = 'Puxar';
+  const btnEnviar = botao('gc-conta', '', ICONE_ENVIAR);
+  const nEnviar = el('span', '', '0');
+  btnEnviar.append(nEnviar);
+  btnEnviar.title = 'Enviar';
+  contas.append(btnBuscar, btnPuxar, btnEnviar);
+  topo.append(botaoRamo, juntando, contas);
+
+  // O que rola: tudo abaixo do topo.
+  const rolagem = el('div', 'gc-rolagem');
+  const erro = el('div', 'gc-erro');
+  erro.setAttribute('role', 'alert');
+  const erroResumo = el('p', 'gc-erro-resumo');
+  const erroGit = el('div', 'gc-erro-git');
+  const erroGitTitulo = el('p', 'gc-erro-git-titulo', 'O git disse:');
+  const erroTexto = el('pre', 'gc-erro-texto');
+  erroTexto.tabIndex = 0; // rola pelo teclado quando é comprido
+  erroTexto.setAttribute('aria-label', 'Mensagem do git');
+  erroGit.append(erroGitTitulo, erroTexto);
+  const btnErro = botao('btn-icone gc-erro-fechar', '', ICONES.fechar);
+  rotular(btnErro, 'Fechar o aviso');
+  erro.append(btnErro, erroResumo, erroGit);
+  erro.hidden = true;
+  const status = el('p', 'gc-situacao');
+  status.setAttribute('role', 'status');
+
+  // Commit: mensagem, sugestão e botão.
+  const blocoCommit = el('div', 'gc-commit');
+  const campo = el('div', 'gc-campo');
+  const mensagem = el('textarea', 'gc-mensagem');
+  mensagem.rows = 3;
+  mensagem.setAttribute('aria-label', 'Mensagem do commit');
+  mensagem.placeholder = 'Mensagem do commit';
+  mensagem.spellcheck = true;
+  const rodapeCampo = el('div', 'gc-campo-pe');
+  const sugerida = el('p', 'gc-sugerida');
+  const btnSugerir = botao('gc-sugerir', 'Sugerir a mensagem com a IA', ICONE_SUGERIR);
+  rodapeCampo.append(sugerida, btnSugerir);
+  campo.append(mensagem, rodapeCampo);
+  const dividido = el('div', 'gc-dividido');
+  const btnCommit = botao('btn btn-primario gc-fazer', '');
+  const btnMais = botao('btn btn-primario gc-mais', '', ICONE_SETA);
+  rotular(btnMais, 'Mais opções de commit');
+  const itemEnviar = botao('menu-item', 'Commit e enviar');
+  const menuMais = montarMenu(btnMais, [itemEnviar], { id: `${o.prefixo}-menu-commit` });
+  dividido.append(btnCommit, btnMais, menuMais);
+  const aviso = el('p', 'gc-aviso');
+  aviso.id = `${o.prefixo}-commit-aviso`;
+  aviso.setAttribute('aria-live', 'polite');
+  btnCommit.setAttribute('aria-describedby', aviso.id);
+  blocoCommit.append(campo, dividido, aviso);
+
+  // As mudanças.
+  const blocoMudancas = el('section', 'gc-mudancas');
+  const idMudancas = `${o.prefixo}-mudancas-titulo`;
+  blocoMudancas.setAttribute('aria-labelledby', idMudancas);
+  const h3 = el('h3', 'gc-titulo');
+  h3.id = idMudancas;
+  const arv = el('div', 'aq-arvore gc-arvore');
+  arv.setAttribute('role', 'tree');
+  arv.setAttribute('aria-labelledby', idMudancas);
+  const vazio = el('p', 'gc-nota', 'Nada mudou desde o último commit.');
+  const cortado = el('p', 'gc-nota');
+  const nota = el('p', 'gc-nota', 'Marcar uma pasta põe no commit tudo o que mudou dentro dela. Espaço marca e desmarca.');
+  blocoMudancas.append(h3, arv, vazio, cortado, nota);
+
+  // A junção parada.
+  const blocoJuncao = el('section', 'gc-juncao');
+  const parou = el('div', 'gc-parou');
+  const parouTitulo = el('h3', 'gc-parou-titulo');
+  parouTitulo.id = `${o.prefixo}-parou`;
+  parou.setAttribute('role', 'group');
+  parou.setAttribute('aria-labelledby', parouTitulo.id);
+  const parouTexto = el('p', 'gc-parou-texto', 'Nada foi perdido. Resolva com a IA, resolva você mesmo nos arquivos, ou desfaça a junção.');
+  const btnResolver = botao('btn btn-primario gc-resolver', 'Resolver com o Claude');
+  const btnDesfazer = botao('btn gc-desfazer', 'Desfazer a junção');
+  parou.append(parouTitulo, parouTexto, btnResolver, btnDesfazer);
+  const h3Conflito = el('h3', 'gc-titulo', 'Com conflito');
+  h3Conflito.id = `${o.prefixo}-com-conflito`;
+  const listaConflito = el('ul', 'gc-conflitos');
+  listaConflito.setAttribute('aria-labelledby', h3Conflito.id);
+  const btnConcluir = botao('btn gc-concluir', 'Concluir a junção');
+  blocoJuncao.append(parou, h3Conflito, listaConflito, btnConcluir);
+
+  const carregando = el('p', 'gc-nota', 'Carregando…');
+  rolagem.append(erro, status, carregando, blocoCommit, blocoMudancas, blocoJuncao);
+
+  const legenda = el('div', 'aq-legenda gc-legenda');
+  const chaves = el('p', 'aq-legenda-marcas');
+  for (const m of ['M', 'A', 'D'] as const) {
+    const s = el('span');
+    s.append(el('b', `gc-marca-${m}`, m), ` ${NOME_MUDANCA[m]}`);
+    chaves.append(s);
+  }
+  const legendaConflito = el('p', 'gc-legenda-conflito');
+  legendaConflito.append(el('b', 'gc-marca-C', 'C'), ' conflito. Clicar no arquivo abre a aba de leitura com a parte de cada ramo marcada.');
+  legenda.append(chaves, legendaConflito);
+  painel.append(cab, topo, rolagem, legenda);
+
+  // ---------- desenho ----------
+  const marcaDom = (m: MarcaMudanca): HTMLElement[] => {
+    const s = el('span', `aq-marca gc-marca-${m}`, m);
+    s.setAttribute('aria-hidden', 'true');
+    return [s, el('span', 'so-leitor', `, ${NOME_MUDANCA[m]}`)];
+  };
+  function linhaDom(l: LinhaMudanca, i: number): HTMLElement {
+    const d = el('div', l.pasta ? 'aq-item aq-item-pasta gc-item' : 'aq-item gc-item');
+    d.setAttribute('role', 'treeitem');
+    d.dataset.caminho = l.caminho;
+    d.dataset.indice = String(i);
+    d.tabIndex = -1;
+    d.setAttribute('aria-level', String(l.nivel));
+    d.setAttribute('aria-setsize', String(l.irmaos));
+    d.setAttribute('aria-posinset', String(l.posicao));
+    d.setAttribute('aria-checked', l.marcacao === 'sim' ? 'true' : l.marcacao === 'nao' ? 'false' : 'mixed');
+    d.style.setProperty('--nivel', String(l.nivel - 1));
+    const caixa = el('span', `gc-caixa gc-caixa-${l.marcacao}`);
+    caixa.append(el('span', '', CAIXA[l.marcacao]));
+    caixa.setAttribute('aria-hidden', 'true');
+    caixa.title = l.marcacao === 'sim' ? 'No commit: clique para tirar' : 'Fora do commit: clique para pôr';
+    if (l.pasta) {
+      d.setAttribute('aria-expanded', String(l.aberta));
+      d.append(icone(l.aberta ? ICONE_ABERTA : ICONE_FECHADA), caixa);
+    } else d.append(caixa);
+    if (!l.pasta && l.caminho === atual) d.setAttribute('aria-current', 'true');
+    const nome = el('span', 'aq-nome', l.nome);
+    nome.dir = 'auto';
+    d.append(nome);
+    if (l.mudanca) d.append(...marcaDom(l.mudanca));
+    d.title = l.caminho;
+    return d;
+  }
+  function darTab(alvo: HTMLElement | null): void {
+    if (alvo === comTab) return;
+    if (comTab) comTab.tabIndex = -1;
+    comTab = alvo;
+    if (alvo) alvo.tabIndex = 0;
+  }
+  function pintarArvore(): void {
+    const tinhaFoco = arv.contains(document.activeElement);
+    linhas = linhasDasMudancas(arvore, fechadas, fora);
+    const doms = linhas.map((l, i) => linhaDom(l, i));
+    comTab = null;
+    arv.replaceChildren(...doms);
+    const i = indiceDoCaminho(linhas, focado ?? atual);
+    focado = i >= 0 ? linhas[i]!.caminho : null;
+    const alvo = i >= 0 ? doms[i]! : null;
+    darTab(alvo);
+    if (tinhaFoco) alvo?.focus();
+    pintarBotao();
+  }
+  function pintarBotao(): void {
+    const n = estado ? vaoNoCommit(estado.mudancas, fora).length : 0;
+    btnCommit.textContent = textoDoCommit(n);
+    const parado = n === 0 || emAndamento;
+    btnCommit.setAttribute('aria-disabled', String(parado));
+    btnMais.setAttribute('aria-disabled', String(parado));
+    itemEnviar.setAttribute('aria-disabled', String(parado));
+    if (n > 0 && aviso.textContent === 'Marque o que vai no commit.') aviso.textContent = '';
+  }
+
+  function pintarConflitos(e: EstadoGit): void {
+    const j = e.juncao!;
+    const faltam = j.conflitos.filter((c) => !c.pronto).length;
+    parouTitulo.textContent = textoParou(j.conflitos.length);
+    btnResolver.textContent = `Resolver com o ${nomeIa}`;
+    listaConflito.replaceChildren(...j.conflitos.map((c) => {
+      const li = el('li');
+      const b = botao(c.fora ? 'gc-conflito gc-fora' : 'gc-conflito', '');
+      b.dataset.caminho = c.caminho;
+      const nome = el('span', 'gc-conflito-nome', c.caminho);
+      nome.dir = 'auto';
+      b.append(nome);
+      const marca = c.pronto ? el('span', 'gc-pronto', '✓ pronto') : el('span', 'aq-marca gc-marca-C', 'C');
+      marca.setAttribute('aria-hidden', 'true');
+      b.append(marca, el('span', 'so-leitor', c.pronto ? ', pronto' : ', com conflito'));
+      if (c.fora) {
+        b.setAttribute('aria-disabled', 'true');
+        b.append(el('span', 'so-leitor', ', fora da pasta do projeto'));
+        b.title = `${c.caminho} (fora da pasta do projeto: abra pelo editor)`;
+      } else b.title = c.caminho;
+      if (!c.fora && c.caminho === atual) b.setAttribute('aria-current', 'true');
+      li.append(b);
+      return li;
+    }));
+    btnConcluir.textContent = textoConcluir(faltam);
+    btnConcluir.setAttribute('aria-disabled', String(faltam > 0 || emAndamento));
+    btnConcluir.classList.toggle('btn-primario', faltam === 0);
+  }
+
+  function pintar(): void {
+    const e = estado;
+    carregando.hidden = e !== null;
+    const j = e?.juncao ?? null;
+    blocoCommit.hidden = blocoMudancas.hidden = e === null || j !== null;
+    blocoJuncao.hidden = j === null;
+    chaves.hidden = j !== null;
+    legendaConflito.hidden = j === null;
+    contas.hidden = e === null || j !== null;
+    botaoRamo.hidden = e === null;
+    juntando.hidden = j === null;
+    if (!e) return;
+    nomeRamo.textContent = e.ramo ?? 'fora de um ramo';
+    botaoRamo.setAttribute('aria-label', `Ramo ${e.ramo ?? 'nenhum (fora de um ramo)'}: menu do ramo`);
+    botaoRamo.title = 'Trocar, criar e juntar ramos';
+    if (j) {
+      juntando.replaceChildren(icone(ICONE_RAMO), el('span', 'gc-ramo-nome', e.ramo ?? 'HEAD'), el('span', 'gc-juntando-de', `juntando ${j.chega}`));
+      botaoRamo.hidden = true;
+      pintarConflitos(e);
+      return;
+    }
+    nPuxar.textContent = String(e.puxar);
+    nEnviar.textContent = String(e.enviar);
+    btnPuxar.setAttribute('aria-label', e.servidor ? `Puxar ${e.puxar} ${e.puxar === 1 ? 'commit' : 'commits'}` : 'Puxar');
+    btnEnviar.setAttribute('aria-label', e.servidor ? `Enviar ${e.enviar} ${e.enviar === 1 ? 'commit' : 'commits'}` : 'Publicar o ramo');
+    btnEnviar.title = e.servidor ? 'Enviar' : 'Publicar o ramo no servidor';
+    btnPuxar.hidden = !e.servidor;
+    btnBuscar.hidden = !e.temRemoto;
+    btnEnviar.hidden = !e.temRemoto;
+    h3.textContent = `Mudanças (${e.mudancas.length.toLocaleString('pt-BR')}${e.cortado ? '+' : ''})`;
+    vazio.hidden = e.mudancas.length > 0;
+    nota.hidden = e.mudancas.length === 0;
+    cortado.hidden = !e.cortado;
+    cortado.textContent = e.cortado ? `Mostrando as primeiras ${e.mudancas.length.toLocaleString('pt-BR')} mudanças.` : '';
+    arvore = arvoreDasMudancas(e.mudancas);
+    for (const c of [...fora]) if (!arvore.marcas.has(c)) fora.delete(c); // o que saiu das mudanças não fica lembrado
+    pintarArvore();
+  }
+
+  // ---------- ações ----------
+  function moverPara(i: number): void {
+    const alvo = arv.children[i] as HTMLElement | undefined;
+    const l = linhas[i];
+    if (!alvo || !l) return;
+    focado = l.caminho;
+    darTab(alvo);
+    alvo.focus();
+  }
+  function trocarMarcacao(l: LinhaMudanca): void {
+    focado = l.caminho;
+    alternar(arvore, l.caminho, l.pasta, fora);
+    pintarArvore();
+  }
+  function abrirOuFechar(l: LinhaMudanca): void {
+    focado = l.caminho;
+    if (l.aberta) fechadas.add(l.caminho); else fechadas.delete(l.caminho);
+    pintarArvore();
+  }
+  arv.addEventListener('click', (e) => {
+    const alvo = e.target instanceof Element ? e.target : null;
+    const item = alvo?.closest<HTMLElement>('.gc-item');
+    if (!item) return;
+    const l = linhas[Number(item.dataset.indice)];
+    if (!l) return;
+    if (alvo?.closest('.gc-caixa')) { trocarMarcacao(l); return; }
+    if (l.pasta) { abrirOuFechar(l); return; }
+    focado = l.caminho;
+    moverPara(Number(item.dataset.indice));
+    a.abrirArquivo(l.caminho, false);
+  });
+  arv.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    const item = e.target instanceof Element ? e.target.closest<HTMLElement>('.gc-item') : null;
+    if (!item) return;
+    const i = Number(item.dataset.indice);
+    const l = linhas[i];
+    if (!l) return;
+    if (e.key === ' ') { e.preventDefault(); trocarMarcacao(l); return; } // espaço marca; Enter abre
+    const acao = acaoDaTecla(linhas, i, e.key);
+    if (!acao) return;
+    e.preventDefault();
+    if (e.repeat && acao.tipo === 'ativar') return;
+    const alvo = linhas[acao.indice];
+    if (!alvo) return;
+    if (acao.tipo === 'abrir' || acao.tipo === 'fechar') abrirOuFechar(alvo);
+    else if (acao.tipo === 'ativar') a.abrirArquivo(alvo.caminho, true);
+    else moverPara(acao.indice);
+  });
+  arv.addEventListener('focusin', (e) => {
+    const item = e.target instanceof Element ? e.target.closest<HTMLElement>('.gc-item') : null;
+    if (!item) return;
+    focado = item.dataset.caminho ?? null;
+    darTab(item);
+  });
+
+  async function fazerCommit(enviarDepois: boolean): Promise<void> {
+    if (!estado || emAndamento) return;
+    const caminhos = vaoNoCommit(estado.mudancas, fora);
+    if (caminhos.length === 0) { aviso.textContent = 'Marque o que vai no commit.'; return; }
+    if (mensagem.value.trim() === '') {
+      aviso.textContent = 'Escreva a mensagem do commit.';
+      mensagem.focus();
+      return;
+    }
+    aviso.textContent = '';
+    if (await a.commit(mensagem.value, caminhos, enviarDepois)) {
+      mensagem.value = '';
+      sugerida.textContent = '';
+      fora.clear(); // o que sobrou começa marcado de novo
+      pintarArvore();
+    }
+  }
+  btnCommit.addEventListener('click', () => { void fazerCommit(false); });
+  itemEnviar.addEventListener('click', () => { void fazerCommit(true); });
+  btnMais.addEventListener('click', (e) => { if (btnMais.getAttribute('aria-disabled') === 'true') e.preventDefault(); });
+  mensagem.addEventListener('input', () => {
+    sugerida.textContent = '';
+    if (aviso.textContent === 'Escreva a mensagem do commit.') aviso.textContent = '';
+  });
+  btnSugerir.addEventListener('click', async () => {
+    if (!estado || sugerindo) return;
+    const caminhos = vaoNoCommit(estado.mudancas, fora);
+    if (caminhos.length === 0) { aviso.textContent = 'Marque o que vai no commit.'; return; }
+    sugerindo = true;
+    btnSugerir.setAttribute('aria-disabled', 'true');
+    btnSugerir.setAttribute('aria-busy', 'true');
+    sugerida.textContent = 'A IA está escrevendo a mensagem…';
+    const r = await a.sugerir(caminhos).finally(() => {
+      sugerindo = false;
+      btnSugerir.removeAttribute('aria-disabled');
+      btnSugerir.removeAttribute('aria-busy');
+    });
+    sugerida.textContent = '';
+    if (!r) return;
+    mensagem.value = r.mensagem;
+    sugerida.textContent = `Sugerida pelo ${r.ia}. Revise antes do commit.`;
+    mensagem.focus();
+  });
+  btnBuscar.addEventListener('click', () => { a.buscar(); });
+  btnPuxar.addEventListener('click', () => { a.puxar(); });
+  btnEnviar.addEventListener('click', () => { a.enviar(); });
+  btnResolver.addEventListener('click', () => { a.resolver(); });
+  btnDesfazer.addEventListener('click', () => { a.desfazer(); });
+  btnConcluir.addEventListener('click', () => {
+    if (btnConcluir.getAttribute('aria-disabled') !== 'true') { a.concluir(); return; }
+    const faltam = estado?.juncao?.conflitos.filter((c) => !c.pronto).length ?? 0;
+    if (faltam > 0) situacao(`Ainda ${faltam === 1 ? 'há 1 arquivo' : `há ${faltam} arquivos`} com conflito (C). Tire as marcas de conflito dele${faltam === 1 ? '' : 's'} antes de concluir.`);
+  });
+  listaConflito.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest<HTMLElement>('.gc-conflito') : null;
+    if (!b || b.getAttribute('aria-disabled') === 'true' || !b.dataset.caminho) return;
+    a.abrirArquivo(b.dataset.caminho, (e as MouseEvent).detail === 0);
+  });
+  btnFechar.addEventListener('click', (e) => { a.fechar(e.detail === 0); });
+  btnErro.addEventListener('click', () => { mostrarErro(null); });
+
+  function mostrarErro(texto: string | null, detalhe?: string): void {
+    erro.hidden = texto === null;
+    erroResumo.textContent = texto ?? '';
+    erroTexto.textContent = detalhe ?? '';
+    erroGit.hidden = !detalhe;
+    if (texto !== null) status.textContent = '';
+  }
+  function situacao(texto: string): void { status.textContent = texto; }
+
+  pintar();
+  return {
+    el: painel,
+    botaoRamo,
+    abrir() {
+      if (aberto) return;
+      aberto = true;
+      painel.hidden = false;
+    },
+    fechar() {
+      aberto = false;
+      painel.hidden = true;
+    },
+    aberto: () => aberto,
+    focar() {
+      if (!blocoJuncao.hidden) { (listaConflito.querySelector<HTMLElement>('.gc-conflito') ?? btnResolver).focus(); return; }
+      if (!blocoCommit.hidden) { mensagem.focus(); return; }
+      btnFechar.focus();
+    },
+    pintar(e) { estado = e; pintar(); },
+    definirIa(nome) {
+      nomeIa = nome;
+      btnResolver.textContent = `Resolver com o ${nome}`;
+    },
+    mostrarErro,
+    situacao,
+    ocupado(sim) {
+      emAndamento = sim;
+      painel.setAttribute('aria-busy', String(sim));
+      for (const b of [btnBuscar, btnPuxar, btnEnviar, btnResolver, btnDesfazer]) b.setAttribute('aria-disabled', String(sim));
+      if (estado?.juncao) pintarConflitos(estado); else pintarBotao();
+    },
+    marcarAtual(caminho) {
+      if (caminho === atual) return;
+      atual = caminho;
+      for (const x of painel.querySelectorAll('[aria-current="true"]')) x.removeAttribute('aria-current');
+      const css = caminho === null ? null : CSS.escape(caminho);
+      if (css) painel.querySelector(`.gc-item[data-caminho="${css}"]:not(.aq-item-pasta), .gc-conflito[data-caminho="${css}"]`)?.setAttribute('aria-current', 'true');
+    },
+    destruir() { /* nada a parar: os pedidos ao git são de quem monta */ },
+  };
+}
