@@ -1,7 +1,7 @@
 {
   "name": "terminal-ia-v2",
   "version": "0.2.0",
-  "description": "Terminais multi-projeto com Claude Code e Codex em abas",
+  "description": "Terminal IA",
   "author": "Altis Sistemas",
   "private": true,
   "license": "UNLICENSED",

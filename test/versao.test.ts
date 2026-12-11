@@ -7,7 +7,7 @@ import { ID_DO_APP, idModeloUsuario } from '../src/main/identidade.ts';
 const raiz = new URL('../', import.meta.url);
 const ler = (p: string): string => readFileSync(new URL(p, raiz), 'utf8');
 const pacote = JSON.parse(ler('package.json')) as {
-  version: string; scripts: Record<string, string>; dependencies: Record<string, string>;
+  version: string; description: string; author: string; scripts: Record<string, string>; dependencies: Record<string, string>;
   devDependencies: Record<string, string>; build: Record<string, any>;
 };
 const b = pacote.build;
@@ -25,6 +25,9 @@ test('AppUserModelID: no app instalado é o appId, o mesmo dos atalhos; no npm s
 
 test('instalador: mesma identidade do Terminal IA 0.1, NSIS por usuário com escolha de pasta, e portátil, em x64', () => {
   assert.equal(b.productName, 'Terminal IA');
+  assert.equal(pacote.author, 'Altis Sistemas'); // editor no "Aplicativos" do Windows, como o do atual
+  // A description é a descrição do app, do instalador e do portátil (Gerenciador de Tarefas) e a dica dos atalhos.
+  assert.equal(pacote.description, b.productName);
   assert.deepEqual(b.win.target, [{ target: 'nsis', arch: ['x64'] }, { target: 'portable', arch: ['x64'] }]);
   assert.equal(b.win.icon, 'build/icon.ico');
   assert.equal(b.win.artifactName, 'TerminalIA-${version}-${arch}.${ext}');
