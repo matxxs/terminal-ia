@@ -5,9 +5,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { NOME_VISIVEL } from '../shared/marca.ts';
 import { CHAVE_PAINEIS, paineisLigados } from '../shared/opcao-paineis.ts';
+import { TEMA_PADRAO } from '../shared/temas.ts';
 import { acharNoPath } from './clis.ts';
 import { Banco } from './db.ts';
 import { TITULO_FALHA_INICIO, mensagemFalhaInicio } from './falha-inicio.ts';
+import { idModeloUsuario } from './identidade.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
 import { criarCallbacks, registrarIpc } from './ipc.ts';
@@ -22,7 +24,8 @@ import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/ser
 import { raizProjetosClaude } from './subagentes/transcript.ts';
 
 app.setName('terminal-ia-v2');
-app.setAppUserModelId('terminal-ia-v2');
+app.setAppUserModelId(idModeloUsuario(app.isPackaged));
+// Também no app instalado: a pasta do Terminal IA 0.1 (%APPDATA%\Terminal IA) não é tocada.
 app.setPath('userData', path.join(app.getPath('appData'), 'terminal-ia-v2'));
 
 let win: BrowserWindow | null = null;
@@ -41,7 +44,8 @@ function raizDoClaude(): string {
 
 function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   const w = new BrowserWindow({
-    width: 1280, height: 800, minWidth: 900, minHeight: 600, backgroundColor: '#1e1f23', title: NOME_VISIVEL,
+    width: 1280, height: 800, minWidth: 900, minHeight: 600, backgroundColor: TEMA_PADRAO.fundo, title: NOME_VISIVEL,
+    icon: path.join(__dirname, '../renderer/assets/icone.png'),
     webPreferences: { preload: path.join(__dirname, '../preload/preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true },
   });

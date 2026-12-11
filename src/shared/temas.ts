@@ -82,7 +82,10 @@ type Linha = [string, string, boolean, string, ...string[]];
 // Cores medidas no desenho (Terminal IA, página 9): terminal, barra lateral e corpo de cada prévia são fundo, painel e
 // principal nos escuros. No Solarized Dark e no Catppuccin Latte o desenho pinta verde, amarelo e vermelho com a cor
 // do texto (ou quase); aqui eles têm a cor original do tema, ajustada só o necessário para 4,5:1.
+// O Clássico, primeiro e padrão, tem as cores do Terminal IA 0.1. Só a borda dos campos mudou: a dele (#343b4d) tem
+// 1,46:1 sobre o principal; esta é a mesma matiz e saturação, só mais clara, até 3:1.
 const LINHAS: Linha[] = [
+  ['classico', 'Clássico', true, 'Cores do Terminal IA 0.1', '#0e1015', '#151821', '#1c202b', '#262b38', '#5d6a8a', '#dfe3ec', '#8b93a7', '#6ea8fe', '#6ea8fe', '#08121f', '#4ade80', '#fbbf24', '#f87171'],
   ['grafite', 'Grafite', true, 'Padrão do app', '#1e1f23', '#2c2d31', '#323338', '#414247', '#7d818c', '#e4e5ea', '#c6c7cc', '#5865f2', '#a5adff', '#ffffff', '#4ed08a', '#efb233', '#f39397'],
   ['claro', 'Claro', false, 'Padrão do app', '#f2f3f5', '#ffffff', '#f7f8fa', '#d5d8dc', '#8a8f98', '#1f2328', '#3f4348', '#4752c4', '#4752c4', '#ffffff', '#1b7035', '#825909', '#be222d'],
   ['dracula', 'Dracula', true, 'Zeno Rocha', '#191a21', '#21222c', '#282a36', '#3c3f4e', '#7b88b8', '#f8f8f2', '#d7d7d3', '#bd93f9', '#bd93f9', '#1b1330', '#50fa7b', '#ffb86c', '#fc9e9c'],
@@ -99,6 +102,7 @@ const LINHAS: Linha[] = [
 
 /** Azul e magenta do terminal nos temas do app (um arquivo de tema tem só as 13 cores). */
 export const AZUL_MAGENTA: Readonly<Record<string, readonly [azul: string, magenta: string]>> = {
+  classico: ['#6ea8fe', '#c084fc'], // as do terminal do Terminal IA 0.1
   grafite: ['#5eb7f3', '#e39bdd'], claro: ['#0c5fbf', '#a8367b'], dracula: ['#8be9fd', '#fc99d0'], nord: ['#aec0d6', '#c5b6cb'],
   'tokyo-night': ['#7dcfff', '#bb9af7'], 'catppuccin-mocha': ['#93b9f8', '#f5c2e7'], 'one-dark': ['#6bb5c0', '#b2a4c7'],
   'gruvbox-dark': ['#b7c0a5', '#e0b1a7'], 'solarized-dark': ['#3694d5', '#dd639e'], 'solarized-light': ['#17666a', '#a03772'],
@@ -109,3 +113,7 @@ export const TEMAS: Tema[] = LINHAS.map(
   ([id, nome, escuro, autor, ...cores]) =>
     ({ id, nome, escuro, autor, ...Object.fromEntries(CORES_TEMA.map((k, i) => [k, cores[i]])) }) as unknown as Tema,
 );
+
+/** Tema de quem abre o app pela primeira vez (e de quando o salvo some); tokens.css e o fundo da janela repetem as cores dele. */
+export const ID_PADRAO = 'classico';
+export const TEMA_PADRAO: Tema = TEMAS.find((t) => t.id === ID_PADRAO)!;

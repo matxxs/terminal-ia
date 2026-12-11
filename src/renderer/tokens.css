@@ -4,33 +4,34 @@
 @font-face { font-family: 'Inter'; font-weight: 700; font-style: normal; font-display: swap; src: url('fontes/inter-latin-700-normal.woff2') format('woff2'); }
 
 :root {
-  --fundo: #1e1f23;
-  --painel: #2c2d31;
-  --principal: #323338;
-  --borda: #414247;
-  --borda-campo: #7d818c;
-  --texto: #e4e5ea;
-  --suave: #c6c7cc;
-  --acento: #5865f2;
-  --acento-texto: #a5adff;
-  --sobre-acento: #ffffff;
-  --verde: #4ed08a;
-  --amarelo: #efb233;
-  --vermelho: #f39397;
+  /* As 13 cores do tema padrão (Clássico, src/shared/temas.ts). */
+  --fundo: #0e1015;
+  --painel: #151821;
+  --principal: #1c202b;
+  --borda: #262b38;
+  --borda-campo: #5d6a8a;
+  --texto: #dfe3ec;
+  --suave: #8b93a7;
+  --acento: #6ea8fe;
+  --acento-texto: #6ea8fe;
+  --sobre-acento: #08121f;
+  --verde: #4ade80;
+  --amarelo: #fbbf24;
+  --vermelho: #f87171;
 
-  /* Calculadas de cada tema em tema-derivado.ts; aqui, as do Grafite. */
-  --lateral: #2c2d31;
-  --lateral-hover: #393a3f;
-  --lateral-ativo: #3f4249;
-  --contador: #505156;
-  --btn-fundo: #393a3f;
-  --btn-hover: #424347;
-  --btn-borda: #616267;
-  --tenue: #adaeb3;
+  /* Calculadas de cada tema em tema-derivado.ts; aqui, as do Clássico. */
+  --lateral: #151821;
+  --lateral-hover: #242730;
+  --lateral-ativo: #1c202b;
+  --contador: #3d4049;
+  --btn-fundo: #242730;
+  --btn-hover: #2d3039;
+  --btn-borda: #50535c;
+  --tenue: #7f879a;
   --acento-suave: color-mix(in srgb, var(--acento) 23%, transparent);
   --acento-forte: color-mix(in srgb, var(--acento) 36%, transparent);
-  --azul: #5eb7f3;
-  --magenta: #e39bdd;
+  --azul: #6ea8fe;
+  --magenta: #c084fc;
 
   --fonte-ui: 'Inter', system-ui, sans-serif;
   --fonte-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace; /* a do desenho, se estiver instalada */

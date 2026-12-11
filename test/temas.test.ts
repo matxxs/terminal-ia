@@ -1,22 +1,48 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CORES_TEMA, TEMAS, razaoContraste, validarTema, achados, falhasContraste } from '../src/shared/temas.ts';
+import {
+  AZUL_MAGENTA, CORES_TEMA, ID_PADRAO, TEMA_PADRAO, TEMAS, razaoContraste, validarTema, achados, falhasContraste,
+} from '../src/shared/temas.ts';
+import { ID_PADRAO as ID_PADRAO_TELA } from '../src/renderer/telas/aparencia-logica.ts';
 
 test('razaoContraste conhecida', () => {
   assert.ok(Math.abs(razaoContraste('#000000', '#ffffff') - 21) < 0.01);
   assert.ok(Math.abs(razaoContraste('#777777', '#ffffff') - 4.48) < 0.05);
 });
-test('os 12 temas do desenho, na ordem dele, com autor e modo', () => {
+test('os 13 temas: o Clássico primeiro e depois os 12 do desenho, na ordem dele, com autor e modo', () => {
   assert.deepEqual(TEMAS.map((t) => `${t.nome} | ${t.escuro ? 'Escuro' : 'Claro'} | ${t.autor}`), [
+    'Clássico | Escuro | Cores do Terminal IA 0.1',
     'Grafite | Escuro | Padrão do app', 'Claro | Claro | Padrão do app', 'Dracula | Escuro | Zeno Rocha',
     'Nord | Escuro | Arctic Ice Studio', 'Tokyo Night | Escuro | enkia', 'Catppuccin Mocha | Escuro | Catppuccin',
     'One Dark | Escuro | Atom', 'Gruvbox Dark | Escuro | Pavel Pertsev', 'Solarized Dark | Escuro | Ethan Schoonover',
     'Solarized Light | Claro | Ethan Schoonover', 'GitHub Light | Claro | GitHub Primer', 'Catppuccin Latte | Claro | Catppuccin',
   ]);
-  assert.equal(new Set(TEMAS.map((t) => t.id)).size, 12);
-  assert.equal(TEMAS[0]!.id, 'grafite');
+  assert.equal(new Set(TEMAS.map((t) => t.id)).size, 13);
+  assert.equal(TEMAS[0]!.id, 'classico');
   for (const t of TEMAS) assert.equal(validarTema(t).ok, true, t.id);
+  assert.deepEqual(Object.keys(AZUL_MAGENTA).sort(), TEMAS.map((t) => t.id).sort());
+});
+test('Clássico: as cores do Terminal IA 0.1; só a borda dos campos clareou (mesma matiz e saturação) até 3:1', () => {
+  const c = TEMAS.find((t) => t.id === 'classico')!;
+  assert.deepEqual(Object.fromEntries(CORES_TEMA.map((k) => [k, c[k]])), {
+    fundo: '#0e1015', painel: '#151821', principal: '#1c202b', borda: '#262b38',
+    bordaCampo: '#5d6a8a', // era #343b4d (1,46:1 sobre o principal)
+    texto: '#dfe3ec', suave: '#8b93a7', acento: '#6ea8fe', acentoTexto: '#6ea8fe', sobreAcento: '#08121f',
+    verde: '#4ade80', amarelo: '#fbbf24', vermelho: '#f87171',
+  });
+  assert.deepEqual(AZUL_MAGENTA.classico, ['#6ea8fe', '#c084fc']);
+  assert.ok(razaoContraste('#343b4d', c.principal) < 3); // por isso a borda dos campos mudou
+  assert.ok(razaoContraste(c.bordaCampo, c.principal) >= 3 && razaoContraste(c.bordaCampo, c.painel) >= 3);
+});
+test('o tema padrão (primeira abertura, tokens.css e fundo da janela) é o Clássico', () => {
+  assert.equal(ID_PADRAO, 'classico');
+  assert.equal(ID_PADRAO_TELA, ID_PADRAO);
+  assert.equal(TEMA_PADRAO, TEMAS[0]);
+  assert.equal(TEMA_PADRAO.id, ID_PADRAO);
+  const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /backgroundColor: TEMA_PADRAO\.fundo\b/);
+  assert.doesNotMatch(main, /backgroundColor: '#/);
 });
 test('falhasContraste traz os dados que achados escreve em texto', () => {
   assert.equal(CORES_TEMA.length, 13);
