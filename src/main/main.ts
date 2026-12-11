@@ -22,6 +22,7 @@ import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/ser
 import { raizProjetosClaude } from './subagentes/transcript.ts';
 import { acharGit, criarExecutorGit, type ExecutorGit } from './arquivos/git-status.ts';
 import { registrarIpcArquivos } from './arquivos/ipc.ts';
+import { registrarIpcAdm } from './terminal-adm.ts';
 import { criarServicoArquivos, type ServicoArquivos } from './arquivos/servico.ts';
 
 app.setName('terminal-ia-v2');
@@ -130,6 +131,7 @@ if (!app.requestSingleInstanceLock()) {
     arquivos = arq;
     registrarIpc(b, g, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
     registrarIpcArquivos(ipcMain, arq, () => win);
+    registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
     cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null,
       projetoDe: (id) => b.obterTerminal(id)?.projetoId ?? null });
     const c = new ServicoChat({
