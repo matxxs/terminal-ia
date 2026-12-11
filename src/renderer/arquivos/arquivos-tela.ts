@@ -1,0 +1,215 @@
+// O painel Arquivos e as abas de leitura de uma tela de terminais (telas/terminais.ts): o botão da barra, o painel, as abas
+// de arquivo e a vigia da pasta. O que fica aberto vale até fechar o app (nada disto é salvo, nem vira registro de
+// terminal); só o painel aberto ou fechado de cada projeto é lembrado entre aberturas, na chave `arquivos.painel`.
+import type { AbaArquivo } from '../componentes/barra-abas.ts';
+import { botao, rotular } from '../componentes/pecas.ts';
+import { montarPainel } from './painel.ts';
+import { montarVistaArquivo, type VistaArquivo } from './vista-arquivo.ts';
+
+export const CHAVE_PAINEL = 'arquivos.painel';
+/** O botão: um painel entrando pela direita. */
+const ICONE_PAINEL = 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16';
+
+interface Memoria { caminhos: string[]; vista: string | null; pastas: Set<string> }
+/** Por projeto, até fechar o app: as abas de arquivo abertas, a que estava à vista e as pastas abertas na árvore. */
+const memorias = new Map<number, Memoria>();
+/** Projetos com o painel aberto (config); null: ainda não lido. */
+let comPainel: Set<number> | null = null;
+let lendo: Promise<void> | null = null;
+let contador = 0;
+
+function lerComPainel(): Promise<void> {
+  lendo ??= window.api.config.obter<unknown>(CHAVE_PAINEL, []).then((v) => {
+    comPainel = new Set(Array.isArray(v) ? v.filter((x): x is number => Number.isSafeInteger(x)) : []);
+  }, () => { comPainel = new Set(); });
+  return lendo;
+}
+function salvarComPainel(): void {
+  if (comPainel) void window.api.config.salvar(CHAVE_PAINEL, [...comPainel]).catch(() => {});
+}
+
+/** O projeto saiu do app: as abas de arquivo dele e o painel lembrado vão junto. */
+export function esquecerArquivos(id: number): void {
+  memorias.delete(id);
+  if (comPainel?.delete(id)) salvarComPainel();
+}
+
+export interface GanchosArquivos {
+  projetoId: number;
+  prefixo: string;
+  /** Põe a aba de leitura na área dos terminais. */
+  colocar(el: HTMLElement): void;
+  /** Mostra uma aba (de arquivo ou de terminal) como a barra faz: a tela chama mostrar() daqui e repinta a barra. */
+  mostrar(id: string, levarFoco: boolean): void;
+}
+
+export interface ArquivosDaTela {
+  botao: HTMLButtonElement;
+  painel: HTMLElement;
+  /** O texto do rodapé do app com a aba de arquivo à vista. */
+  rodape: HTMLElement;
+  /** O painel lembrado já está aberto (a tela espera por isso antes de medir os terminais). */
+  pronto: Promise<void>;
+  vista(): string | null;
+  abas(): AbaArquivo[];
+  ehArquivo(id: string): boolean;
+  mostrar(id: string): void;
+  esconder(): void;
+  fechar(id: string): void;
+  focar(): void;
+  /** O elemento está na aba de arquivo à vista. */
+  contem(e: Element | null): boolean;
+  painelAberto(): boolean;
+  painelContem(e: Element | null): boolean;
+  focarPainel(): void;
+  destruir(): void;
+}
+
+export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
+  const api = window.api;
+  const memoria: Memoria = memorias.get(g.projetoId) ?? { caminhos: [], vista: null, pastas: new Set() };
+  memorias.set(g.projetoId, memoria);
+  const vistas = new Map<string, VistaArquivo>();
+  const velhas = new Set<string>(); // mudaram no disco fora da vista: relidas ao aparecer
+  let emVista: string | null = null;
+  let vigiando = false;
+  let vivo = true;
+
+  const btn = botao('btn-icone tt-arquivos', '', ICONE_PAINEL);
+  rotular(btn, 'Arquivos');
+  btn.setAttribute('aria-pressed', 'false');
+  const rodape = document.createElement('p');
+  rodape.className = 'tt-arq';
+  rodape.hidden = true;
+
+  const painel = montarPainel({
+    projetoId: g.projetoId,
+    prefixo: g.prefixo,
+    abertas: memoria.pastas,
+    aoAbrirArquivo: (caminho, teclado) => { abrirArquivo(caminho, teclado); },
+    aoFechar: (teclado) => { alternarPainel(false); if (teclado) btn.focus(); },
+  });
+
+  const idDe = (caminho: string): string | null => [...vistas].find(([, v]) => v.caminho === caminho)?.[0] ?? null;
+  function lembrar(): void {
+    memoria.caminhos = [...vistas.values()].map((v) => v.caminho);
+    memoria.vista = emVista === null ? null : vistas.get(emVista)?.caminho ?? null;
+  }
+  /** A pasta é vigiada enquanto o painel ou alguma aba de arquivo estiver aberto. */
+  function vigiar(): void {
+    const precisa = vivo && (painel.aberto() || vistas.size > 0);
+    if (precisa === vigiando) return;
+    vigiando = precisa;
+    void api.arquivos.vigiar(g.projetoId, precisa).catch(() => {});
+  }
+  function pintarRodape(): void {
+    const t = emVista === null ? null : vistas.get(emVista)?.rodape() ?? null;
+    rodape.textContent = t ?? '';
+    rodape.hidden = t === null;
+  }
+  function sincronizar(): void {
+    for (const [id, v] of vistas) v.definirAVista(id === emVista);
+    painel.marcarAtual(emVista === null ? null : vistas.get(emVista)?.caminho ?? null);
+    pintarRodape();
+    lembrar();
+  }
+
+  function criarVista(caminho: string): string {
+    const id = `arq${++contador}`;
+    const v = montarVistaArquivo(g.projetoId, id, caminho, () => { if (id === emVista) pintarRodape(); });
+    vistas.set(id, v);
+    g.colocar(v.el);
+    return id;
+  }
+  function abrirArquivo(caminho: string, teclado: boolean): void {
+    let id = idDe(caminho);
+    if (id === null) {
+      id = criarVista(caminho);
+      void vistas.get(id)!.carregar();
+      vigiar();
+    }
+    g.mostrar(id, teclado); // a tela chama mostrar() abaixo e repinta a barra
+  }
+
+  function alternarPainel(abrir: boolean): void {
+    if (abrir) painel.abrir(); else painel.fechar();
+    btn.setAttribute('aria-pressed', String(abrir));
+    if (comPainel && comPainel.has(g.projetoId) !== abrir) {
+      if (abrir) comPainel.add(g.projetoId); else comPainel.delete(g.projetoId);
+      salvarComPainel();
+    }
+    vigiar();
+  }
+  btn.addEventListener('click', (e) => {
+    const abrir = !painel.aberto();
+    alternarPainel(abrir);
+    if (abrir && e.detail === 0) painel.focar(); // pelo teclado: o painel não fica do outro lado do terminal
+  });
+
+  const pararMudancas = api.arquivos.aoMudar((m) => {
+    if (m.projetoId !== g.projetoId) return;
+    painel.aoMudar(m);
+    for (const [id, v] of vistas) {
+      if (m.caminhos !== null && !m.git && !m.caminhos.includes(v.caminho)) continue;
+      if (id === emVista) void v.carregar(); else velhas.add(id);
+    }
+  });
+
+  // As abas da última vez que a tela esteve aberta (sem ler ainda: cada uma lê ao aparecer).
+  for (const c of memoria.caminhos) {
+    const id = criarVista(c);
+    velhas.add(id);
+    if (c === memoria.vista) emVista = id;
+  }
+  if (emVista !== null) { velhas.delete(emVista); void vistas.get(emVista)!.carregar(); }
+  vigiar();
+  const aplicarPainel = (): void => { if (vivo && comPainel?.has(g.projetoId)) alternarPainel(true); };
+  const pronto = comPainel ? Promise.resolve(aplicarPainel()) : lerComPainel().then(aplicarPainel);
+  sincronizar();
+
+  return {
+    botao: btn,
+    painel: painel.el,
+    rodape,
+    pronto,
+    vista: () => emVista,
+    abas: () => [...vistas].map(([id, v]) => ({ id, nome: v.caminho.split('/').at(-1)!, caminho: v.caminho })),
+    ehArquivo: (id) => vistas.has(id),
+    mostrar(id) {
+      if (!vistas.has(id)) return;
+      emVista = id;
+      if (velhas.delete(id)) void vistas.get(id)!.carregar();
+      sincronizar();
+    },
+    esconder() {
+      if (emVista === null) return;
+      emVista = null;
+      sincronizar();
+    },
+    fechar(id) {
+      const v = vistas.get(id);
+      if (!v) return;
+      vistas.delete(id);
+      velhas.delete(id);
+      v.destruir();
+      v.el.remove();
+      if (emVista === id) emVista = null;
+      sincronizar();
+      vigiar();
+    },
+    focar() { if (emVista !== null) vistas.get(emVista)?.focar(); },
+    contem: (e) => (emVista !== null && e !== null && (vistas.get(emVista)?.el.contains(e) ?? false)),
+    painelAberto: () => painel.aberto(),
+    painelContem: (e) => e !== null && painel.el.contains(e),
+    focarPainel: () => { painel.focar(); },
+    destruir() {
+      if (!vivo) return;
+      lembrar();
+      vivo = false;
+      pararMudancas();
+      painel.destruir();
+      for (const v of vistas.values()) v.destruir();
+      if (vigiando) { vigiando = false; void api.arquivos.vigiar(g.projetoId, false).catch(() => {}); }
+    },
+  };
+}

@@ -18,6 +18,7 @@ import { modalAberto } from '../componentes/modal.ts';
 import { montarOpcoes } from '../componentes/opcoes-terminal.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { irPara } from '../roteador.ts';
+import { esquecerArquivos, montarArquivos } from '../arquivos/arquivos-tela.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
 import {
@@ -65,6 +66,7 @@ const vistos = new Map<number, string>();
 /** O projeto saiu do app: o que esta página lembrava dele e dos terminais dele vai junto. */
 export function esquecerProjeto(id: number, terminais: readonly string[]): void {
   vistos.delete(id);
+  esquecerArquivos(id);
   for (const t of terminais) registro?.esquecer(t);
 }
 /** CLIs achadas na última procura: o menu abre na hora com elas. */
@@ -101,7 +103,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const modelo = (): Aba[] => modeloAbas([...terminais.values()].map((t) => t.reg()), (id) => terminais.get(id)!.estado());
   const abaDe = (id: string): Aba => modelo().find((a) => a.id === id)!;
   const vista = (): string | null => vistaLembrada(modelo().map((a) => a.id), vistos.get(projeto.id));
-  const naVista = (): CorpoTerminal | undefined => terminais.get(vista() ?? '');
+  // Com uma aba de arquivo à vista (painel Arquivos), nenhum terminal está à vista; vista() é o que volta ao fechá-la.
+  const naVista = (): CorpoTerminal | undefined => (arq.vista() === null ? terminais.get(vista() ?? '') : undefined);
+  const terminalVisto = (): string | null => (arq.vista() === null ? vista() : null);
+  /** A aba à vista na barra: a de arquivo ou a do terminal. */
+  const abaVista = (): string | null => arq.vista() ?? vista();
+  const todasAbas = (): string[] => [...modelo().map((a) => a.id), ...arq.abas().map((a) => a.id)];
 
   const secao = el('section', 'tt');
   secao.setAttribute('aria-labelledby', `${lugar.prefixo}-titulo`);
@@ -120,7 +127,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const menuNovo = montarMenu(btnNovo, opcoesMenu.botoes, { id: `${lugar.prefixo}-menu-novo`, aoAbrir: () => { void detectar(); } });
 
   const itemRenomear = botao('menu-item', 'Renomear terminal');
-  itemRenomear.addEventListener('click', () => { renomear(vista()); });
+  itemRenomear.addEventListener('click', () => { renomear(terminalVisto()); });
   const itemFechar = botao('menu-item', 'Fechar projeto');
   itemFechar.addEventListener('click', () => { if (ctx.aoFecharProjeto) ctx.aoFecharProjeto(); else irPara('inicio'); });
   const itemRemover = botao('menu-item', 'Remover do app…');
@@ -132,12 +139,16 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const menuProjeto = montarMenu(btnProjeto, [itemRenomear, itemFechar, itemRemover], {
     id: `${lugar.prefixo}-menu-projeto`, texto: projeto.caminho, nota: semPaineis,
     aoAbrir: () => {
-      itemRenomear.hidden = !podeRenomear(vista());
+      itemRenomear.hidden = !podeRenomear(terminalVisto());
       semPaineis.textContent = subagentes.aviso(vista());
     },
   });
+  const pilha = el('div', 'tt-pilha');
+  const arq = montarArquivos({
+    projetoId: projeto.id, prefixo: lugar.prefixo, colocar: (e) => { pilha.append(e); }, mostrar: (id, f) => { mostrar(id, f); },
+  });
   const faixa = el('div', 'tt-barra');
-  faixa.append(barra.el, btnNovo, menuNovo, btnProjeto, menuProjeto);
+  faixa.append(barra.el, btnNovo, menuNovo, arq.botao, btnProjeto, menuProjeto);
   // Dicas com as teclas configuradas.
   const teclaRenomear = el('span', 'menu-tecla');
   itemRenomear.append(teclaRenomear);
@@ -152,7 +163,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   for (const m of [menuNovo, menuProjeto]) m.addEventListener('toggle', segurarFoco);
 
   const area = el('div', 'tt-area');
-  const pilha = el('div', 'tt-pilha');
   const vazio = el('div', 'tt-vazio-area');
   vazio.hidden = true;
   const cartao = el('section', 'tt-vazio');
@@ -162,7 +172,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const opcoesVazio = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
   cartao.append(h2, el('p', 'tt-vazio-texto', 'Escolha o que abrir na pasta do projeto.'), ...opcoesVazio.botoes);
   vazio.append(cartao);
-  area.append(pilha, vazio);
+  area.append(pilha, vazio, arq.painel);
 
   // Faltando espaço, o nome do projeto e o ramo encolhem; as contagens ficam sempre inteiras.
   const rodape = el('footer', 'tt-rodape');
@@ -175,7 +185,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const pedindo = el('p', 'tt-pedindo');
   trabalhando.hidden = pedindo.hidden = true; // até haver o que contar
   const cpuRodape = montarCpuRodape(modelo);
-  rodape.append(nomeProjeto, ramo, total, trabalhando, pedindo, cpuRodape.el);
+  rodape.append(nomeProjeto, ramo, total, trabalhando, pedindo, cpuRodape.el, arq.rodape);
 
   // Clicar onde não há nada (o vazio da barra, o rodapé) não tira o teclado do terminal.
   for (const parte of [faixa, rodape]) {
@@ -197,22 +207,46 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   }
 
   function fechar(id: string): void {
+    if (arq.ehArquivo(id)) { fecharArquivo(id); return; }
     void terminais.get(id)?.pedirFechar().then(segurarFoco);
+  }
+
+  /** Aba de arquivo: fecha na hora (não há o que confirmar), e a vizinha aparece como ao fechar um terminal. */
+  function fecharArquivo(id: string): void {
+    const ativo = document.activeElement;
+    const naAba = barra.contem(id, ativo);
+    const perdido = naAba || arq.contem(ativo) || focoPerdido();
+    const atual = abaVista();
+    const seguinte = atual === null ? null : vistaAposFechar(todasAbas(), atual, id);
+    arq.fechar(id);
+    if (seguinte !== null && arq.ehArquivo(seguinte)) arq.mostrar(seguinte);
+    else if (seguinte !== null) { arq.esconder(); vistos.set(projeto.id, seguinte); }
+    atualizar();
+    if (!perdido) return;
+    if (naAba && abaVista() !== null) barra.focar(); else focarConteudo();
+  }
+  /** Foco no que está à vista: o texto do arquivo, o terminal ou, sem terminais, no que abre um. */
+  function focarConteudo(): void {
+    if (arq.vista() !== null) { arq.focar(); return; }
+    const t = naVista();
+    if (t) t.focar(); else focarSemTerminais();
   }
 
   function atualizar(): void {
     const abas = modelo();
     const id = vista();
+    const arquivo = arq.vista();
     if (id !== null) vistos.set(projeto.id, id);
     for (const a of abas) {
       const t = terminais.get(a.id)!;
-      t.definirAVista(a.id === id);
+      t.definirAVista(arquivo === null && a.id === id);
       t.definirTitulo(a.titulo);
     }
     subagentes.definirTitulos(abas);
-    barra.pintar(abas, id);
+    barra.pintar(abas, arquivo ?? id, arq.abas());
     cpuRodape.pintar();
-    vazio.hidden = !carregado || abas.length > 0;
+    vazio.hidden = !carregado || abas.length > 0 || arquivo !== null;
+    pilha.hidden = abas.length === 0 && arquivo === null; // só abas de arquivo escondidas: o cartão ocupa a área toda
     if (!carregado && abas.length === 0) return;
     const c = contagensDoRodape(abas);
     for (const [p, texto] of [[total, c.total], [trabalhando, c.trabalhando], [pedindo, c.pedindo]] as const) {
@@ -226,8 +260,15 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   }
 
   function mostrar(id: string, levarFoco: boolean): void {
+    if (arq.ehArquivo(id)) {
+      arq.mostrar(id);
+      atualizar();
+      if (levarFoco) arq.focar();
+      return;
+    }
     const t = terminais.get(id);
     if (!t) return;
+    arq.esconder();
     vistos.set(projeto.id, id);
     atualizar();
     if (levarFoco) t.focar();
@@ -247,8 +288,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   /** Com o foco perdido, o que se digita some: ele vai para o terminal à vista. */
   function segurarFoco(): void {
     if (!montada || modalAberto() || !focoPerdido()) return;
-    const t = naVista();
-    if (t) t.focar(); else focarSemTerminais();
+    focarConteudo();
   }
 
   function remover(id: string): void {
@@ -268,7 +308,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     atualizar();
     if (!perdido) return;
     // Fechou pela aba, com o teclado: continua nas abas. Com o mouse: continua digitando.
-    if (seguinte === null) focarSemTerminais(); else if (naAba) barra.focar(); else naVista()?.focar();
+    if (seguinte === null && arq.vista() === null) focarSemTerminais(); else if (naAba) barra.focar(); else focarConteudo();
   }
 
   // A tela saiu antes da resposta do main (criar, fechar): o contador da barra lateral vem do banco.
@@ -345,24 +385,33 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const t = naVista();
     return t ? [...new Set<ComTexto>([subagentes.painelComFoco() ?? t, t, ...subagentes.paineisAVista(t)])] : [];
   };
-  // Em círculo: o terminal, que fica com o Tab, os painéis de subagente à vista e a aba (com o "+" e o "⋯", ao lado dela).
+  // Em círculo: o terminal, que fica com o Tab, os painéis de subagente à vista, a aba (com o "+" e o "⋯", ao lado dela)
+  // e, aberto, o painel Arquivos. Com uma aba de arquivo à vista: o texto dela, a aba e o painel.
   const sair = (passo: 1 | -1): void => {
+    const ativo = document.activeElement;
+    const painel = arq.painelAberto();
+    if (arq.painelContem(ativo)) { if (passo === 1) focarConteudo(); else barra.focar(); return; }
+    const naBarra = barra.el.contains(ativo);
+    if (painel && ((naBarra && passo === 1) || (passo === -1 && (arq.contem(ativo) || foco() === 'xterm')))) { arq.focarPainel(); return; }
+    if (arq.vista() !== null) { if (arq.contem(ativo)) barra.focar(); else arq.focar(); return; }
     const t = naVista();
     if (!t) { focarSemTerminais(); return; }
     const destino = subagentes.aoF6(t, passo === -1);
     if (destino === 'terminal') t.focar(); else if (destino === 'aba') barra.focar();
   };
-  const andar = (passo: 1 | -1): void => { mostrar(abaVizinha(modelo().map((a) => a.id), vista()!, passo), true); };
+  const andar = (passo: 1 | -1): void => { mostrar(abaVizinha(todasAbas(), abaVista()!, passo), true); };
   ctx.aoAbrir?.({
     focar: () => {
       const t = naVista();
-      if (t) t.focar(); else if (carregado) focarSemTerminais(); else { focarAoCarregar = true; raiz.focus(); }
+      if (arq.vista() !== null) arq.focar();
+      else if (t) t.focar(); else if (carregado) focarSemTerminais(); else { focarAoCarregar = true; raiz.focus(); }
     },
     situacao: () => {
       const t = naVista();
       const [comFoco, ...aoLado] = comTexto();
+      // Aba de arquivo à vista: valem os atalhos de aba (fechar, próxima, anterior); renomear não faz nada.
       return {
-        vista: t?.reg().tipo ?? null, foco: foco(), vivo: t !== undefined && aceitaEntrada(t.estado()),
+        vista: t?.reg().tipo ?? (arq.vista() !== null ? 'comum' : null), foco: foco(), vivo: t !== undefined && aceitaEntrada(t.estado()),
         selecao: comFoco?.temSelecao() ?? false, selecaoAoLado: aoLado.some((x) => x.temSelecao()),
       };
     },
@@ -372,10 +421,16 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
         if (focoPerdido()) btnNovo.focus(); // quando o menu fecha, o foco volta para onde estava
         menuNovo.showPopover({ source: btnNovo });
       },
-      criarIgual: () => { void criar(naVista()!.reg().tipo); },
-      fechar: () => { fechar(vista()!); },
-      renomear: () => { renomear(vista()); },
-      avisarNomeAutomatico: () => { avisar('O nome do terminal do Claude Code vem da própria conversa e não pode ser digitado.'); },
+      criarIgual: () => {
+        const t = naVista();
+        if (t) { void criar(t.reg().tipo); return; }
+        if (!menuNovo.matches(':popover-open')) menuNovo.showPopover({ source: btnNovo }); // aba de arquivo: escolhe-se qual
+      },
+      fechar: () => { const id = abaVista(); if (id !== null) fechar(id); },
+      renomear: () => { renomear(terminalVisto()); },
+      avisarNomeAutomatico: () => {
+        if (terminalVisto() !== null) avisar('O nome do terminal do Claude Code vem da própria conversa e não pode ser digitado.');
+      },
       proximaAba: () => { andar(1); },
       abaAnterior: () => { andar(-1); },
       sairProximo: () => { sair(1); },
@@ -444,6 +499,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     try { regs = await api.terminais.listar(projeto.id); }
     catch { avisar('Não foi possível listar os terminais deste projeto.', 'erro'); }
     const estadoSubagentes = await emAndamento;
+    await arq.pronto; // o painel lembrado já ocupa o lugar dele quando cada xterm mede o primeiro tamanho
     if (!montada) return;
     for (const reg of regs) adicionar(reg, false);
     carregado = true;
@@ -459,6 +515,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (!montada) return;
     montada = false;
     pararDicas();
+    arq.destruir();
     cpuRodape.destruir();
     pararDados();
     pararEventos();
