@@ -1,8 +1,10 @@
-// O editor da aba de arquivo, sem biblioteca: um textarea de verdade (seleção, IME, Ctrl+Z e Ctrl+Y do navegador, leitor de
-// tela) com o texto transparente, por cima de uma camada que repete só as linhas à vista com as cores da linguagem. Na
-// margem, o número e a marca de cada linha desde o último commit ("+", "~", "−"), refeitos enquanto se digita. Tab põe recuo
-// (F6 sai do texto), Ctrl+F procura, Ctrl+↑ e Ctrl+↓ (as teclas de Configurações › Atalhos) e F7 vão à mudança anterior e
-// à próxima, sem dar a volta. À direita, a régua (regua.ts) é a única barra vertical: o polegar e as marcas, como lendo.
+// O editor da aba de arquivo, sem biblioteca: um textarea de verdade (seleção, IME, leitor de tela) com o texto
+// transparente, por cima de uma camada que repete só as linhas à vista com as cores da linguagem. Na margem, o número e a
+// marca de cada linha desde o último commit ("+", "~", "−"), refeitos enquanto se digita. As teclas são as do VS Code, fixas:
+// Ctrl+S salva, Ctrl+Z desfaz e Ctrl+Y ou Ctrl+Shift+Z refazem (o desfazer é do arquivo, historico.ts, e não o do
+// navegador), Ctrl+F procura. Tab põe recuo (F6 sai do texto); Ctrl+↑ e Ctrl+↓ (as teclas de Configurações › Atalhos) e F7
+// vão à mudança anterior e à próxima, sem dar a volta. À direita, a régua (regua.ts) é a única barra vertical: o polegar e
+// as marcas, como lendo.
 import type { Trecho } from '../../shared/arquivos.ts';
 import { lerTecla, mesmaCombinacao } from '../../shared/atalhos.ts';
 import { trechosDaDiferenca } from '../../shared/diff-linhas.ts';
@@ -11,6 +13,7 @@ import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { ICONES, botao, rotular } from '../componentes/pecas.ts';
 import { achar, indentar, marcasDaMargem, teclasDoEditor, tiposDaRegua, trechoParaIr, unidadeDeRecuo, type MarcaMargem } from './edicao-logica.ts';
+import { diferenca, tipoDoInput, type Historico, type Selecao, type TipoMudanca, type Troca } from './historico.ts';
 import { montarRegua } from './regua.ts';
 import { colorir, type Linguagem, type Pedaco } from './sintaxe.ts';
 
@@ -34,13 +37,15 @@ export interface OpcoesEditor {
   aoSalvar(): void;
   /** Os trechos desde o último commit, refeitos enquanto se digita (null: sem marcas). */
   aoMudarTrechos(trechos: Trecho[] | null): void;
+  /** O desfazer do arquivo, que vive fora do editor (desligar "Editar" e ligar de novo não o perde). */
+  historico: Historico;
 }
 
 export interface Editor {
   el: HTMLElement;
   focar(): void;
   texto(): string;
-  /** Troca o texto todo (descartar, ficar com a do disco): o desfazer do navegador recomeça. */
+  /** Troca o texto (descartar, ficar com a do disco, reler): só o trecho que mudou, e é um passo do Ctrl+Z, como no VS Code. */
   definirTexto(t: string): void;
   definirReferencia(r: readonly string[] | null): void;
   /** O arquivo sumiu ou não grava mais: o texto fica à vista para copiar, sem mudar. */
@@ -233,22 +238,49 @@ export function montarEditor(o: OpcoesEditor): Editor {
     agendar();
   }
 
-  // ---------- edição ----------
-  /** Troca a seleção por `t` pelo próprio navegador: entra no Ctrl+Z dele. */
+  // ---------- edição e desfazer ----------
+  // O desfazer é do arquivo (historico.ts): cada mudança do texto vira um passo pelo input, e Ctrl+Z, Ctrl+Y e Ctrl+Shift+Z
+  // o percorrem. O do navegador fica de fora: ele é um só para a página toda e desfaria o que se digitou em outro arquivo.
+  const h = o.historico;
+  let selAntes: Selecao | null = null; // a seleção antes da mudança que está chegando (beforeinput, ou quem a fez aqui)
+  let tipoForcado: TipoMudanca | null = null; // o recuo do Tab entra como um passo, e não como digitação
+  const selecao = (): Selecao => [ta.selectionStart, ta.selectionEnd];
+  function registrar(tipo: TipoMudanca): void {
+    h.registrar(ta.value, selAntes, selecao(), tipo);
+    selAntes = null;
+    tipoForcado = null;
+  }
+  /** Troca a seleção por `t` como se digitasse; o input registra o passo. */
   function inserir(t: string): void {
     const [ini, fim, antes] = [ta.selectionStart, ta.selectionEnd, ta.value];
+    selAntes ??= [ini, fim];
+    tipoForcado = 'outro';
     const ok = t === '' ? document.execCommand('delete') : document.execCommand('insertText', false, t);
-    if (ok && (ta.value !== antes || antes.slice(ini, fim) === t)) return;
-    // sem o comando (ou ele não mexeu no texto): troca direto, sem entrar no Ctrl+Z do navegador
-    ta.setRangeText(t, ini, fim, 'end');
-    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!ok || (ta.value === antes && antes.slice(ini, fim) !== t)) {
+      // sem o comando (ou ele não mexeu no texto): troca direto; o passo entra do mesmo jeito, pelo input
+      ta.setRangeText(t, ini, fim, 'end');
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    selAntes = null;
+    tipoForcado = null;
   }
   function tab(menos: boolean): void {
     const r = indentar(ta.value, ta.selectionStart, ta.selectionEnd, recuo, menos);
     if (ta.value.slice(r.inicio, r.fim) === r.novo) return;
+    selAntes = selecao(); // Ctrl+Z volta a seleção de antes do Tab
     ta.setSelectionRange(r.inicio, r.fim);
     inserir(r.novo);
     ta.setSelectionRange(r.selIni, r.selFim);
+  }
+  /** Desfaz ou refaz só o trecho do passo, com a seleção dele; a rolagem só anda se o cursor ficar fora da vista. */
+  function aplicar(t: Troca | null): void {
+    if (!t) return;
+    const [topo, esquerda] = [ta.scrollTop, ta.scrollLeft];
+    ta.setRangeText(t.texto, t.inicio, t.fim);
+    ta.setSelectionRange(t.selecao[0], t.selecao[1]);
+    [ta.scrollTop, ta.scrollLeft] = [topo, esquerda];
+    mudou();
+    revelar(t.selecao[1]);
   }
   function irParaMudanca(passo: 1 | -1, repetida = false): void {
     if (!trechos || trechos.length === 0) { avisar(trechos ? 'Nenhuma mudança desde o último commit.' : 'Sem marcas de mudança neste arquivo.', 'fala'); return; }
@@ -272,7 +304,8 @@ export function montarEditor(o: OpcoesEditor): Editor {
     avisar(`Mudança ${i + 1} de ${trechos.length}, linha ${alvo + 1}.`, 'fala');
   }
 
-  ta.addEventListener('input', () => {
+  /** O texto mudou (digitado, desfeito ou refeito): a edição, as linhas, as cores e as marcas acompanham. */
+  function mudou(): void {
     const texto = ta.value;
     relinhar(texto);
     o.aoMudar(texto);
@@ -283,7 +316,19 @@ export function montarEditor(o: OpcoesEditor): Editor {
     clearTimeout(timerMarcas);
     timerMarcas = setTimeout(marcarAgora, linhas.length > 5000 ? 400 : 150);
     if (!busca.hidden) buscar(false);
+  }
+  ta.addEventListener('beforeinput', (e) => {
+    // desfazer do navegador (outro campo, com o passo deste por cima na pilha única da página): nunca mexe neste texto
+    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); return; }
+    selAntes ??= selecao();
   });
+  ta.addEventListener('input', (e) => {
+    // compondo um caractere (acento, IME): o passo entra quando a composição acaba
+    const ev = e as Partial<InputEvent>;
+    if (!ev.isComposing) registrar(tipoForcado ?? tipoDoInput(ev.inputType ?? ''));
+    mudou();
+  });
+  ta.addEventListener('compositionend', () => { registrar('digitar'); });
   ta.addEventListener('scroll', agendar, { passive: true });
   // a margem dos números não rola sozinha: a roda sobre ela rola o texto, como sobre a régua (Ctrl+roda segue o caminho dela)
   margem.addEventListener('wheel', (e) => {
@@ -309,6 +354,13 @@ export function montarEditor(o: OpcoesEditor): Editor {
     // Tecla que este editor usa (Ctrl+←, Ctrl+Z, Tab, letras…) não pode ser escolhida (shared/atalhos.ts: usoNoEditor)
     const l = lerTecla(e);
     if (l.tipo !== 'combinacao') return;
+    // Ctrl+Z desfaz, Ctrl+Y e Ctrl+Shift+Z refazem: o histórico deste arquivo, nunca o do navegador (só leitura: nada)
+    const desfazer = mesmaCombinacao(l.combinacao, 'Ctrl+Z');
+    if (desfazer || mesmaCombinacao(l.combinacao, 'Ctrl+Y') || mesmaCombinacao(l.combinacao, 'Ctrl+Shift+Z')) {
+      e.preventDefault();
+      if (!ta.readOnly) aplicar(desfazer ? h.desfazer(ta.value) : h.refazer(ta.value));
+      return;
+    }
     const mapa = atalhos.mapa();
     const passo = mesmaCombinacao(mapa['arquivo.proximaMudanca'], l.combinacao) ? 1 : mesmaCombinacao(mapa['arquivo.mudancaAnterior'], l.combinacao) ? -1 : 0;
     if (passo) { e.preventDefault(); irParaMudanca(passo, e.repeat); }
@@ -375,6 +427,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
   // ---------- começo ----------
   ta.value = o.texto;
   ta.setSelectionRange(0, 0); // o navegador põe o cursor no fim ao trocar o value
+  h.comecar(o.texto); // abriu com outro texto (descartou, o disco mudou): Ctrl+Z traz de volta o de antes
   relinhar(o.texto);
   colorirAgora();
   marcarAgora();
@@ -384,11 +437,13 @@ export function montarEditor(o: OpcoesEditor): Editor {
     focar() { ta.focus({ preventScroll: true }); agendar(); },
     texto: () => ta.value,
     definirTexto(t) {
-      if (t === ta.value) return;
-      const [ini, fim, topo] = [ta.selectionStart, ta.selectionEnd, ta.scrollTop];
-      ta.value = t;
-      ta.setSelectionRange(Math.min(ini, t.length), Math.min(fim, t.length));
-      ta.scrollTop = topo;
+      const d = diferenca(ta.value, t);
+      if (!d) return;
+      // só o trecho que mudou: o cursor e a rolagem ficam onde estavam (o cursor anda junto se o trecho vem antes dele)
+      const [antes, topo, esquerda] = [selecao(), ta.scrollTop, ta.scrollLeft];
+      ta.setRangeText(d.depois, d.inicio, d.inicio + d.antes.length, 'preserve');
+      [ta.scrollTop, ta.scrollLeft] = [topo, esquerda];
+      h.registrar(t, antes, selecao(), 'outro'); // como no VS Code, a troca é um passo: Ctrl+Z traz de volta o texto de antes
       relinhar(t);
       colorirAgora();
       marcarAgora();

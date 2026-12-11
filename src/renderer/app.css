@@ -631,6 +631,10 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 .at-combinacao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .at-tecla { display: inline-grid; place-items: center; min-width: 28px; min-height: 26px; padding: 0 8px; border: 1px solid var(--borda-campo); border-bottom-width: 2px; border-radius: 6px; background: var(--fundo); color: var(--texto); font-family: var(--fonte-ui); font-size: var(--fs-sm); font-weight: 600; }
 .at-mais, .at-sem { color: var(--suave); font-size: var(--fs-sm); }
+/* As teclas fixas do editor de arquivo: sem Alterar; "Refazer" tem duas combinações, lado a lado com "ou". */
+.at-grupo-nota { margin: -4px 14px 10px; color: var(--suave); font-size: var(--fs-sm); }
+.at-fixa .at-teclas { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.at-ou { color: var(--suave); font-size: var(--fs-sm); }
 .at-campo { width: 100%; min-height: 36px; border-color: var(--acento-texto); font-weight: 600; }
 .at-campo::placeholder { color: var(--suave); opacity: 1; font-weight: 400; }
 /* Um lugar fixo para cada botão: os que não aparecem deixam o espaço, e as colunas ficam alinhadas entre as linhas. */

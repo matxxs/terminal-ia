@@ -112,6 +112,7 @@ function localNaPagina(alvo: EventTarget | null): LocalDoFoco {
   if (!(alvo instanceof HTMLElement)) return 'livre';
   if (alvo.closest('.xterm')) return 'terminal';
   if (alvo.matches('[type="checkbox"], [type="radio"]')) return 'controle';
+  if (alvo.closest('.ed') && alvo.matches('input, textarea')) return 'editor'; // o editor de arquivo: o texto e a busca (Ctrl+S, Ctrl+F…)
   if (alvo.matches('input, select, textarea') || alvo.isContentEditable) return 'texto';
   return alvo.matches(SELETOR_FOCAVEL) ? 'controle' : 'livre';
 }

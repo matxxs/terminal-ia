@@ -330,17 +330,25 @@ export function classificar(c: Combinacao, id?: IdAcao): Classe {
   return { classe: 'confirmar', perda: id && acaoDe(id).soNoTerminal ? perda : perda + efeitoNoApp(p) };
 }
 
-/** Onde está o foco quando a tecla chega: no xterm, em campo de texto ou lista, em outro controle, ou em nada disso. */
-export type LocalDoFoco = 'terminal' | 'texto' | 'controle' | 'livre';
+/**
+ * Onde está o foco quando a tecla chega: no xterm, em campo de texto ou lista, no editor de arquivo (o texto e a busca dele),
+ * em outro controle, ou em nada disso.
+ */
+export type LocalDoFoco = 'terminal' | 'texto' | 'editor' | 'controle' | 'livre';
 
 /**
  * Atalho que, neste lugar, a interface precisa para ela: sem Ctrl nem Alt (Enter, Tab, uma letra…) ou, num campo de texto,
  * uma tecla de edição (Ctrl+V, Ctrl+Z…). A tecla segue o caminho normal. Sem isto, quem só usa o teclado escolheria Tab ou
- * Enter e não conseguiria voltar para desfazer.
+ * Enter e não conseguiria voltar para desfazer. No editor de arquivo, também Ctrl+S e Ctrl+F: as teclas dele são fixas,
+ * como no VS Code (TECLAS_DO_EDITOR), e nenhum atalho do app as toma lá dentro.
  */
 export function cedeParaInterface(c: Combinacao, local: LocalDoFoco): boolean {
   const p = decompor(c);
   const { ctrl, alt, win, tecla } = p;
+  if (local === 'editor') {
+    if (usoNoEditor(p) !== null) return true;
+    local = 'texto';
+  }
   if (local === 'texto' && editaCampo(p)) return true;
   if (local === 'terminal' || ctrl || alt || win || ehTeclaF(tecla)) return false;
   if (tecla === 'Tab' || local === 'texto') return true;
@@ -448,16 +456,37 @@ export function remover(mapa: MapaAtalhos, id: IdAcao): { ok: true; mapa: MapaAt
 const normalizar = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
 /** Ações cujo nome contém a busca, ou cujo atalho atual tem todas as teclas digitadas ("ctrl n", "shift+f6", "vírgula"). */
-export function filtrarAcoes(mapa: MapaAtalhos, busca: string): Acao[] {
+/** A busca de Configurações › Atalhos: pelo nome da ação, ou pelas teclas de alguma das combinações dela. */
+function achada(busca: string, rotulo: string, combinacoes: readonly (Combinacao | null)[]): boolean {
   const termo = normalizar(busca);
-  if (termo === '') return [...ACOES];
+  if (termo === '' || normalizar(rotulo).includes(termo)) return true;
   const digitadas = termo.split(/[\s+]+/).filter(Boolean);
-  return ACOES.filter((a) => {
-    if (normalizar(a.rotulo).includes(termo)) return true;
-    const c = mapa[a.id];
+  return digitadas.length > 0 && combinacoes.some((c) => {
     const nomes = c === null ? 'sem atalho' : `${partesCombinacao(c).join(' ')} ${falaCombinacao(c)} ${decompor(c).tecla}`;
     const teclas = normalizar(nomes).split(/\s+/);
     // Uma letra só vale como a tecla inteira: "n" é a tecla N, e não toda tecla que começa com n.
-    return digitadas.length > 0 && digitadas.every((d) => teclas.some((t) => (d.length === 1 ? t === d : t.startsWith(d))));
+    return digitadas.every((d) => teclas.some((t) => (d.length === 1 ? t === d : t.startsWith(d))));
   });
+}
+
+export function filtrarAcoes(mapa: MapaAtalhos, busca: string): Acao[] {
+  return ACOES.filter((a) => achada(busca, a.rotulo, [mapa[a.id]]));
+}
+
+/** Uma tecla do editor de arquivo: fixa, como no VS Code, e por isso só mostrada em Configurações › Atalhos. */
+export interface TeclaFixa {
+  readonly rotulo: string;
+  readonly teclas: readonly Combinacao[];
+}
+
+/** As teclas do editor de arquivo (arquivos/editor.ts e historico.ts). Lá dentro, nenhum atalho do app as toma (cedeParaInterface). */
+export const TECLAS_DO_EDITOR: readonly TeclaFixa[] = [
+  { rotulo: 'Salvar o arquivo', teclas: ['Ctrl+S'] },
+  { rotulo: 'Desfazer', teclas: ['Ctrl+Z'] },
+  { rotulo: 'Refazer', teclas: ['Ctrl+Y', 'Ctrl+Shift+Z'] },
+  { rotulo: 'Procurar no arquivo', teclas: ['Ctrl+F'] },
+];
+
+export function filtrarFixas(busca: string): TeclaFixa[] {
+  return TECLAS_DO_EDITOR.filter((t) => achada(busca, t.rotulo, t.teclas));
 }

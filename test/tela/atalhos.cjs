@@ -278,4 +278,26 @@ module.exports = {
         return [p.scrollWidth <= p.clientWidth, [...document.querySelectorAll('.at button')].filter((b) => b.checkVisibility() && b.getBoundingClientRect().height < 32).length]; })()`), [true, 0], String(largura));
     }
   },
+
+  // Pedido do usuário: as teclas do editor de arquivo, como no VS Code, à vista e sem Alterar.
+  async 'tela Atalhos: "No editor de arquivo" mostra Ctrl+S, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z e Ctrl+F, fixas, sem Alterar; a busca as acha'(abre) {
+    const j = await abre(tres(), { projetos: [projeto(1, 'exemplo')] });
+    await ir(j, 'atalhos');
+    const fixas = () => j.js(`[...document.querySelectorAll('.at-fixa')].filter((l) => l.checkVisibility())
+      .map((l) => l.querySelector('.at-nome').textContent + ': ' + [...l.querySelectorAll('.at-teclas .so-leitor')].map((s) => s.textContent).join(' ou '))`);
+    assert.deepEqual(await fixas(), ['Salvar o arquivo: Control mais S', 'Desfazer: Control mais Z', 'Refazer: Control mais Y ou Control mais Shift mais Z', 'Procurar no arquivo: Control mais F']);
+    assert.deepEqual(await j.js(`(() => { const g = document.querySelector('.at-grupo-fixo'); const n = g.querySelector('.at-grupo-nota');
+      return [g.querySelector('h3').textContent, n.textContent, g.getAttribute('aria-describedby') === n.id, g.querySelectorAll('button').length, g === document.querySelector('.at-grupo:last-of-type')]; })()`),
+    ['No editor de arquivo', 'Fixas, como no VS Code: não dá para trocar.', true, 0, true]);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.at-fixa .at-teclas')].map((c) => [...c.querySelectorAll('.at-combinacao')].map((v) => v.textContent).join(' | '))`),
+      ['Ctrl+S', 'Ctrl+Z', 'Ctrl+Y | Ctrl+Shift+Z', 'Ctrl+F']);
+    assert.equal(await j.js(`document.querySelector('.at-contagem').textContent`), '21 atalhos');
+    // a busca acha pela ação e pela tecla; o que não acha some, e o grupo vazio também
+    await j.clicar('#at-busca');
+    for (const c of 'refaz') await j.tecla(c);
+    assert.deepEqual([await fixas(), await j.js(`document.querySelector('.at-contagem').textContent`)], [['Refazer: Control mais Y ou Control mais Shift mais Z'], '1 de 21 atalhos']);
+    for (let i = 0; i < 5; i++) await j.tecla('Backspace');
+    for (const c of 'f6') await j.tecla(c);
+    assert.deepEqual([await fixas(), await j.js(`document.querySelector('.at-grupo-fixo').hidden`)], [[], true]);
+  },
 };

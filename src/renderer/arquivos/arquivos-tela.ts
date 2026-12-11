@@ -4,6 +4,7 @@
 import type { AbaArquivo } from '../componentes/barra-abas.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
 import { aoMudarEdicoes, edicaoDe, esquecerEdicao, esquecerEdicoesDoProjeto, esquecerEscolha, naoSalvo, podeFechar } from './edicoes.ts';
+import { esquecerHistorico, esquecerHistoricosDoProjeto } from './historico.ts';
 import { montarPainel } from './painel.ts';
 import { montarVistaArquivo, type VistaArquivo } from './vista-arquivo.ts';
 
@@ -33,6 +34,7 @@ function salvarComPainel(): void {
 export function esquecerArquivos(id: number): void {
   memorias.delete(id);
   esquecerEdicoesDoProjeto(id); // quem tira o projeto já perguntou (podeFecharProjeto)
+  esquecerHistoricosDoProjeto(id);
   if (comPainel?.delete(id)) salvarComPainel();
 }
 
@@ -238,9 +240,10 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       velhas.delete(id);
       v.destruir();
       v.el.remove();
-      // a última aba do arquivo: o main esquece que ele foi lido, e a codificação escolhida vai junto
+      // a última aba do arquivo: o main esquece que ele foi lido, e a codificação escolhida e o desfazer vão junto
       if (idDe(v.caminho) === null) {
         esquecerEscolha(g.projetoId, v.caminho);
+        esquecerHistorico(g.projetoId, v.caminho);
         void api.arquivos.esquecer(g.projetoId, v.caminho).catch(() => {});
       }
       if (emVista === id) emVista = null;

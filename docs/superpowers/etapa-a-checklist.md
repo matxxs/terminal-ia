@@ -492,6 +492,12 @@ Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravaç�
   Esperado: antes de instalar, "Salvar as alterações em <nome>?". "Voltar" não instala e o app continua aberto; "Salvar" ou "Descartar alterações" e a instalação segue.
 - [ ] Em "Configurações" > "Atalhos", tente pôr "Próxima mudança no arquivo" em `Ctrl+←`, `Ctrl+Z`, `Tab` e numa letra.
   Esperado: recusado, com o motivo ("No editor de arquivo, … anda pelo texto." e parecidos); `F9` ou `Ctrl+Shift+Y` são aceitos.
+- [ ] Editando, digite duas palavras; `Ctrl+Z` duas vezes, `Ctrl+Y` e `Ctrl+Shift+Z`. Depois `Ctrl+S` e `Ctrl+Z`.
+  Esperado: como no VS Code, cada `Ctrl+Z` tira uma palavra e `Ctrl+Y` ou `Ctrl+Shift+Z` a põem de volta. Depois do `Ctrl+S`, `Ctrl+Z` volta para antes do salvar: a aba ganha o ponto de "não salvo", e a margem marca a linha.
+- [ ] Use "Ficar com a do disco" (com uma IA gravando o arquivo), "Descartar alterações" ao desligar "Editar" e ligue "Editar" de novo; em cada caso, `Ctrl+Z`. Edite também dois arquivos em abas diferentes e use `Ctrl+Z` em um deles.
+  Esperado: `Ctrl+Z` traz de volta o texto de antes; o outro arquivo não muda. Fechar a aba esquece o desfazer dela.
+- [ ] Em "Configurações" > "Atalhos", veja o grupo "No editor de arquivo" e busque "refazer" e "ctrl z".
+  Esperado: `Ctrl+S`, `Ctrl+Z`, `Ctrl+Y` ou `Ctrl+Shift+Z` e `Ctrl+F`, "Fixas, como no VS Code", sem "Alterar". Mesmo com outro atalho do app em `Ctrl+S`, dentro do editor `Ctrl+S` salva.
 
 ## Se algo estiver errado
 

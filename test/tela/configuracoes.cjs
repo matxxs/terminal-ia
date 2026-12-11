@@ -65,8 +65,8 @@ const testes = {
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.ap-aba')].map((a) => a.textContent.replace(/\\(\\d+\\)/, '(n)'))`), ['Explorar biblioteca', 'Instalados (n)', 'Criar o meu']);
     assert.equal(await j.js(`document.querySelector('.ap-importar').textContent`), 'Importar arquivo de tema…');
     await j.clicar('.cf-menu [data-secao="atalhos"]');
-    assert.deepEqual(await j.js(`[document.querySelectorAll('.at-linha').length, document.querySelector('.at-todos').textContent, document.getElementById('at-busca').placeholder]`),
-      [17, 'Restaurar todos', 'Buscar ação ou tecla…']); // 15 + as duas da aba de arquivo (Ctrl+↓ e Ctrl+↑)
+    assert.deepEqual(await j.js(`[document.querySelectorAll('.at-linha[data-acao]').length, document.querySelectorAll('.at-fixa').length, document.querySelector('.at-todos').textContent, document.getElementById('at-busca').placeholder]`),
+      [17, 4, 'Restaurar todos', 'Buscar ação ou tecla…']); // 15 + as duas da aba de arquivo (Ctrl+↓ e Ctrl+↑); e as 4 fixas do editor
   },
 
   async 'Configurações: Conta tem só "Seu nome"; Parâmetros tem as caixas de hoje, na ordem e com os textos de hoje'(abre) {

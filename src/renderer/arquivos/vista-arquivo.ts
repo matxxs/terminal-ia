@@ -17,6 +17,7 @@ import {
   resolverConflito, salvar, salvarResolvendo, type Edicao,
 } from './edicoes.ts';
 import { montarEditor, type Editor } from './editor.ts';
+import { historicoDe } from './historico.ts';
 import {
   avisosDaLeitura, LEITOR, leitorDe, montarVista, partesDoTitulo, tamanho, teclaAria, teclaCurta, textoDoRodape, textoDosTrechos,
   trechoVizinho, type LinhaVista, type Vista,
@@ -479,8 +480,9 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
         notificar();
         agendarSalvar();
       },
-      aoSalvar: () => { void salvarAgora(); },
+      aoSalvar: () => { historicoDe(projetoId, caminho).quebrar(); void salvarAgora(); }, // o que se digita depois é outro passo
       aoMudarTrechos: (t) => { trechosEditando = t; if (editor) pintarCab(); },
+      historico: historicoDe(projetoId, caminho),
     });
     editor = ed;
     caixaEditor.replaceChildren(ed.el);

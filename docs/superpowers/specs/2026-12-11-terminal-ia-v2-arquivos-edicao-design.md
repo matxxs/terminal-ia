@@ -40,8 +40,14 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
   direita, a mesma régua da leitura (seção 3 do desenho do painel): a única barra vertical do texto, com o polegar e as
   marcas, que acompanham a digitação; a do sistema fica só na horizontal, e a página nunca rola inteira. O lembrete
   "Ctrl+S salva" fica na barra de baixo.
-- Editor simples, sem biblioteca nova: cores da linguagem, número de linha, seleção, Tab indenta, Ctrl+Z e Ctrl+Y, busca
-  (Ctrl+F). Sem autocompletar.
+- Editor simples, sem biblioteca nova: cores da linguagem, número de linha, seleção, Tab indenta, busca (Ctrl+F). Sem
+  autocompletar.
+- Teclas como no VS Code, fixas: Ctrl+S salva, Ctrl+Z desfaz, Ctrl+Y e Ctrl+Shift+Z refazem, Ctrl+F procura. Dentro do
+  editor nenhum atalho do app as toma, e Configurações › Atalhos as mostra no grupo "No editor de arquivo", sem Alterar.
+  O desfazer é de cada arquivo, e não o do navegador (que é um só para a página toda): a palavra digitada é um passo, e
+  trocar o texto (o que veio do disco, "Ficar com a do disco", descartar e ligar "Editar" de novo) também, então Ctrl+Z
+  traz de volta o texto de antes. Ctrl+Z depois do Ctrl+S volta para antes do salvar ("não salvo" de novo). O desfazer
+  dura enquanto a aba do arquivo estiver aberta, mesmo com "Editar" desligado ou a tela indo e voltando.
 - Não salvo: a aba troca o X por uma bolinha (`aria-label` "não salvo").
 - Pergunta "Salvar as alterações em <nome>?" com "Salvar" (foco nele), "Descartar alterações" e "Voltar": ao desligar
   "Editar", fechar a aba, fechar ou remover o projeto e fechar o app (junto com a confirmação de saída que o app já tem).

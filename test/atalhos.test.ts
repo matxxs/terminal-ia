@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ACOES, MAPA_PADRAO, acaoDe, cedeParaInterface, classificar, comTecla, diferencas, donaDaCombinacao, falaCombinacao, filtrarAcoes,
-  lerTecla, mapaEfetivo, mesmaCombinacao, partesCombinacao, propor, remover, textoCombinacao, validarCombinacao, valorParaGravar,
+  ACOES, MAPA_PADRAO, TECLAS_DO_EDITOR, acaoDe, cedeParaInterface, classificar, comTecla, diferencas, donaDaCombinacao, falaCombinacao,
+  filtrarAcoes, filtrarFixas, lerTecla, mapaEfetivo, mesmaCombinacao, partesCombinacao, propor, remover, textoCombinacao, validarCombinacao,
+  valorParaGravar,
   type IdAcao, type MapaAtalhos, type TeclaEvento,
 } from '../src/shared/atalhos.ts';
 
@@ -499,6 +500,23 @@ test('atalho numa tecla de edição (Ctrl+V, Ctrl+Z, Ctrl+seta…): o campo de t
     for (const l of ['terminal', 'controle', 'livre'] as const) assert.equal(cedeParaInterface(c, l), false, `${c} ${l}`);
   }
   for (const c of ['Ctrl+Alt+V', 'Ctrl+N', 'Ctrl+Shift+A']) assert.equal(cedeParaInterface(c, 'texto'), false, c); // não editam nada
+});
+
+test('no editor de arquivo, Ctrl+S, Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z e Ctrl+F são dele, fixas como no VS Code: nenhum atalho as toma', () => {
+  for (const c of ['Ctrl+S', 'Ctrl+F', 'Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Ctrl+A', 'Ctrl+ArrowDown', 'Tab', 'N']) assert.equal(cedeParaInterface(c, 'editor'), true, c);
+  for (const c of ['Ctrl+S', 'Ctrl+F']) assert.equal(cedeParaInterface(c, 'texto'), false, `${c} fora do editor`);
+  for (const c of ['Ctrl+Shift+O', 'F6', 'Ctrl+Tab', 'Ctrl+Shift+S', 'Alt+S']) assert.equal(cedeParaInterface(c, 'editor'), false, c);
+  assert.deepEqual(TECLAS_DO_EDITOR.map((t) => [t.rotulo, t.teclas.map(textoCombinacao)]), [
+    ['Salvar o arquivo', ['Ctrl+S']], ['Desfazer', ['Ctrl+Z']], ['Refazer', ['Ctrl+Y', 'Ctrl+Shift+Z']], ['Procurar no arquivo', ['Ctrl+F']],
+  ]);
+  // em Configurações › Atalhos a busca as acha pela ação e pela tecla, como as outras
+  const achadas = (b: string): string[] => filtrarFixas(b).map((t) => t.rotulo);
+  assert.deepEqual(achadas(''), ['Salvar o arquivo', 'Desfazer', 'Refazer', 'Procurar no arquivo']);
+  assert.deepEqual(achadas('refaz'), ['Refazer']);
+  assert.deepEqual(achadas('ctrl shift z'), ['Refazer']);
+  assert.deepEqual(achadas('ctrl z'), ['Desfazer', 'Refazer']);
+  assert.deepEqual(achadas('control mais s'), ['Salvar o arquivo']);
+  assert.deepEqual(achadas('f6'), []);
 });
 
 // ---------- busca ----------
