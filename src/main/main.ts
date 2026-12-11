@@ -26,6 +26,7 @@ import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/ser
 import { raizProjetosClaude } from './subagentes/transcript.ts';
 import { acharGit, criarExecutorGit, type ExecutorGit } from './arquivos/git-status.ts';
 import { registrarIpcArquivos } from './arquivos/ipc.ts';
+import { registrarIpcAdm } from './terminal-adm.ts';
 import { criarServicoArquivos, type ServicoArquivos } from './arquivos/servico.ts';
 
 // Instalado ou npm start: id na barra de tarefas, nome fora da página e ícone da janela.
@@ -139,6 +140,7 @@ if (!app.requestSingleInstanceLock()) {
     arquivos = arq;
     registrarIpc(b, g, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
     registrarIpcArquivos(ipcMain, arq, () => win);
+    registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
     // Painel Commit e menu do ramo: o mesmo git do PATH, com o login da pessoa; a sugestão e o "Resolver" usam a IA do Chat.
     let rodarGit: RodarGit | null | undefined;
     const servicoGit = criarServicoGit({

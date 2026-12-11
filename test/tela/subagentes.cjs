@@ -506,7 +506,7 @@ module.exports = {
     assert.equal(await s.onde(), 'terminal t1');
     assert.match(await s.dica(), /F8 vai aos painéis de subagente e, depois deles, à aba do terminal\./);
     await j.tecla('F8');
-    await j.tecla('N', CS); assert.equal((await j.menu())?.length, 5);
+    await j.tecla('N', CS); assert.equal((await j.menu())?.length, 7);
     await j.tecla('Escape'); assert.equal(await s.onde(), 'a', 'o foco volta ao painel');
     await j.tecla('W', CS); assert.equal(await j.modal(), 'Fechar Claude Code?');
     await j.tecla('Escape'); assert.equal(await s.onde(), 'a');

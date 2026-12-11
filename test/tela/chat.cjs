@@ -628,7 +628,7 @@ module.exports = {
     await j.clicar(CHAT);
     assert.deepEqual([await c.noCampo(), await c.campo()], [true, 'oi']);
     await j.tecla('N', CS);
-    assert.deepEqual([await titulo(), (await j.menu())?.length], ['Terminais de exemplo', 5]);
+    assert.deepEqual([await titulo(), (await j.menu())?.length], ['Terminais de exemplo', 7]);
     assert.deepEqual(await nosTerminais(), [[], [], [], [], 0]);
   },
 

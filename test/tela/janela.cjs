@@ -199,7 +199,7 @@ const testes = {
     await j.clicar(X('t3')); await j.clicar('#modal-acoes .btn-primario');
     await j.clicar(MAIS); // fechou o que estava à vista, com o menu já aberto: o menu continua
     await j.ate(`document.querySelectorAll('.ab-aba').length === 1`, 'fechou');
-    assert.deepEqual([await j.vista(), (await j.menu())?.length, await j.foco()], ['t2', 5, 'Claude Code']);
+    assert.deepEqual([await j.vista(), (await j.menu())?.length, await j.foco()], ['t2', 7, 'Claude Code']);
   },
 
   async 'o foco nunca se perde: fechar ou desistir com um menu aberto, ou depois que sumiu o terminal que o tinha'(abre) {
@@ -325,11 +325,11 @@ const testes = {
     const j = await abre([term(1, 'claude'), term(2, 'codex')], { instaladas: ['claude', 'codex'] });
     await j.clicar(aba('t1'));
     await j.cliqueDuplo(MAIS); // o segundo clique não fecha o que o primeiro abriu
-    assert.deepEqual(await j.menu(), ['Claude Code', 'Codex', 'Gemini, não encontrada', 'OpenCode, não encontrada', 'Terminal']);
+    assert.deepEqual(await j.menu(), ['Claude Code', 'Codex', 'Gemini, não encontrada', 'OpenCode, não encontrada', 'Terminal', 'PowerShell como administrador', 'Prompt de Comando como administrador']);
     const [b, m] = [await j.caixa(MAIS), await j.caixa('#tt-menu-novo')];
     assert.ok(m.y >= b.baixo && m.y <= b.baixo + 8 && Math.abs(m.x - b.x) <= 1, JSON.stringify([b, m]));
     await j.clicar('#tt-menu-novo .op:nth-child(3)'); // não encontrada: nada acontece
-    assert.deepEqual([(await j.pedidos()).criar, (await j.menu())?.length], [[], 5]);
+    assert.deepEqual([(await j.pedidos()).criar, (await j.menu())?.length], [[], 7]);
     await j.clicar('#tt-menu-novo .op:nth-child(1)');
     await j.ate(`document.activeElement.getAttribute('aria-label')?.startsWith('Entrada do terminal')`, 'foco no terminal novo');
     assert.deepEqual([await j.menu(), await j.abas(), await j.vista(), (await j.pedidos()).criar], [null, ['Claude Code #1', 'Codex', 'Claude Code #3'], 'p1n3', [[1, 'claude']]]);
@@ -348,16 +348,16 @@ const testes = {
     await j.tecla('Enter');
     assert.deepEqual([await expandido(), await j.foco()], ['true', 'Codex']); // a primeira que pode ser criada
     await j.tecla('Up'); assert.equal(await j.foco(), 'Claude Code, não encontrada');
-    await j.tecla('Up'); assert.equal(await j.foco(), 'Terminal');
+    await j.tecla('Up'); assert.equal(await j.foco(), 'Prompt de Comando como administrador');
     await j.tecla('Home'); assert.equal(await j.foco(), 'Claude Code, não encontrada');
-    await j.tecla('End'); assert.equal(await j.foco(), 'Terminal');
+    await j.tecla('End'); assert.equal(await j.foco(), 'Prompt de Comando como administrador');
     await j.tecla('Escape');
     assert.deepEqual([await expandido(), await j.menu(), await j.foco()], ['false', null, 'Novo terminal']);
-    await j.tecla('Up'); assert.equal(await j.foco(), 'Terminal'); // a seta para cima abre pelo fim
+    await j.tecla('Up'); assert.equal(await j.foco(), 'Prompt de Comando como administrador'); // a seta para cima abre pelo fim
     await j.tecla('Tab'); assert.deepEqual([await j.menu(), await j.foco()], [null, 'Arquivos']);
     await j.focar(MAIS); await j.tecla('Down'); await j.tecla('F6');
     assert.deepEqual([await j.menu(), await j.foco()], [null, 'Entrada do terminal Claude Code']);
-    await j.focar(MAIS); await j.tecla('Space'); await j.tecla('End'); await j.tecla('Enter');
+    await j.focar(MAIS); await j.tecla('Space'); await j.tecla('End'); await j.tecla('Up'); await j.tecla('Up'); await j.tecla('Enter'); // "Terminal", antes das duas de administrador
     await j.ate(`document.activeElement.getAttribute('aria-label') === 'Entrada do terminal Terminal'`, 'terminal novo com o foco');
     assert.deepEqual([(await j.pedidos()).criar, (await j.pedidos()).escrever], [[[1, 'comum']], []]);
   },
@@ -365,7 +365,7 @@ const testes = {
   async '"+" abre na hora com a procura pelas CLIs em andamento, e perto da borda fica dentro da janela'(abre) {
     const j = await abre(doze(), { largura: 884, altura: 561, instaladas: ['claude'], demoras: { detectar: 4000 } });
     await j.clicar(MAIS);
-    assert.deepEqual(await j.menu(), ['Claude Code', 'Codex', 'Gemini', 'OpenCode', 'Terminal']);
+    assert.deepEqual(await j.menu(), ['Claude Code', 'Codex', 'Gemini', 'OpenCode', 'Terminal', 'PowerShell como administrador', 'Prompt de Comando como administrador']);
     const m = await j.caixa('#tt-menu-novo');
     assert.ok(m.x >= 0 && m.direita <= 884 && m.baixo <= 561, JSON.stringify(m));
     await j.ate(`document.querySelectorAll('#tt-menu-novo [aria-disabled="true"]').length === 3`, 'CLIs ausentes marcadas com o menu aberto');
@@ -532,7 +532,7 @@ const testes = {
 };
 
 Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./chat-ias.cjs'), require('./lados.cjs'),
-  require('./medidor.cjs'), require('./pastas.cjs'), require('./configuracoes.cjs'), require('./arquivos.cjs'), require('./git.cjs'));
+  require('./medidor.cjs'), require('./pastas.cjs'), require('./configuracoes.cjs'), require('./arquivos.cjs'), require('./adm.cjs'), require('./git.cjs'));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);

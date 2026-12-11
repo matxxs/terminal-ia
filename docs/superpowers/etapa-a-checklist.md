@@ -394,6 +394,25 @@ Nunca rode o instalador nem o desinstalador com `--delete-app-data`: essa opçã
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
+## 22. Terminal de administrador
+
+Quem eleva é o Windows: o app só abre a janela e não lê nem escreve nela. Precisa de uma conta que possa aprovar a confirmação (UAC).
+
+- [ ] Com uma pasta aberta, clique no "+". Passe o mouse sobre "PowerShell como administrador".
+  Esperado: as duas últimas opções do menu são "PowerShell como administrador" e "Prompt de Comando como administrador", cada uma com um escudo, separadas das outras por uma linha. A dica diz "Abre numa janela do Windows, com a confirmação do Windows". Sem pasta aberta (depois de "Fechar projeto"), o "+" não existe.
+- [ ] Escolha "PowerShell como administrador" e aprove a confirmação do Windows. Na janela nova, rode `Get-Location` e `([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)`.
+  Esperado: abre uma janela do PowerShell do Windows (fora do app, sem aba nova), na pasta do projeto, e o segundo comando responde `True`. O app continua como estava, sem administrador.
+- [ ] Repita com "Prompt de Comando como administrador": rode `cd` e `net session`.
+  Esperado: a janela abre na pasta do projeto, e `net session` não dá "Acesso negado".
+- [ ] Escolha uma das duas e recuse a confirmação do Windows (Não, ou feche a janela dela).
+  Esperado: o app avisa "Cancelado no Windows" e nenhuma janela fica aberta.
+- [ ] Abra uma pasta de projeto com nome difícil (por exemplo `C:\teste 'aspas' $env & ^ ; ç`) e abra os dois terminais de administrador nela.
+  Esperado: os dois chegam exatamente nessa pasta, e nada do nome é executado como comando. Numa pasta com `%` ou `!` no nome, o Prompt de Comando abre sem trocar de pasta e o app avisa "A janela pode ter aberto em outra pasta"; confira a pasta antes de usar.
+- [ ] Se tiver uma pasta de projeto numa unidade de rede mapeada (por exemplo `Z:\\proj`), abra um terminal de administrador nela. Abra também uma pasta com `[` ou `]` no nome (por exemplo `C:\\teste [b]`).
+  Esperado: o app avisa "A pasta do projeto está numa unidade de rede. A janela de administrador pode não enxergar essa unidade." (o Windows costuma esconder as unidades mapeadas de quem é administrador), e a janela pode abrir em outra pasta. Com `[` ou `]` no nome, as duas janelas abrem exatamente nessa pasta.
+- [ ] Use só o teclado: `Tab` até o "+", seta para cima (abre pelo fim) e `Enter` na opção.
+  Esperado: o foco aparece nas opções, `Enter` pede a confirmação do Windows uma única vez, e segurar `Enter` ao abrir o menu não escolhe nada sozinho.
+
 ## Se algo estiver errado
 
 Anote e envie:

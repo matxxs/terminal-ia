@@ -277,6 +277,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .menu :focus-visible { outline-offset: -2px; }
 /* Opção de terminal novo: no menu "+" e na tela sem terminais. */
 .op[aria-disabled="true"] { color: var(--suave); cursor: default; }
+.op-adm-primeira { margin-top: 4px; border-top-color: var(--borda); border-top-left-radius: 0; border-top-right-radius: 0; }
 .op-logo { display: block; flex: none; width: 18px; height: 18px; }
 .op-logo.logo-comum { width: 18px; }
 .op-nome { flex: 1; }
