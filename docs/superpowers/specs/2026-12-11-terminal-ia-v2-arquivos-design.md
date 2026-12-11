@@ -16,7 +16,8 @@ O app só lê. Nunca cria, altera, apaga, move ou executa arquivo do projeto, e 
 
 ## 1. Botão e painel
 
-- Botão só com ícone (arquivos empilhados) na barra das abas, à direita, antes do "⋯". Nome "Arquivos" no `aria-label` e
+- Botão só com ícone de painel à direita (um retângulo com uma divisão vertical perto da borda direita, que indica que
+  algo entra na tela; pedido do usuário) na barra das abas, à direita, antes do "⋯". Nome "Arquivos" no `aria-label` e
   na dica; `aria-pressed` mostra se o painel está aberto. Abre e fecha o painel; o app lembra se ficou aberto.
 - Painel à direita da área dos terminais, largura fixa (cerca de 296 px), com título "Arquivos" e X para fechar.
 - Campo "Filtrar arquivos…": filtra pelo nome em toda a árvore (não só nas pastas abertas).
