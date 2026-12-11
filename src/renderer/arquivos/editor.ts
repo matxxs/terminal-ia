@@ -15,8 +15,8 @@ import { el } from '../componentes/dom.ts';
 import { ICONES, botao, rotular } from '../componentes/pecas.ts';
 import { faixasDoConflito, marcarConflitos, type Conflitos, type NomesConflito } from '../git/conflito-logica.ts';
 import {
-  achar, escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, linhaDoPos, marcasDaMargem, moverAchados, substituir, teclasDoEditor,
-  tiposDaRegua, trechoParaIr, trocarNasLinhas, unidadeDeRecuo, type MarcaMargem, type TrocaNoTexto,
+  achar, escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, linhaDoPos, marcasDaMargem, moverAchados, posDoLugar, substituir,
+  teclasDoEditor, tiposDaRegua, trechoParaIr, trocarNasLinhas, unidadeDeRecuo, type MarcaMargem, type TrocaNoTexto,
 } from './edicao-logica.ts';
 import { diferenca, tipoDoInput, type Historico, type Selecao, type TipoMudanca, type Troca } from './historico.ts';
 import { trechoVizinho } from './linhas-logica.ts';
@@ -50,13 +50,18 @@ export interface OpcoesEditor {
   aoMudarTrechos(trechos: Trecho[] | null, conflitos: number | null): void;
   /** Numa junção parada com este arquivo em conflito, os nomes dos dois ramos (null: fora dela). */
   conflito?: () => NomesConflito | null;
-  /** O desfazer do arquivo, que vive fora do editor (desligar "Editar" e ligar de novo não o perde). */
+  /** O desfazer do arquivo, que vive fora do editor (a tela ir e voltar não o perde). */
   historico: Historico;
 }
 
 export interface Editor {
   el: HTMLElement;
   focar(): void;
+  /**
+   * O cursor na `coluna` da `linha` (0…), com a linha a `y` px do alto do texto (o clique duplo na pré-visualização: o texto
+   * fica onde estava). Escondido, a rolagem vale ao aparecer.
+   */
+  posicionar(linha: number, coluna: number, y: number): void;
   texto(): string;
   /** Troca o texto (descartar, ficar com a do disco, reler): só o trecho que mudou, e é um passo do Ctrl+Z, como no VS Code. */
   definirTexto(t: string): void;
@@ -599,6 +604,15 @@ export function montarEditor(o: OpcoesEditor): Editor {
   return {
     el: raiz,
     focar() { ta.focus({ preventScroll: true }); agendar(); },
+    posicionar(linha, coluna, y) {
+      const l = Math.max(0, Math.min(linha, linhas.length - 1));
+      const pos = posDoLugar(linhas, inicios, l, coluna);
+      ta.setSelectionRange(pos, pos);
+      const topo = Math.max(0, MARGEM + l * ALTURA - y);
+      if (ta.clientHeight > 0) { ta.scrollTop = topo; ta.scrollLeft = 0; revelar(pos); } else rolagemPendente = [topo, 0];
+      aoMoverCursor();
+      agendar();
+    },
     texto: () => ta.value,
     definirTexto(t) {
       const d = diferenca(ta.value, t);

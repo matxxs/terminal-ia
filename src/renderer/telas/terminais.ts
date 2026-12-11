@@ -121,7 +121,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const barra = montarBarra(titulo.id, {
     aoMostrar: mostrar,
     aoFechar: fechar,
-    aoRenomear: renomear,
+    aoRenomear: (id) => { if (arq.ehArquivo(id)) arq.fixar(id); else renomear(id); },
   });
   const opcoesMenu = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
   const btnNovo = botao('btn-icone', '', ICONES.mais);

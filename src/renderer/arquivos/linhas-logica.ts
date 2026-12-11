@@ -146,9 +146,29 @@ export function tamanho(bytes: number): string {
   return `${(kb / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`;
 }
 
-/** O rodapé enquanto a aba está à vista: "Pascal · Windows-1252 · só leitura · 214 linhas". */
-export function textoDoRodape(linguagem: string, codificacao: Codificacao, linhas: number): string {
-  return `${linguagem} · ${codificacao} · só leitura · ${plural(linhas, 'linha', 'linhas')}`;
+/**
+ * O rodapé enquanto a aba de leitura está à vista. Fixa ('nao'): "Pascal · Windows-1252 · só leitura · 214 linhas". Na
+ * pré-visualização: "… · pré-visualização · 214 linhas", e o lembrete "clique duplo ou Enter edita" se o arquivo edita ('edita').
+ */
+export function textoDoRodape(linguagem: string, codificacao: Codificacao, linhas: number, previa: 'nao' | 'edita' | 'so-leitura' = 'nao'): string {
+  const n = plural(linhas, 'linha', 'linhas');
+  if (previa === 'nao') return `${linguagem} · ${codificacao} · só leitura · ${n}`;
+  return `${linguagem} · ${codificacao} · pré-visualização · ${n}${previa === 'edita' ? ' · clique duplo ou Enter edita' : ''}`;
+}
+
+/**
+ * A linha do arquivo de uma linha da vista (o clique duplo na pré-visualização): a versão anterior de uma alterada leva a ela,
+ * e a apagada, à linha de baixo (no fim, à última). `exata`: é a própria linha, e a coluna do clique vale. null: sem linhas.
+ */
+export function linhaDoArquivo(linhas: readonly LinhaVista[], i: number): { linha: number; exata: boolean } | null {
+  if (linhas.length === 0) return null;
+  const k = Math.max(0, Math.min(i, linhas.length - 1));
+  const l = linhas[k]!;
+  if (l.atual !== null) return { linha: l.atual, exata: k === i };
+  if (l.anteriorDe !== null) return { linha: l.anteriorDe, exata: false };
+  for (let d = k + 1; d < linhas.length; d++) if (linhas[d]!.atual !== null) return { linha: linhas[d]!.atual!, exata: false };
+  for (let d = k - 1; d >= 0; d--) if (linhas[d]!.atual !== null) return { linha: linhas[d]!.atual!, exata: false };
+  return { linha: 0, exata: false };
 }
 
 /** Avisos sobre o texto mostrado: arquivo grande (só o começo), git que demorou e mudanças que não deu para mostrar. */

@@ -2,6 +2,7 @@
 // largura, que só depende de quantas são e do tamanho da janela: status e nome nunca tiram uma aba do lugar.
 // As abas que continuam nunca são recriadas: status, nome, criar e fechar não tiram o foco nem perdem um clique.
 import { indiceDaTecla } from '../a11y.ts';
+import { rotuloDaAbaArquivo, type EstadoAba } from '../arquivos/previa-logica.ts';
 import { restoDasAbas, rotuloDaAba, temStatus, type Aba } from '../telas/abas-logica.ts';
 import { el, icone } from './dom.ts';
 import { logoCli } from './logo-cli.ts';
@@ -11,14 +12,15 @@ export interface GanchosBarra {
   /** Clique, Enter ou Espaço levam o foco ao terminal; as setas o mostram com o foco na aba. */
   aoMostrar: (id: string, levarFoco: boolean) => void;
   aoFechar: (id: string) => void;
+  /** Clique duplo na aba: renomeia o terminal; na aba de arquivo em pré-visualização, a fixa (como no VS Code). */
   aoRenomear: (id: string) => void;
 }
 
 /**
- * Aba de um arquivo do projeto (painel Arquivos): fica depois das dos terminais. `estado`: lendo (o padrão), editando, ou
- * editado e não salvo (o X vira um ponto, como no Visual Studio).
+ * Aba de um arquivo do projeto (painel Arquivos): fica depois das dos terminais. `estado`: pré-visualização (o nome em
+ * itálico, como no VS Code), só leitura (o padrão), editando, ou editado e não salvo (o X vira um ponto, como no Visual Studio).
  */
-export interface AbaArquivo { id: string; nome: string; caminho: string; estado?: 'lendo' | 'editando' | 'nao-salvo' }
+export interface AbaArquivo { id: string; nome: string; caminho: string; estado?: EstadoAba }
 export const ICONE_ARQUIVO = 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6';
 
 export interface BarraAbas {
@@ -115,9 +117,10 @@ export function montarBarra(rotuladaPor: string, ganchos: GanchosBarra): BarraAb
     const chave = `${estado}\0${a.caminho}`;
     if (i.pintado === chave) return;
     i.pintado = chave;
-    const sobre = { lendo: 'só leitura', editando: 'editando', 'nao-salvo': 'não salvo' }[estado];
-    i.aba.setAttribute('aria-label', `${a.nome}, ${sobre}`);
-    i.aba.title = `${a.caminho} (${sobre})`;
+    const { rotulo, dica } = rotuloDaAbaArquivo(a.nome, a.caminho, estado);
+    i.aba.setAttribute('aria-label', rotulo);
+    i.aba.title = dica;
+    i.el.classList.toggle('ab-previa', estado === 'previa');
     i.el.classList.toggle('ab-nao-salvo', estado === 'nao-salvo');
     if (estado === 'nao-salvo') {
       i.x.setAttribute('aria-label', `Fechar ${a.nome}, não salvo`);

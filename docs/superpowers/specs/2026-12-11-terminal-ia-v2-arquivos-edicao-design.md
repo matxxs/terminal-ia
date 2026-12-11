@@ -22,15 +22,41 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
 
 ## 1. Desfazer
 
-- Ao passar o mouse (ou o foco) num trecho mudado, aparece "Desfazer este trecho": volta aquelas linhas ao último commit.
+- Na pré-visualização (seção 2), ao passar o mouse (ou o foco) num trecho mudado, aparece "Desfazer este trecho": volta
+  aquelas linhas ao último commit. Na aba fixa, que já edita, o trecho se desfaz com Ctrl+Z ou à mão.
 - Selecionar linhas dentro de trechos mudados mostra "Desfazer as N linhas marcadas": volta só essas.
 - Depois de desfazer, um aviso "Trecho desfeito" com "Desfazer" (trazer de volta) por alguns segundos; Ctrl+Z faz o mesmo.
 - Só aparece quando há git e mudanças; o resto do arquivo não muda.
 
 ## 2. Editar
 
-- Botão "Editar" no topo da aba (`aria-pressed`); ligado, mostra "Editando" e o lembrete "Ctrl+S salva". Sem botões
-  "Salvar" e "Cancelar".
+Emenda de 2026-12-11: o botão "Editar" saiu. Pedido do usuário: "o certo é ao abrir o arquivo e já deixar editar, pode ficar
+naquelas: clicou uma vez no arquivo o texto no título fica com texto igual do VS Code que é só para visualização, aí clicou
+duas vezes no arquivo ou duas dentro do arquivo, o título já carrega por padrão e deixa editar".
+
+- **Pré-visualização.** Um clique no arquivo (no painel Arquivos ou no painel Commit) abre uma aba só para ler, com o nome
+  em itálico. Uma por vez: o próximo clique troca o arquivo dela, no mesmo lugar da barra. Clicar num arquivo que já tem
+  aba fixa só mostra essa aba. Espaço na árvore também abre a pré-visualização, com o foco no texto.
+  - Nome da aba (`aria-label`) "`<nome>`, pré-visualização"; dica "`<caminho>` (pré-visualização)"; o itálico nunca é
+    o único sinal.
+  - Texto: `aria-label` "Texto de `<nome>`, pré-visualização" e, para o leitor de tela, "Enter ou clique duplo no texto
+    abre para editar."
+  - Rodapé: "… · pré-visualização · N linhas · clique duplo ou Enter edita" (sem a última parte quando o arquivo não edita).
+- **Aba fixa.** Clique duplo ou Enter no arquivo (na árvore, no painel Commit ou na lista de conflitos), clique duplo ou
+  Enter no texto da pré-visualização, ou clique duplo na aba dela, fixam a aba: nome normal, e o editor já abre (sem
+  botão). Pelo teclado ou clique duplo, o foco vai ao editor assim que o texto chega. O clique duplo no texto põe o
+  cursor onde se clicou, e a linha fica no mesmo ponto da tela; Enter põe o cursor no começo da primeira linha inteira à
+  vista.
+  - Nome da aba: "`<nome>`, editando", "`<nome>`, não salvo" ou, quando o arquivo não edita, "`<nome>`, só leitura".
+  - Arquivo que não edita (cortado por ser grande, somente leitura no Windows, bytes que a codificação não grava de volta
+    sem perda, ou sem versão): a aba fixa abre só para ler, com o motivo no alto (os textos de sempre; "Lendo o arquivo…" enquanto o git
+    ainda decide como ler os bytes, e o editor abre sozinho quando ele responde; "Este arquivo não pode ser editado no
+    app." se não houver outro motivo). Rodapé "… · só leitura · N linhas".
+  - Enquanto o app está aberto, a tela do projeto sair e voltar (Configurações, outro projeto) traz a pré-visualização e
+    as abas fixas como estavam.
+- Painel Commit: a legenda de conflito diz "Um clique no arquivo mostra a parte de cada ramo marcada; clique duplo ou
+  Enter abre para editar."
+- Sem botões "Salvar" e "Cancelar".
 - A contagem de trechos e os botões de mudança anterior e próxima continuam no topo durante a edição (não há mais "Mostrar
   mudanças": as marcas aparecem sempre). Ctrl+↑ e Ctrl+↓ (as teclas de Configurações › Atalhos, que recusa para elas as
   teclas que o editor usa: Ctrl+←, Ctrl+Z, Tab, letras…) e F7, Shift+F7 também
@@ -45,9 +71,10 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
 - Teclas como no VS Code, fixas: Ctrl+S salva, Ctrl+Z desfaz, Ctrl+Y e Ctrl+Shift+Z refazem, Ctrl+F procura. Dentro do
   editor nenhum atalho do app as toma, e Configurações › Atalhos as mostra no grupo "No editor de arquivo", sem Alterar.
   O desfazer é de cada arquivo, e não o do navegador (que é um só para a página toda): a palavra digitada é um passo, e
-  trocar o texto (o que veio do disco, "Ficar com a do disco", descartar e ligar "Editar" de novo) também, então Ctrl+Z
-  traz de volta o texto de antes. Ctrl+Z depois do Ctrl+S volta para antes do salvar ("não salvo" de novo). O desfazer
-  dura enquanto a aba do arquivo estiver aberta, mesmo com "Editar" desligado ou a tela indo e voltando.
+  trocar o texto (o que veio do disco, "Ficar com a do disco" e descartar) também, então Ctrl+Z traz de volta o texto de
+  antes. Ctrl+Z depois do Ctrl+S volta para antes do salvar ("não salvo" de novo). O desfazer dura enquanto a aba do
+  arquivo estiver aberta, mesmo com a tela indo e voltando (ou o projeto fechado com "Descartar alterações" e o arquivo
+  ainda numa aba).
 - Digitar, apagar (Backspace, Delete), Enter, colar e recortar são do navegador, que só refaz a linha mexida: a tecla
   custa o mesmo que num campo de texto comum, em arquivo de qualquer tamanho. Ctrl+Backspace e Ctrl+Delete apagam por
   palavra como no VS Code (o editor diz a faixa, o navegador apaga; cada um é um passo do desfazer). Tab, Ctrl+Z e Ctrl+Y
@@ -61,15 +88,16 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
 - Arquivo com conflito (junção parada), editando: a margem, a régua, o topo ("N conflitos neste arquivo") e Ctrl+↓/↑
   seguem os conflitos que o texto ainda tem, como lendo; sem a última marca, voltam aos trechos desde o último commit.
 - Não salvo: a aba troca o X por uma bolinha (`aria-label` "não salvo").
-- Pergunta "Salvar as alterações em <nome>?" com "Salvar" (foco nele), "Descartar alterações" e "Voltar": ao desligar
-  "Editar", fechar a aba, fechar ou remover o projeto e fechar o app (junto com a confirmação de saída que o app já tem).
+- Pergunta "Salvar as alterações em <nome>?" com "Salvar" (foco nele), "Descartar alterações" e "Voltar": ao fechar a
+  aba, fechar ou remover o projeto, fechar o app (junto com a confirmação de saída que o app já tem) e antes de atualizar.
 - Configurações › Parâmetros ganha um bloco "Arquivos" com a caixinha "Salvar sozinho os arquivos editados", desmarcada por
   padrão: marcada, grava um segundo depois que a pessoa para de digitar e ao trocar de aba, e a pergunta não aparece.
 
 ## Pronto quando
 
-1. Desfazer trecho, desfazer linhas, trazer de volta, editar, salvar, perguntar ao fechar e salvar sozinho funcionam como
-   acima, inclusive com o arquivo mudado no disco durante a edição.
+1. Desfazer trecho, desfazer linhas, trazer de volta, pré-visualizar, fixar a aba (clique duplo ou Enter) e editar,
+   salvar, perguntar ao fechar e salvar sozinho funcionam como acima, inclusive com o arquivo mudado no disco durante a
+   edição.
 2. Um teste prova que só o arquivo aberto é gravado e que formato e quebras de linha ficam iguais nas partes não mexidas.
 3. Valem as regras do app e as do passo 1; nenhum teste usa a área de transferência real nem envia teclas de copiar, recortar
    ou colar.

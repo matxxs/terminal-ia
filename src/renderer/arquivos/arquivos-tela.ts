@@ -10,6 +10,7 @@ import { montarGit } from '../git/git-tela.ts';
 import { aoMudarEdicoes, edicaoDe, esquecerEdicao, esquecerEdicoesDoProjeto, esquecerEscolha, naoSalvo, podeFechar } from './edicoes.ts';
 import { esquecerHistorico, esquecerHistoricosDoProjeto } from './historico.ts';
 import { montarPainel } from './painel.ts';
+import { comoAbrir, estadoDaAba, type EstadoAba } from './previa-logica.ts';
 import { montarVistaArquivo, type VistaArquivo } from './vista-arquivo.ts';
 
 export const CHAVE_PAINEL = 'arquivos.painel';
@@ -17,8 +18,11 @@ export const CHAVE_COMMIT = 'commit.painel';
 /** O botão: um painel entrando pela direita. */
 const ICONE_PAINEL = 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16';
 
-interface Memoria { caminhos: string[]; vista: string | null; pastas: Set<string> }
-/** Por projeto, até fechar o app: as abas de arquivo abertas, a que estava à vista e as pastas abertas na árvore. */
+interface Memoria { caminhos: string[]; vista: string | null; pastas: Set<string>; previa: string | null }
+/**
+ * Por projeto, até fechar o app: as abas de arquivo abertas, a que estava à vista, as pastas abertas na árvore e o arquivo da
+ * pré-visualização (as outras abas são fixas).
+ */
 const memorias = new Map<number, Memoria>();
 type QualPainel = 'arquivos' | 'commit';
 const CHAVES: Readonly<Record<QualPainel, string>> = { arquivos: CHAVE_PAINEL, commit: CHAVE_COMMIT };
@@ -52,7 +56,7 @@ export interface GanchosArquivos {
   colocar(el: HTMLElement): void;
   /** Mostra uma aba (de arquivo ou de terminal) como a barra faz: a tela chama mostrar() daqui e repinta a barra. */
   mostrar(id: string, levarFoco: boolean): void;
-  /** Uma aba de arquivo passou a editar, ficou não salva ou foi salva: a barra se repinta. */
+  /** Uma aba de arquivo foi fixada, passou a editar, ficou não salva ou foi salva: a barra se repinta. */
   aoMudarAbas(): void;
   /** Um terminal aberto pelo painel Commit ("Resolver com o Claude"): a tela o põe numa aba e o mostra. */
   abrirTerminal(reg: TerminalReg): void;
@@ -76,6 +80,8 @@ export interface ArquivosDaTela {
   vista(): string | null;
   abas(): AbaArquivo[];
   ehArquivo(id: string): boolean;
+  /** Clique duplo na aba: a pré-visualização vira aba fixa, que edita. */
+  fixar(id: string): void;
   mostrar(id: string): void;
   esconder(): void;
   /** Antes de fechar a aba: se ela tem texto não salvo, pergunta (ou, com "Salvar sozinho", salva). false: não fechar. */
@@ -104,7 +110,7 @@ function chaveConflito(e: EstadoRepo | null): string {
 
 export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
   const api = window.api;
-  const memoria: Memoria = memorias.get(g.projetoId) ?? { caminhos: [], vista: null, pastas: new Set() };
+  const memoria: Memoria = memorias.get(g.projetoId) ?? { caminhos: [], vista: null, pastas: new Set(), previa: null };
   memorias.set(g.projetoId, memoria);
   const vistas = new Map<string, VistaArquivo>();
   const velhas = new Set<string>(); // mudaram no disco fora da vista: relidas ao aparecer
@@ -124,13 +130,13 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     projetoId: g.projetoId,
     prefixo: g.prefixo,
     abertas: memoria.pastas,
-    aoAbrirArquivo: (caminho, teclado) => { abrirArquivo(caminho, teclado); },
+    aoAbrirArquivo: (caminho, fixa, focar) => { abrirArquivo(caminho, fixa, focar); },
     aoFechar: (teclado) => { if (painel.aberto()) abrirPainel(null); if (teclado) btn.focus(); },
   });
   const git = montarGit({
     projetoId: g.projetoId,
     prefixo: g.prefixo,
-    abrirArquivo: (caminho, teclado) => { abrirArquivo(caminho, teclado); },
+    abrirArquivo: (caminho, fixa, focar) => { abrirArquivo(caminho, fixa, focar); },
     alternarPainel: (abrir, teclado) => {
       if (abrir) abrirPainel('commit');
       else if (git.painel.aberto()) abrirPainel(null);
@@ -145,9 +151,13 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
   });
 
   const idDe = (caminho: string): string | null => [...vistas].find(([, v]) => v.caminho === caminho)?.[0] ?? null;
+  /** A aba da pré-visualização (uma só por vez); null: todas são fixas. */
+  const idDaPrevia = (): string | null => [...vistas].find(([, v]) => !v.fixa())?.[0] ?? null;
   function lembrar(): void {
     memoria.caminhos = [...vistas.values()].map((v) => v.caminho);
     memoria.vista = emVista === null ? null : vistas.get(emVista)?.caminho ?? null;
+    const previa = idDaPrevia();
+    memoria.previa = previa === null ? null : vistas.get(previa)!.caminho;
   }
   /** A pasta é vigiada enquanto um dos painéis ou alguma aba de arquivo estiver aberto. */
   function vigiar(): void {
@@ -181,22 +191,53 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     for (const [id, v] of vistas) if (id === emVista) void v.carregar(); else velhas.add(id);
   }
 
-  function criarVista(caminho: string): string {
-    const id = `arq${++contador}`;
-    const v = montarVistaArquivo(g.projetoId, id, caminho, () => { if (id === emVista) pintarRodape(); }, () => git.nomesDoConflito(caminho));
+  /** `id`: o da pré-visualização que troca de arquivo (a aba fica no mesmo lugar da barra). Com edição guardada, fixa. */
+  function criarVista(caminho: string, fixa: boolean, id = `arq${++contador}`): string {
+    const v = montarVistaArquivo(g.projetoId, id, caminho, fixa || edicaoDe(g.projetoId, caminho) !== undefined, {
+      aoMudarRodape: () => { if (id === emVista) pintarRodape(); },
+      aoMudarEstado: () => { lembrar(); repintarAbas(); },
+      conflito: () => git.nomesDoConflito(caminho),
+    });
     if (semVigia) v.definirSemVigia(true);
     vistas.set(id, v);
     g.colocar(v.el);
     return id;
   }
-  function abrirArquivo(caminho: string, teclado: boolean): void {
-    let id = idDe(caminho);
-    if (id === null) {
-      id = criarVista(caminho);
+  /** A última aba do arquivo fechou: o main esquece que ele foi lido, e a codificação escolhida e o desfazer vão junto. */
+  function esquecerArquivo(caminho: string): void {
+    if (idDe(caminho) !== null) return;
+    esquecerEscolha(g.projetoId, caminho);
+    esquecerHistorico(g.projetoId, caminho);
+    void api.arquivos.esquecer(g.projetoId, caminho).catch(() => {});
+  }
+  /** Um clique em outro arquivo: a pré-visualização mostra ele no lugar do que mostrava. */
+  function trocarPrevia(id: string, caminho: string): void {
+    const velha = vistas.get(id)!;
+    velha.destruir();
+    velha.el.remove(); // antes de a nova pôr o mesmo id no corpo dela
+    velhas.delete(id);
+    criarVista(caminho, false, id); // no lugar da velha no Map: a aba não muda de posição na barra
+    esquecerArquivo(velha.caminho);
+    void vistas.get(id)!.carregar();
+  }
+  /**
+   * Abre `caminho` como no VS Code (previa-logica.ts): um clique (`fixa` false) na pré-visualização, que troca de arquivo;
+   * clique duplo ou Enter na aba fixa, que edita. `focar`: o foco vai para o texto (o editor, quando abre).
+   */
+  function abrirArquivo(caminho: string, fixa: boolean, focar: boolean): void {
+    const abas = [...vistas].map(([id, v]) => ({ id, caminho: v.caminho, fixa: v.fixa() }));
+    const como = comoAbrir(abas, idDaPrevia(), caminho, fixa);
+    let id: string;
+    if (como.tipo === 'nova') {
+      id = criarVista(caminho, como.fixa);
       void vistas.get(id)!.carregar();
       vigiar();
-    }
-    g.mostrar(id, teclado); // a tela chama mostrar() abaixo e repinta a barra
+    } else if (como.tipo === 'trocar') {
+      id = como.id;
+      trocarPrevia(id, caminho);
+    } else id = como.id;
+    g.mostrar(id, focar); // a tela chama mostrar() abaixo e repinta a barra
+    if (como.tipo === 'fixar') vistas.get(id)!.fixar(focar); // à vista: o editor abre onde a pré-visualização estava
   }
 
   /** Um painel por vez, no mesmo lugar: abrir um fecha o outro; null fecha os dois. O que fica aberto é lembrado. */
@@ -228,18 +269,19 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     if (abrir && e.detail === 0) git.painel.focar();
   });
 
-  /** O estado de cada aba de arquivo (lendo, editando, não salvo): a barra só se repinta quando algum muda. */
-  const estadoDe = (caminho: string): NonNullable<AbaArquivo['estado']> => {
-    const e = edicaoDe(g.projetoId, caminho);
-    return !e?.editando ? 'lendo' : naoSalvo(e) ? 'nao-salvo' : 'editando';
+  /** O estado de cada aba de arquivo (pré-visualização, só leitura, editando, não salvo): a barra só se repinta quando algum muda. */
+  const estadoDe = (v: VistaArquivo): EstadoAba => {
+    const e = edicaoDe(g.projetoId, v.caminho);
+    return estadoDaAba({ fixa: v.fixa(), editando: e !== undefined, naoSalvo: e !== undefined && naoSalvo(e) });
   };
   let estados = '';
-  const pararEdicoes = aoMudarEdicoes(() => {
-    const agora = [...vistas.values()].map((v) => estadoDe(v.caminho)).join();
+  function repintarAbas(): void {
+    const agora = [...vistas].map(([id, v]) => `${id}:${estadoDe(v)}`).join();
     if (agora === estados || !vivo) return;
     estados = agora;
     g.aoMudarAbas();
-  });
+  }
+  const pararEdicoes = aoMudarEdicoes(repintarAbas);
 
   const pararMudancas = api.arquivos.aoMudar((m) => {
     if (m.projetoId !== g.projetoId) return;
@@ -256,7 +298,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
 
   // As abas da última vez que a tela esteve aberta (sem ler ainda: cada uma lê ao aparecer).
   for (const c of memoria.caminhos) {
-    const id = criarVista(c);
+    const id = criarVista(c, c !== memoria.previa);
     velhas.add(id);
     if (c === memoria.vista) emVista = id;
   }
@@ -281,8 +323,9 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     rodape,
     pronto,
     vista: () => emVista,
-    abas: () => [...vistas].map(([id, v]) => ({ id, nome: v.caminho.split('/').at(-1)!, caminho: v.caminho, estado: estadoDe(v.caminho) })),
+    abas: () => [...vistas].map(([id, v]) => ({ id, nome: v.caminho.split('/').at(-1)!, caminho: v.caminho, estado: estadoDe(v) })),
     ehArquivo: (id) => vistas.has(id),
+    fixar(id) { vistas.get(id)?.fixar(false); },
     mostrar(id) {
       if (!vistas.has(id)) return;
       emVista = id;
@@ -310,12 +353,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       velhas.delete(id);
       v.destruir();
       v.el.remove();
-      // a última aba do arquivo: o main esquece que ele foi lido, e a codificação escolhida e o desfazer vão junto
-      if (idDe(v.caminho) === null) {
-        esquecerEscolha(g.projetoId, v.caminho);
-        esquecerHistorico(g.projetoId, v.caminho);
-        void api.arquivos.esquecer(g.projetoId, v.caminho).catch(() => {});
-      }
+      esquecerArquivo(v.caminho);
       if (emVista === id) emVista = null;
       sincronizar();
       vigiar();

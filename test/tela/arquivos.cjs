@@ -199,30 +199,33 @@ const cenarios = {
     const a = aq(j);
     await a.abrirPainel();
     await a.abrirArquivo('src/Vendas/uPedido.pas');
-    assert.deepEqual([await j.abas(), await a.abasArquivo()], [['Claude Code', 'Codex', 'uPedido.pas'], ['uPedido.pas, só leitura *']]);
-    assert.equal(await j.js(`document.querySelector('${ABA_ARQ}').title`), 'src/Vendas/uPedido.pas (só leitura)');
+    assert.deepEqual([await j.abas(), await a.abasArquivo()], [['Claude Code', 'Codex', 'uPedido.pas'], ['uPedido.pas, pré-visualização *']]);
+    assert.equal(await j.js(`document.querySelector('${ABA_ARQ}').title`), 'src/Vendas/uPedido.pas (pré-visualização)');
     assert.equal(await j.js(`document.querySelector('${ABA_ARQ} .icone') !== null && document.querySelector('${ABA_ARQ} + .ab-x').getAttribute('aria-label')`), 'Fechar uPedido.pas');
     assert.deepEqual([await j.vista(), await a.cabecalho()], ['', 'src › Vendas › uPedido.pas'], 'nenhum terminal à vista');
-    assert.match(await j.rodape(), /^erp-vendas · .* · 2 terminais · Pascal · Windows-1252 · só leitura · 214 linhas$/);
+    assert.match(await j.rodape(), /^erp-vendas · .* · 2 terminais · Pascal · Windows-1252 · pré-visualização · 214 linhas · clique duplo ou Enter edita$/);
     assert.equal(await j.js(`document.querySelector('${LINHA('src/Vendas/uPedido.pas')}').getAttribute('aria-current')`), 'true');
     assert.equal(await j.js(`document.querySelector('${VISTA}').getAttribute('aria-labelledby') === document.querySelector('${ABA_ARQ}').id`), true);
     // a aba do terminal volta; clicar no mesmo arquivo vai à aba que já existe
     await j.clicar(aba('t1'));
     assert.deepEqual([await j.vista(), await j.js(`!!document.querySelector('${VISTA}')`)], ['t1', false]);
-    assert.doesNotMatch(await j.rodape(), /só leitura/);
+    assert.doesNotMatch(await j.rodape(), /pré-visualização/);
     await j.clicar(LINHA('src/Vendas/uPedido.pas'));
-    assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, só leitura *']);
+    assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, pré-visualização *']);
     assert.equal((await j.pedidos()).ler.length, 1, 'a aba que já existe não relê o arquivo');
+    // clique duplo na aba: ela fica (fixa, editando), e o próximo arquivo abre em outra
+    await j.cliqueDuplo(ABA_ARQ);
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uPedido.pas, editando'`, 'aba fixa');
     await j.js(`window.__redesenhos = 0; new MutationObserver((ms) => { window.__redesenhos += ms.length; }).observe(document.querySelector('.aq-arvore'), { childList: true })`);
     await a.abrirArquivo('src/Vendas/uCliente.pas');
-    assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, só leitura', 'uCliente.pas, só leitura *']);
+    assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, editando', 'uCliente.pas, pré-visualização *']);
     assert.equal(await j.js('window.__redesenhos'), 0, 'abrir um arquivo só troca a marca de "à vista"');
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.aq-item[aria-current]')].map((i) => i.dataset.caminho)`), ['src/Vendas/uCliente.pas']);
     // setas na barra passam por terminais e arquivos; Delete fecha a aba de arquivo e a vizinha (à esquerda) aparece
     await j.focar(ABA_ARQ); await j.tecla('Left'); assert.equal(await j.vista(), 't2');
-    await j.tecla('Right'); await j.tecla('Right'); assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, só leitura', 'uCliente.pas, só leitura *']);
+    await j.tecla('Right'); await j.tecla('Right'); assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, editando', 'uCliente.pas, pré-visualização *']);
     await j.tecla('Delete');
-    assert.deepEqual([await a.abasArquivo(), await j.foco()], [['uPedido.pas, só leitura *'], 'uPedido.pas, só leitura']);
+    assert.deepEqual([await a.abasArquivo(), await j.foco()], [['uPedido.pas, editando *'], 'uPedido.pas, editando']);
     // Ctrl+Shift+W fecha a aba de arquivo à vista sem perguntar, e o terminal lembrado volta
     await j.tecla('W', ['control', 'shift']);
     assert.deepEqual([await a.abasArquivo(), await j.vista(), await j.modal()], [[], 't2', null]);
@@ -240,7 +243,7 @@ const cenarios = {
     await a.abrirPainel();
     await a.abrirArquivo('src/Vendas/uPedido.pas');
     assert.equal(await a.conta(), '2 trechos desde o último commit');
-    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-alternar:not(.aq-editar), ${VISTA} [aria-pressed]:not(.aq-editar)').length`), 0, 'sem o botão "Mostrar mudanças": as marcas estão sempre lá');
+    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-alternar, ${VISTA} [aria-pressed]').length`), 0, 'sem o botão "Mostrar mudanças": as marcas estão sempre lá');
     assert.deepEqual(await a.linhas(12, 29), [
       '  13   public',
       '+ 14 linha nova:     // soma os itens, já com o desconto à vista',
@@ -307,9 +310,9 @@ const cenarios = {
       '+  1 linha nova: alter table pedidos add desconto_vista number(5,2);',
       "+  2 linha nova: comment on column pedidos.desconto_vista is '%';",
     ]]);
-    // sem marca: nem botões de mudança, nem contagem (só "Editar")
+    // sem marca: nem botões de mudança, nem contagem
     await a.abrirArquivo('src/Vendas/uCliente.pas');
-    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes > :not([hidden])')].map((e) => e.textContent)`), ['Editar']);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes > :not([hidden])')].map((e) => e.textContent)`), []);
   },
 
   async 'arquivos: binário com "Mostrar na pasta", arquivo grande avisa até onde foi, e o texto se seleciona'(abre) {
@@ -324,7 +327,7 @@ const cenarios = {
     await a.abrirArquivo('dados/grande.sql');
     assert.deepEqual(await a.notas(), ['Arquivo grande: aqui está só o começo, até a linha 10.240 (1.023 KB de 3,4 MB).',
       'Não dá para editar nem desfazer mudanças: o app abriu só o começo deste arquivo, que é grande.']);
-    assert.match(await j.rodape(), /SQL · UTF-8 · só leitura · 10\.240 linhas$/);
+    assert.match(await j.rodape(), /SQL · UTF-8 · pré-visualização · 10\.240 linhas$/, 'não edita: sem "clique duplo ou Enter edita"');
     // as linhas entram aos poucos, mas todas chegam, e o fim se alcança rolando
     await j.ate(`document.querySelectorAll('${VISTA} .aq-l').length === 10240`, 'todas as linhas');
     await j.js(`document.querySelector('${VISTA} .aq-texto').scrollTop = 1e9`);
@@ -365,9 +368,9 @@ const cenarios = {
     // apagado
     await j.js(`window.falso.mudarArquivo(1, 'src/Vendas/uPedido.pas', null)`);
     await j.ate(`document.querySelector('${VISTA} .aq-mensagem p').textContent === 'Este arquivo não existe mais.'`, 'apagado');
-    assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, só leitura *'], 'a aba continua até a pessoa fechar');
+    assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, pré-visualização *'], 'a aba continua até a pessoa fechar');
     assert.equal(await j.js(`!!document.querySelector('${LINHA('src/Vendas/uPedido.pas')}')`), false);
-    assert.doesNotMatch(await j.rodape(), /só leitura/);
+    assert.doesNotMatch(await j.rodape(), /pré-visualização/);
   },
 
   async 'arquivos: dois projetos lado a lado, cada um com o seu painel, as suas abas e a sua vigia'(abre) {
@@ -386,7 +389,7 @@ const cenarios = {
     await j.clicar(`${LADO(1)} ${LINHA('index.html')}`);
     await j.clicar(`${LADO(0)} ${LINHA('README.md')}`);
     assert.deepEqual(await j.js(`[0, 1].map((i) => [...document.querySelectorAll('#principal > section.tt:nth-of-type(' + (i + 1) + ') ${ABA_ARQ}')].map((x) => x.getAttribute('aria-label')))`),
-      [['README.md, só leitura'], ['index.html, só leitura']]);
+      [['README.md, pré-visualização'], ['index.html, pré-visualização']]);
     assert.equal(await j.js(`new Set([...document.querySelectorAll('[id]')].map((e) => e.id)).size === document.querySelectorAll('[id]').length`), true, 'ids únicos');
     await j.clicar(`${LADO(1)} ${PAINEL} [aria-label="Fechar o painel Arquivos"]`);
     assert.deepEqual((await j.pedidos()).vigiar, [[1, true], [2, true]], 'a aba aberta ainda precisa da vigia');
@@ -489,8 +492,9 @@ async function abrirGrande(abre, o = {}) {
   await j.js(`window.falso.criarArquivos(1, ${JSON.stringify(projetoGrande())})`);
   const a = aq(j);
   await a.abrirPainel();
-  await a.abrirArquivo(GRANDE);
+  // um clique em cada (a pré-visualização troca de arquivo): a pasta funda fica aberta na árvore, e o grande, na aba
   await a.abrirArquivo([...FUNDO, NOME_FUNDO].join('/'));
+  await a.abrirArquivo(GRANDE);
   for (let i = 1; i <= 3; i++) {
     await verLinha(j, `${LONGO}-0${i}`);
     await j.clicar(LINHA(`${LONGO}-0${i}`));

@@ -222,6 +222,12 @@ export const escaparHtml = (t: string): string => t.replace(/&/g, '&amp;').repla
 /** Uma troca no texto: em `inicio`, `antes` saiu e `depois` entrou (historico.ts: diferenca). */
 export interface Diferenca { inicio: number; antes: string; depois: string }
 
+/** O caractere da `coluna` da `linha` (o lugar do clique duplo na pré-visualização), sem passar do fim dela nem do texto. */
+export function posDoLugar(linhas: readonly string[], inicios: readonly number[], linha: number, coluna: number): number {
+  const l = Math.max(0, Math.min(linha, linhas.length - 1));
+  return inicios[l]! + Math.max(0, Math.min(coluna, linhas[l]!.length));
+}
+
 /** A linha do caractere `pos`, pelos começos de linha (busca binária). */
 export function linhaDoPos(inicios: readonly number[], pos: number): number {
   let a = 0, b = inicios.length - 1;

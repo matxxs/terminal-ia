@@ -27,7 +27,8 @@ const ESPERA_TERMINAL_MS = 1500;
 export interface GanchosGit {
   projetoId: number;
   prefixo: string;
-  abrirArquivo(caminho: string, teclado: boolean): void;
+  /** A pré-visualização (um clique) ou a aba fixa, que edita (`fixa`: clique duplo ou Enter); `focar`: o foco vai para o texto. */
+  abrirArquivo(caminho: string, fixa: boolean, focar: boolean): void;
   /** O X do painel (abrir: false) e a junção que parou (abrir: true, para a pessoa ver os conflitos). */
   alternarPainel(abrir: boolean, teclado: boolean): void;
   /** O terminal da IA aberto por "Resolver com o Claude": entra como aba e fica à vista. */

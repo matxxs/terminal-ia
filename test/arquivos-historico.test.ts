@@ -121,12 +121,12 @@ test('trocar o texto pelo código (descartar, ficar com a do disco, reler) e abr
   let t = h.desfazer('linha 1\ndo disco\n')!;
   assert.deepEqual(t, { inicio: 8, fim: 16, texto: 'minha', selecao: [13, 13] });
   assert.equal(h.texto, 'linha 1\nminha\n');
-  // "Editar" desligado (descartou) e ligado de novo: o editor novo começa com o texto do disco
+  // descartou (fechar o projeto com "Descartar alterações") e o editor abriu de novo: ele começa com o texto do disco
   h.comecar('linha 1\n');
   t = h.desfazer('linha 1\n')!;
   assert.equal(t.texto, 'minha\n');
   assert.equal(h.texto, 'linha 1\nminha\n');
-  assert.equal(historicoDe(7, 'src/a.txt'), h, 'desligar e ligar "Editar" não perde o histórico');
+  assert.equal(historicoDe(7, 'src/a.txt'), h, 'descartar e abrir o editor de novo não perde o histórico');
   esquecerHistorico(7, 'src/a.txt'); // a última aba do arquivo fechou
   assert.notEqual(historicoDe(7, 'src/a.txt'), h);
   const outro = historicoDe(7, 'b.txt');

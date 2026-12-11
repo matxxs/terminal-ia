@@ -1,6 +1,8 @@
 // Aba de um arquivo do projeto: o caminho, o texto com número de linha e cores da linguagem, e as mudanças desde o último
-// commit como no TortoiseGit. Lendo, dá para selecionar, copiar e desfazer um trecho mudado (ou as linhas marcadas); com
-// "Editar" ligado, o texto vira um editor (editor.ts) e Ctrl+S salva. Cada linha tem a mesma altura, então a posição de
+// commit como no TortoiseGit. Como no VS Code, um clique no arquivo o mostra na pré-visualização (a aba em itálico, só para
+// ler): dá para selecionar, copiar e desfazer um trecho mudado (ou as linhas marcadas). Clique duplo ou Enter (na árvore, no
+// painel Commit, na aba ou no texto) fixam a aba, e o texto vira um editor (editor.ts) em que Ctrl+S salva; o arquivo que não
+// edita (grande, somente leitura…) fica só para ler, com o motivo no alto. Cada linha tem a mesma altura, então a posição de
 // cada uma se calcula; as linhas entram no DOM em blocos, primeiro os que estão à vista. À direita do texto (lendo e
 // editando), a régua é a barra de rolagem dele (regua.ts): o polegar mostra onde se está, e as marcas, onde estão as mudanças.
 import type { LeituraArquivo, PedacoDesfazer, Trecho } from '../../shared/arquivos.ts';
@@ -13,14 +15,14 @@ import { botao, rotular } from '../componentes/pecas.ts';
 import { ICONE_DESFAZER, montarDesfazer } from './desfazer-ui.ts';
 import { referenciaDaLeitura, textoDoRodapeEditando } from './edicao-logica.ts';
 import {
-  aoLerDoDisco, aoMudarEdicoes, comecarEdicao, definirSemSalvar, edicaoDe, esquecerEdicao, naoSalvo, notificar, podeFechar, problemaDe,
-  resolverConflito, salvar, salvarResolvendo, type Edicao,
+  aoLerDoDisco, aoMudarEdicoes, comecarEdicao, definirSemSalvar, edicaoDe, naoSalvo, notificar, problemaDe, resolverConflito, salvar,
+  salvarResolvendo, type Edicao,
 } from './edicoes.ts';
 import { montarEditor, type Editor } from './editor.ts';
 import { historicoDe } from './historico.ts';
 import {
-  avisosDaLeitura, LEITOR, leitorDe, montarVista, partesDoTitulo, tamanho, teclaAria, teclaCurta, textoDoRodape, textoDosTrechos,
-  trechoVizinho, type LinhaVista, type Vista,
+  avisosDaLeitura, LEITOR, leitorDe, linhaDoArquivo, montarVista, partesDoTitulo, tamanho, teclaAria, teclaCurta, textoDoRodape,
+  textoDosTrechos, trechoVizinho, type LinhaVista, type Vista,
 } from './linhas-logica.ts';
 import { ESPERA_SALVAR_MS, opcaoSalvar } from './opcao-salvar.ts';
 import { TEXTO_SEM_VIGIA } from './painel.ts';
@@ -33,15 +35,35 @@ const MARGEM = 10; // px de respiro acima da primeira linha (padding de .aq-linh
 const BLOCO = 200;
 const ICONE_CIMA = 'M6 15l6-6 6 6';
 const ICONE_BAIXO = 'M6 9l6 6 6-6';
-const ICONE_LAPIS = 'M4 20h4L19 9l-4-4L4 16z';
 const CLASSE_SX = { '': '', k: 'sx-k', s: 'sx-s', c: 'sx-c', n: 'sx-n', t: 'sx-t' } as const;
 /** Quanto o aviso "Trecho desfeito" fica (parado enquanto o mouse ou o foco está nele). */
 const TEMPO_DESFEITO_MS = 8000;
 const MUDOU_EDITANDO = 'O arquivo mudou no disco depois que você começou a editar. Nada foi gravado por cima: Ctrl+S mostra as duas versões para escolher.';
+const DICA_PREVIA = 'Enter ou clique duplo no texto abre para editar.';
+const NAO_EDITA = 'Este arquivo não pode ser editado no app.';
+
+/** Onde pôr o cursor ao fixar: a linha e a coluna do arquivo, e a quantos px do alto do texto a linha estava. */
+interface LugarNoTexto { linha: number; coluna: number; y: number }
+
+export interface GanchosVista {
+  /** O texto do rodapé desta aba mudou. */
+  aoMudarRodape(): void;
+  /** A pré-visualização virou aba fixa (a barra se repinta e a tela lembra). */
+  aoMudarEstado(): void;
+  /**
+   * Numa junção parada (painel Commit), os nomes dos dois ramos; com eles, um arquivo com marcas de conflito mostra a parte de
+   * cada ramo marcada e com nome, no lugar das mudanças desde o último commit.
+   */
+  conflito?: () => NomesConflito | null;
+}
 
 export interface VistaArquivo {
   el: HTMLElement;
   caminho: string;
+  /** false: a pré-visualização (um clique no arquivo), só para ler; true: a aba fixa, que edita. */
+  fixa(): boolean;
+  /** Clique duplo ou Enter: a pré-visualização vira aba fixa, e o editor abre onde ela estava. `focar`: o foco vai para o texto. */
+  fixar(focar: boolean): void;
   /** Lê de novo do disco, mantendo a linha que está no alto da tela (e de novo, esperando o git, se as mudanças não vieram). */
   carregar(): Promise<void>;
   /** Texto do rodapé do app enquanto a aba está à vista; null: nada. */
@@ -63,13 +85,16 @@ const BOTOES: readonly [string, IdAcao, string][] = [
   ['Mudança anterior', 'arquivo.mudancaAnterior', 'Shift+F7'], ['Próxima mudança', 'arquivo.proximaMudanca', 'F7'],
 ];
 
-/**
- * `conflito`: numa junção parada (painel Commit), os nomes dos dois ramos; com eles, um arquivo com marcas de conflito mostra
- * a parte de cada ramo marcada e com nome, no lugar das mudanças desde o último commit.
- */
-export function montarVistaArquivo(projetoId: number, id: string, caminho: string, aoMudarRodape: () => void, conflito?: () => NomesConflito | null): VistaArquivo {
+/** `fixaNoComeco`: false para a pré-visualização. */
+export function montarVistaArquivo(projetoId: number, id: string, caminho: string, fixaNoComeco: boolean, g: GanchosVista): VistaArquivo {
   const api = window.api;
+  const { aoMudarRodape, conflito } = g;
   const { pastas, nome } = partesDoTitulo(caminho);
+  let fixa = fixaNoComeco;
+  // o que fazer quando o editor abrir (fixar ou focar antes de a leitura chegar): o lugar do cursor e o foco
+  let pendente: { lugar: LugarNoTexto | null; focar: boolean; ativo: Element | null } | null = null;
+  let abertoAgora = false; // o editor acabou de abrir: depoisDeAbrir aplica o pendente
+  let focoNaLeitura = false; // ao abrir o editor, o foco estava no texto de ler (ou na aba): ele vai para o editor
   let cf: Conflitos | null = null; // as partes de cada ramo, num arquivo com conflito
   let leitura: LeituraArquivo | null = null;
   let erro: string | null = null;
@@ -102,7 +127,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   secao.tabIndex = -1; // recebe o foco quando não há texto nem botão (carregando, apagado)
   secao.hidden = true;
 
-  // Topo: caminho, "Editar" e, para arquivo mudado desde o último commit, as mudanças.
+  // Topo: caminho e, para arquivo mudado desde o último commit, as mudanças.
   const cab = el('div', 'aq-cab');
   const titulo = el('p', 'aq-caminho');
   titulo.title = caminho;
@@ -113,8 +138,6 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   }
   titulo.append(el('strong', '', nome));
   const acoes = el('div', 'aq-acoes');
-  const btnEditar = botao('aq-alternar aq-editar', 'Editar', ICONE_LAPIS);
-  btnEditar.setAttribute('aria-pressed', 'false');
   const conta = el('p', 'aq-conta');
   const btnAnterior = botao('btn-icone aq-anterior', '', ICONE_CIMA);
   const btnProxima = botao('btn-icone aq-proxima', '', ICONE_BAIXO);
@@ -130,7 +153,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   }
   pintarDicas();
   const pararDicas = atalhos.aoMudar(pintarDicas);
-  acoes.append(btnEditar, conta, btnAnterior, btnProxima);
+  acoes.append(conta, btnAnterior, btnProxima);
   cab.append(titulo, acoes);
 
   const avisos = el('div', 'aq-avisos');
@@ -138,7 +161,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   const rolagem = el('div', 'aq-texto');
   rolagem.tabIndex = 0;
   rolagem.setAttribute('role', 'region');
-  rolagem.setAttribute('aria-label', `Texto de ${nome}, só leitura`);
+  const dicaPrevia = el('p', 'so-leitor', DICA_PREVIA); // o leitor de tela diz, na pré-visualização, como editar
+  dicaPrevia.id = `${idDoCorpo(id)}-dica`;
   const folha = el('div', 'aq-linhas');
   rolagem.append(folha);
   const regua = montarRegua(rolagem, ALTURA);
@@ -158,7 +182,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   btnTrazer.setAttribute('aria-keyshortcuts', 'Control+Z');
   desfeitoBarra.append(desfeitoTexto, btnTrazer);
   desfeitoBarra.hidden = true;
-  secao.append(cab, avisos, corpo, caixaEditor, mensagem, desfeitoBarra);
+  secao.append(cab, avisos, corpo, caixaEditor, mensagem, desfeitoBarra, dicaPrevia);
 
   const textoLido = (): Extract<LeituraArquivo, { tipo: 'texto' }> | null => (leitura?.tipo === 'texto' ? leitura : null);
   const linguagem = () => linguagemDoArquivo(nome, atuais[0] ?? '');
@@ -258,6 +282,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     const texto = textoLido();
     const motivo = editor ? edicao?.semSalvar ?? null : null; // a nota forte já diz o motivo; não repete
     const notas = [...(semVigia ? [TEXTO_SEM_VIGIA] : []), ...(texto ? avisosDaLeitura(texto, atuais.length) : [])].filter((a) => a !== motivo);
+    // a aba fixa sem o editor: por que não edita (o bloqueio já está nos avisos da leitura)
+    if (fixa && !editor && texto && texto.versao === null && !texto.bloqueio) notas.push(texto.git === 'lendo' ? 'Lendo o arquivo…' : NAO_EDITA);
     const els = notas.map((a) => el('p', 'aq-nota', a));
     const forte = (t: string, rotulo?: string, acao?: () => void): void => {
       const p = el('p', 'aq-nota aq-nota-forte', t);
@@ -278,7 +304,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     }
     avisos.replaceChildren(...els);
   }
-  /** O topo: "Editar", a contagem e as setas (com as mudanças, ou os conflitos, de agora, editando). */
+  /** O topo: a contagem e as setas (com as mudanças, ou os conflitos, de agora, editando). */
   function pintarCab(): void {
     const texto = textoLido();
     const editando = editor !== null;
@@ -286,14 +312,6 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       ? (conflitosEditando !== null ? textoDosConflitos(conflitosEditando)
         : trechosEditando === null ? null : textoDosTrechos(texto?.marca === 'A' ? 'A' : 'M', trechosEditando))
       : cf ? textoDosConflitos(cf.inicios.length) : texto ? textoDosTrechos(texto.marca, texto.trechos) : null;
-    const podeEditar = texto !== null && texto.versao !== null && texto.bloqueio === null;
-    const lendoGit = texto !== null && texto.versao === null && texto.bloqueio === null && texto.git === 'lendo';
-    btnEditar.hidden = texto === null && !editando;
-    btnEditar.setAttribute('aria-pressed', String(editando));
-    btnEditar.lastChild!.textContent = editando ? 'Editando' : 'Editar';
-    btnEditar.setAttribute('aria-disabled', String(!podeEditar && !editando));
-    btnEditar.title = podeEditar || editando ? (editando ? 'Parar de editar (Ctrl+S salva)' : 'Editar o arquivo (Ctrl+S salva)')
-      : lendoGit ? 'Lendo o arquivo…' : texto?.bloqueio ?? 'Este arquivo não pode ser editado no app.';
     acoes.hidden = texto === null && !editando;
     conta.hidden = contagem === null;
     conta.textContent = contagem ?? '';
@@ -303,8 +321,12 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   function temMudancas(): boolean {
     return editor ? (conflitosEditando ?? trechosEditando?.length ?? 0) > 0 : textoLido() !== null && vista.inicios.length > 0;
   }
+  /** A leitura deixa editar (ou vai deixar: a versão vem com o git que ainda lê). */
+  const edita = (l: Extract<LeituraArquivo, { tipo: 'texto' }>): boolean => !l.bloqueio && (l.versao !== null || l.git === 'lendo');
   function pintar(): void {
     const texto = textoLido();
+    rolagem.setAttribute('aria-label', `Texto de ${nome}, ${fixa ? 'só leitura' : 'pré-visualização'}`);
+    if (!fixa && texto && edita(texto)) rolagem.setAttribute('aria-describedby', dicaPrevia.id); else rolagem.removeAttribute('aria-describedby');
     const nomes = texto ? conflito?.() ?? null : null;
     cf = nomes ? marcarConflitos(atuais, nomes) : null; // a contagem dos conflitos fica no topo (pintarCab)
     pintarAvisos();
@@ -334,7 +356,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     // o app salvou, descartou ou ficou com a do disco enquanto o disco era lido: a leitura pode ser de antes, e lê de novo
     const e1 = edicaoDe(projetoId, caminho);
     if (e1 !== e0 || (e1 && (e1.geracao !== g0 || e1.salvando))) { void carregar(esperar); return; }
-    if (!r.ok) { erro = r.erro; leitura = null; sincronizarEdicao(); pintar(); return; }
+    if (!r.ok) { erro = r.erro; leitura = null; sincronizarEdicao(); pintar(); depoisDeAbrir(); return; }
     erro = null;
     const antes = textoLido()?.texto ?? null;
     leitura = r.dados;
@@ -346,8 +368,9 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
         cores = colorir(atuais, linguagem());
       }
     } else { atuais = []; cores = []; }
-    sincronizarEdicao();
+    sincronizarEdicao(true); // a aba fixa com o arquivo editável começa a editar
     pintar();
+    depoisDeAbrir();
     if (!esperar && r.dados.tipo === 'texto' && r.dados.git === 'lendo') void carregar(true);
   }
 
@@ -458,16 +481,21 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     if (leitura?.tipo === 'binario') return 'O arquivo deixou de ser texto.';
     return l?.bloqueio ?? 'Este arquivo não pode mais ser editado no app.';
   }
-  /** Abre ou fecha o editor conforme a edição guardada (que vive fora da vista: a tela vai e volta). */
+  /**
+   * Abre ou fecha o editor conforme a edição guardada (que vive fora da vista: a tela vai e volta). `comecar`: com a leitura
+   * nova (ou ao fixar), a aba fixa sem edição começa uma, se o arquivo edita. Nunca pelo aviso de mudança, que vem também de
+   * quem acabou de esquecer a edição para fechar a aba, o projeto ou o app.
+   */
   let sincronizando = false;
-  function sincronizarEdicao(): void {
+  function sincronizarEdicao(comecar = false): void {
     if (sincronizando) return; // aoLerDoDisco avisa os ouvintes, e esta vista é um deles
     sincronizando = true;
     try {
-      const e = edicaoDe(projetoId, caminho) ?? null;
       const l = textoLido();
+      let e = fixa ? edicaoDe(projetoId, caminho) ?? null : null; // a pré-visualização não edita
+      if (!e && comecar && fixa && l && l.versao !== null && !l.bloqueio && erro === null) e = comecarEdicao(projetoId, caminho, l);
       edicao = e;
-      if (!e || !e.editando) { if (editor) fecharEditor(); return; }
+      if (!e) { if (editor) fecharEditor(); return; }
       // a leitura sem o git de um arquivo que só o commit diz como ler (sem versão ainda): espera a que vem com o git
       if (l && l.versao === null && l.bloqueio === null && l.git === 'lendo' && erro === null) return;
       if (l && l.versao !== null && !l.bloqueio) {
@@ -487,6 +515,10 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     } finally { sincronizando = false; }
   }
   function abrirEditor(e: Edicao, l: Extract<LeituraArquivo, { tipo: 'texto' }> | null): Editor {
+    if (desfeito) esconderDesfeito(); // "Trecho desfeito" é da leitura (com o foco nele, o foco vai ao texto)
+    const a = document.activeElement;
+    focoNaLeitura = aVista && (a === secao || corpo.contains(a));
+    abertoAgora = true;
     desfazerUi.marcarTrecho(null);
     document.getSelection()?.removeAllRanges();
     const ed = montarEditor({
@@ -521,23 +553,87 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     conflitosEditando = null;
     caixaEditor.replaceChildren();
     caixaEditor.hidden = true;
-    if (tinhaFoco) btnEditar.focus();
+    abertoAgora = false;
+    if (tinhaFoco) secao.focus({ preventScroll: true });
   }
-  async function ligarEdicao(): Promise<void> {
+
+  // ---------- pré-visualização e aba fixa ----------
+  /** O foco pedido pode ir para o texto: ele ainda está onde estava ao pedir, na aba, ou em lugar nenhum. */
+  const focoLivre = (ativo: Element | null): boolean => {
+    const a = document.activeElement;
+    return a === null || a === document.body || a === ativo || secao.contains(a);
+  };
+  /** Foco no que a aba mostra, sem o editor: o texto de ler, "Mostrar na pasta" ou a própria aba. */
+  function focarLeitura(): void {
+    if (!corpo.hidden) rolagem.focus({ preventScroll: true });
+    else if (!btnPasta.hidden) btnPasta.focus();
+    else secao.focus();
+  }
+  /** Lendo, espera-se outra leitura antes de saber se o editor abre: a primeira, ou a do git (versão que ainda vem). */
+  const esperandoLeitura = (): boolean => {
     const l = textoLido();
-    if (!l) return;
-    if (l.versao === null || l.bloqueio) { avisar(l.bloqueio ?? 'Este arquivo não pode ser editado no app.', 'erro'); return; }
-    if (desfeito) esconderDesfeito();
-    comecarEdicao(projetoId, caminho, l); // a vista se abre pelo aviso de mudança (aoMudarEdicoes)
-    editor?.focar();
+    return erro === null && (leitura === null || (l !== null && l.versao === null && !l.bloqueio && l.git === 'lendo'));
+  };
+  /** Depois de sincronizar e pintar: o editor que acabou de abrir recebe o lugar e o foco pedidos. */
+  function depoisDeAbrir(): void {
+    const p = pendente;
+    if (!editor) {
+      if (esperandoLeitura()) return; // o pedido vale até a leitura que decide
+      pendente = null;
+      if (p?.focar && aVista && focoLivre(p.ativo)) focarLeitura(); // não edita: o foco vai para o texto de ler
+      return;
+    }
+    if (!abertoAgora) return;
+    abertoAgora = false;
+    pendente = null;
+    if (p?.lugar) editor.posicionar(p.lugar.linha, p.lugar.coluna, p.lugar.y);
+    if (aVista && (p?.focar || focoNaLeitura) && focoLivre(p?.ativo ?? null)) editor.focar();
   }
-  async function desligarEdicao(): Promise<void> {
-    const e = edicao;
-    if (!e) { sincronizarEdicao(); pintar(); return; }
-    clearTimeout(timerSalvar);
-    if (!(await podeFechar(e))) { editor?.focar(); return; }
-    esquecerEdicao(e);
-    await carregar();
+  /** A linha (da vista) `i` no lugar do arquivo; `coluna` só vale se é a própria linha do arquivo. */
+  function lugarDaLinha(i: number, coluna: number): LugarNoTexto | null {
+    const r = linhaDoArquivo(vista.linhas, i);
+    if (!r) return null;
+    const k = Math.max(0, Math.min(i, vista.linhas.length - 1));
+    return { linha: r.linha, coluna: r.exata ? coluna : 0, y: MARGEM + k * ALTURA - rolagem.scrollTop };
+  }
+  /** A primeira linha inteira à vista (Enter, ou fixar pela árvore ou pela aba): o editor abre no mesmo ponto do texto. */
+  function lugarDoTopo(): LugarNoTexto | null {
+    if (vista.linhas.length === 0 || rolagem.clientHeight === 0) return null;
+    return lugarDaLinha(Math.max(0, Math.ceil((rolagem.scrollTop - MARGEM) / ALTURA)), 0);
+  }
+  /** A coluna (caractere da linha) sob o ponto do clique na linha `i` da vista; à direita do fim da linha, o fim. */
+  function colunaNoPonto(i: number, x: number, y: number): number {
+    const c = blocos[Math.floor(i / BLOCO)]?.children[i % BLOCO]?.querySelector('.aq-c');
+    if (!c) return 0;
+    let no: Node | null = null;
+    let off = 0;
+    const p = document.caretPositionFromPoint?.(x, y);
+    if (p) { no = p.offsetNode; off = p.offset; } else {
+      const r = document.caretRangeFromPoint?.(x, y);
+      if (r) { no = r.startContainer; off = r.startOffset; }
+    }
+    if (!no || !c.contains(no)) return x > c.getBoundingClientRect().left ? (c.textContent ?? '').length : 0;
+    const r = document.createRange();
+    r.setStart(c, 0);
+    r.setEnd(no, off);
+    return r.toString().length;
+  }
+  /** O lugar do clique duplo no texto: a linha e a coluna clicadas, e a linha fica no mesmo ponto da tela. */
+  function lugarDoClique(ev: MouseEvent): LugarNoTexto | null {
+    if (vista.linhas.length === 0) return null;
+    const i = Math.floor((rolagem.scrollTop + ev.clientY - rolagem.getBoundingClientRect().top - MARGEM) / ALTURA);
+    return lugarDaLinha(i, colunaNoPonto(i, ev.clientX, ev.clientY));
+  }
+  /** A pré-visualização vira aba fixa: o editor abre (se o arquivo edita) no `lugar`, ou onde o texto estava. */
+  function fixar(focar: boolean, lugar?: LugarNoTexto | null): void {
+    if (!vivo) return;
+    if (fixa) { if (focar && aVista) (editor ? editor.focar() : focarLeitura()); return; }
+    fixa = true;
+    pendente = { lugar: lugar ?? lugarDoTopo(), focar, ativo: document.activeElement };
+    sincronizarEdicao(true);
+    pintar();
+    depoisDeAbrir();
+    g.aoMudarEstado();
   }
   async function salvarAgora(): Promise<void> {
     if (!edicao) return;
@@ -565,20 +661,16 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   const soltarEdicoes = aoMudarEdicoes(() => {
     if (!vivo) return;
     const antes = editor;
-    const e = edicaoDe(projetoId, caminho) ?? null;
-    if ((e?.editando ?? false) !== (editor !== null) || e !== edicao) {
+    const e = fixa ? edicaoDe(projetoId, caminho) ?? null : null;
+    if ((e !== null) !== (editor !== null) || e !== edicao) {
       sincronizarEdicao();
-      if (antes !== editor) { pintar(); if (editor && aVista) editor.focar(); return; }
+      if (antes !== editor) { pintar(); depoisDeAbrir(); return; }
     }
     if (editor && e && editor.texto() !== e.texto) editor.definirTexto(e.texto); // descartou, ou ficou com a do disco
     pintarAvisos();
     aoMudarRodape();
   });
 
-  btnEditar.addEventListener('click', () => {
-    if (btnEditar.getAttribute('aria-disabled') === 'true') { avisar(btnEditar.title, 'info'); return; }
-    void (editor ? desligarEdicao() : ligarEdicao());
-  });
   btnAnterior.addEventListener('click', () => { irParaTrecho(-1); });
   btnProxima.addEventListener('click', () => { irParaTrecho(1); });
   btnPasta.addEventListener('click', () => {
@@ -601,31 +693,47 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     }
   });
   rolagem.addEventListener('scroll', encherAVista, { passive: true }); // o polegar acompanha sozinho (regua.ts)
-  // Ctrl+Home e Ctrl+End: o começo e o fim do arquivo, como num editor (o Chromium só rola com Home e End sozinhos)
+  // Ctrl+Home e Ctrl+End: o começo e o fim do arquivo, como num editor (o Chromium só rola com Home e End sozinhos). Enter na
+  // pré-visualização: a aba fixa, com o editor no ponto do texto à vista
   rolagem.addEventListener('keydown', (e) => {
-    if ((e.key !== 'Home' && e.key !== 'End') || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+    if (e.altKey || e.shiftKey || e.metaKey) return;
+    if (e.key === 'Enter' && !e.ctrlKey && !fixa) {
+      e.preventDefault();
+      if (!e.repeat) fixar(true);
+      return;
+    }
+    if ((e.key !== 'Home' && e.key !== 'End') || !e.ctrlKey) return;
     e.preventDefault();
     rolagem.scrollTop = e.key === 'Home' ? 0 : rolagem.scrollHeight;
+  });
+  // clique duplo no texto da pré-visualização: a aba fixa, com o cursor onde se clicou (como no VS Code)
+  rolagem.addEventListener('dblclick', (e) => {
+    if (fixa || e.button !== 0 || !textoLido()) return;
+    fixar(true, lugarDoClique(e));
   });
 
   pintar();
   return {
     el: secao,
     caminho,
+    fixa: () => fixa,
+    fixar: (focar) => { fixar(focar); },
     carregar: () => carregar(),
     rodape() {
       if (editor && edicao) {
         return textoDoRodapeEditando(linguagem()?.nome ?? SEM_LINGUAGEM, edicao.codificacao, edicao.quebra, naoSalvo(edicao));
       }
-      if (leitura?.tipo === 'texto') return textoDoRodape(linguagem()?.nome ?? SEM_LINGUAGEM, leitura.codificacao, atuais.length);
+      if (leitura?.tipo === 'texto') {
+        return textoDoRodape(linguagem()?.nome ?? SEM_LINGUAGEM, leitura.codificacao, atuais.length, fixa ? 'nao' : edita(leitura) ? 'edita' : 'so-leitura');
+      }
       if (leitura?.tipo === 'binario') return `Não é texto · ${tamanho(leitura.bytesTotal)}`;
       return null;
     },
     focar() {
-      if (editor) editor.focar();
-      else if (!corpo.hidden) rolagem.focus({ preventScroll: true });
-      else if (!btnPasta.hidden) btnPasta.focus();
-      else secao.focus();
+      if (editor) { editor.focar(); return; }
+      focarLeitura();
+      // ainda lendo: o foco vai para o texto (o editor, na aba fixa) quando a leitura chegar
+      if (esperandoLeitura()) pendente = { lugar: pendente?.lugar ?? null, focar: true, ativo: document.activeElement };
     },
     definirAVista(v) {
       const saiu = aVista && !v;

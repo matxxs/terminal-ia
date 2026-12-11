@@ -250,8 +250,9 @@ const cenarios = {
     assert.equal(await j.js(`document.querySelector('${BOTAO}').getAttribute('aria-label')`), 'Commit, 2 arquivos mudados');
   },
 
-  async 'git: clicar no nome abre a aba de leitura com as mudanças marcadas; Enter também; a linha do arquivo à vista fica marcada'(abre) {
+  async 'git: um clique no nome abre a pré-visualização com as mudanças marcadas; clique duplo e Enter, a aba fixa que edita; a linha do arquivo à vista fica marcada'(abre) {
     const j = await abre([term(1, 'claude')], base());
+    const abas = () => j.js(`[...document.querySelectorAll('.ab-item-arquivo .ab-aba')].map((a) => a.getAttribute('aria-label') + (a.ariaSelected === 'true' ? ' *' : ''))`);
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
     await abrirPainel(j);
     await j.clicar(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`);
@@ -260,14 +261,25 @@ const cenarios = {
     assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l.alterada, ${VISTA} .aq-l.apagada').length`), 2);
     assert.equal(await texto(j, `${VISTA} .aq-conta`), '1 trecho desde o último commit');
     assert.equal(await j.js(`document.querySelector('${LINHA('src/Vendas/uPedido.pas')}').getAttribute('aria-current')`), 'true');
+    assert.deepEqual(await abas(), ['uPedido.pas, pré-visualização *']);
+    assert.equal(await j.js(`!!document.querySelector('${VISTA} .ed-texto')`), false, 'só para ler');
     // clicar na caixa não abre nada
     const antes = (await j.pedidos()).ler.length;
     await marcar(j, ('README.md'));
     assert.equal((await j.pedidos()).ler.length, antes);
-    // Enter num arquivo: abre e leva o foco ao texto
+    // um clique em outro: a mesma pré-visualização mostra ele
+    await j.clicar(`${LINHA('src/Vendas/uCliente.pas')} .aq-nome`);
+    await j.ate(`document.querySelector('${VISTA} .aq-caminho strong')?.textContent === 'uCliente.pas'`, 'uCliente.pas');
+    assert.deepEqual(await abas(), ['uCliente.pas, pré-visualização *']);
+    // clique duplo: a aba fixa, editando, com o foco no editor
+    await j.cliqueDuplo(`${LINHA('src/Vendas/uCliente.pas')} .aq-nome`);
+    await j.ate(`document.activeElement?.matches('${VISTA} .ed-texto')`, 'editor com o foco');
+    assert.deepEqual(await abas(), ['uCliente.pas, editando *']);
+    // Enter num arquivo: a aba fixa, editando, com o foco no editor
     await j.focar(LINHA('scripts/pedidos.sql')); await j.tecla('Enter');
-    await j.ate(`document.querySelector('${VISTA} .aq-caminho strong')?.textContent === 'pedidos.sql'`, 'pedidos.sql');
-    assert.equal(await j.js(`document.activeElement.closest('.aq-vista') !== null`), true, 'o foco vai para a aba');
+    await j.ate(`document.querySelector('${VISTA} .aq-caminho strong')?.textContent === 'pedidos.sql' && document.activeElement?.matches('${VISTA} .ed-texto')`, 'pedidos.sql');
+    assert.deepEqual(await abas(), ['uCliente.pas, editando', 'pedidos.sql, editando *']);
+    assert.equal(await j.js(`document.activeElement.getAttribute('aria-label')`), 'Texto de pedidos.sql, editando');
   },
 
   async 'git: a IA sugere a mensagem só com o que está marcado, e nada vai para o commit sem o clique'(abre) {
@@ -690,7 +702,7 @@ const cenarios = {
   async 'git: arquivo com conflito, editando: a régua, o topo e Ctrl+↓/↑ seguem os conflitos que faltam; sem marcas, voltam aos trechos'(abre) {
     const j = await abreConflitos(abre);
     const TEXTO = `${VISTA} .ed-texto`;
-    await j.clicar(`${VISTA} .aq-editar`);
+    await j.cliqueDuplo('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]'); // a aba fixa, que edita
     await j.ate(`document.activeElement?.matches('${TEXTO}')`, 'editor');
     const marcas = () => j.js(`[...document.querySelectorAll('${VISTA} .aq-editor .aq-regua-marcas span')].map((s) => s.className)`);
     const linhaDoCursor = () => j.js(`(() => { const t = document.querySelector('${TEXTO}'); return t.value.slice(0, t.selectionStart).split('\\n').length - 1; })()`);
@@ -728,9 +740,7 @@ const cenarios = {
     const j = await abre([term(1, 'claude')], base({ arquivos: { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': pedido } } } }));
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
     await abrirPainel(j);
-    await j.clicar(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`);
-    await j.ate(`!!document.querySelector('${VISTA} .aq-editar')`, 'aba de leitura');
-    await j.clicar(`${VISTA} .aq-editar`);
+    await j.cliqueDuplo(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`); // a aba fixa, que edita
     const TEXTO = '.ed-texto';
     const MSG = '.gc-mensagem';
     await j.ate(`document.activeElement?.matches('${TEXTO}')`, 'editor');
@@ -883,8 +893,8 @@ const cenarios = {
       await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito');
       assert.deepEqual(await ruins(j, `${PAINEL} *, ${VISTA} .aq-l *`), [], `${tema}: junção`);
       assert.deepEqual(await pequenos(j, `${PAINEL} button`), [], `${tema}: alvos da junção`);
-      // editando o arquivo com conflito: as partes na camada do texto e na margem
-      await j.clicar(`${VISTA} .aq-editar`);
+      // editando o arquivo com conflito (clique duplo: a aba fixa): as partes na camada do texto e na margem
+      await j.cliqueDuplo('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');
       await j.ate(`document.querySelectorAll('${VISTA} .ed-l.cj').length > 0 && document.querySelectorAll('${VISTA} .ed-n.cj').length > 0`, 'editando o conflito');
       assert.deepEqual(await ruins(j, `${VISTA} .ed-l, ${VISTA} .ed-l *, ${VISTA} .ed-n`), [], `${tema}: editando o conflito`);
       // a janela de escolher o lado e a de atenção

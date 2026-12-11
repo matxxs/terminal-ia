@@ -1,8 +1,8 @@
 // O desfazer do editor de arquivo: um por arquivo, como no VS Code (Ctrl+Z desfaz, Ctrl+Y e Ctrl+Shift+Z refazem). O do
 // navegador não serve: ele é um só para a página toda (Ctrl+Z num arquivo desfaria o que se digitou em outro, ou na busca), e
 // trocar o texto pelo código (descartar, ficar com a do disco, reler) o apaga. Aqui, trocar o texto também é um passo.
-// Fica fora do editor, por arquivo: desligar "Editar" e ligar de novo, ou a tela ir e voltar, não o perdem. Vai embora quando
-// a última aba do arquivo fecha ou o projeto sai do app (arquivos-tela.ts).
+// Fica fora do editor, por arquivo: a tela ir e voltar não o perde. Vai embora quando a última aba do arquivo fecha ou o
+// projeto sai do app (arquivos-tela.ts).
 
 /** Seleção do textarea: [selectionStart, selectionEnd]. */
 export type Selecao = readonly [number, number];
