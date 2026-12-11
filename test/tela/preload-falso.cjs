@@ -23,7 +23,7 @@ contextBridge.executeInMainWorld({
 
 const { projetos, terminais, instaladas, demoras, chat, config, lembrar } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [] };
 const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set() };
@@ -43,7 +43,16 @@ if (lembrar) Object.assign(config, JSON.parse(sessionStorage.getItem('falso.conf
 const conversas = new Map((chat.conversas ?? []).map((c) => [c.id, structuredClone(c)]));
 const semAcento = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const recusas = {}; // nome da chamada -> texto do erro, ou true para o canal quebrar
-let situacaoChat = chat.disponivel ?? { disponivel: true, motivo: null };
+// IA do Chat: quem responde e a situação de cada uma (chat.ia, chat.ias), como o main devolve em chat-ia:ler.
+const MOTIVO_IA = {
+  ausente: (ia) => ia === 'codex' ? 'O Chat usa o Codex, que não foi encontrado neste computador.' : 'O Chat usa o Claude Code, que não foi encontrado neste computador.',
+  antiga: (ia) => ia === 'codex' ? 'O Chat precisa do Codex 0.175.0 ou mais novo. Atualize o Codex e tente de novo.' : 'O Chat precisa de uma versão mais nova do Claude Code.',
+};
+const situacoesIas = { claude: 'pronta', codex: 'pronta', ...chat.ias };
+let iaEscolhida = chat.ia ?? 'claude';
+const iasDoChat = () => ({ escolhida: iaEscolhida, opcoes: ['claude', 'codex'].map((ia) => ({ ia, situacao: situacoesIas[ia], motivo: situacoesIas[ia] === 'pronta' ? null : MOTIVO_IA[situacoesIas[ia]](ia) })) });
+const disponivelPelaIa = () => situacoesIas[iaEscolhida] === 'pronta' ? { disponivel: true, motivo: null } : { disponivel: false, motivo: MOTIVO_IA[situacoesIas[iaEscolhida]](iaEscolhida) };
+let situacaoChat = chat.disponivel ?? disponivelPelaIa();
 let proximo = 1;
 const resumo = ({ mensagens, ...c }) => ({ ...c, respondendo: mensagens.at(-1)?.estado === 'escrevendo' });
 const eventoChat = (e) => { for (const cb of ouvintes.chat) cb(structuredClone(e)); };
@@ -89,6 +98,7 @@ const apiChat = {
     conversas.set(c.id, c);
     const pergunta = mensagem(c, 'pessoa', texto, 'completa');
     const resposta = mensagem(c, 'claude', '', 'escrevendo');
+    if (iaEscolhida !== 'claude') resposta.ia = iaEscolhida; // como no main: a do Claude não leva o campo
     mudouConversa(c);
     return { conversa: resumo(c), pergunta, resposta };
   }),
@@ -96,6 +106,8 @@ const apiChat = {
     const c = conversas.get(id);
     const [pergunta, resposta] = c.mensagens.slice(-2);
     Object.assign(resposta, { texto: '', estado: 'escrevendo', erro: null }); // o mesmo id, como no main
+    delete resposta.ia;
+    if (iaEscolhida !== 'claude') resposta.ia = iaEscolhida;
     mudouConversa(c);
     return { conversa: resumo(c), pergunta, resposta };
   }),
@@ -109,6 +121,22 @@ const apiChat = {
   apagar: chamadaChat('apagar', (id) => { conversas.delete(id); eventoChat({ tipo: 'apagada', conversaId: id }); return null; }),
   abrirLink: chamadaChat('abrirLink', () => null),
   aoEvento: (cb) => { ouvintes.chat.add(cb); return () => { ouvintes.chat.delete(cb); }; },
+};
+/** Como o main: só se escolhe uma IA pronta; trocar muda o que chat:disponivel diz. */
+const apiChatIa = {
+  ler: async () => {
+    pedidos.chatIa.push(['ler']);
+    await new Promise((f) => { setTimeout(f, esperas['chatIa.ler'] ?? 0); });
+    return ok(iasDoChat());
+  },
+  escolher: async (ia) => {
+    pedidos.chatIa.push(['escolher', ia]);
+    await new Promise((f) => { setTimeout(f, esperas['chatIa.escolher'] ?? 0); });
+    if (situacoesIas[ia] !== 'pronta') return { ok: false, erro: MOTIVO_IA[situacoesIas[ia]](ia) };
+    iaEscolhida = ia;
+    situacaoChat = disponivelPelaIa();
+    return ok(iasDoChat());
+  },
 };
 
 contextBridge.exposeInMainWorld('api', {
@@ -137,6 +165,7 @@ contextBridge.exposeInMainWorld('api', {
   },
   caminhoDoArquivo: () => '',
   chat: apiChat,
+  chatIa: apiChatIa,
   terminais: {
     criar: async (projetoId, tipo) => {
       pedidos.criar.push([projetoId, tipo]);
@@ -203,6 +232,8 @@ contextBridge.exposeInMainWorld('falso', {
     evento: eventoChat,
     recusar: (nome, erro) => { if (erro === null) delete recusas[nome]; else recusas[nome] = erro; },
     disponivel: (disponivel, motivo = null) => { situacaoChat = { disponivel, motivo }; },
+    /** Instala, desinstala ou deixa velha uma IA, como se o main conferisse de novo. */
+    ia: (ia, situacao) => { situacoesIas[ia] = situacao; situacaoChat = disponivelPelaIa(); },
   },
   falhar: (qual, sim) => { if (sim) falhas.add(qual); else falhas.delete(qual); },
   /** `extra`: o resto da medida (RAM, pasta de cada terminal, computador), como o main manda; sem ele, só a CPU. */

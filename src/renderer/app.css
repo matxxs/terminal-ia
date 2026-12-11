@@ -569,6 +569,16 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 .cf-opcao input:checked { border-color: var(--acento); background: var(--acento); }
 .cf-opcao input:checked::before { content: ""; width: 12px; height: 12px; background: var(--sobre-acento); clip-path: polygon(14% 47%, 0 61%, 38% 96%, 100% 25%, 86% 11%, 38% 68%); }
 .cf-opcao-d { margin: 0 0 0 28px; color: var(--suave); font-size: var(--fs-sm); }
+/* IA do Chat: escolha única. A que não está pronta fica desabilitada e diz o porquê no texto. */
+.cf-ias { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.cf-opcao input[type="radio"] { border-radius: 50%; }
+.cf-opcao input[type="radio"]:checked::before { width: 8px; height: 8px; border-radius: 50%; clip-path: none; }
+.cf-opcao:has(input:disabled) { cursor: default; }
+.cf-opcao input:disabled { cursor: default; }
+.cf-ia-situacao { color: var(--suave); font-weight: 400; }
+.cf-ias + .cf-opcao-d { margin-left: 0; }
+.cf-ia-estado { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+.cf-ia-estado:empty { display: none; }
 
 /* Tela Atalhos: um cartão por grupo, uma linha por ação. relative: os textos .so-leitor (absolute) rolam com a tela. */
 .at { position: relative; max-width: 1240px; margin: 0 auto; padding-bottom: 8px; container: at / inline-size; }
@@ -685,7 +695,7 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .ch-convite { margin: auto; padding-bottom: 32px; text-align: center; }
 .ch-convite h2 { margin-bottom: 8px; font-size: var(--fs-titulo); }
 .ch-convite p { max-width: 520px; margin-inline: auto; color: var(--suave); text-wrap: balance; overflow-wrap: anywhere; }
-.ch-convite .ch-verificar { margin-top: 20px; }
+.ch-convite-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; }
 .ch-falha { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .ch-mensagens { display: flex; flex-direction: column; gap: 16px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-nome); line-height: 1.6; }
 .ch-msg { min-width: 0; }
@@ -711,10 +721,11 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .ch-erro p { min-width: 0; }
 .ch-erro .icone { margin-top: 1px; color: var(--vermelho); }
 .ch-claude > .ch-nota { margin-top: 8px; font-size: var(--fs-sm); color: var(--amarelo); }
+.ch-perdida { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
 
 .ch-rodape { anchor-name: --ch-rodape; flex: none; padding: 8px 0 20px; overflow: hidden; scrollbar-gutter: stable both-edges; }
 .ch-linha-aviso { display: flex; align-items: center; gap: 12px; }
-.ch-linha-aviso > .ch-verificar { flex: none; margin-bottom: 8px; }
+.ch-linha-aviso > :is(.ch-verificar, .ch-trocar) { flex: none; margin-bottom: 8px; }
 .ch-aviso { flex: 1; min-width: 0; padding: 0 4px 8px; font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
 .ch-aviso:empty { padding: 0; }
 .ch-aviso-erro { color: var(--vermelho); }
@@ -724,6 +735,8 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .ch-campo:focus-visible { outline: none; } /* o anel fica na caixa */
 .ch-caixa:has(:disabled) { border-style: dashed; background: transparent; cursor: default; }
 .ch-caixa > .btn { flex: none; min-height: 36px; }
+/* Quem responde a próxima pergunta, ao lado do Enviar. */
+.ch-responde { flex: none; padding-inline: 4px; font-size: var(--fs-sm); line-height: 36px; color: var(--suave); white-space: nowrap; cursor: default; }
 .ch-parar { color: var(--texto); }
 .ch-parar .icone { width: 14px; height: 14px; fill: currentColor; }
 .ch-caixa > .btn[aria-disabled="true"] { border-color: var(--borda); background: transparent; color: var(--suave); cursor: default; }

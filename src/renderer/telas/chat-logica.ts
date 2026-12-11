@@ -1,6 +1,6 @@
 // Lógica pura (sem DOM) do Chat: testada em test/chat-logica.test.ts. O estado das conversas está em chat-estado.ts.
-import { MAX_PERGUNTA, MAX_TITULO_CONVERSA } from '../../shared/chat.ts';
-import type { AtividadeChat, MensagemChat } from '../../shared/chat.ts';
+import { MAX_PERGUNTA, MAX_TITULO_CONVERSA, NOME_IA, iaDaMensagem } from '../../shared/chat.ts';
+import type { AtividadeChat, IaChat, MensagemChat } from '../../shared/chat.ts';
 import { temTextoVisivel } from '../../shared/nome.ts';
 import { limparNome } from '../../shared/nome-terminal.ts';
 
@@ -130,16 +130,24 @@ export function seguirDepoisDeRolar(seguia: boolean, antes: number, m: MedidaRol
 
 const MAX_TERMO = 120;
 
-export function textoDaAtividade(a: AtividadeChat): string {
-  if (a.tipo === 'pensando') return 'Pensando…';
+/** O Codex não manda a resposta aos pedaços: até ela chegar inteira, ele está escrevendo. */
+export function textoDaAtividade(a: AtividadeChat, ia: IaChat = 'claude'): string {
+  if (a.tipo === 'pensando') return ia === 'codex' ? 'Codex está escrevendo…' : 'Pensando…';
   const termo = a.termo === null ? null : limparNome(a.termo.slice(0, 2000));
   return termo === null ? 'Pesquisando na internet…' : `Pesquisando: ${cortar(termo, MAX_TERMO)}`;
+}
+
+/** O que se perdeu ao parar, além de "Resposta interrompida"; null: o que veio fica. */
+export function textoDaParada(ia: IaChat): string | null {
+  return ia === 'codex' ? 'O Codex só entrega a resposta no fim, e ela se perdeu.' : null;
 }
 
 export const ERRO_PADRAO = 'Não foi possível responder.';
 
 /** O que o leitor de tela ouve quando a resposta da conversa aberta termina. `plano`: a resposta sem a formatação. */
-export function anuncioDoFim(m: Pick<MensagemChat, 'estado' | 'erro'>, plano: string): string {
+export function anuncioDoFim(m: Pick<MensagemChat, 'estado' | 'erro' | 'ia'>, plano: string): string {
   if (m.estado === 'erro') return m.erro ?? ERRO_PADRAO;
-  return m.estado === 'parada' ? 'Resposta interrompida.' : `Claude respondeu: ${plano}`;
+  const ia = iaDaMensagem(m);
+  if (m.estado === 'parada') return ['Resposta interrompida.', textoDaParada(ia)].filter((x) => x !== null).join(' ');
+  return `${NOME_IA[ia]} respondeu: ${plano}`;
 }

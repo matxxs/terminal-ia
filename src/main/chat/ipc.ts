@@ -1,6 +1,6 @@
 // Canais do Chat. Tudo o que vem da tela é conferido aqui, e todo canal responde { ok, dados | erro }.
 import type { Resp } from '../../shared/api.ts';
-import { MAX_PERGUNTA, MAX_TITULO_CONVERSA } from '../../shared/chat.ts';
+import { MAX_PERGUNTA, MAX_TITULO_CONVERSA, ehIaDoChat } from '../../shared/chat.ts';
 import { lerLink } from '../../shared/link.ts';
 import { limparNome } from '../../shared/nome-terminal.ts';
 import { temTextoVisivel } from '../../shared/nome.ts';
@@ -21,9 +21,12 @@ export interface ReceptorIpc { handle(canal: string, fn: (e: { sender: unknown }
 /** Só o que se usa da janela do Electron. */
 export interface JanelaChat { isDestroyed(): boolean; webContents: unknown }
 
-export function registrarIpcChat(ipc: ReceptorIpc, chat: ServicoChat, abrirNoNavegador: (url: string) => Promise<void>, janela: () => JanelaChat | null): void {
-  const canal = (nome: string, erro: string, fn: (...args: unknown[]) => Resp<unknown> | Promise<Resp<unknown>>): void => {
-    ipc.handle(`chat:${nome}`, async (e, ...args) => {
+type Canal = (nome: string, erro: string, fn: (...args: unknown[]) => Resp<unknown> | Promise<Resp<unknown>>) => void;
+
+/** Canais com o prefixo dado que só a página da janela do app usa; erro inesperado vira o texto do canal, sem detalhe. */
+function canais(ipc: ReceptorIpc, prefixo: string, janela: () => JanelaChat | null): Canal {
+  return (nome, erro, fn) => {
+    ipc.handle(`${prefixo}:${nome}`, async (e, ...args) => {
       try {
         const j = janela();
         if (!j || j.isDestroyed() || j.webContents !== e.sender) return falha('Janela inválida.');
@@ -33,11 +36,22 @@ export function registrarIpcChat(ipc: ReceptorIpc, chat: ServicoChat, abrirNoNav
       }
     });
   };
+}
+
+/** A IA do Chat, de Configurações. Canais separados dos da conversa. */
+export function registrarIpcIasChat(ipc: ReceptorIpc, chat: ServicoChat, janela: () => JanelaChat | null): void {
+  const canal = canais(ipc, 'chat-ia', janela);
+  canal('ler', 'Não foi possível conferir as IAs do Chat.', () => chat.ias());
+  canal('escolher', 'Não foi possível trocar a IA do Chat.', (ia) => (ehIaDoChat(ia) ? chat.escolher(ia) : falha('IA inválida.')));
+}
+
+export function registrarIpcChat(ipc: ReceptorIpc, chat: ServicoChat, abrirNoNavegador: (url: string) => Promise<void>, janela: () => JanelaChat | null): void {
+  const canal = canais(ipc, 'chat', janela);
   /** Canal cujo primeiro argumento é a conversa. */
   const daConversa = (nome: string, erro: string, fn: (id: string, arg: unknown) => Resp<unknown> | Promise<Resp<unknown>>): void =>
     canal(nome, erro, (id, arg) => (ehId(id) ? fn(id, arg) : falha('Conversa inválida.')));
 
-  canal('disponivel', 'Não foi possível verificar o Claude Code.', () => chat.disponivel());
+  canal('disponivel', 'Não foi possível verificar a IA do Chat.', () => chat.disponivel());
   canal('listar', 'Não foi possível ler as conversas.', (busca = '') => {
     if (typeof busca !== 'string' || busca.length > MAX_BUSCA) return falha('Busca inválida.');
     return chat.listar(busca);
