@@ -365,6 +365,33 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
 - [ ] Use só o teclado: `Tab` até o botão do painel e `Enter`; setas na árvore, `Enter` num arquivo; `F6` para passar entre painel, arquivo e abas; `Ctrl+Shift+W` na aba do arquivo. Repita na janela mínima e com dois projetos lado a lado.
   Esperado: o foco aparece sempre; o leitor de tela fala "alterado"/"novo" nos arquivos e "linha nova"/"linha alterada"/"linha apagada" nas linhas. A aba do arquivo fecha sem perguntar e nunca vai para o histórico. Na janela mínima nada fica cortado; lado a lado, cada projeto tem o seu painel.
 
+## 21. Desfazer um trecho e editar o arquivo
+
+Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravação no TortoiseGit ("Diff" e "Check for modifications").
+
+- [ ] Num `.pas` com "M" (Windows-1252, CRLF), passe o mouse sobre um trecho mudado e clique em "Desfazer este trecho". Depois, em "Trecho desfeito", clique em "Desfazer".
+  Esperado: só aquele trecho volta a como está no último commit; o Diff do TortoiseGit mostra que o resto do arquivo não mudou (nem acentos, nem fins de linha, nem a última linha). "Desfazer" devolve o arquivo exatamente como estava (o Tortoise volta a mostrar a mudança, idêntica).
+- [ ] Selecione com o mouse só algumas linhas de um trecho (por exemplo, as duas novas) e use "Desfazer as N linhas marcadas". Repita com `F7` e `Tab` até "Desfazer este trecho", `Enter`, e depois `Ctrl+Z`.
+  Esperado: voltam só as linhas marcadas; o teclado faz o mesmo que o mouse; `Ctrl+Z` logo depois traz de volta.
+- [ ] Com a aba lendo o arquivo, peça a uma IA para mexer nele e, antes de a aba se atualizar, clique em "Desfazer este trecho".
+  Esperado: o app não grava; avisa que o arquivo mudou e relê. Nada do que a IA gravou se perde.
+- [ ] Clique em "Editar", digite, use `Tab`, `Shift+Tab`, `Ctrl+Z`, `Ctrl+Y`, `Ctrl+F` (Enter, Shift+Enter, Esc), `Ctrl+↓`, `Ctrl+↑`, `F7`. Escreva com acentos e com teclado de outra língua (ou IME, se tiver).
+  Esperado: as cores continuam enquanto digita; a margem mostra "+", "~" e "−" e muda ao digitar; a contagem do topo acompanha; as setas com `Ctrl` levam o cursor ao começo da mudança. A aba troca o X por um ponto ("não salvo"); a barra de baixo diz "… · CRLF · não salvo · Ctrl+S salva". Só uma barra de rolagem; a página não rola inteira.
+- [ ] `Ctrl+S`. Depois abra o arquivo no Delphi e no Diff do TortoiseGit.
+  Esperado: o ponto volta a ser X; o arquivo continua Windows-1252 com CRLF; só as linhas que você mexeu aparecem no Diff. Num arquivo UTF-8 com BOM, LF ou UTF-16, o formato também fica igual.
+- [ ] Digite um caractere que não existe em Windows-1252 (por exemplo "→" ou "中") e salve.
+  Esperado: o app avisa qual caractere e em que linha, e não grava nada.
+- [ ] Editando sem salvar, peça a uma IA para gravar o mesmo arquivo; depois `Ctrl+S`.
+  Esperado: aparece o aviso "O arquivo mudou no disco…"; `Ctrl+S` não grava por cima e mostra as duas versões. "Ficar com a do disco" troca o texto do editor pelo da IA; "Gravar a minha por cima" pergunta antes e só então grava.
+- [ ] Com algo não salvo: desligue "Editar"; feche a aba (X, botão do meio, `Delete`, `Ctrl+Shift+W`); use "Fechar projeto" e "Remover do app…"; feche a janela pelo X (e com a opção de bandeja, saia pelo menu da bandeja).
+  Esperado: sempre "Salvar as alterações em <nome>?", com o foco em "Salvar". "Voltar" (ou `Esc`) não muda nada; "Descartar alterações" fecha sem gravar; "Salvar" grava e segue. Ao sair do app, depois de responder, ele fecha de verdade.
+- [ ] Em Configurações > Parâmetros > Arquivos, marque "Salvar sozinho os arquivos editados", edite e espere; troque de aba no meio de uma digitação; feche a aba com algo por salvar.
+  Esperado: grava um segundo depois que você para de digitar e ao trocar de aba; fechar não pergunta (salva). Desmarcado, volta o `Ctrl+S` e a pergunta.
+- [ ] Abra um arquivo grande (mais de 1 MB), um marcado como "Somente leitura" nas propriedades do Windows e uma imagem.
+  Esperado: "Editar" não liga e o topo diz por quê; nos dois primeiros não aparece "Desfazer este trecho". Nada é gravado.
+- [ ] Repita o editar e a pergunta só com o teclado e com o leitor de tela (NVDA ou Narrador), em Grafite e em Claro.
+  Esperado: o texto é lido como "Texto de <nome>, editando"; `F6` sai do texto; o anel de foco aparece em "Editar", nos botões de desfazer, na busca e no modal; seleção e cursor se veem bem nos dois temas.
+
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## Se algo estiver errado
