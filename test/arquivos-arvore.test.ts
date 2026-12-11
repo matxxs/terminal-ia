@@ -6,7 +6,7 @@ import {
 } from '../src/renderer/arquivos/arvore-logica.ts';
 
 const lista = (...nomes: string[]): ListaPasta => ({
-  entradas: nomes.map((n) => ({ nome: n.replace(/[/*]$/, ''), pasta: n.endsWith('/'), marca: n.endsWith('*') ? 'M' : null })),
+  entradas: nomes.map((n) => ({ nome: n.replace(/[/*]$/, ''), pasta: n.endsWith('/'), marca: n.endsWith('*') ? 'M' : null, mudados: null })),
   total: nomes.length, escondidas: [], git: 'sim',
 });
 

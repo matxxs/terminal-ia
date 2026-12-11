@@ -573,6 +573,20 @@ Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravaç�
 - [ ] Repita com o Chat em Codex.
   Esperado: igual, em português do Brasil.
 
+## 28. Pastas que levam às mudanças e "Só alterados"
+
+Use um projeto grande de verdade, com git, e algumas mudanças espalhadas em pastas fundas (um alterado, um novo).
+- [ ] Abra o painel Arquivos com as pastas fechadas. Siga, pelas pastas coloridas e pelos números (`src ● 3`), até cada arquivo alterado.
+  Esperado: cada pasta no caminho mostra a cor da mudança mais importante que tem dentro (conflito vermelho, alterado amarelo, novo verde) e quantos arquivos mudados há; o número bate com o do painel Commit; pasta sem mudança fica como era.
+- [ ] Com um leitor de tela, pare numa pasta com mudança dentro.
+  Esperado: lê o nome e "3 arquivos mudados dentro" (singular: "1 arquivo mudado dentro"), sem ler a bolinha.
+- [ ] Clique em "Só alterados" (ou Tab até ele e `Enter`/`Espaço`).
+  Esperado: a árvore mostra só as pastas que levam aos mudados e esses arquivos, já abertos; o botão mostra um visto e o foco aparece. Digite um nome no filtro: ele vale junto. Sem nada mudado, a árvore diz "Nenhum arquivo mudado.". Desligue: a árvore volta com as pastas que estavam abertas.
+- [ ] Feche e abra o app; abra a pasta de um projeto sem git.
+  Esperado: "Só alterados" volta como ficou; sem git o botão não aparece.
+- [ ] Faça uma junção com conflito (painel Commit) e olhe a árvore.
+  Esperado: o arquivo tem a marca C vermelha, "em conflito" para o leitor de tela, e a pasta dele fica vermelha. Olhe em um tema escuro e no Claro: os nomes coloridos se leem bem.
+
 ## Varredura antes da 0.2.0
 
 Só o que uma pessoa confere, no app instalado.

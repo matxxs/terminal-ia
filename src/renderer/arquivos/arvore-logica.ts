@@ -1,7 +1,8 @@
 // A árvore do painel Arquivos, sem DOM: as linhas visíveis (pastas abertas, carregadas sob demanda) e o que cada tecla
 // faz, como numa árvore do Windows (APG treeview). Testado em test/arquivos-arvore.test.ts. Tudo aqui é linear no número de
 // linhas: uma pasta com milhares de arquivos não pode travar a janela (e os terminais, que estão nela).
-import type { ListaPasta, MarcaGit } from '../../shared/arquivos.ts';
+import type { ListaPasta, MarcaGit, MudadosDaPasta } from '../../shared/arquivos.ts';
+import { ordenarEntradas, semAcento } from '../../shared/arquivos.ts';
 
 export interface LinhaArvore {
   caminho: string;
@@ -10,6 +11,8 @@ export interface LinhaArvore {
   pasta: boolean;
   aberta: boolean;
   marca: MarcaGit | null;
+  /** Só na pasta: o que há de mudado dentro dela, em qualquer profundidade. */
+  mudados?: MudadosDaPasta | null;
   /** Só na pasta aberta que ainda não chegou ou não pôde ser lida. */
   carregando: boolean;
   /** A posição entre as irmãs (1…) e quantas são: aria-posinset e aria-setsize. */
@@ -28,7 +31,7 @@ export function linhasVisiveis(listas: ReadonlyMap<string, ListaPasta>, abertas:
     entradas.forEach((e, i) => {
       const caminho = juntarCaminho(pasta, e.nome);
       const aberta = e.pasta && abertas.has(caminho);
-      r.push({ caminho, nome: e.nome, nivel, pasta: e.pasta, aberta, marca: e.marca, carregando: aberta && !listas.has(caminho), posicao: i + 1, irmaos: entradas.length });
+      r.push({ caminho, nome: e.nome, nivel, pasta: e.pasta, aberta, marca: e.marca, mudados: e.mudados, carregando: aberta && !listas.has(caminho), posicao: i + 1, irmaos: entradas.length });
       if (aberta) descer(caminho, nivel + 1);
     });
   };
@@ -99,4 +102,42 @@ export function indiceDoCaminho(linhas: readonly LinhaArvore[], caminho: string 
 /** Fechar uma pasta fecha também as de dentro dela (ao abrir de novo, ela volta como a pessoa deixou só no primeiro nível). */
 export function fecharPasta(abertas: Set<string>, caminho: string): void {
   for (const c of [...abertas]) if (c === caminho || c.startsWith(`${caminho}/`)) abertas.delete(c);
+}
+
+/**
+ * A árvore do botão "Só alterados": só as pastas que levam a arquivos mudados e esses arquivos, tudo aberto. Com `filtro`, só
+ * os arquivos cujo nome o tem (sem diferenciar maiúsculas e acentos) e o caminho até eles. `pastas`: o que cada pasta leva,
+ * contado sobre todos os mudados (o filtro não muda os números da pasta).
+ */
+export function arvoreDeAlterados(itens: readonly { caminho: string; marca: MarcaGit }[], pastas: Readonly<Record<string, MudadosDaPasta>>, filtro: string): LinhaArvore[] {
+  const alvo = semAcento(filtro.trim());
+  const filhos = new Map<string, { nome: string; pasta: boolean; marca: MarcaGit | null }[]>();
+  const vistas = new Set<string>();
+  const por = (pai: string, e: { nome: string; pasta: boolean; marca: MarcaGit | null }): void => {
+    const l = filhos.get(pai);
+    if (l) l.push(e); else filhos.set(pai, [e]);
+  };
+  for (const i of itens) {
+    const partes = i.caminho.split('/');
+    const nome = partes.at(-1)!;
+    if (alvo && !semAcento(nome).includes(alvo)) continue;
+    por(pastaDe(i.caminho), { nome, pasta: false, marca: i.marca });
+    for (let k = partes.length - 1; k > 0; k--) {
+      const pasta = partes.slice(0, k).join('/');
+      if (vistas.has(pasta)) break;
+      vistas.add(pasta);
+      por(pastaDe(pasta), { nome: partes[k - 1]!, pasta: true, marca: null });
+    }
+  }
+  const r: LinhaArvore[] = [];
+  const descer = (pasta: string, nivel: number): void => {
+    const entradas = ordenarEntradas(filhos.get(pasta) ?? []);
+    entradas.forEach((e, i) => {
+      const caminho = juntarCaminho(pasta, e.nome);
+      r.push({ caminho, nome: e.nome, nivel, pasta: e.pasta, aberta: e.pasta, marca: e.marca, mudados: e.pasta ? pastas[caminho] ?? null : null, carregando: false, posicao: i + 1, irmaos: entradas.length });
+      if (e.pasta) descer(caminho, nivel + 1);
+    });
+  };
+  descer('', 1);
+  return r;
 }

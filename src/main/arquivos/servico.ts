@@ -6,9 +6,9 @@
 // com git 'lendo', e a tela pede de novo com `esperar`. Quando o status relido muda, as páginas que vigiam são avisadas.
 import { watch } from 'node:fs';
 import type {
-  Codificacao, EstadoGit, FormatoGravar, LeituraArquivo, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro, Trecho,
+  Codificacao, EstadoGit, FormatoGravar, LeituraArquivo, ListaAlterados, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro, Trecho,
 } from '../../shared/arquivos.ts';
-import { LIMITE_BYTES, LIMITE_LINHAS, MAX_FILTRO, MAX_TEXTO, escondida, pedacosValidos } from '../../shared/arquivos.ts';
+import { LIMITE_ALTERADOS, LIMITE_BYTES, LIMITE_LINHAS, MAX_FILTRO, MAX_TEXTO, aparecePeloPainel, escondida, pedacosValidos } from '../../shared/arquivos.ts';
 import type { Gravado, Resp } from '../../shared/api.ts';
 import { quebraDoTexto, type Formato } from '../../shared/codificar.ts';
 import { trechosDaDiferenca, trechosDeArquivoNovo } from '../../shared/diff-linhas.ts';
@@ -187,7 +187,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
       if (!r.ok) return falha(r.motivo === 'ausente' ? 'Essa pasta não existe mais.' : r.motivo === 'fora' ? FORA : INVALIDO);
       const git = esperar ? await gitEsperando(id, raiz) : gitAgora(id, raiz);
       try {
-        const l = await listarPasta(raiz, r.caminho, relativo, marcasDe(git), { limite: d.limitePasta, fs: d.fs });
+        const l = await listarPasta(raiz, r.caminho, relativo, marcasDe(git), { limite: d.limitePasta, fs: d.fs, pastas: git?.estado === 'sim' ? git.st.pastas : null });
         return ok({ ...l, git: estadoDe(git) });
       } catch (e) {
         const codigo = (e as NodeJS.ErrnoException)?.code;
@@ -199,6 +199,21 @@ export function criarServicoArquivos(d: DepsArquivos) {
   async function filtrar(id: number, texto: string): Promise<Resp<ResultadoFiltro>> {
     if (texto.length > MAX_FILTRO) return falha('Texto do filtro grande demais.');
     return comRaiz(id, async (raiz) => ok(await filtrarArvore(raiz, texto, marcasDe(gitAgora(id, raiz)), d.limitesFiltro, undefined, d.fs)));
+  }
+
+  /** Todos os arquivos mudados do projeto (o botão "Só alterados"): sem esperar o git, que pode estar 'lendo'. */
+  async function alterados(id: number, esperar = false): Promise<Resp<ListaAlterados>> {
+    return comRaiz<ListaAlterados>(id, async (raiz) => {
+      const git = esperar ? await gitEsperando(id, raiz) : gitAgora(id, raiz);
+      if (git?.estado !== 'sim') return ok({ itens: [], cortado: false, pastas: {}, git: estadoDe(git) });
+      const col = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
+      const todos = [...git.st.marcas].filter(([c]) => aparecePeloPainel(c)).map(([caminho, i]) => ({ caminho, marca: i.marca }))
+        .sort((a, b) => col.compare(a.caminho, b.caminho));
+      return ok({
+        itens: todos.slice(0, LIMITE_ALTERADOS), cortado: todos.length > LIMITE_ALTERADOS,
+        pastas: Object.fromEntries(git.st.pastas), git: 'sim',
+      });
+    });
   }
 
   /** O arquivo no último commit; null: sem git, sem commit, grande demais ou binário. */
@@ -239,7 +254,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
       // arquivo mudado (ou que ainda não se sabe), o commit é consultado; sem esperar o git não se sabe: o texto vem, mas sem
       // versão (não edita) até a leitura que espera.
       const ambiguo = b.codificacao === 'UTF-8' && !b.cortado && !ehDeUtf8(relativo);
-      const emDuvida = ambiguo && (git === null || info?.marca === 'M');
+      const emDuvida = ambiguo && (git === null || info?.marca === 'M' || info?.marca === 'C');
       let antes: Uint8Array | null | 'demorou' | undefined; // undefined: o commit ainda não foi lido
       let certa = !ambiguo; // os bytes só se leem de um jeito, ou o commit foi consultado
       if (emDuvida && esperar && git?.estado === 'sim' && info) {
@@ -550,7 +565,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
   }
 
   return {
-    listar, filtrar, ler, mostrarNaPasta, vigiar, soltarDono, gravar, desfazer, trazerDeVolta, esquecerArquivo,
+    listar, filtrar, alterados, ler, mostrarNaPasta, vigiar, soltarDono, gravar, desfazer, trazerDeVolta, esquecerArquivo,
     /** O projeto saiu do app. */
     esquecerProjeto(id: number): void {
       fecharVigia(id); status.delete(id); abertos.delete(id);

@@ -1,7 +1,7 @@
 // O que a aba de leitura mostra, sem DOM: as linhas com as mudanças desde o último commit (como o TortoiseGit), os
 // trechos para "Mudança anterior/Próxima mudança", a régua ao lado (que é a barra de rolagem do texto: as marcas e o
 // polegar) e os textos. Testado em test/arquivos-linhas.test.ts.
-import type { Codificacao, LeituraArquivo, Trecho } from '../../shared/arquivos.ts';
+import type { Codificacao, LeituraArquivo, MarcaGit, Trecho } from '../../shared/arquivos.ts';
 import { partesCombinacao, type Combinacao } from '../../shared/atalhos.ts';
 
 /** As setas como na tecla ("Ctrl+↓"), para a dica e o nome dos botões de mudança. */
@@ -131,7 +131,7 @@ const numero = (n: number): string => n.toLocaleString('pt-BR');
 const plural = (n: number, um: string, varios: string): string => `${numero(n)} ${n === 1 ? um : varios}`;
 
 /** "2 trechos desde o último commit"; null quando não há o que contar (sem git, ou sem marca). */
-export function textoDosTrechos(marca: 'M' | 'A' | null, trechos: readonly Trecho[] | null): string | null {
+export function textoDosTrechos(marca: MarcaGit | null, trechos: readonly Trecho[] | null): string | null {
   if (marca === 'A') return 'Arquivo novo desde o último commit';
   if (marca !== 'M' || trechos === null) return null;
   // nenhuma linha mudou: só o que a comparação de linhas não vê (fim de linha, BOM, codificação, modo, a quebra do fim)

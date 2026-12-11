@@ -81,6 +81,7 @@ const api: Api = {
   arquivos: {
     listar: (projetoId, pasta, esperar = false) => ipcRenderer.invoke('arquivos:listar', projetoId, pasta, esperar),
     filtrar: (projetoId, texto) => ipcRenderer.invoke('arquivos:filtrar', projetoId, texto),
+    alterados: (projetoId, esperar = false) => ipcRenderer.invoke('arquivos:alterados', projetoId, esperar),
     ler: (projetoId, caminho, esperar = false) => ipcRenderer.invoke('arquivos:ler', projetoId, caminho, esperar),
     mostrarNaPasta: (projetoId, caminho) => ipcRenderer.invoke('arquivos:mostrarNaPasta', projetoId, caminho),
     vigiar: (projetoId, ligar) => ipcRenderer.invoke('arquivos:vigiar', projetoId, ligar),

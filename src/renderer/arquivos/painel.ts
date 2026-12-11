@@ -3,18 +3,22 @@
 // móvel), setas, Home, End, Enter e espaço. A árvore só é redesenhada quando muda (pasta aberta ou fechada, lista relida,
 // filtro): andar com as setas e marcar o arquivo à vista só mexem nas linhas envolvidas, porque a janela (e os terminais
 // nela) não pode parar numa pasta com milhares de arquivos.
-import type { ListaPasta, MarcaGit, MudancaArquivos } from '../../shared/arquivos.ts';
+import type { ListaAlterados, ListaPasta, MarcaGit, MudancaArquivos } from '../../shared/arquivos.ts';
+import { textoMudadosDentro } from '../../shared/arquivos.ts';
 import { el, icone } from '../componentes/dom.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import {
-  acaoDaTecla, avisosDeCorte, fecharPasta, indiceDoCaminho, linhasVisiveis, pastaDe, pastasVisiveis, type LinhaArvore,
+  acaoDaTecla, arvoreDeAlterados, avisosDeCorte, fecharPasta, indiceDoCaminho, linhasVisiveis, pastaDe, pastasVisiveis, type LinhaArvore,
 } from './arvore-logica.ts';
 
 const ICONE_LUPA = 'M11 5a6 6 0 1 1 0 12a6 6 0 0 1 0-12zM20 20l-4.5-4.5';
 const ICONE_ABERTA = 'M6 9l6 6 6-6';
 const ICONE_FECHADA = 'M9 6l6 6-6 6';
 const ESPERA_FILTRO_MS = 200;
-const NOME_MARCA: Readonly<Record<MarcaGit, string>> = { M: 'alterado', A: 'novo' };
+const ICONE_MARCADO = 'M5 12l5 5L20 7';
+const NOME_MARCA: Readonly<Record<MarcaGit, string>> = { M: 'alterado', A: 'novo', C: 'em conflito' };
+/** A opção do botão "Só alterados" (Configurações, guardada entre aberturas). */
+export const CHAVE_SO_ALTERADOS = 'arquivos.soAlterados';
 export const TEXTO_SEM_VIGIA = 'Atualização automática desligada: o app não está conseguindo acompanhar esta pasta.';
 
 export interface OpcoesPainel {
@@ -60,6 +64,11 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   let timerFiltro: ReturnType<typeof setTimeout> | undefined;
   let pedidoFiltro = 0;
   let esperandoGit = false;
+  let soAlt = false; // o botão "Só alterados" ligado (a árvore é só o que mudou)
+  let alterados: ListaAlterados | null = null;
+  let erroAlt: string | null = null;
+  let pedidoAlt = 0;
+  let tocouSoAlt = false;
   let vivo = true;
 
   const painel = el('aside', 'aq-painel');
@@ -71,7 +80,12 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   h2.id = idTitulo;
   const btnFechar = botao('btn-icone', '', ICONES.fechar);
   rotular(btnFechar, 'Fechar o painel Arquivos');
-  cab.append(h2, btnFechar);
+  const btnSoAlt = botao('aq-so-alt', '', ICONE_MARCADO);
+  btnSoAlt.append('Só alterados');
+  btnSoAlt.setAttribute('aria-pressed', 'false');
+  btnSoAlt.title = 'Mostrar só os arquivos mudados e o caminho até eles';
+  btnSoAlt.hidden = true;
+  cab.append(h2, btnSoAlt, btnFechar);
 
   const campo = el('label', 'aq-filtro');
   const entrada = el('input');
@@ -96,7 +110,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
 
   const legenda = el('div', 'aq-legenda');
   const chaves = el('p', 'aq-legenda-marcas');
-  for (const m of ['M', 'A'] as const) {
+  for (const m of ['M', 'A', 'C'] as const) {
     const s = el('span');
     s.append(el('b', `aq-marca-${m}`, m), ` ${NOME_MARCA[m]}`);
     chaves.append(s);
@@ -167,6 +181,12 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
       m.setAttribute('aria-hidden', 'true');
       d.append(m, el('span', 'so-leitor', `, ${NOME_MARCA[l.marca]}`));
     }
+    if (l.pasta && l.mudados) {
+      d.classList.add(`aq-pasta-${l.mudados.marca}`);
+      const c = el('span', 'aq-contagem', `● ${l.mudados.contagem.toLocaleString('pt-BR')}`);
+      c.setAttribute('aria-hidden', 'true');
+      d.append(c, el('span', 'so-leitor', `, ${textoMudadosDentro(l.mudados.contagem)}`));
+    }
     d.title = l.sub ? l.caminho : l.nome;
     return d;
   }
@@ -195,7 +215,8 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
 
     // nota: carregando, erro, vazio, filtro
     let texto = '';
-    if (resultado) {
+    if (modoAlt()) texto = textoDosAlterados();
+    else if (resultado) {
       const t = filtro.trim();
       if (resultado.itens.length === 0) {
         texto = resultado.incompleto ? `A procura parou antes de olhar todas as pastas e não achou “${t}” até ali.` : `Nenhum arquivo com “${t}” no nome.`;
@@ -215,10 +236,49 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     escondidas.textContent = nomes.length > 0 ? `Escondidas: ${nomes.join(', ')}` : '';
     escondidas.hidden = nomes.length === 0;
     const git = raiz?.git;
+    btnSoAlt.hidden = !raiz || git === 'nao';
     legenda.hidden = git !== 'sim' && git !== 'demorou';
     chaves.hidden = desde.hidden = git !== 'sim';
     demorou.hidden = git !== 'demorou';
   }
+
+  // ---------- só alterados ----------
+  const modoAlt = (): boolean => soAlt && listas.get('')?.git !== 'nao';
+  /** A árvore dos arquivos mudados, no lugar da árvore da pasta (como o resultado do filtro: sem abrir nem fechar pasta). */
+  function arvoreAlterados(): NonNullable<typeof resultado> {
+    if (!alterados) return { itens: [], incompleto: false };
+    return { itens: arvoreDeAlterados(alterados.itens, alterados.pastas, filtro), incompleto: alterados.cortado };
+  }
+  function textoDosAlterados(): string {
+    if (erroAlt) return erroAlt;
+    if (!alterados) return 'Carregando…';
+    const t = filtro.trim();
+    if (!resultado || resultado.itens.length === 0) return t ? `Nenhum arquivo mudado com “${t}” no nome.` : 'Nenhum arquivo mudado.';
+    return resultado.incompleto ? `Mostrando os primeiros ${alterados.itens.length.toLocaleString('pt-BR')} arquivos mudados.` : '';
+  }
+  async function carregarAlterados(): Promise<void> {
+    const meu = ++pedidoAlt;
+    let r: Awaited<ReturnType<typeof api.arquivos.alterados>>;
+    try { r = await api.arquivos.alterados(o.projetoId, true); } catch { r = { ok: false, erro: 'Não foi possível ler os arquivos mudados.' }; }
+    if (!vivo || meu !== pedidoAlt) return;
+    if (r.ok) { alterados = r.dados; erroAlt = null; } else { alterados = null; erroAlt = r.erro; }
+  }
+  async function definirSoAlt(ligar: boolean, guardar: boolean): Promise<void> {
+    soAlt = ligar;
+    btnSoAlt.setAttribute('aria-pressed', String(ligar));
+    if (guardar) void api.config.salvar(CHAVE_SO_ALTERADOS, ligar).catch(() => {});
+    if (ligar) {
+      alterados = null;
+      erroAlt = null;
+      resultado = arvoreAlterados();
+      pintar();
+      await carregarAlterados();
+      if (!vivo || soAlt !== ligar) return;
+    }
+    await filtrar();
+  }
+  btnSoAlt.addEventListener('click', () => { tocouSoAlt = true; void definirSoAlt(!soAlt, true); });
+  void api.config.obter<unknown>(CHAVE_SO_ALTERADOS, false).then((v) => { if (v === true && !tocouSoAlt && vivo) void definirSoAlt(true, false); }, () => {});
 
   // ---------- ações ----------
   /** Foco (ou só o Tab) numa linha, sem redesenhar. */
@@ -276,6 +336,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
 
   async function filtrar(): Promise<void> {
     const meu = ++pedidoFiltro;
+    if (modoAlt()) { resultado = arvoreAlterados(); pintar(); return; }
     const texto = filtro.trim();
     if (texto === '') { resultado = null; pintar(); return; }
     let r: Awaited<ReturnType<typeof api.arquivos.filtrar>>;
@@ -333,7 +394,8 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
       painel.hidden = false;
       pintar();
       void recarregarTudo();
-      if (filtro.trim() !== '') void filtrar();
+      if (soAlt) void definirSoAlt(true, false);
+      else if (filtro.trim() !== '') void filtrar();
     },
     fechar() {
       aberto = false;
@@ -357,7 +419,8 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     },
     aoMudar(m) {
       if (!aberto) return;
-      if (filtro.trim() !== '') void filtrar();
+      if (modoAlt()) void carregarAlterados().then(() => { if (vivo && modoAlt()) void filtrar(); });
+      else if (filtro.trim() !== '') void filtrar();
       if (m.caminhos === null || m.git) { void recarregarTudo(); return; }
       const pastas = new Set<string>();
       for (const c of m.caminhos) {

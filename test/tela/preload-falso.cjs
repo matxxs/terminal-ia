@@ -27,7 +27,7 @@ contextBridge.executeInMainWorld({
 
 const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {}, atualizacao = {}, importadas = 0, git: gits = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [], atualizacao: [], git: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [], atualizacao: [], git: [], alterados: [] };
 const esperas = { adm: 0, detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, procurar: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set() };
@@ -203,7 +203,13 @@ const apiArquivos = {
     }
     if (pasta && nomes.size === 0) return { ok: false, erro: 'Essa pasta não existe mais.' };
     const marca = (n) => p.arquivos[prefixo + n]?.marca ?? null;
-    const entradas = [...nomes].map(([nome, ehPasta]) => ({ nome, pasta: ehPasta, marca: ehPasta || git !== 'sim' ? null : marca(nome) }))
+    // o que há de mudado dentro da pasta, em qualquer profundidade: a marca de maior prioridade (C, M, A) e quantos arquivos
+    const mudados = (n) => {
+      const dentro = Object.entries(p.arquivos).filter(([c, d]) => c.startsWith(`${prefixo}${n}/`) && d.marca);
+      const marcas = dentro.map(([, d]) => d.marca);
+      return git === 'sim' && dentro.length > 0 ? { marca: ['C', 'M', 'A'].find((m) => marcas.includes(m)), contagem: dentro.length } : null;
+    };
+    const entradas = [...nomes].map(([nome, ehPasta]) => ({ nome, pasta: ehPasta, marca: ehPasta || git !== 'sim' ? null : marca(nome), mudados: ehPasta ? mudados(nome) : null }))
       .sort((a, b) => (a.pasta === b.pasta ? comparar(a.nome, b.nome) : a.pasta ? -1 : 1));
     return ok({ entradas, total: entradas.length, escondidas: p.escondidas?.[pasta] ?? [], git });
   },
@@ -213,6 +219,23 @@ const apiArquivos = {
     const itens = Object.keys(p.arquivos).filter((c) => t && semAcento(c.split('/').at(-1)).includes(t)).sort(comparar)
       .map((caminho) => ({ caminho, marca: gitDe(p, false) === 'sim' ? p.arquivos[caminho].marca ?? null : null }));
     return ok({ itens, incompleto: false });
+  },
+  alterados: async (projetoId, esperar = false) => {
+    pedidos.alterados.push([projetoId, esperar]);
+    const p = doProjeto(projetoId);
+    const git = gitDe(p, esperar);
+    if (git !== 'sim') return ok({ itens: [], cortado: false, pastas: {}, git });
+    const itens = Object.keys(p.arquivos).filter((c) => p.arquivos[c].marca).sort(comparar).map((caminho) => ({ caminho, marca: p.arquivos[caminho].marca }));
+    const pastas = {};
+    for (const { caminho, marca } of itens) {
+      for (let i = caminho.lastIndexOf('/'); i > 0; i = caminho.lastIndexOf('/', i - 1)) {
+        const pasta = caminho.slice(0, i);
+        const a = pastas[pasta] ?? (pastas[pasta] = { marca, contagem: 0 });
+        a.contagem++;
+        if (['C', 'M', 'A'].indexOf(marca) < ['C', 'M', 'A'].indexOf(a.marca)) a.marca = marca;
+      }
+    }
+    return ok({ itens, cortado: false, pastas, git });
   },
   ler: async (projetoId, caminho, esperar = false) => {
     pedidos.ler.push(esperar ? [projetoId, caminho, true] : [projetoId, caminho]);

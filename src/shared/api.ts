@@ -1,7 +1,7 @@
 import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
-import type { Codificacao, FormatoGravar, LeituraArquivo, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
+import type { Codificacao, FormatoGravar, LeituraArquivo, ListaAlterados, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
 import type { ApiGit } from './git.ts';
 import type { EstadoAtualizacao, EventoAtualizacao, ResultadoInstalar, SituacaoAtualizacao } from './atualizacao.ts';
 
@@ -93,6 +93,8 @@ export interface Api {
     /** `esperar`: espera o git (a resposta sem ele pode vir com git 'lendo'). */
     listar(projetoId: number, pasta: string, esperar?: boolean): Promise<Resp<ListaPasta>>;
     filtrar(projetoId: number, texto: string): Promise<Resp<ResultadoFiltro>>;
+    /** Todos os arquivos mudados do projeto (botão "Só alterados"); `esperar`: espera o git. */
+    alterados(projetoId: number, esperar?: boolean): Promise<Resp<ListaAlterados>>;
     ler(projetoId: number, caminho: string, esperar?: boolean): Promise<Resp<LeituraArquivo>>;
     /** O Explorador com o arquivo selecionado; o arquivo nunca é aberto nem executado. */
     mostrarNaPasta(projetoId: number, caminho: string): Promise<Resp<null>>;

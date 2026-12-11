@@ -3,7 +3,7 @@
 import type { Dirent, Stats } from 'node:fs';
 import { lstat, readdir, readlink, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { EntradaPasta, ResultadoFiltro } from '../../shared/arquivos.ts';
+import type { EntradaPasta, MudadosDaPasta, ResultadoFiltro } from '../../shared/arquivos.ts';
 import { LIMITE_PASTA, LIMITE_RESULTADOS, escondida, ordenarEntradas, partesDoCaminho, semAcento } from '../../shared/arquivos.ts';
 import { caminhoDeRede } from '../git.ts';
 import { dentro } from './confinar.ts';
@@ -62,7 +62,7 @@ async function tipoDe(raiz: string, absPasta: string, d: Item, fs: FsLeitura): P
   }
 }
 
-export interface OpcoesListar { limite?: number; fs?: FsLeitura }
+export interface OpcoesListar { limite?: number; fs?: FsLeitura; /** O que há de mudado dentro de cada pasta (git-status.ts). */ pastas?: ReadonlyMap<string, MudadosDaPasta> | null }
 
 /**
  * As entradas de uma pasta, pastas primeiro, e os nomes escondidos dela. Uma pasta enorme mostra só as LIMITE_PASTA primeiras
@@ -79,7 +79,10 @@ export async function listarPasta(raiz: string, absPasta: string, relPasta: stri
     const tipo = await tipoDe(raiz, absPasta, d, fs);
     if (tipo === null) continue;
     if (some(d, tipo === 'pasta')) { escondidas.add(d.name); continue; }
-    entradas.push({ nome: d.name, pasta: tipo === 'pasta', marca: tipo === 'arquivo' ? marcas?.get(rel)?.marca ?? null : null });
+    entradas.push({
+      nome: d.name, pasta: tipo === 'pasta', marca: tipo === 'arquivo' ? marcas?.get(rel)?.marca ?? null : null,
+      mudados: tipo === 'pasta' ? o.pastas?.get(rel) ?? null : null,
+    });
   }
   return {
     entradas: ordenarEntradas(entradas).slice(0, o.limite ?? LIMITE_PASTA),
