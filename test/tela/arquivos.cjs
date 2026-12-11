@@ -503,6 +503,18 @@ function polegarEsperado({ topo, total, visivel, trilho }) {
   const tamanho = Math.min(trilho, Math.max(24, (visivel / total) * trilho));
   return { inicio: (trilho - tamanho) * Math.min(1, Math.max(0, topo / (total - visivel))), tamanho };
 }
+/**
+ * Espera a rolagem do texto satisfazer `ok`, desenhando quadros: na janela oculta, o mouse e as animações do teclado só
+ * andam quando ela desenha (e outras janelas de teste disputam a máquina).
+ */
+async function rolou(j, ok, oQue) {
+  for (let k = 0; k < 15; k++) {
+    const t = await j.js(`document.querySelector('${VISTA} .aq-texto').scrollTop`);
+    if (ok(t)) return;
+    await j.assentar();
+  }
+  assert.fail(`não rolou: ${oQue}`);
+}
 const perto = (a, b, folga, oQue) => assert.ok(Math.abs(a - b) <= folga, `${oQue}: ${a} em vez de ${b}`);
 /** Espera a régua mostrar a rolagem atual (a janela oculta desenha devagar) e confere o polegar. */
 async function conferirPolegar(j, oQue) {
@@ -555,6 +567,10 @@ Object.assign(cenarios, {
       // o texto tem um só indicador de rolagem: a régua (sem a barra do sistema na vertical)
       assert.deepEqual(await j.js(`(() => { const t = document.querySelector('${VISTA} .aq-texto');
         return [t.offsetWidth - t.clientWidth, document.querySelectorAll('${VISTA} .aq-regua').length, document.querySelectorAll('${VISTA} .aq-polegar:not([hidden])').length]; })()`), [0, 1, 1]);
+      // linha mais larga que a área (na janela mínima): a barra do sistema fica só na horizontal, para rolar de lado com o mouse
+      const lado = await j.js(`(() => { const t = document.querySelector('${VISTA} .aq-texto'); return [t.scrollWidth > t.clientWidth, t.offsetHeight - t.clientHeight]; })()`);
+      if (lado[0]) assert.ok(lado[1] > 0, `barra horizontal: ${lado}`);
+      if (largura === 900) assert.equal(lado[0], true, 'na janela mínima, as linhas do arquivo grande passam da largura');
       await j.foto(`projeto-grande-${largura}x${altura}`);
       j.fechar();
     }
@@ -587,6 +603,7 @@ Object.assign(cenarios, {
     // clique no trilho: o polegar vai para lá, com o meio onde se clicou
     const yClique = Math.round(g.y + g.trilho * 0.75);
     j.apertar({ x: Math.round(g.x), y: yClique });
+    await rolou(j, (t) => t > 0, 'clique no trilho');
     g = await conferirPolegar(j, 'clique no trilho');
     perto(g.polegar.inicio + g.polegar.tamanho / 2, yClique - g.y, 2, 'meio do polegar no clique');
     // arrastar o polegar (mesmo saindo da régua): rola na proporção do curso
@@ -597,6 +614,7 @@ Object.assign(cenarios, {
     for (const d of [-20, -40, -60]) { j.pagina.sendInputEvent({ type: 'mouseMove', x: meio.x - 300, y: meio.y + d, button: 'left', modifiers: ['leftButtonDown'] }); await esperar(40); }
     await j.assentar(); // janela oculta: os movimentos do ponteiro chegam a cada quadro desenhado
     j.pagina.sendInputEvent({ type: 'mouseUp', x: meio.x - 300, y: meio.y - 60, button: 'left', clickCount: 1 });
+    await rolou(j, (t) => t < antes, 'arraste');
     g = await conferirPolegar(j, 'arrastado');
     perto(g.topo, antes - 60 * (g.total - g.visivel) / (g.trilho - g.polegar.tamanho), 3 * (g.total - g.visivel) / (g.trilho - g.polegar.tamanho), 'rolagem do arraste');
     // a roda sobre a régua rola o texto
@@ -608,8 +626,7 @@ Object.assign(cenarios, {
     await j.focar(`${VISTA} .aq-texto`);
     await j.tecla('Home', ['control']); g = await conferirPolegar(j, 'Ctrl+Home'); assert.equal(g.topo, 0);
     await j.tecla('PageDown');
-    // a rolagem do teclado é animada, e a janela oculta só anda a animação quando desenha
-    for (let k = 0; k < 10 && !(await j.js(`document.querySelector('${VISTA} .aq-texto').scrollTop > 0`)); k++) await j.assentar();
+    await rolou(j, (t) => t > 0, 'Page Down'); // a rolagem do teclado é animada
     await j.assentar();
     g = await conferirPolegar(j, 'Page Down'); assert.ok(g.topo > 0);
     await j.tecla('End', ['control']); g = await conferirPolegar(j, 'Ctrl+End');
