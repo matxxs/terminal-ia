@@ -26,6 +26,7 @@ import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/ser
 import { raizProjetosClaude } from './subagentes/transcript.ts';
 import { acharGit, criarExecutorGit, type ExecutorGit } from './arquivos/git-status.ts';
 import { registrarIpcArquivos } from './arquivos/ipc.ts';
+import { CANAL_ANTES_DE_SAIR, aoFimDaSessao, criarGuardaNaoSalvos } from './arquivos/nao-salvos.ts';
 import { registrarIpcAdm } from './terminal-adm.ts';
 import { criarServicoArquivos, type ServicoArquivos } from './arquivos/servico.ts';
 import { criarAtualizador, criarLogEmArquivo, registrarIpcAtualizacao } from './atualizacao.ts';
@@ -43,6 +44,16 @@ let win: BrowserWindow | null = null;
 let bandeja: Tray | null = null; // referência forte: senão o ícone some por coleta de lixo
 let saindo = false;
 let avisou = false;
+/** Arquivos editados e não salvos na página: fechar a janela de verdade ou sair espera a pessoa decidir (Salvar, Descartar, Voltar). */
+const naoSalvos = criarGuardaNaoSalvos(() => {
+  const w = win;
+  if (!w || w.isDestroyed() || w.webContents.isDestroyed()) return false; // a página que caiu já zerou a contagem (ipc.ts)
+  if (w.isMinimized()) w.restore();
+  w.show();
+  w.focus();
+  w.webContents.send(CANAL_ANTES_DE_SAIR);
+  return true;
+});
 
 /** Vazia se o sistema não diz qual é a pasta da pessoa (homedir() lança): só os painéis de subagente ficam indisponíveis. */
 function raizDoClaude(): string {
@@ -68,8 +79,12 @@ function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   });
   void w.loadFile(path.join(__dirname, '../renderer/index.html'));
   w.on('close', (ev) => {
-    if (saindo || !bandeja || gerenciador.quantosVivos() === 0) return;
-    ev.preventDefault();
+    if (saindo || !bandeja || gerenciador.quantosVivos() === 0) {
+      // a janela vai fechar de verdade: com arquivo não salvo, a página pergunta antes e, liberada, fecha de novo
+      if (naoSalvos.segurar(() => { if (!w.isDestroyed()) w.close(); })) ev.preventDefault();
+      return;
+    }
+    ev.preventDefault(); // para a bandeja: a página continua viva, com o que não foi salvo
     w.hide();
     if (avisou) return;
     avisou = true;
@@ -79,6 +94,9 @@ function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
       /* notificação é opcional */
     }
   });
+  // o Windows vai desligar ou sair da conta: com arquivo não salvo, o fim da sessão espera a pergunta (o Windows diz que o app
+  // está impedindo); resolvido, o app sai
+  w.on('query-session-end', (ev) => { aoFimDaSessao(naoSalvos, ev, () => { saindo = true; app.quit(); }); });
   w.on('closed', () => { if (win === w) win = null; });
   return w;
 }
@@ -145,7 +163,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     arquivos = arq;
     registrarIpc(b, g, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
-    registrarIpcArquivos(ipcMain, arq, () => win);
+    registrarIpcArquivos(ipcMain, arq, () => win, naoSalvos);
     registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
     // Painel Commit e menu do ramo: o mesmo git do PATH, com o login da pessoa; a sugestão e o "Resolver" usam a IA do Chat.
     let rodarGit: RodarGit | null | undefined;
@@ -182,9 +200,10 @@ if (!app.requestSingleInstanceLock()) {
       // O instalador que falhou depois de o Chat encerrar: ele volta sem reabrir o app.
       aoFalharInstalacao: () => { c.retomar(); },
     });
-    // As guardas da saída entram aqui, no 5º argumento (ex.: arquivos não salvos): o instalador fecha o app à força. O 6º
-    // encerra o Chat (com o limite de tempo dele) depois das guardas e antes do instalador, para o taskkill não o cortar.
-    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), undefined, () => c.encerrar());
+    // O 5º argumento são as guardas da saída: com arquivo editado e não salvo, a página pergunta antes ("Salvar as alterações
+    // em…?"), e só depois de liberar o instalador abre (ele fecha o app à força). O 6º encerra o Chat (com o limite de tempo
+    // dele) depois das guardas e antes do instalador, para o taskkill não o cortar.
+    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar) => naoSalvos.segurar(continuar), () => c.encerrar());
     bandeja = criarBandeja(marca.nome, abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
     atualizador.iniciar();
@@ -197,7 +216,11 @@ if (!app.requestSingleInstanceLock()) {
     }
     app.exit(1);
   });
-  app.on('before-quit', () => { saindo = true; });
+  app.on('before-quit', (ev) => {
+    // sair (bandeja, janela fechada): com arquivo não salvo, espera a página perguntar e pede de novo quando ela liberar
+    if (naoSalvos.segurar(() => { saindo = true; app.quit(); })) { ev.preventDefault(); saindo = false; return; }
+    saindo = true;
+  });
   app.on('will-quit', (ev) => saida.aoSair(ev));
   // Oculta na bandeja o app segue vivo; sem bandeja ou sem terminais vivos, sai ao fechar a janela.
   app.on('window-all-closed', () => { if (!bandeja || !gerenciador || gerenciador.quantosVivos() === 0) app.quit(); });

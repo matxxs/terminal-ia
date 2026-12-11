@@ -49,7 +49,7 @@ export function arvoreDasMudancas(mudancas: readonly Mudanca[]): ArvoreMudancas 
   }
   const listas = new Map<string, ListaPasta>();
   for (const [pasta, nomes] of filhos) {
-    const entradas: EntradaPasta[] = ordenarEntradas([...nomes].map(([nome, ehPasta]) => ({ nome, pasta: ehPasta, marca: null })));
+    const entradas: EntradaPasta[] = ordenarEntradas([...nomes].map(([nome, ehPasta]) => ({ nome, pasta: ehPasta, marca: null, mudados: null })));
     listas.set(pasta, { entradas, total: entradas.length, escondidas: [], git: 'sim' });
   }
   return { listas, marcas, fixos, arquivosDe };

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { LIMITE_BYTES, LIMITE_LINHAS } from '../src/shared/arquivos.ts';
@@ -18,6 +19,14 @@ test('formato: UTF-8, UTF-8 com BOM (sem o BOM no texto) e Windows-1252', () => 
   // os caracteres que o Windows-1252 tem e o Latin-1 não: aspas curvas, travessão, euro
   assert.deepEqual(decodificar(bytes(0x93, 0x6f, 0x6b, 0x94, 0x20, 0x96, 0x20, 0x80)), { texto: '“ok” – €', codificacao: 'Windows-1252' });
   assert.deepEqual(decodificar(utf8('só ASCII')), { texto: 'só ASCII', codificacao: 'UTF-8' });
+});
+
+test('formato: só bytes abaixo de 0x80 (e sem BOM) é ASCII, que ainda não diz se o arquivo é Windows-1252 ou UTF-8', () => {
+  assert.deepEqual(decodificar(utf8('unit uPedido;\r\nend.\r\n')), { texto: 'unit uPedido;\r\nend.\r\n', codificacao: 'ASCII' });
+  assert.deepEqual(decodificar(bytes()), { texto: '', codificacao: 'ASCII' });
+  assert.deepEqual(decodificar(bytes(0xef, 0xbb, 0xbf, 0x61)), { texto: 'a', codificacao: 'UTF-8 com BOM' }, 'com BOM não é ASCII');
+  assert.deepEqual(decodificar(bytes(0x61, 0x7f)), { texto: 'a\x7f', codificacao: 'ASCII' });
+  assert.deepEqual(decodificar(bytes(0x61, 0x80)), { texto: 'a€', codificacao: 'Windows-1252' });
 });
 
 test('o último byte de um arquivo Windows-1252 não some (nada de UTF-8 incompleto)', () => {
@@ -109,6 +118,22 @@ test('arquivo com linhas demais: mostra as primeiras LIMITE_LINHAS', () => {
   assert.deepEqual(r.cortado, { bytesLidos: esperado, bytesTotal: b.length });
 });
 
+test('lerComeco: o arquivo preso por um instante (o app gravando, com a alça exclusiva) é lido logo depois', { skip: process.platform !== 'win32' }, async () => {
+  const pasta = mkdtempSync(path.join(tmpdir(), 'arquivos-texto '));
+  try {
+    const c = path.join(pasta, 'preso.txt');
+    writeFileSync(c, 'abc');
+    const preso = await open(c, constants.O_RDWR | 0x10000000); // UV_FS_O_EXLOCK: ninguém mais abre
+    const solto = new Promise((r) => setTimeout(r, 80)).then(() => preso.close());
+    try {
+      const r = await lerComeco(c);
+      assert.equal(Buffer.from(r!.bytes).toString(), 'abc');
+    } finally { await solto; }
+  } finally {
+    rmSync(pasta, { recursive: true, force: true });
+  }
+});
+
 test('lerComeco: só o começo de um arquivo grande, e uma pasta não é lida', async () => {
   const pasta = mkdtempSync(path.join(tmpdir(), 'arquivos-texto '));
   try {
@@ -120,7 +145,7 @@ test('lerComeco: só o começo de um arquivo grande, e uma pasta não é lida', 
     writeFileSync(path.join(pasta, 'vazio.txt'), '');
     const v = await lerComeco(path.join(pasta, 'vazio.txt'));
     assert.deepEqual([v?.bytes.length, v?.total], [0, 0]);
-    assert.deepEqual(textoDeBytes(v!.bytes, 0), { tipo: 'texto', texto: '', linhas: [], codificacao: 'UTF-8', cortado: null });
+    assert.deepEqual(textoDeBytes(v!.bytes, 0), { tipo: 'texto', texto: '', linhas: [], codificacao: 'ASCII', cortado: null });
   } finally {
     rmSync(pasta, { recursive: true, force: true });
   }

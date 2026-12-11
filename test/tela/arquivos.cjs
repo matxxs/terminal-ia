@@ -1,7 +1,7 @@
 // Painel Arquivos e aba de leitura de arquivo (src/renderer/arquivos/), com os arquivos do projeto em memória
 // (preload-falso.cjs). Nenhum arquivo de verdade é lido aqui: isso está em test/arquivos-servico.test.ts.
 const assert = require('node:assert/strict');
-const { aba, escrever, esperar, projeto, term } = require('./apoio.cjs');
+const { aba, escrever, esperar, projeto, ruins, term } = require('./apoio.cjs');
 
 const BOTAO = '.tt-arquivos';
 const PAINEL = '.aq-painel';
@@ -146,7 +146,7 @@ const cenarios = {
     assert.deepEqual(await a.arvore(), ['> dados', '> docs', '> scripts', '> src', 'erp-vendas.dpr', 'logo.png', 'README.md']);
     assert.equal(await a.escondidas(), 'Escondidas: .git, bin');
     assert.deepEqual(await j.js(`document.querySelector('.aq-legenda').innerText.split('\\n').map((s) => s.trim()).filter(Boolean)`),
-      ['M alterado', 'A novo', 'desde o último commit']);
+      ['M alterado', 'A novo', 'C em conflito', 'desde o último commit']);
     assert.equal(await j.js(`document.querySelector('[role="tree"]').getAttribute('aria-labelledby') === document.querySelector('${PAINEL} h2').id`), true);
     for (const s of [LINHA('dados'), '.aq-filtro input', `${PAINEL} .btn-icone`]) {
       const c = await j.caixa(s);
@@ -240,7 +240,7 @@ const cenarios = {
     await a.abrirPainel();
     await a.abrirArquivo('src/Vendas/uPedido.pas');
     assert.equal(await a.conta(), '2 trechos desde o último commit');
-    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-alternar, ${VISTA} [aria-pressed]').length`), 0, 'sem o botão "Mostrar mudanças": as marcas estão sempre lá');
+    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-alternar:not(.aq-editar), ${VISTA} [aria-pressed]:not(.aq-editar)').length`), 0, 'sem o botão "Mostrar mudanças": as marcas estão sempre lá');
     assert.deepEqual(await a.linhas(12, 29), [
       '  13   public',
       '+ 14 linha nova:     // soma os itens, já com o desconto à vista',
@@ -307,9 +307,9 @@ const cenarios = {
       '+  1 linha nova: alter table pedidos add desconto_vista number(5,2);',
       "+  2 linha nova: comment on column pedidos.desconto_vista is '%';",
     ]]);
-    // sem marca: nem botão, nem contagem
+    // sem marca: nem botões de mudança, nem contagem (só "Editar")
     await a.abrirArquivo('src/Vendas/uCliente.pas');
-    assert.equal(await j.js(`document.querySelector('${VISTA} .aq-acoes').hidden`), true);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes > :not([hidden])')].map((e) => e.textContent)`), ['Editar']);
   },
 
   async 'arquivos: binário com "Mostrar na pasta", arquivo grande avisa até onde foi, e o texto se seleciona'(abre) {
@@ -322,7 +322,8 @@ const cenarios = {
     await j.clicar(`${VISTA} .aq-mensagem .btn`);
     assert.deepEqual((await j.pedidos()).mostrarNaPasta, [[1, 'logo.png']]);
     await a.abrirArquivo('dados/grande.sql');
-    assert.deepEqual(await a.notas(), ['Arquivo grande: aqui está só o começo, até a linha 10.240 (1.023 KB de 3,4 MB).']);
+    assert.deepEqual(await a.notas(), ['Arquivo grande: aqui está só o começo, até a linha 10.240 (1.023 KB de 3,4 MB).',
+      'Não dá para editar nem desfazer mudanças: o app abriu só o começo deste arquivo, que é grande.']);
     assert.match(await j.rodape(), /SQL · UTF-8 · só leitura · 10\.240 linhas$/);
     // as linhas entram aos poucos, mas todas chegam, e o fim se alcança rolando
     await j.ate(`document.querySelectorAll('${VISTA} .aq-l').length === 10240`, 'todas as linhas');
@@ -752,5 +753,147 @@ if (process.env.TELA_FOTOS) {
     },
   });
 }
+
+// ---------- pastas que levam às mudanças e "Só alterados" ----------
+const TEMAS = ['classico', 'grafite', 'claro', 'dracula', 'nord', 'tokyo-night', 'catppuccin-mocha', 'one-dark', 'gruvbox-dark', 'solarized-dark',
+  'solarized-light', 'github-light', 'catppuccin-latte'];
+const SO_ALT = '.aq-so-alt';
+/** Um projeto com git: um arquivo alterado três níveis abaixo de "app", um conflito, um novo na raiz e pastas sem mudança. */
+const COM_MUDANCAS = {
+  git: true,
+  escondidas: {},
+  arquivos: {
+    'app/src/Vendas/uPedido.pas': { texto: 'unit uPedido;\n', marca: 'M' },
+    'app/src/Vendas/uCliente.pas': { texto: 'unit uCliente;\n' },
+    'app/src/uMain.pas': { texto: 'unit uMain;\n' },
+    'docs/Leia-me.md': { texto: '# oi\n', marca: 'C' },
+    'docs/Outro.md': { texto: '# outro\n', marca: 'A' },
+    'sobras/velho.txt': { texto: 'velho\n' },
+    'novo.txt': { texto: 'novo\n', marca: 'A' },
+  },
+};
+const dadosDe = (arquivos) => base({ arquivos: { 1: arquivos, 2: ARQUIVOS[2] } });
+/** Cada linha como se vê: recuo, pasta aberta (v) ou fechada (>), nome, "● n" da pasta e a marca do arquivo. */
+const arvoreComContagem = (j) => j.js(`[...document.querySelectorAll('.aq-item')].map((i) =>
+  '  '.repeat(Number(i.getAttribute('aria-level')) - 1) + (i.hasAttribute('aria-expanded') ? (i.ariaExpanded === 'true' ? 'v ' : '> ') : '')
+  + i.querySelector('.aq-nome').textContent + (i.querySelector('.aq-contagem') ? ' ' + i.querySelector('.aq-contagem').textContent : '')
+  + (i.querySelector('.aq-marca') ? ' ' + i.querySelector('.aq-marca').textContent : ''))`);
+const salvos = async (j) => (await j.pedidos()).salvar.filter(([k]) => k === 'arquivos.soAlterados');
+
+Object.assign(cenarios, {
+  async 'arquivos: pasta fechada com mudança três níveis abaixo leva a cor e "● 1"; conflito tem a marca C'(abre) {
+    const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
+    const a = aq(j);
+    await a.abrirPainel();
+    assert.deepEqual(await arvoreComContagem(j), ['> app ● 1', '> docs ● 2', '> sobras', 'novo.txt A']);
+    // a pasta continua fechada e a cor é a da mudança de maior prioridade (docs: conflito vence novo; app: alterado)
+    const cor = (sel, token) => j.js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}); const t = document.createElement('i'); t.style.color = 'var(${token})'; document.body.append(t);
+      const certo = getComputedStyle(t).color; t.remove(); return [getComputedStyle(r.querySelector('.aq-nome')).color === certo, getComputedStyle(r.querySelector('.aq-contagem')).color === certo]; })()`);
+    assert.deepEqual(await cor(LINHA('app'), '--amarelo'), [true, true]);
+    assert.deepEqual(await cor(LINHA('docs'), '--vermelho'), [true, true]);
+    assert.equal(await j.js(`document.querySelector('${LINHA('sobras')} .aq-contagem')`), null, 'pasta sem mudança fica como era');
+    // o leitor de tela: "docs, 2 arquivos mudados dentro" (a bolinha e o número ficam escondidos dele)
+    assert.deepEqual(await j.js(`['app', 'docs'].map((p) => { const i = document.querySelector('.aq-item[data-caminho="' + p + '"]');
+      return [i.querySelector('.aq-contagem').ariaHidden, i.querySelector('.so-leitor').textContent]; })`),
+    [['true', ', 1 arquivo mudado dentro'], ['true', ', 2 arquivos mudados dentro']]);
+    await j.clicar(LINHA('docs'));
+    await j.ate(`!!document.querySelector('${LINHA('docs/Leia-me.md')}')`, 'docs aberta');
+    assert.deepEqual(await j.js(`(() => { const m = document.querySelector('${LINHA('docs/Leia-me.md')} .aq-marca'); return [m.textContent, m.ariaHidden, document.querySelector('${LINHA('docs/Leia-me.md')} .so-leitor').textContent, m.className]; })()`),
+    ['C', 'true', ', em conflito', 'aq-marca aq-marca-C']);
+    assert.match(await j.js(`document.querySelector('.aq-legenda-marcas').textContent`), /C em conflito/);
+  },
+
+  async 'arquivos: "Só alterados" mostra só o caminho até os mudados, já aberto; o filtro vale junto; desligar devolve a árvore'(abre) {
+    const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
+    const a = aq(j);
+    await a.abrirPainel();
+    await j.clicar(LINHA('docs')); // a pessoa tinha aberto "docs"
+    await j.ate(`!!document.querySelector('${LINHA('docs/Leia-me.md')}')`, 'docs aberta');
+    const antes = await arvoreComContagem(j);
+    assert.deepEqual(await j.js(`[document.querySelector('${SO_ALT}').textContent, document.querySelector('${SO_ALT}').getAttribute('aria-pressed'), document.querySelector('${SO_ALT}').hidden]`), ['Só alterados', 'false', false]);
+    await j.clicar(SO_ALT);
+    await j.ate(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed') === 'true' && !!document.querySelector('${LINHA('app/src/Vendas/uPedido.pas')}')`, 'só alterados');
+    assert.deepEqual(await arvoreComContagem(j), [
+      'v app ● 1', '  v src ● 1', '    v Vendas ● 1', '      uPedido.pas M', 'v docs ● 2', '  Leia-me.md C', '  Outro.md A', 'novo.txt A',
+    ]);
+    assert.equal(await j.js(`document.querySelector('${LINHA('sobras')}')`), null);
+    assert.deepEqual(await salvos(j), [['arquivos.soAlterados', true]]);
+    // o filtro por nome continua valendo junto
+    await j.focar('.aq-filtro input');
+    await digitar(j, 'leia');
+    await j.ate(`document.querySelectorAll('.aq-item').length === 2`, 'filtro junto');
+    assert.deepEqual(await arvoreComContagem(j), ['v docs ● 2', '  Leia-me.md C']);
+    await j.js(`(() => { const e = document.querySelector('.aq-filtro input'); e.value = 'zzz'; e.dispatchEvent(new Event('input')); })()`);
+    await j.ate(`document.querySelector('.aq-painel-nota').textContent.startsWith('Nenhum arquivo mudado com')`, 'sem achado');
+    assert.equal(await j.js(`document.querySelector('.aq-painel-nota').textContent`), 'Nenhum arquivo mudado com “zzz” no nome.');
+    await j.js(`(() => { const e = document.querySelector('.aq-filtro input'); e.value = ''; e.dispatchEvent(new Event('input')); })()`);
+    await j.ate(`document.querySelectorAll('.aq-item').length === 8`, 'filtro limpo');
+    // abrir o arquivo mudado por aqui
+    await j.clicar(LINHA('app/src/Vendas/uPedido.pas'));
+    await j.ate(`!!document.querySelector('${VISTA}')`, 'aba do arquivo');
+    // desligar: a árvore volta como estava, com a pasta que estava aberta
+    await j.clicar(SO_ALT);
+    await j.ate(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed') === 'false' && !!document.querySelector('${LINHA('sobras')}')`, 'desligado');
+    assert.deepEqual(await arvoreComContagem(j), antes);
+    assert.deepEqual(await salvos(j), [['arquivos.soAlterados', true], ['arquivos.soAlterados', false]]);
+  },
+
+  async 'arquivos: "Só alterados" abre pelo teclado (Tab e Enter ou Espaço), lembra a opção e diz quando não há mudança; sem git, o botão some'(abre) {
+    const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
+    const a = aq(j);
+    await a.abrirPainel();
+    await j.focar(`${PAINEL} .btn-icone`);
+    await j.tecla('Shift');
+    await j.js(`document.querySelector('${SO_ALT}').focus()`);
+    assert.equal(await j.js(`getComputedStyle(document.activeElement).outlineStyle !== 'none' && parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 2`), true, 'foco à vista');
+    await j.tecla('Enter');
+    await j.ate(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed') === 'true'`, 'ligado pelo Enter');
+    await j.tecla('Space');
+    await j.ate(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed') === 'false'`, 'desligado pelo Espaço');
+    await j.ate(`!!document.querySelector('${LINHA('sobras')}')`, 'árvore de volta');
+    j.fechar();
+    // opção lembrada: abre ligado, também sem nada mudado (a árvore diz)
+    const limpo = { git: true, escondidas: {}, arquivos: { 'README.md': { texto: 'oi\n' }, 'src/a.pas': { texto: 'a\n' } } };
+    const k = await abre([term(1, 'claude')], { ...dadosDe(limpo), config: { 'arquivos.soAlterados': true } });
+    await aq(k).abrirPainel().catch(() => {});
+    await k.ate(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed') === 'true' && document.querySelector('.aq-painel-nota').textContent === 'Nenhum arquivo mudado.'`, 'ligado e vazio');
+    assert.equal(await k.js(`document.querySelectorAll('.aq-item').length`), 0);
+    k.fechar();
+    // fora de um repositório: o botão some
+    const m = await abre([term(2, 'claude', { projetoId: 2 })], { ...base({ projetos: [projeto(2, 'painel-web')], config: { 'arquivos.soAlterados': true } }) });
+    await m.clicar(BOTAO);
+    await m.ate(`document.querySelectorAll('.aq-item').length > 0`, 'árvore sem git');
+    assert.equal(await m.js(`document.querySelector('${SO_ALT}').hidden`), true);
+    assert.equal(await m.js(`document.querySelectorAll('.aq-marca, .aq-contagem').length`), 0);
+  },
+
+  async 'arquivos: textos de 12px ou mais, alvos de 32px, foco à vista e contraste AA nos 13 temas (pastas coloridas, "Só alterados", linha em foco)'(abre) {
+    for (const tema of TEMAS) {
+      const j = await abre([term(1, 'claude')], { ...dadosDe(COM_MUDANCAS), tema });
+      const a = aq(j);
+      await a.abrirPainel();
+      for (const p of ['app', 'docs']) { await j.clicar(LINHA(p)); await j.ate(`document.querySelector('${LINHA(p)}').ariaExpanded === 'true'`, p); }
+      // o fundo da linha com o mouse ou à vista é o mesmo do arquivo aberto: o nome colorido tem de passar também nele
+      const sobreRealce = () => j.js(`document.querySelectorAll('.aq-item').forEach((i) => { i.style.background = 'var(--principal)'; })`);
+      assert.deepEqual(await ruins(j, `${PAINEL} *`), [], `${tema}: árvore`);
+      await sobreRealce();
+      assert.deepEqual(await ruins(j, `${PAINEL} *`), [], `${tema}: árvore, linha em destaque`);
+      await j.clicar(SO_ALT);
+      await j.ate(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed') === 'true' && !!document.querySelector('${LINHA('app/src')}')`, 'só alterados');
+      assert.deepEqual(await ruins(j, `${PAINEL} *`), [], `${tema}: só alterados`);
+      await sobreRealce();
+      assert.deepEqual(await ruins(j, `${PAINEL} *`), [], `${tema}: só alterados, linha em destaque`);
+      const pequenos = await j.js(`[...document.querySelectorAll('${PAINEL} button, ${PAINEL} [role="treeitem"]')].filter((e) => e.checkVisibility())
+        .map((e) => { const b = e.getBoundingClientRect(); return [e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, l, h]) => l < 32 || h < 32)`);
+      assert.deepEqual(pequenos, [], `${tema}: alvos`);
+      await j.tecla('Shift');
+      assert.deepEqual(await j.js(`(() => { document.querySelector('${SO_ALT}').focus(); const s = getComputedStyle(document.activeElement);
+        return [s.outlineStyle !== 'none', parseFloat(s.outlineWidth) >= 2]; })()`), [true, true], `${tema}: foco`);
+      // o estado do botão não é só a cor: o visto aparece ligado e some desligado
+      assert.equal(await j.js(`getComputedStyle(document.querySelector('${SO_ALT} .icone')).display !== 'none'`), true, `${tema}: visto do botão ligado`);
+      j.fechar();
+    }
+  },
+});
 
 module.exports = cenarios;

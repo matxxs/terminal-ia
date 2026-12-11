@@ -71,10 +71,11 @@ function corDoTexto(seletor: string): keyof Tema {
 }
 
 // tema-derivado.test.ts prova que --texto é legível sobre a mancha de acento em qualquer tema aceito.
-test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso", linha aberta dos atalhos) só vai --texto', () => {
-  for (const s of ['.bv-zona p', '.pilula:has(:checked)', '.ap-selo-uso', '.at-aberta :is(.ap-selo, .at-nota, .at-mais, .at-sem)']) assert.equal(corDoTexto(s), 'texto', s);
+test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso", linha aberta dos atalhos, achado da busca) só vai --texto', () => {
+  for (const s of ['.bv-zona p', '.pilula:has(:checked)', '.ap-selo-uso', '.at-aberta :is(.ap-selo, .at-nota, .at-mais, .at-sem)', '.ed-achado',
+    '.ed-achado-atual', '.ed-achado > span']) assert.equal(corDoTexto(s), 'texto', s);
   const manchas = [...ler('app.css').matchAll(/([^{}\n]+) \{[^}]*background: var\(--acento-(?:suave|forte)\)/g)].map((m) => m[1]!.trim());
-  assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.at-aberta', '.bv-zona', '.bv-zona-sobre', '.pilula:has(:checked)']);
+  assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.at-aberta', '.bv-zona', '.bv-zona-sobre', '.ed-achado', '.ed-achado-atual', '.pilula:has(:checked)']);
 });
 
 test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre a cor de borda (que não tem mínimo)', () => {
@@ -85,7 +86,7 @@ test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre 
     assert.equal(corDoTexto(s), 'texto', s);
   }
   const sobreBorda = [...css.matchAll(/([^{}\n]+) \{[^}]*background(?:-color)?: var\(--borda(?:-campo)?\)/g)].map((m) => m[1]!.trim());
-  assert.deepEqual(sobreBorda, ['nav::-webkit-scrollbar-thumb', '.ab-x:hover .icone', '.aq-texto::-webkit-scrollbar-thumb']); // nenhum deles tem texto
+  assert.deepEqual(sobreBorda, ['nav::-webkit-scrollbar-thumb', '.ab-x:hover .icone', '.aq-texto::-webkit-scrollbar-thumb, .ed-texto::-webkit-scrollbar-thumb']); // nenhum deles tem texto
 });
 
 test('X da aba com o mouse: é um ícone, sem texto, e tem 3:1 sobre o quadrado na cor de borda em todos os temas', () => {

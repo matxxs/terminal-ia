@@ -30,8 +30,9 @@ function gitFalso(respostas: unknown[], tempoMs = 5000) {
 
 test('marcas do status: M alterado, A novo (sem commit ou ainda não acompanhado); apagado e ignorado não aparecem', () => {
   const casos: [string, string | null][] = [
-    [' M', 'M'], ['M ', 'M'], ['MM', 'M'], ['T ', 'M'], ['UU', 'M'], ['R ', 'M'], ['RM', 'M'],
+    [' M', 'M'], ['M ', 'M'], ['MM', 'M'], ['T ', 'M'], ['R ', 'M'], ['RM', 'M'],
     ['??', 'A'], ['A ', 'A'], ['AM', 'A'], [' A', 'A'], ['C ', 'A'],
+    ['UU', 'C'], ['AA', 'C'], ['DD', 'C'], ['AU', 'C'], ['UA', 'C'], ['UD', 'C'], ['DU', 'C'],
     [' D', null], ['D ', null], ['AD', null], ['MD', null], ['!!', null],
   ];
   for (const [xy, marca] of casos) assert.equal(marcaDoStatus(xy), marca, xy);

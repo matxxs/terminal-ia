@@ -1,4 +1,4 @@
-// Marcas "M" e "A" e a versão do último commit, pelo git que a pessoa tem no PATH. Só comandos de leitura (rev-parse, status,
+// Marcas "M", "A" e "C" (conflito) e a versão do último commit, pelo git que a pessoa tem no PATH. Só comandos de leitura (rev-parse, status,
 // cat-file), com tempo limite e sem shell; o git nunca é procurado na pasta do projeto (um git.exe dela rodaria no lugar).
 // --no-optional-locks: o status não regrava o índice; core.fsmonitor=false: a configuração do repositório não roda nada.
 // Sem git, fora de um repositório ou qualquer falha: null, e a tela fica sem marcas e sem aviso. Passou do tempo: 'demorou', e a
@@ -6,7 +6,8 @@
 import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
 import path from 'node:path';
-import type { MarcaGit } from '../../shared/arquivos.ts';
+import type { MarcaGit, MudadosDaPasta } from '../../shared/arquivos.ts';
+import { pastasComMudancas } from '../../shared/arquivos.ts';
 import { caminhoDeRede } from '../git.ts';
 
 /**
@@ -64,12 +65,18 @@ export interface StatusGit {
   prefixo: string;
   /** Por caminho dentro do projeto, com "/". */
   marcas: Map<string, InfoGit>;
+  /** Por pasta (a partir do projeto), o que há de mudado dentro dela, em qualquer profundidade. */
+  pastas: Map<string, MudadosDaPasta>;
 }
+
+/** Os códigos do `git status` de um arquivo com conflito (as linhas "u" do painel Commit): os dois lados mexeram nele. */
+export const CODIGOS_CONFLITO: readonly string[] = ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU'];
 
 /** Marca de uma linha do `git status --porcelain`; null: não aparece (apagado, ignorado). */
 export function marcaDoStatus(xy: string): MarcaGit | null {
   const [x, y] = [xy[0], xy[1]];
   if (xy === '??') return 'A';
+  if (CODIGOS_CONFLITO.includes(xy)) return 'C';
   if (x === '!' || y === 'D' || (x === 'D' && y === ' ')) return null;
   if (x === 'A' || x === 'C' || y === 'A') return 'A';
   return /[MTURD]/.test(xy) ? 'M' : null;
@@ -89,7 +96,8 @@ export function interpretarStatus(saida: string, prefixo: string): Map<string, I
     const caminho = e.slice(3);
     const origem = xy[0] === 'R' || xy[0] === 'C' ? (partes[++i] ?? null) : null;
     const marca = marcaDoStatus(xy);
-    if (!marca || !caminho.startsWith(prefixo) || caminho.endsWith('/')) continue;
+    // conflito de arquivo que não existe na pasta (DD, apagado dos dois lados): fica só no painel Commit; o UD tem a nossa versão
+    if (!marca || (marca === 'C' && xy === 'DD') || !caminho.startsWith(prefixo) || caminho.endsWith('/')) continue;
     r.set(caminho.slice(prefixo.length), { marca, origem: xy[0] === 'R' ? origem : null });
   }
   return r;
@@ -104,7 +112,8 @@ export async function lerStatus(git: ExecutorGit, pasta: string, tempoStatusMs =
   const prefixo = texto(p).trim();
   const s = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all', '--', '.'], pasta, 32 * 1024 * 1024, tempoStatusMs);
   if (s === null || s === 'demorou') return s;
-  return { prefixo, marcas: interpretarStatus(texto(s), prefixo) };
+  const marcas = interpretarStatus(texto(s), prefixo);
+  return { prefixo, marcas, pastas: pastasComMudancas([...marcas].map(([c, i]) => [c, i.marca] as const)) };
 }
 
 /** O arquivo como está no último commit; `caminhoNaRaiz` a partir da raiz do repositório. Grande demais ou ausente: null. */

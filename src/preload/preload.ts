@@ -81,6 +81,7 @@ const api: Api = {
   arquivos: {
     listar: (projetoId, pasta, esperar = false) => ipcRenderer.invoke('arquivos:listar', projetoId, pasta, esperar),
     filtrar: (projetoId, texto) => ipcRenderer.invoke('arquivos:filtrar', projetoId, texto),
+    alterados: (projetoId, esperar = false) => ipcRenderer.invoke('arquivos:alterados', projetoId, esperar),
     ler: (projetoId, caminho, esperar = false) => ipcRenderer.invoke('arquivos:ler', projetoId, caminho, esperar),
     mostrarNaPasta: (projetoId, caminho) => ipcRenderer.invoke('arquivos:mostrarNaPasta', projetoId, caminho),
     vigiar: (projetoId, ligar) => ipcRenderer.invoke('arquivos:vigiar', projetoId, ligar),
@@ -88,6 +89,17 @@ const api: Api = {
       const h = (_e: unknown, m: unknown) => { if (mudancaValida(m)) cb(m); };
       ipcRenderer.on('arquivos:mudou', h);
       return () => { ipcRenderer.removeListener('arquivos:mudou', h); };
+    },
+    gravar: (projetoId, caminho, texto, versao, formato) => ipcRenderer.invoke('arquivos:gravar', projetoId, caminho, texto, versao, formato),
+    desfazer: (projetoId, caminho, versao, pedacos) => ipcRenderer.invoke('arquivos:desfazer', projetoId, caminho, versao, pedacos),
+    trazerDeVolta: (projetoId, caminho, versao) => ipcRenderer.invoke('arquivos:trazerDeVolta', projetoId, caminho, versao),
+    esquecer: (projetoId, caminho) => ipcRenderer.invoke('arquivos:esquecer', projetoId, caminho),
+    naoSalvos: (quantos) => ipcRenderer.invoke('arquivos:naoSalvos', quantos),
+    podeSair: () => ipcRenderer.invoke('arquivos:podeSair'),
+    aoPedirParaSair: (cb) => {
+      const h = () => { cb(); };
+      ipcRenderer.on('arquivos:antesDeSair', h);
+      return () => { ipcRenderer.removeListener('arquivos:antesDeSair', h); };
     },
   },
   git: {

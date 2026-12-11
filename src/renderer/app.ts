@@ -15,6 +15,9 @@ import { ligarAcoes, type ControleTerminais, type EfeitoApp, type EfeitoTerminai
 import { atalhos } from './atalhos-registro.ts';
 import { cpu } from './cpu-estado.ts';
 import { opcaoPaineis } from './opcao-paineis.ts';
+import { listaDeNomes } from './arquivos/edicao-logica.ts';
+import { esquecerEdicoesDoProjeto, instalarSaida, naoSalvosDoProjeto, podeFecharProjeto } from './arquivos/edicoes.ts';
+import { opcaoSalvar } from './arquivos/opcao-salvar.ts';
 import { atualizacao } from './atualizacao-estado.ts';
 import { ligarAvisoAtualizacao } from './componentes/aviso-atualizacao.ts';
 import { avisoImportacao } from '../shared/atualizacao.ts';
@@ -90,6 +93,8 @@ async function iniciar(): Promise<void> {
   atalhos.definir(mapaEfetivo(await window.api.config.obter<unknown>(CHAVE_ATALHOS, {})));
   await cpu.iniciar(); // só lê a opção: não espera a medição
   await opcaoPaineis.iniciar();
+  await opcaoSalvar.iniciar();
+  instalarSaida(); // fechar a janela, sair ou instalar a atualização com arquivo editado e não salvo: pergunta antes
   ligarAvisoAtualizacao(atualizacao); // antes do estado: se a versão nova já estava baixada, o cartão aparece
   await atualizacao.iniciar();
   document.addEventListener('visibilitychange', () => { if (document.hidden) cpu.esquecer(); });
@@ -169,14 +174,24 @@ async function iniciar(): Promise<void> {
     return true;
   }
 
-  // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade).
-  async function removerRecente(id: number, aviso: string): Promise<void> {
-    if (!(await tirarDoApp(id, await terminaisDe(id)))) return;
+  // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade). Com arquivo editado e não
+  // salvo (que não dá mais para gravar), pergunta antes: a pessoa pode voltar e copiar o texto. false: voltou.
+  async function removerRecente(id: number, aviso: string): Promise<boolean> {
+    const nomes = naoSalvosDoProjeto(id);
+    if (nomes.length > 0 && !(await confirmar({
+      titulo: 'A pasta do projeto não existe mais',
+      texto: [`As alterações não salvas em ${listaDeNomes(nomes)} serão perdidas: a pasta sumiu, e elas não podem mais ser gravadas.`,
+        'Volte para copiar o texto que precisar.'],
+      sim: 'Remover e perder as alterações',
+      nao: 'Voltar',
+    }))) return false;
+    if (!(await tirarDoApp(id, await terminaisDe(id)))) return false;
     for (const x of lados.vista().ids) if (x === id || !projetos.some((p) => p.id === x)) lados.mudar(tirar(lados.vista(), x));
     telaLados?.pintar(); // o outro lado, se há, fica com a largura toda
     telaPastas?.pintar();
     redesenhar();
     avisar(aviso, 'erro');
+    return true;
   }
 
   // A pessoa pediu (menu, "Organizar pastas" ou o "⋯" do projeto): sempre pergunta antes. Se ela estava aberta na tela de
@@ -191,6 +206,7 @@ async function iniciar(): Promise<void> {
       const estados = await Promise.all(terminais.map((t) => window.api.terminais.reproduzir(t.id).then((x) => x.estado, () => null)));
       const pergunta = perguntaRemover(p.nome, terminais.length, estados.filter((e) => e === 'ocupado').length);
       if (!(await confirmar({ ...pergunta, sim: 'Remover' }))) return false;
+      if (!(await podeFecharProjeto(id))) return false; // arquivo editado e não salvo: a pessoa salva, descarta ou volta
       if (!(await tirarDoApp(id, terminais))) return false;
       if (lados.vista().ids.includes(id)) {
         if (tela === 'terminais') tirarDaVista(id); else lados.mudar(tirar(lados.vista(), id));
@@ -225,6 +241,12 @@ async function iniciar(): Promise<void> {
     naTelaAntes = naTela().join();
     redesenhar();
   }
+  /** "Fechar projeto": com arquivo editado e não salvo, pergunta antes; a pessoa pode voltar e o projeto fica. */
+  async function fecharProjeto(id: number): Promise<void> {
+    if (!(await podeFecharProjeto(id))) return;
+    esquecerEdicoesDoProjeto(id);
+    tirarDaVista(id);
+  }
   function tirarDaVista(id: number): void {
     const nova = tirar(lados.vista(), id);
     if (nova.ids.length > 0) { mostrarVista(nova); return; }
@@ -258,7 +280,7 @@ async function iniciar(): Promise<void> {
       try { r = await window.api.projetos.adicionar(p.caminho); } catch { r = { ok: false, erro: 'Não foi possível abrir o projeto.' }; }
       const d = decidirAbertura(r, p);
       if (d.acao === 'remover') {
-        await removerRecente(d.id, d.aviso);
+        if (!(await removerRecente(d.id, d.aviso))) return; // voltou para copiar o texto não salvo: a tela fica
         if (telaLados && lados.vista().ids.length > 0) terminaisAbertos?.focar(); else irPara('inicio');
         return;
       }
@@ -290,7 +312,7 @@ async function iniciar(): Promise<void> {
       await recontar();
       redesenhar();
     },
-    aoRemoverProjeto: removerRecente,
+    aoRemoverProjeto: async (id, aviso) => { await removerRecente(id, aviso); },
   });
   // Getters: cada seção lê o valor da hora em que abre.
   const configuracoes = (raiz: HTMLElement): (() => void) => montarConfiguracoes(raiz, {
@@ -305,7 +327,7 @@ async function iniciar(): Promise<void> {
       contagem[projeto.id] = n;
       redesenhar();
     },
-    aoFecharProjeto: () => { tirarDaVista(projeto.id); },
+    aoFecharProjeto: () => { void fecharProjeto(projeto.id); },
     aoRemoverProjeto: () => { void removerPasta(projeto.id); },
   });
   const organizar = (raiz: HTMLElement): (() => void) => {
@@ -326,7 +348,7 @@ async function iniciar(): Promise<void> {
         projeto: (id) => projetos.find((p) => p.id === id)!,
         contexto: contextoDe,
         aoUsar: (id, levarFoco) => { mostrarVista(usar(lados.vista(), id), levarFoco); },
-        aoTirar: tirarDaVista,
+        aoTirar: (id) => { void fecharProjeto(id); },
         aoMoverDivisoria: (proporcao) => { lados.mudar({ ...lados.vista(), proporcao }, false); telaLados?.pintar(); },
         aoSoltarDivisoria: () => { lados.gravar(); },
         aoTrocarControle: (c) => { terminaisAbertos = c; },

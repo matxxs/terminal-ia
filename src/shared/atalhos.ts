@@ -160,12 +160,13 @@ export function lerTecla(e: TeclaEvento): Leitura {
 }
 
 /** Valor gravado → combinação, ou null se não está na forma que o app grava ou se a tecla nunca chegaria. */
-export function validarCombinacao(v: unknown): Combinacao | null {
+/** `id`: a ação que vai usar a tecla (a de mudança no arquivo recusa as teclas do editor). */
+export function validarCombinacao(v: unknown, id?: IdAcao): Combinacao | null {
   if (typeof v !== 'string') return null;
   const { tecla, shift } = decompor(v);
   const simples = /^[^\s\p{C}]$/u.test(tecla) && caractere(tecla, shift) === tecla;
   if (!simples && !NOMES.has(tecla)) return null;
-  return classificar(v).classe === 'recusada' ? null : v;
+  return classificar(v, id).classe === 'recusada' ? null : v;
 }
 
 export function mesmaCombinacao(a: Combinacao | null, b: Combinacao | null): boolean {
@@ -257,6 +258,36 @@ const ehTeclaDeControle = (tecla: string): boolean => /^(Enter|Space|Arrow.+|Hom
 const editaCampo = ({ ctrl, alt, win, shift, tecla }: Partes): boolean =>
   ctrl && !alt && !win && (shift ? /^([VZ]|Arrow.+|Home|End|Backspace|Delete|Insert)$/ : /^([ACVXYZ]|Arrow.+|Home|End|Backspace|Delete|Insert)$/).test(tecla);
 
+/** As ações que o editor de arquivo trata ele mesmo, antes do campo de texto (editor.ts): a tecla dele não pode ser delas. */
+const DO_EDITOR: ReadonlySet<IdAcao> = new Set<IdAcao>(['arquivo.proximaMudanca', 'arquivo.mudancaAnterior']);
+const CTRL_NO_EDITOR: Readonly<Record<string, string>> = {
+  A: 'seleciona todo o texto', C: 'copia', V: 'cola', X: 'recorta', Y: 'refaz', Z: 'desfaz', Insert: 'copia', S: 'salva o arquivo', F: 'abre a busca',
+};
+/**
+ * O que a tecla faz no editor de arquivo; null: ele não a usa. Ctrl+↑ e Ctrl+↓ são as teclas de mudança (os padrões); as
+ * outras de edição (Ctrl+setas, Ctrl+Z…), as que digitam e andam pelo texto, Tab (recuo), Ctrl+S e Ctrl+F são dele.
+ */
+function usoNoEditor(p: Partes): string | null {
+  const { ctrl, alt, shift, tecla } = p;
+  if (alt || ehTeclaF(tecla) || tecla === 'Pause') return null;
+  const anda = /^(Arrow.+|Home|End|PageUp|PageDown)$/.test(tecla);
+  if (!ctrl) {
+    if (anda) return shift ? 'seleciona o texto' : 'anda pelo texto';
+    if (tecla === 'Backspace' || tecla === 'Delete') return 'apaga o texto';
+    if (tecla === 'Enter') return 'quebra a linha';
+    if (tecla === 'Tab') return 'muda o recuo das linhas';
+    if (tecla === 'Insert') return shift ? 'cola' : null;
+    if (tecla === 'ContextMenu') return 'abre o menu do texto';
+    return 'digita no texto';
+  }
+  if (!shift && (tecla === 'ArrowUp' || tecla === 'ArrowDown')) return null;
+  if (!editaCampo(p) && !(!shift && (tecla === 'S' || tecla === 'F'))) return null;
+  if (anda) return shift ? 'seleciona o texto' : 'anda pelo texto';
+  if (tecla === 'Backspace' || tecla === 'Delete') return 'apaga uma palavra';
+  if (shift && tecla === 'Z') return 'refaz';
+  return CTRL_NO_EDITOR[tecla] ?? null;
+}
+
 /** O que muda fora dos terminais. Acompanha `cedeParaInterface`. */
 function efeitoNoApp(p: Partes): string {
   const { ctrl, alt, tecla } = p;
@@ -286,27 +317,38 @@ function perdaNaCli(c: Combinacao, p: Partes): string | null {
   return /^[3-8[\]\\]$/.test(tecla) ? usada('enviar um comando de controle') : null;
 }
 
-/** `id` é a ação que vai usar a tecla: o que se perde fora dos terminais depende dela. */
+/** `id` é a ação que vai usar a tecla: o que se perde fora dos terminais depende dela, e a de mudança no arquivo não fica com
+ * tecla que o editor usa. */
 export function classificar(c: Combinacao, id?: IdAcao): Classe {
   const p = decompor(c);
   const motivo = motivoRecusa(p);
   if (motivo) return { classe: 'recusada', motivo };
+  const doEditor = id && DO_EDITOR.has(id) ? usoNoEditor(p) : null;
+  if (doEditor) return { classe: 'recusada', motivo: `No editor de arquivo, ${textoCombinacao(c)} ${doEditor}.` };
   const perda = PADROES.has(c) ? null : perdaNaCli(c, p); // os padrões foram escolhidos por não fazerem falta
   if (!perda) return { classe: 'livre' };
   return { classe: 'confirmar', perda: id && acaoDe(id).soNoTerminal ? perda : perda + efeitoNoApp(p) };
 }
 
-/** Onde está o foco quando a tecla chega: no xterm, em campo de texto ou lista, em outro controle, ou em nada disso. */
-export type LocalDoFoco = 'terminal' | 'texto' | 'controle' | 'livre';
+/**
+ * Onde está o foco quando a tecla chega: no xterm, em campo de texto ou lista, no editor de arquivo (o texto e a busca dele),
+ * em outro controle, ou em nada disso.
+ */
+export type LocalDoFoco = 'terminal' | 'texto' | 'editor' | 'controle' | 'livre';
 
 /**
  * Atalho que, neste lugar, a interface precisa para ela: sem Ctrl nem Alt (Enter, Tab, uma letra…) ou, num campo de texto,
  * uma tecla de edição (Ctrl+V, Ctrl+Z…). A tecla segue o caminho normal. Sem isto, quem só usa o teclado escolheria Tab ou
- * Enter e não conseguiria voltar para desfazer.
+ * Enter e não conseguiria voltar para desfazer. No editor de arquivo, também Ctrl+S e Ctrl+F: as teclas dele são fixas,
+ * como no VS Code (TECLAS_DO_EDITOR), e nenhum atalho do app as toma lá dentro.
  */
 export function cedeParaInterface(c: Combinacao, local: LocalDoFoco): boolean {
   const p = decompor(c);
   const { ctrl, alt, win, tecla } = p;
+  if (local === 'editor') {
+    if (usoNoEditor(p) !== null) return true;
+    local = 'texto';
+  }
   if (local === 'texto' && editaCampo(p)) return true;
   if (local === 'terminal' || ctrl || alt || win || ehTeclaF(tecla)) return false;
   if (tecla === 'Tab' || local === 'texto') return true;
@@ -330,7 +372,7 @@ export function mapaEfetivo(salvo: unknown): MapaAtalhos {
       if (!Object.hasOwn(salvo, a.id)) continue;
       const v = (salvo as Record<string, unknown>)[a.id];
       if (v === null) { if (!a.obrigatoria) escolhas.set(a.id, null); continue; }
-      const c = validarCombinacao(v);
+      const c = validarCombinacao(v, a.id);
       if (c) escolhas.set(a.id, c);
     }
   }
@@ -392,9 +434,11 @@ export function propor(mapa: MapaAtalhos, id: IdAcao, c: Combinacao): Proposta {
   const novo = { ...mapa, [id]: c };
   const outra = donaDaCombinacao(mapa, c);
   if (outra) {
-    // Em troca, a outra ação recebe a tecla desta; se esta não tinha, volta ao padrão dela, se estiver livre.
+    // Em troca, a outra ação recebe a tecla desta; se esta não tinha (ou a outra não pode ficar com ela: a de mudança no
+    // arquivo e uma tecla do editor), volta ao padrão dela, se estiver livre.
     const padrao = acaoDe(outra).padrao;
-    const outraFica = atual ?? (donaDaCombinacao(novo, padrao) ? null : padrao);
+    const daTroca = atual !== null && classificar(atual, outra).classe !== 'recusada' ? atual : null;
+    const outraFica = daTroca ?? (donaDaCombinacao(novo, padrao) ? null : padrao);
     if (outraFica === null && acaoDe(outra).obrigatoria) return { tipo: 'bloqueada', outra };
     return { tipo: 'conflito', outra, outraFica, mapa: { ...novo, [outra]: outraFica } };
   }
@@ -412,16 +456,37 @@ export function remover(mapa: MapaAtalhos, id: IdAcao): { ok: true; mapa: MapaAt
 const normalizar = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
 /** Ações cujo nome contém a busca, ou cujo atalho atual tem todas as teclas digitadas ("ctrl n", "shift+f6", "vírgula"). */
-export function filtrarAcoes(mapa: MapaAtalhos, busca: string): Acao[] {
+/** A busca de Configurações › Atalhos: pelo nome da ação, ou pelas teclas de alguma das combinações dela. */
+function achada(busca: string, rotulo: string, combinacoes: readonly (Combinacao | null)[]): boolean {
   const termo = normalizar(busca);
-  if (termo === '') return [...ACOES];
+  if (termo === '' || normalizar(rotulo).includes(termo)) return true;
   const digitadas = termo.split(/[\s+]+/).filter(Boolean);
-  return ACOES.filter((a) => {
-    if (normalizar(a.rotulo).includes(termo)) return true;
-    const c = mapa[a.id];
+  return digitadas.length > 0 && combinacoes.some((c) => {
     const nomes = c === null ? 'sem atalho' : `${partesCombinacao(c).join(' ')} ${falaCombinacao(c)} ${decompor(c).tecla}`;
     const teclas = normalizar(nomes).split(/\s+/);
     // Uma letra só vale como a tecla inteira: "n" é a tecla N, e não toda tecla que começa com n.
-    return digitadas.length > 0 && digitadas.every((d) => teclas.some((t) => (d.length === 1 ? t === d : t.startsWith(d))));
+    return digitadas.every((d) => teclas.some((t) => (d.length === 1 ? t === d : t.startsWith(d))));
   });
+}
+
+export function filtrarAcoes(mapa: MapaAtalhos, busca: string): Acao[] {
+  return ACOES.filter((a) => achada(busca, a.rotulo, [mapa[a.id]]));
+}
+
+/** Uma tecla do editor de arquivo: fixa, como no VS Code, e por isso só mostrada em Configurações › Atalhos. */
+export interface TeclaFixa {
+  readonly rotulo: string;
+  readonly teclas: readonly Combinacao[];
+}
+
+/** As teclas do editor de arquivo (arquivos/editor.ts e historico.ts). Lá dentro, nenhum atalho do app as toma (cedeParaInterface). */
+export const TECLAS_DO_EDITOR: readonly TeclaFixa[] = [
+  { rotulo: 'Salvar o arquivo', teclas: ['Ctrl+S'] },
+  { rotulo: 'Desfazer', teclas: ['Ctrl+Z'] },
+  { rotulo: 'Refazer', teclas: ['Ctrl+Y', 'Ctrl+Shift+Z'] },
+  { rotulo: 'Procurar no arquivo', teclas: ['Ctrl+F'] },
+];
+
+export function filtrarFixas(busca: string): TeclaFixa[] {
+  return TECLAS_DO_EDITOR.filter((t) => achada(busca, t.rotulo, t.teclas));
 }

@@ -1,0 +1,420 @@
+// Os arquivos em edição, por projeto e caminho, até fechar o app: a tela de terminais vai e volta, e o texto editado fica.
+// Daqui saem salvar (com a conferência de que o disco é o que foi lido), a pergunta "Salvar as alterações em <nome>?", a
+// escolha da codificação do arquivo só ASCII que ganha um acento e a escolha entre a versão do disco e a da pessoa quando
+// outro programa gravou o arquivo no meio da edição.
+import type { Codificacao, EscolhaAscii, LeituraArquivo } from '../../shared/arquivos.ts';
+import type { Quebra } from '../../shared/codificar.ts';
+import { invalidoPara, mensagemDoInvalido } from '../../shared/codificar.ts';
+import { trechosDaDiferenca } from '../../shared/diff-linhas.ts';
+import { avisar } from '../componentes/avisos.ts';
+import { confirmar } from '../componentes/confirmar.ts';
+import { el } from '../componentes/dom.ts';
+import { abrirModal } from '../componentes/modal.ts';
+import { opcaoSalvar } from './opcao-salvar.ts';
+
+type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
+
+/** O que impediu o "Salvar sozinho" de salvar este texto: fica à vista até o texto mudar (sem um aviso a cada pausa). */
+export interface ProblemaSalvar {
+  texto: string;
+  erro: string;
+  /** Falta escolher a codificação (o arquivo só ASCII ganhou um acento). */
+  escolher: boolean;
+}
+
+export interface Edicao {
+  readonly projetoId: number;
+  readonly caminho: string;
+  readonly nome: string;
+  /** O que está no disco: a versão (hash) lida ou gravada e o texto dela, com "\n". */
+  base: { versao: string; texto: string };
+  codificacao: Codificacao;
+  quebra: Quebra | null;
+  /** O texto no editor, com "\n". */
+  texto: string;
+  /** A aba está editando (o botão "Editar" ligado). */
+  editando: boolean;
+  /** Outro programa gravou o arquivo depois da base: salvar vai perguntar qual versão fica. */
+  mudouNoDisco: boolean;
+  salvando: Promise<ResultadoSalvar> | null;
+  resolvendo: boolean;
+  /** Muda a cada vez que a base muda pelo app (salvou, descartou, ficou com a do disco): a leitura pedida antes ficou velha. */
+  geracao: number;
+  /** Por que o texto não pode ser salvo agora (o arquivo sumiu, ficou somente leitura…); null: pode. */
+  semSalvar: string | null;
+  problema: ProblemaSalvar | null;
+}
+/** 'escolher': (calado) falta escolher a codificação; nada foi gravado. */
+export type ResultadoSalvar = 'salvo' | 'mudou' | 'erro' | 'escolher';
+
+const edicoes = new Map<string, Edicao>();
+/** A codificação escolhida para o arquivo só ASCII, até a aba dele fechar. */
+const escolhas = new Map<string, EscolhaAscii>();
+const ouvintes = new Set<() => void>();
+const chave = (projetoId: number, caminho: string): string => `${projetoId}\0${caminho}`;
+/** Texto como o editor (textarea) tem: quebras viram "\n". */
+export const comBarraN = (t: string): string => t.replace(/\r\n?/g, '\n');
+
+export const naoSalvo = (e: Edicao): boolean => e.texto !== e.base.texto;
+export const edicaoDe = (projetoId: number, caminho: string): Edicao | undefined => edicoes.get(chave(projetoId, caminho));
+export const quantosNaoSalvos = (): number => [...edicoes.values()].filter(naoSalvo).length;
+/** Os nomes dos arquivos não salvos de um projeto. */
+export const naoSalvosDoProjeto = (projetoId: number): string[] =>
+  [...edicoes.values()].filter((e) => e.projetoId === projetoId && naoSalvo(e)).map((e) => e.nome);
+/** O problema do "Salvar sozinho" vale enquanto o texto é o mesmo. */
+export const problemaDe = (e: Edicao): ProblemaSalvar | null => (e.problema && e.problema.texto === e.texto ? e.problema : null);
+
+let avisados = 0;
+/** Algo mudou (texto, salvo, editando): a aba, o rodapé e o main (que segura o fechar do app) ficam sabendo. */
+export function notificar(): void {
+  for (const f of ouvintes) { try { f(); } catch { /* um ouvinte com erro não impede os outros */ } }
+  const n = quantosNaoSalvos();
+  if (n === avisados) return;
+  avisados = n;
+  void window.api.arquivos.naoSalvos(n).catch(() => {});
+}
+export function aoMudarEdicoes(f: () => void): () => void {
+  ouvintes.add(f);
+  return () => { ouvintes.delete(f); };
+}
+
+/** Começa a editar (ou volta à edição guardada) a partir da leitura. */
+export function comecarEdicao(projetoId: number, caminho: string, l: Texto): Edicao {
+  const k = chave(projetoId, caminho);
+  let e = edicoes.get(k);
+  if (!e) {
+    const texto = comBarraN(l.texto);
+    e = {
+      projetoId, caminho, nome: caminho.split('/').at(-1) ?? caminho, base: { versao: l.versao!, texto }, codificacao: l.codificacao,
+      quebra: l.quebra, texto, editando: true, mudouNoDisco: false, salvando: null, resolvendo: false, geracao: 0, semSalvar: null,
+      problema: null,
+    };
+    edicoes.set(k, e);
+  }
+  e.editando = true;
+  notificar();
+  return e;
+}
+
+/** A base mudou pelo app: a leitura que estava a caminho não vale mais. */
+function novaBase(e: Edicao, versao: string, texto: string): void {
+  e.base = { versao, texto };
+  e.geracao++;
+}
+
+/**
+ * O disco foi relido com a aba editando: o que fazer com a leitura nova. A mesma versão lida de outro jeito (o main passou a
+ * ler os bytes como Windows-1252, por exemplo) é como uma versão nova: o texto da aba não é mais o do disco.
+ */
+export function aoLerDoDisco(e: Edicao, l: Texto): 'igual' | 'trocou' | 'conflito' {
+  if (l.versao === null || (l.versao === e.base.versao && l.codificacao === e.codificacao)) return 'igual';
+  const disco = comBarraN(l.texto);
+  if (!naoSalvo(e)) { // nada a perder: fica com a do disco
+    e.base = { versao: l.versao, texto: disco };
+    e.texto = disco;
+    e.codificacao = l.codificacao;
+    e.quebra = l.quebra;
+    e.mudouNoDisco = false;
+    notificar();
+    return 'trocou';
+  }
+  if (!e.mudouNoDisco) { e.mudouNoDisco = true; notificar(); }
+  return 'conflito';
+}
+
+/** O arquivo não pode mais ser salvo (`motivo`) ou voltou a poder (null). */
+export function definirSemSalvar(e: Edicao, motivo: string | null): void {
+  if (e.semSalvar === motivo) return;
+  e.semSalvar = motivo;
+  notificar();
+}
+
+/** Para de editar e esquece o texto não salvo (a aba volta a mostrar o disco). */
+export function descartar(e: Edicao): void {
+  e.texto = e.base.texto;
+  e.editando = false;
+  e.mudouNoDisco = false;
+  e.problema = null;
+  e.geracao++;
+  notificar();
+}
+export function esquecerEdicao(e: Edicao): void {
+  edicoes.delete(chave(e.projetoId, e.caminho));
+  notificar();
+}
+export function esquecerEdicoesDoProjeto(projetoId: number): void {
+  for (const e of [...edicoes.values()]) if (e.projetoId === projetoId) edicoes.delete(chave(e.projetoId, e.caminho));
+  for (const k of [...escolhas.keys()]) if (k.startsWith(`${projetoId}\0`)) escolhas.delete(k);
+  notificar();
+}
+
+// ---------- a codificação do arquivo só ASCII que ganha um acento ----------
+export function definirEscolha(e: Edicao, escolha: EscolhaAscii): void { escolhas.set(chave(e.projetoId, e.caminho), escolha); }
+/** A aba do arquivo fechou: a escolha vai junto. */
+export function esquecerEscolha(projetoId: number, caminho: string): void { escolhas.delete(chave(projetoId, caminho)); }
+
+/** "Em que codificação salvar <nome>?": null se a pessoa voltou. */
+export async function perguntarCodificacao(nome: string): Promise<EscolhaAscii | null> {
+  let r: EscolhaAscii | null = null;
+  await abrirModal({
+    titulo: `Em que codificação salvar ${nome}?`,
+    corpo: el('p', 'confirmar-texto', 'O arquivo só tinha letras sem acento, e agora tem outros caracteres. Os programas em Delphi e o '
+      + 'ERP leem Windows-1252; a web e a maioria das ferramentas novas, UTF-8. O app lembra a escolha até a aba fechar.'),
+    acoes: [
+      { rotulo: 'Voltar', aoClicar: () => {} },
+      { rotulo: 'UTF-8', aoClicar: () => { r = 'UTF-8'; } },
+      { rotulo: 'Windows-1252 (Delphi e ERP)', aoClicar: () => { r = 'Windows-1252'; } },
+    ],
+  });
+  return r;
+}
+
+export interface OpcoesSalvar {
+  /** Grava por cima desta versão do disco ("Gravar a minha por cima"); sem ela, a base de quando for a vez deste salvar. */
+  versao?: string;
+  /** "Salvar sozinho": sem aviso nem pergunta; o que impediu fica em `problema` até o texto mudar. */
+  calado?: boolean;
+}
+
+/** Grava o texto do editor. 'mudou': o disco não é mais o lido, e nada foi gravado. Um salvar por vez em cada arquivo. */
+export async function salvar(e: Edicao, o: OpcoesSalvar = {}): Promise<ResultadoSalvar> {
+  while (e.salvando) await e.salvando;
+  const versao = o.versao ?? e.base.versao; // depois da espera: o salvar de antes pode ter mudado a base
+  if (!naoSalvo(e) && versao === e.base.versao) return 'salvo';
+  const calado = o.calado === true;
+  const visto = problemaDe(e);
+  if (calado && visto) return visto.escolher ? 'escolher' : 'erro'; // o mesmo texto: o mesmo problema, já à vista
+  const falhou = (erro: string, escolher = false): ResultadoSalvar => {
+    if (calado) { e.problema = { texto: e.texto, erro, escolher }; notificar(); } else avisar(erro, 'erro');
+    return escolher ? 'escolher' : 'erro';
+  };
+  if (e.semSalvar) return falhou(e.semSalvar);
+  if (e.codificacao !== 'ASCII') {
+    const invalido = invalidoPara(e.texto, e.codificacao);
+    if (invalido) return falhou(mensagemDoInvalido(invalido, e.codificacao));
+  }
+  const texto = e.texto;
+  const feito = (async (): Promise<ResultadoSalvar> => {
+    for (;;) {
+      const formato = { lida: e.codificacao, escolha: escolhas.get(chave(e.projetoId, e.caminho)) ?? null };
+      let r: Awaited<ReturnType<typeof window.api.arquivos.gravar>>;
+      try { r = await window.api.arquivos.gravar(e.projetoId, e.caminho, texto, versao, formato); } catch {
+        r = { ok: false, erro: 'Não foi possível gravar o arquivo.' };
+      }
+      if (r.ok) {
+        novaBase(e, r.dados.versao, texto);
+        e.codificacao = r.dados.codificacao;
+        e.mudouNoDisco = false;
+        e.problema = null;
+        notificar();
+        return 'salvo';
+      }
+      if (r.codigo === 'mudou') { e.mudouNoDisco = true; notificar(); return 'mudou'; }
+      if (r.codigo !== 'codificacao' || calado) return falhou(r.erro, r.codigo === 'codificacao');
+      const escolha = await perguntarCodificacao(e.nome);
+      if (!escolha) return 'erro'; // voltou: nada gravado, a edição continua
+      definirEscolha(e, escolha);
+    }
+  })();
+  e.salvando = feito;
+  try { return await feito; } finally { e.salvando = null; }
+}
+
+// ---------- outro programa gravou o arquivo: qual versão fica ----------
+
+/** As duas versões, trecho a trecho: o que está no disco e o que a pessoa tem. */
+function duasVersoes(disco: string, minha: string): HTMLElement {
+  const [a, b] = [disco.split('\n'), minha.split('\n')];
+  const caixa = el('div', 'ed-versoes');
+  caixa.tabIndex = 0;
+  caixa.setAttribute('role', 'region');
+  caixa.setAttribute('aria-label', 'As duas versões');
+  const trechos = trechosDaDiferenca(a, b);
+  if (trechos === null) { caixa.append(el('p', 'ed-versoes-nota', 'As duas versões têm mudanças demais para mostrar linha a linha.')); return caixa; }
+  const MAX = 20;
+  for (const t of trechos.slice(0, MAX)) {
+    const bloco = el('section', 'ed-versao');
+    bloco.append(el('h3', 'ed-versao-t', `Linha ${t.linha + 1}`));
+    const lado = (titulo: string, linhas: string[], classe: string): HTMLElement => {
+      const d = el('div', `ed-versao-lado ${classe}`);
+      d.append(el('p', 'ed-versao-quem', titulo));
+      const pre = el('pre', 'ed-versao-linhas', linhas.length ? linhas.join('\n') : '(nenhuma linha)');
+      d.append(pre);
+      return d;
+    };
+    bloco.append(lado('No disco', t.antigas, 'ed-disco'), lado('A sua', b.slice(t.linha, t.linha + t.novas), 'ed-minha'));
+    caixa.append(bloco);
+  }
+  if (trechos.length > MAX) caixa.append(el('p', 'ed-versoes-nota', `E mais ${trechos.length - MAX} trechos diferentes.`));
+  if (trechos.length === 0) caixa.append(el('p', 'ed-versoes-nota', 'O texto é o mesmo; mudou só o formato ou as quebras de linha.'));
+  return caixa;
+}
+
+/**
+ * O arquivo mudou no disco depois de aberto: mostra as duas versões, com "Ficar com a do disco" e "Gravar a minha por cima"
+ * (que pede confirmação). 'voltar': nada mudou e a edição continua. Nunca volta calado: toda saída é uma janela ou um aviso
+ * (ou a janela que já está aberta, se chamado de novo).
+ */
+export async function resolverConflito(e: Edicao): Promise<'disco' | 'minha' | 'voltar'> {
+  if (e.resolvendo) return 'voltar';
+  e.resolvendo = true;
+  let tentouDeNovo = false;
+  try {
+    for (;;) {
+      let l: Awaited<ReturnType<typeof window.api.arquivos.ler>>;
+      try { l = await window.api.arquivos.ler(e.projetoId, e.caminho, true); } catch { l = { ok: false, erro: 'Não foi possível ler o arquivo.' }; }
+      if (!l.ok) { avisar(l.erro, 'erro'); return 'voltar'; }
+      if (l.dados.tipo === 'ausente') { avisar(`${e.nome} não existe mais no disco. O app não cria o arquivo de novo.`, 'erro'); return 'voltar'; }
+      if (l.dados.tipo !== 'texto' || l.dados.versao === null) {
+        avisar(l.dados.tipo === 'texto' && l.dados.bloqueio ? l.dados.bloqueio : `${e.nome} não pode mais ser editado no app.`, 'erro');
+        return 'voltar';
+      }
+      const disco = l.dados;
+      const versaoDisco: string = l.dados.versao;
+      const mesmaVersao = versaoDisco === e.base.versao;
+      if (mesmaVersao && disco.codificacao === e.codificacao) {
+        // o disco é o que a aba leu, lido do mesmo jeito: o "mudou" foi de passagem (o arquivo mudou e voltou), ou o main tinha
+        // esquecido como leu e esta leitura lembrou. Salva de novo, uma vez; se ainda não der, diz
+        e.mudouNoDisco = false;
+        notificar();
+        if (!tentouDeNovo && naoSalvo(e)) {
+          tentouDeNovo = true;
+          const r = await salvar(e, { versao: versaoDisco });
+          if (r === 'salvo') return 'minha';
+          if (r !== 'mudou') return 'voltar'; // salvar já avisou
+          continue;
+        }
+        avisar(naoSalvo(e) ? `Não foi possível salvar ${e.nome}: o app não conseguiu conferir o arquivo no disco. Tente de novo.`
+          : `${e.nome} no disco é o que você abriu: não há versões para escolher.`, naoSalvo(e) ? 'erro' : 'info');
+        return 'voltar';
+      }
+      let escolha: 'disco' | 'minha' | 'voltar' = 'voltar';
+      const corpo = el('div', 'ed-conflito');
+      corpo.append(
+        el('p', 'confirmar-texto', mesmaVersao
+          ? `${e.nome} não mudou no disco, mas o app agora o lê como ${disco.codificacao}, e você editou o texto lido como ${e.codificacao}. Nada foi gravado: escolha qual versão fica.`
+          : `Outro programa (uma IA, por exemplo) gravou ${e.nome} depois que você abriu. Nada foi gravado por cima: escolha qual versão fica.`),
+        duasVersoes(comBarraN(disco.texto), e.texto),
+      );
+      await abrirModal({
+        titulo: 'O arquivo mudou no disco',
+        corpo,
+        acoes: [
+          { rotulo: 'Voltar', aoClicar: () => {} },
+          { rotulo: 'Ficar com a do disco', aoClicar: () => { escolha = 'disco'; } },
+          { rotulo: 'Gravar a minha por cima', aoClicar: () => { escolha = 'minha'; } },
+        ],
+      });
+      if (escolha === 'voltar') return 'voltar';
+      if (escolha === 'disco') {
+        const texto = comBarraN(disco.texto);
+        novaBase(e, versaoDisco, texto);
+        e.texto = texto;
+        e.codificacao = disco.codificacao;
+        e.quebra = disco.quebra;
+        e.mudouNoDisco = false;
+        e.problema = null;
+        notificar();
+        return 'disco';
+      }
+      const certeza = await confirmar({
+        titulo: 'Gravar a sua versão por cima?',
+        texto: 'O que o outro programa gravou no arquivo se perde.',
+        sim: 'Gravar por cima',
+      });
+      if (!certeza) continue; // volta às duas versões
+      // o formato do disco de agora é o que vale (a outra versão pode ter mudado a codificação)
+      e.codificacao = disco.codificacao;
+      e.quebra = disco.quebra;
+      const r = await salvar(e, { versao: versaoDisco });
+      if (r === 'salvo') return 'minha';
+      if (r !== 'mudou') return 'voltar';
+      // mudou de novo enquanto a pessoa decidia: mostra as versões de agora
+    }
+  } finally { e.resolvendo = false; }
+}
+
+/** Salvar; se o disco mudou, a pessoa escolhe a versão. true: resolvido (gravado, ou ficou a do disco). */
+export async function salvarResolvendo(e: Edicao): Promise<boolean> {
+  const r = await salvar(e);
+  if (r === 'salvo') return true;
+  if (r !== 'mudou') return false;
+  return (await resolverConflito(e)) !== 'voltar';
+}
+
+// ---------- a pergunta antes de fechar ----------
+
+async function perguntar(e: Edicao): Promise<'salvar' | 'descartar' | 'voltar'> {
+  let r: 'salvar' | 'descartar' | 'voltar' = 'voltar';
+  if (e.semSalvar) { // o arquivo sumiu ou não grava mais: só dá para descartar (ou voltar e copiar o texto)
+    await abrirModal({
+      titulo: `As alterações em ${e.nome} não foram salvas`,
+      corpo: el('p', 'confirmar-texto', `${e.semSalvar} Se descartar, o que você digitou se perde: volte e copie o texto se precisar.`),
+      acoes: [
+        { rotulo: 'Voltar', aoClicar: () => {} },
+        { rotulo: 'Descartar alterações', aoClicar: () => { r = 'descartar'; } },
+      ],
+      foco: 0,
+    });
+    return r;
+  }
+  await abrirModal({
+    titulo: `Salvar as alterações em ${e.nome}?`,
+    corpo: el('p', 'confirmar-texto', 'Você mudou o arquivo e ainda não salvou. Se descartar, ele volta a como está no disco.'),
+    acoes: [
+      { rotulo: 'Voltar', aoClicar: () => {} },
+      { rotulo: 'Descartar alterações', aoClicar: () => { r = 'descartar'; } },
+      { rotulo: 'Salvar', primaria: true, aoClicar: () => { r = 'salvar'; } },
+    ],
+    foco: 2,
+  });
+  return r;
+}
+
+/**
+ * Antes de fechar o que mostra o arquivo (desligar "Editar", fechar a aba, o projeto ou o app). Com "Salvar sozinho", só
+ * salva; sem, pergunta. true: pode fechar (salvo ou descartado); false: a pessoa voltou, e nada muda.
+ */
+export async function podeFechar(e: Edicao): Promise<boolean> {
+  if (!naoSalvo(e)) return true;
+  if (opcaoSalvar.ligada() && !e.semSalvar && (await salvarResolvendo(e))) return true;
+  const r = await perguntar(e);
+  if (r === 'voltar') return false;
+  if (r === 'descartar') { descartar(e); return true; }
+  return salvarResolvendo(e);
+}
+
+/** Todos os não salvos de um projeto (fechar ou remover o projeto); para no primeiro "Voltar". */
+export async function podeFecharProjeto(projetoId: number): Promise<boolean> {
+  for (const e of [...edicoes.values()]) if (e.projetoId === projetoId && !(await podeFechar(e))) return false;
+  return true;
+}
+
+/** 'perguntando': as perguntas estão à vista (outro pedido é o mesmo fechar, de novo); 'liberando': podeSair a caminho. */
+let saida: 'parada' | 'perguntando' | 'liberando' = 'parada';
+/** O main pediu de novo enquanto a página liberava: ao liberar, ainda havia o que salvar (digitado no meio). */
+let pedidoNoLiberar = false;
+/**
+ * O main segurou o fechar da janela ou a saída: pergunta de cada arquivo e, resolvidos todos, libera. Se o main pede de novo
+ * enquanto o podeSair está a caminho (ele ainda contou arquivo sem salvar), as perguntas voltam quando este acabar.
+ */
+export function instalarSaida(): void {
+  const perguntarSaida = (): void => {
+    if (saida === 'liberando') { pedidoNoLiberar = true; return; }
+    if (saida === 'perguntando') return;
+    saida = 'perguntando';
+    void (async () => {
+      try {
+        for (const e of [...edicoes.values()]) if (!(await podeFechar(e))) return;
+        saida = 'liberando';
+        await window.api.arquivos.podeSair();
+      } catch { /* sem resposta, o app continua aberto */ } finally {
+        saida = 'parada';
+        const deNovo = pedidoNoLiberar;
+        pedidoNoLiberar = false;
+        if (deNovo) perguntarSaida();
+      }
+    })();
+  };
+  window.api.arquivos.aoPedirParaSair(perguntarSaida);
+}

@@ -1,9 +1,10 @@
 // Seção Atalhos de Configurações (antes, uma tela): todas as ações em grupos, cada uma com Alterar e, se for o caso, Remover e Restaurar. As linhas são criadas
 // uma vez e pintadas no lugar: o foco não se perde quando um atalho muda. Só uma linha por vez fica aberta, escutando a
-// nova combinação ou perguntando (tecla de outra ação, tecla que faz falta numa CLI).
+// nova combinação ou perguntando (tecla de outra ação, tecla que faz falta numa CLI). No fim, as teclas do editor de
+// arquivo (Ctrl+S, Ctrl+Z…), fixas como no VS Code: só à vista.
 import {
-  ACOES, CHAVE_ATALHOS, MAPA_PADRAO, MOTIVO_OBRIGATORIA, acaoDe, diferencas, falaCombinacao, filtrarAcoes,
-  lerTecla, partesCombinacao, propor, remover, textoCombinacao, valorParaGravar,
+  ACOES, CHAVE_ATALHOS, MAPA_PADRAO, MOTIVO_OBRIGATORIA, TECLAS_DO_EDITOR, acaoDe, diferencas, falaCombinacao, filtrarAcoes,
+  filtrarFixas, lerTecla, partesCombinacao, propor, remover, textoCombinacao, valorParaGravar,
 } from '../../shared/atalhos.ts';
 import type { Acao, Combinacao, IdAcao, Leitura, MapaAtalhos, Proposta } from '../../shared/atalhos.ts';
 import { atalhos } from '../atalhos-registro.ts';
@@ -353,13 +354,39 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
     return { bloco, linhas: doGrupo };
   });
 
+  // As teclas do editor de arquivo: fixas, como no VS Code. À vista (e a busca as acha), mas sem Alterar.
+  const fixas = TECLAS_DO_EDITOR.map((t) => {
+    const li = el('li', 'at-linha at-fixa');
+    const nome = el('div', 'at-nome');
+    nome.append(el('span', undefined, t.rotulo));
+    const celula = el('div', 'at-teclas');
+    t.teclas.forEach((c, i) => { celula.append(...(i > 0 ? [el('span', 'at-ou', 'ou')] : []), ...teclas(c)); });
+    li.append(nome, celula);
+    return { tecla: t, el: li };
+  });
+  const blocoFixo = el('section', 'ap-cartao at-grupo at-grupo-fixo');
+  const h3Fixo = el('h3', 'at-grupo-t', 'No editor de arquivo');
+  h3Fixo.id = `at-grupo-${grupos.length}`;
+  const notaFixo = el('p', 'at-grupo-nota', 'Fixas, como no VS Code: não dá para trocar.');
+  notaFixo.id = 'at-grupo-fixo-nota';
+  blocoFixo.setAttribute('aria-labelledby', h3Fixo.id);
+  blocoFixo.setAttribute('aria-describedby', notaFixo.id);
+  const listaFixa = el('ul', 'at-lista');
+  listaFixa.append(...fixas.map((f) => f.el));
+  blocoFixo.append(h3Fixo, notaFixo, listaFixa);
+  const total = ACOES.length + TECLAS_DO_EDITOR.length;
+
   // A busca só é refeita quando o texto muda: quem busca "F2" e troca essa tecla não perde a linha (nem o foco).
   function filtrar(): void {
     const achadas = new Set(filtrarAcoes(atalhos.mapa(), busca.value).map((a) => a.id));
     for (const l of linhas) l.el.hidden = !achadas.has(l.id);
     for (const g of grupos) g.bloco.hidden = g.linhas.every((l) => l.el.hidden);
-    vazio.hidden = achadas.size > 0;
-    contagem.textContent = achadas.size === ACOES.length ? `${ACOES.length} atalhos` : `${achadas.size} de ${ACOES.length} atalhos`;
+    const fixasAchadas = new Set(filtrarFixas(busca.value));
+    for (const f of fixas) f.el.hidden = !fixasAchadas.has(f.tecla);
+    blocoFixo.hidden = fixasAchadas.size === 0;
+    const n = achadas.size + fixasAchadas.size;
+    vazio.hidden = n > 0;
+    contagem.textContent = n === total ? `${total} atalhos` : `${n} de ${total} atalhos`;
   }
   busca.addEventListener('input', () => { fecharAberta?.(false); filtrar(); });
 
@@ -394,7 +421,7 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
   const pararDeOuvir = atalhos.aoMudar(pintarTudo);
   pintarTudo();
   filtrar();
-  secao.append(cabeca, filtro, ...grupos.map((g) => g.bloco), vazio);
+  secao.append(cabeca, filtro, ...grupos.map((g) => g.bloco), blocoFixo, vazio);
   raiz.replaceChildren(secao);
 
   return () => { pararDeOuvir(); fecharAberta?.(false); };

@@ -7,6 +7,7 @@ import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
 import { opcaoPaineis } from '../opcao-paineis.ts';
+import { opcaoSalvar } from '../arquivos/opcao-salvar.ts';
 import { montarAparencia, type ContextoAparencia } from './aparencia.ts';
 import { montarAtalhos } from './atalhos.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
@@ -29,7 +30,10 @@ const MONTAR: Readonly<Record<Secao, (area: HTMLElement, ctx: ContextoConfigurac
   conta: (area, ctx) => { area.replaceChildren(secaoSimples('conta', blocoNome(ctx))); return null; },
   tema: (area, ctx) => montarAparencia(area, ctx),
   atalhos: (area) => montarAtalhos(area),
-  parametros: (area, ctx) => { area.replaceChildren(secaoSimples('parametros', blocoTerminais(ctx), blocoIaDoChat())); return null; },
+  parametros: (area, ctx) => {
+    area.replaceChildren(secaoSimples('parametros', blocoTerminais(ctx), blocoArquivos(), blocoIaDoChat()));
+    return null;
+  },
   sobre: (area) => { const b = blocoSobre(); area.replaceChildren(secaoSimples('sobre', b.raiz)); return b.limpar; },
 };
 
@@ -154,6 +158,26 @@ function blocoTerminais(ctx: ContextoConfiguracoes): HTMLElement {
     opcao('cf-lados', 'Mostrar dois projetos lado a lado', 'Na tela de terminais, clique em outro projeto no menu para abrir ao lado.', ctx.ladoALado, (caixa) => {
       ctx.aoMudarLadoALado(caixa.checked);
     }),
+  );
+  return bloco;
+}
+
+/** Arquivos editados nas abas do painel Arquivos: salvar sozinho (desmarcado, Ctrl+S salva e o app pergunta ao fechar). */
+function blocoArquivos(): HTMLElement {
+  const bloco = el('section', 'ap-cartao cf-bloco');
+  bloco.setAttribute('aria-labelledby', 'cf-arquivos-t');
+  const h3 = el('h3', 'cf-bloco-t', 'Arquivos');
+  h3.id = 'cf-arquivos-t';
+  bloco.append(
+    h3,
+    opcao('cf-salvar-sozinho', 'Salvar sozinho os arquivos editados',
+      'Grava o arquivo um segundo depois que você para de digitar e ao trocar de aba. Desmarcado, você salva com Ctrl+S e o app pergunta antes de fechar um arquivo não salvo.',
+      opcaoSalvar.ligada(), (caixa) => {
+        void opcaoSalvar.definir(caixa.checked).then((erro) => {
+          caixa.checked = opcaoSalvar.ligada();
+          if (erro) avisar(erro, 'erro');
+        });
+      }),
   );
   return bloco;
 }
