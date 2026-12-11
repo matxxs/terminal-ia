@@ -628,7 +628,7 @@ module.exports = {
     await j.clicar(CHAT);
     assert.deepEqual([await c.noCampo(), await c.campo()], [true, 'oi']);
     await j.tecla('N', CS);
-    assert.deepEqual([await titulo(), (await j.menu())?.length], ['Terminais de exemplo', 5]);
+    assert.deepEqual([await titulo(), (await j.menu())?.length], ['Terminais de exemplo', 7]);
     assert.deepEqual(await nosTerminais(), [[], [], [], [], 0]);
   },
 
@@ -820,7 +820,7 @@ module.exports = {
     }
   },
 
-  async 'Chat: alvos de 32px, textos de 12px ou mais e contraste AA nos 12 temas'(abre) {
+  async 'Chat: alvos de 32px, textos de 12px ou mais e contraste AA nos 13 temas'(abre) {
     const { c, ...j } = await abrirChat(abre);
     await c.perguntar('x');
     const id = await c.aberta();
@@ -854,7 +854,7 @@ module.exports = {
       assert.deepEqual(await medir(), [], `tema ${i + 1}`);
       await j.configuracoes('tema');
     }
-    assert.deepEqual([quantos, fundos.size], [12, 12]);
+    assert.deepEqual([quantos, fundos.size], [13, 13]);
   },
 
   async 'Chat: abrir e sair muitas vezes não acumula ouvintes; a conversa longa continua lá'(abre) {

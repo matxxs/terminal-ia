@@ -7,8 +7,8 @@ import { ID_PADRAO, desserializarPessoais, escolherTemaAtivo, type TemaPessoal }
 export const CHAVE_INSTALADOS = 'temas.instalados';
 const CHAVE_ATIVO = 'tema';
 const CHAVE_PESSOAIS = 'temas.importados';
-/** Vêm instalados e não podem ser removidos. */
-const FIXOS: readonly string[] = [ID_PADRAO, 'claro'];
+/** Vêm instalados e não podem ser removidos: o padrão (Clássico) e os dois de antes dele. */
+const FIXOS: readonly string[] = [ID_PADRAO, 'grafite', 'claro'];
 
 export interface EstadoTemas {
   ativoId: string;
@@ -60,7 +60,7 @@ export async function carregarTemas(
   return { estado: { ativoId, instalados, pessoais: lidos.temas }, descartados: lidos.descartados };
 }
 
-/** Os 12 temas vêm no app: baixar só o põe em Instalados. */
+/** Os 13 temas vêm no app: baixar só o põe em Instalados. */
 export async function baixar(e: EstadoTemas, id: string, salvar: Salvar): Promise<Resultado> {
   const instalados = lerInstalados([...e.instalados, id], e.ativoId);
   return await salvar(CHAVE_INSTALADOS, instalados) ? { ok: true, estado: { ...e, instalados } } : { ok: false, estado: e };
@@ -71,8 +71,8 @@ export async function aplicar(e: EstadoTemas, id: string, salvar: Salvar): Promi
 }
 
 /**
- * Remove um embutido de Instalados ou apaga um pessoal. Se ele está em uso, primeiro grava a volta ao Grafite:
- * se isso falhar, nada muda; se a remoção falhar depois, o app fica no Grafite e o tema continua instalado.
+ * Remove um embutido de Instalados ou apaga um pessoal. Se ele está em uso, primeiro grava a volta ao padrão (Clássico):
+ * se isso falhar, nada muda; se a remoção falhar depois, o app fica no padrão e o tema continua instalado.
  */
 export async function remover(e: EstadoTemas, id: string, salvar: Salvar): Promise<Resultado> {
   if (!podeRemover(id)) return { ok: false, estado: e };

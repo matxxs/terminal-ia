@@ -118,15 +118,15 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 8. Temas
 
 - [ ] Quem já usava o app: abra "Configurações" > "Tema" logo depois de atualizar.
-  Esperado: o tema de antes continua aplicado e, com os importados, aparece em "Instalados (N)", junto de Grafite e Claro.
+  Esperado: o tema de antes continua aplicado e, com os importados, aparece em "Instalados (N)", junto de Clássico, Grafite e Claro. Quem nunca escolheu um tema passa a abrir no Clássico.
 - [ ] Na aba "Explorar biblioteca", clique em "Baixar" no Dracula e depois em "Aplicar".
   Esperado: "Baixar" não usa internet; o botão vira "Aplicar" e o número de "Instalados" sobe. Ao aplicar, o cartão mostra "Em uso ✓" e o botão "Em uso". Só com o teclado, o foco fica no mesmo botão.
-- [ ] Baixe e aplique cada um dos 12 temas: Grafite, Claro, Dracula, Nord, Tokyo Night, Catppuccin Mocha, One Dark, Gruvbox Dark, Solarized Dark, Solarized Light, GitHub Light, Catppuccin Latte.
+- [ ] Baixe e aplique cada um dos 13 temas: Clássico, Grafite, Claro, Dracula, Nord, Tokyo Night, Catppuccin Mocha, One Dark, Gruvbox Dark, Solarized Dark, Solarized Light, GitHub Light, Catppuccin Latte.
   Esperado: tudo legível em todos (lateral, abas e os sinais de status, menus, rodapé, cartões, botões, avisos, a zona "Arraste uma pasta aqui"); nos temas claros (Claro, Solarized Light, GitHub Light, Catppuccin Latte) o texto do terminal também é legível (nada branco sobre claro). A prévia de cada cartão mantém as cores do próprio tema. O item aberto na barra lateral se destaca do resto em todos.
 - [ ] Busque por nome e por autor no campo "Buscar tema ou autor…" (ex.: "ethan") e use Todos, Escuros e Claros, em "Explorar biblioteca" e em "Instalados".
   Esperado: a lista filtra enquanto você digita, sem diferenciar acento nem maiúscula, e a quantidade é anunciada pelo leitor de tela. Sem resultado, aparece "Nenhum tema encontrado. Mude a busca ou o filtro."
 - [ ] Em "Instalados", remova um tema da biblioteca que não está em uso e, depois, o que está em uso.
-  Esperado: o primeiro sai na hora e volta a mostrar "Baixar" em "Explorar biblioteca"; o segundo pede confirmação e o app volta ao Grafite. Grafite e Claro não têm "Remover".
+  Esperado: o primeiro sai na hora e volta a mostrar "Baixar" em "Explorar biblioteca"; o segundo pede confirmação e o app volta ao Clássico. Clássico, Grafite e Claro não têm "Remover".
 - [ ] Importar tema válido: "Importar arquivo de tema…" e escolha um arquivo `.json` com este conteúdo:
 
 ```json
@@ -155,7 +155,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Importar tema inválido: o mesmo JSON, mas com `"id": "baixo-contraste"`, `"texto": "#33343a"` e `"suave": "#34353b"` (contraste muito baixo).
   Esperado: a importação é recusada e TODOS os erros de contraste aparecem listados (texto e suave sobre fundo, painel e principal), não só o primeiro. Teste também um JSON malformado e uma cor fora do formato `#rrggbb`.
 - [ ] Remover o tema importado ("Remover" > confirmar "Remover tema").
-  Esperado: some da lista; se estava em uso, o app volta ao tema Grafite.
+  Esperado: some da lista; se estava em uso, o app volta ao tema Clássico.
 - [ ] Na aba "Criar o meu", escolha um tema em "Começar de", dê um nome e mude algumas cores, pela amostra e pelo campo `#rrggbb`.
   Esperado: a prévia muda na hora e o tema do app não. "Salvar tema" e o que falta para salvar ficam sempre à vista, embaixo. Na janela mínima, com a barra lateral aberta, a prévia fica presa no alto enquanto as cores rolam.
 - [ ] Clique em "Salvar tema" sem dar um nome. Depois troque o "Tipo" de um tema escuro para "Claro".
@@ -365,7 +365,53 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
 - [ ] Use só o teclado: `Tab` até o botão do painel e `Enter`; setas na árvore, `Enter` num arquivo; `F6` para passar entre painel, arquivo e abas; `Ctrl+Shift+W` na aba do arquivo. Repita na janela mínima e com dois projetos lado a lado.
   Esperado: o foco aparece sempre; o leitor de tela fala "alterado"/"novo" nos arquivos e "linha nova"/"linha alterada"/"linha apagada" nas linhas. A aba do arquivo fecha sem perguntar e nunca vai para o histórico. Na janela mínima nada fica cortado; lado a lado, cada projeto tem o seu painel.
 
-## 21. Desfazer um trecho e editar o arquivo
+## 21. Versão para distribuir: instalar no lugar do Terminal IA atual
+
+Faça esta seção num computador de teste que já tenha o Terminal IA atual (0.1.x) instalado, nunca no computador de quem desenvolve: o instalador novo substitui o atual.
+Nunca rode o instalador nem o desinstalador com `--delete-app-data`: essa opção apaga a pasta de dados do app.
+
+- [ ] No computador de desenvolvimento, em `C:\GitHub\terminal_ia_v2`, rode `npm run dist` e leve `pacote\TerminalIA-0.2.0-x64.exe` (o instalador) e `pacote\TerminalIA-0.2.0-portable.exe` (o portátil) para o computador de teste. Não rode nenhum dos dois no computador de desenvolvimento.
+  Esperado: no Explorer os dois arquivos têm o ícone ">_" azul sobre um quadrado escuro.
+- [ ] No computador de teste, abra o Terminal IA atual, confira que ele tem projetos, e feche-o por completo (também pelo ícone da bandeja). Em "Configurações do Windows" > "Aplicativos", anote a versão dele.
+- [ ] Rode o instalador.
+  Esperado: o instalador tem o ícone ">_", deixa escolher a pasta de instalação e, ao terminar, cria o atalho "Terminal IA" na área de trabalho e no menu Iniciar, com o mesmo ícone.
+- [ ] Volte a "Aplicativos".
+  Esperado: há um só "Terminal IA", agora na versão 0.2.0, de Altis Sistemas: o novo tomou o lugar do atual, não ficaram dois.
+- [ ] Abra o app pelo atalho da área de trabalho.
+  Esperado: abre a tela de boas-vindas, já no tema Clássico, com as cores do Terminal IA de antes (fundo quase preto, destaque azul). O ícone ">_" aparece na barra de título, num só botão na barra de tarefas e na bandeja, perto do relógio; em 16 px ele continua legível. O título da janela e a dica da bandeja dizem "Terminal IA" (sem "v2", que fica só no `npm start`). Os projetos do app de antes não aparecem: o novo guarda os dados à parte e começa vazio.
+- [ ] Em "Configurações" > "Tema".
+  Esperado: "Clássico" é o primeiro da biblioteca e está "Em uso"; "Instalados (3)" mostra Clássico, Grafite e Claro, nenhum com "Remover".
+- [ ] Abra uma pasta de projeto, crie um terminal comum e rode `echo ok`, `dir` e `git status`. Depois crie um terminal do Claude Code (ou do Codex) e abra um arquivo pelo painel "Arquivos".
+  Esperado: o terminal mostra o prompt, roda os comandos e mostra a saída, com as cores legíveis; o Claude Code abre dentro da aba e responde; o arquivo abre na aba de leitura, com as cores da sintaxe e as mudanças marcadas.
+- [ ] Saia pelo ícone da bandeja ("Sair") e olhe `%APPDATA%` no Explorer.
+  Esperado: a pasta `terminal-ia` (dados do app de antes) continua lá; os dados do novo ficam em `terminal-ia-v2`.
+- [ ] Abra o portátil, `TerminalIA-0.2.0-portable.exe`, de qualquer pasta.
+  Esperado: abre o mesmo app, com o ícone ">_", sem instalar nada; ele usa a mesma pasta de dados `terminal-ia-v2`.
+- [ ] (Opcional, no fim) Desinstale o Terminal IA por "Aplicativos".
+  Esperado: o desinstalador tem o ícone ">_" e tira o app e os atalhos; as pastas de dados `terminal-ia` e `terminal-ia-v2` ficam.
+
+Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
+
+## 22. Terminal de administrador
+
+Quem eleva é o Windows: o app só abre a janela e não lê nem escreve nela. Precisa de uma conta que possa aprovar a confirmação (UAC).
+
+- [ ] Com uma pasta aberta, clique no "+". Passe o mouse sobre "PowerShell como administrador".
+  Esperado: as duas últimas opções do menu são "PowerShell como administrador" e "Prompt de Comando como administrador", cada uma com um escudo, separadas das outras por uma linha. A dica diz "Abre numa janela do Windows, com a confirmação do Windows". Sem pasta aberta (depois de "Fechar projeto"), o "+" não existe.
+- [ ] Escolha "PowerShell como administrador" e aprove a confirmação do Windows. Na janela nova, rode `Get-Location` e `([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)`.
+  Esperado: abre uma janela do PowerShell do Windows (fora do app, sem aba nova), na pasta do projeto, e o segundo comando responde `True`. O app continua como estava, sem administrador.
+- [ ] Repita com "Prompt de Comando como administrador": rode `cd` e `net session`.
+  Esperado: a janela abre na pasta do projeto, e `net session` não dá "Acesso negado".
+- [ ] Escolha uma das duas e recuse a confirmação do Windows (Não, ou feche a janela dela).
+  Esperado: o app avisa "Cancelado no Windows" e nenhuma janela fica aberta.
+- [ ] Abra uma pasta de projeto com nome difícil (por exemplo `C:\teste 'aspas' $env & ^ ; ç`) e abra os dois terminais de administrador nela.
+  Esperado: os dois chegam exatamente nessa pasta, e nada do nome é executado como comando. Numa pasta com `%` ou `!` no nome, o Prompt de Comando abre sem trocar de pasta e o app avisa "A janela pode ter aberto em outra pasta"; confira a pasta antes de usar.
+- [ ] Se tiver uma pasta de projeto numa unidade de rede mapeada (por exemplo `Z:\\proj`), abra um terminal de administrador nela. Abra também uma pasta com `[` ou `]` no nome (por exemplo `C:\\teste [b]`).
+  Esperado: o app avisa "A pasta do projeto está numa unidade de rede. A janela de administrador pode não enxergar essa unidade." (o Windows costuma esconder as unidades mapeadas de quem é administrador), e a janela pode abrir em outra pasta. Com `[` ou `]` no nome, as duas janelas abrem exatamente nessa pasta.
+- [ ] Use só o teclado: `Tab` até o "+", seta para cima (abre pelo fim) e `Enter` na opção.
+  Esperado: o foco aparece nas opções, `Enter` pede a confirmação do Windows uma única vez, e segurar `Enter` ao abrir o menu não escolhe nada sozinho.
+
+## 23. Desfazer um trecho e editar o arquivo
 
 Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravação no TortoiseGit ("Diff" e "Check for modifications").
 
@@ -391,8 +437,6 @@ Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravaç�
   Esperado: "Editar" não liga e o topo diz por quê; nos dois primeiros não aparece "Desfazer este trecho". Nada é gravado.
 - [ ] Repita o editar e a pergunta só com o teclado e com o leitor de tela (NVDA ou Narrador), em Grafite e em Claro.
   Esperado: o texto é lido como "Texto de <nome>, editando"; `F6` sai do texto; o anel de foco aparece em "Editar", nos botões de desfazer, na busca e no modal; seleção e cursor se veem bem nos dois temas.
-
-Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## Se algo estiver errado
 

@@ -22,7 +22,7 @@ const MEDIDA = {
   computador: { cpu: 71.3, ramUsada: 13.44 * GB, ramTotal: 16 * GB },
 };
 const comCpu = (v) => ({ ...MEDIDA, porTerminal: Object.fromEntries(Object.keys(MEDIDA.porTerminal).map((id) => [id, v])) });
-const TEMAS = ['grafite', 'claro', 'dracula', 'nord', 'tokyo-night', 'catppuccin-mocha', 'one-dark', 'gruvbox-dark', 'solarized-dark',
+const TEMAS = ['classico', 'grafite', 'claro', 'dracula', 'nord', 'tokyo-night', 'catppuccin-mocha', 'one-dark', 'gruvbox-dark', 'solarized-dark',
   'solarized-light', 'github-light', 'catppuccin-latte'];
 const LINHA = (id) => `[data-foco="projeto-${id}"]`;
 const PASTAS = '.cf-opcao:has(#cf-cpu-pastas)';
@@ -634,7 +634,7 @@ module.exports = {
     }
   },
 
-  async 'faixa: o número sobre a parte cheia e sobre a vazia e o Computador da barra de baixo têm contraste AA nos 12 temas'(abre) {
+  async 'faixa: o número sobre a parte cheia e sobre a vazia e o Computador da barra de baixo têm contraste AA nos 13 temas'(abre) {
     const piores = [];
     let j = null;
     for (const tema of TEMAS) {

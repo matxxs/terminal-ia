@@ -9,8 +9,9 @@ import { interpretarImportacao } from '../src/renderer/telas/aparencia-logica.ts
 import { readFileSync } from 'node:fs';
 import { CORES_TEMA, TEMAS, falhasContraste, razaoContraste } from '../src/shared/temas.ts';
 
-const grafite = TEMAS[0]!;
+const grafite = TEMAS.find((t) => t.id === 'grafite')!;
 const nord = TEMAS.find((t) => t.id === 'nord')!;
+const claro = TEMAS.find((t) => t.id === 'claro')!;
 
 test('o editor mostra as 13 cores, uma vez cada, com nomes compreensíveis e distintos', () => {
   const cores = GRUPOS_CORES.flatMap((g) => g.cores);
@@ -61,7 +62,6 @@ test('cor fora do formato: a última válida continua valendo e o campo fica pen
 });
 
 test('trocar a base leva as cores e o modo e mantém o nome', () => {
-  const claro = TEMAS[1]!;
   const r = trocarBase({ ...mudarCor(rascunhoDe(nord), 'texto', '#12'), nome: 'Meu' }, claro);
   assert.equal(r.nome, 'Meu');
   assert.equal(r.escuro, false);
@@ -125,7 +125,7 @@ test('tipo que não combina com o fundo: avisa, mas não impede salvar', () => {
   assert.equal(avisoDoTipo(trocado), 'O fundo da tela é escuro. Confira se o tipo é mesmo Claro.');
   assert.equal(avaliar(trocado).motivo, null);
   assert.equal(temaDoRascunho(trocado, 'meu', 'Ana').ok, true);
-  assert.equal(avisoDoTipo({ ...rascunhoDe(TEMAS[1]!), escuro: true }), 'O fundo da tela é claro. Confira se o tipo é mesmo Escuro.');
+  assert.equal(avisoDoTipo({ ...rascunhoDe(claro), escuro: true }), 'O fundo da tela é claro. Confira se o tipo é mesmo Escuro.');
   assert.equal(avisoDoTipo(mudarCor(trocado, 'principal', '#3')), null); // a cor ainda está sendo digitada
 });
 

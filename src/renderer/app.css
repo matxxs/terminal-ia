@@ -96,7 +96,7 @@ nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px
    das pastas marcada. Sem moldura: um trilho discreto, cheio de baixo para cima com a CPU (cinza, ou amarelo e vermelho puxados
    para o cinza), e o número no meio, num apoio quase opaco da cor do fundo: a linha do enchimento passa atrás dele, nunca no
    meio dos algarismos. A faixa termina onde terminava o ícone, com a mesma folga até o nome, que começa no mesmo lugar; a linha
-   não muda de altura. Contraste do número, sobre o trilho e sobre o enchimento, AA nos 12 temas (test/tela/medidor.cjs). */
+   não muda de altura. Contraste do número, sobre o trilho e sobre o enchimento, AA nos 13 temas (test/tela/medidor.cjs). */
 .nav-projeto[data-consumo] { padding-left: 4px; }
 .nav-projeto[data-consumo][aria-current="true"] { padding-left: 2px; } /* com a borda de 3px da pasta aberta, a faixa fica no mesmo lugar */
 .nav-projeto.nav-na-tela[data-consumo]:not([aria-current]) { padding-left: 3px; } /* idem com a borda de 2px do outro lado */
@@ -277,6 +277,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .menu :focus-visible { outline-offset: -2px; }
 /* Opção de terminal novo: no menu "+" e na tela sem terminais. */
 .op[aria-disabled="true"] { color: var(--suave); cursor: default; }
+.op-adm-primeira { margin-top: 4px; border-top-color: var(--borda); border-top-left-radius: 0; border-top-right-radius: 0; }
 .op-logo { display: block; flex: none; width: 18px; height: 18px; }
 .op-logo.logo-comum { width: 18px; }
 .op-nome { flex: 1; }

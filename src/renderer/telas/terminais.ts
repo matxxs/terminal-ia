@@ -15,6 +15,7 @@ import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.t
 import { el } from '../componentes/dom.ts';
 import { montarMenu } from '../componentes/menu.ts';
 import { modalAberto } from '../componentes/modal.ts';
+import { montarOpcoesAdm, type ShellAdm } from '../componentes/opcoes-adm.ts';
 import { montarOpcoes } from '../componentes/opcoes-terminal.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { irPara } from '../roteador.ts';
@@ -98,6 +99,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   let carregado = false;
   let focarAoCarregar = false;
   let criando = false;
+  let abrindoAdm = false;
   let quantidadeAvisada = -1;
 
   const modelo = (): Aba[] => modeloAbas([...terminais.values()].map((t) => t.reg()), (id) => terminais.get(id)!.estado());
@@ -124,7 +126,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const opcoesMenu = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
   const btnNovo = botao('btn-icone', '', ICONES.mais);
   rotular(btnNovo, 'Novo terminal');
-  const menuNovo = montarMenu(btnNovo, opcoesMenu.botoes, { id: `${lugar.prefixo}-menu-novo`, aoAbrir: () => { void detectar(); } });
+  // O terminal de administrador só existe com um projeto aberto: esta tela é sempre de um projeto.
+  const opcoesAdm = montarOpcoesAdm((shell) => { void abrirAdm(shell); });
+  const menuNovo = montarMenu(btnNovo, [...opcoesMenu.botoes, ...opcoesAdm], { id: `${lugar.prefixo}-menu-novo`, aoAbrir: () => { void detectar(); } });
 
   const itemRenomear = botao('menu-item', 'Renomear terminal');
   itemRenomear.addEventListener('click', () => { renomear(terminalVisto()); });
@@ -368,6 +372,18 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     // Demorou, e o usuário já foi para outro lugar: a aba entra no fim, sem tirar dele a vista nem o teclado.
     atualizar();
     segurarFoco(); // se ele estava numa opção da tela sem terminais, ela acabou de sumir
+  }
+
+  /** Abre o PowerShell ou o Prompt de Comando elevados, numa janela do Windows; o app não os acompanha depois. */
+  async function abrirAdm(shell: ShellAdm): Promise<void> {
+    if (abrindoAdm) { avisar('Aguarde: a confirmação do Windows ainda está aberta.'); return; }
+    abrindoAdm = true;
+    let r: Awaited<ReturnType<typeof api.terminais.abrirAdm>>;
+    try { r = await api.terminais.abrirAdm(projeto.id, shell); } catch { r = { ok: false, erro: 'Não foi possível abrir o terminal de administrador.' }; }
+    abrindoAdm = false;
+    if (!r.ok) { avisar(r.erro, r.codigo === 'cancelado' ? 'info' : 'erro'); return; }
+    if (!r.dados.pastaAplicada) avisar('Aberto como administrador. A janela pode ter aberto em outra pasta: confira antes de usar.');
+    if (r.dados.unidadeDeRede) avisar('A pasta do projeto está numa unidade de rede. A janela de administrador pode não enxergar essa unidade.');
   }
 
   // As opções já estão na tela com o que se sabia: aqui só se corrige. Se a procura falhar, fica como estava.

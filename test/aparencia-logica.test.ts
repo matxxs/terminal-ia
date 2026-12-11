@@ -22,7 +22,7 @@ test('normalizarBusca ignora acento, caixa e espaços das pontas', () => {
 
 test('filtrarTemas por modo', () => {
   const todos = [...TEMAS, novo({ id: 'imp-claro', escuro: false })];
-  assert.equal(filtrarTemas(todos, 'todos', '').length, 13);
+  assert.equal(filtrarTemas(todos, 'todos', '').length, 14);
   assert.ok(filtrarTemas(todos, 'escuros', '').every((t) => t.escuro));
   assert.deepEqual(filtrarTemas(todos, 'claros', '').map((t) => t.id),
     ['claro', 'solarized-light', 'github-light', 'catppuccin-latte', 'imp-claro']);
@@ -37,7 +37,7 @@ test('busca por nome e por autor, sem acento e sem caixa, combinada com o modo',
   assert.deepEqual(ids('claros', 'ethan'), ['solarized-light']);
   assert.deepEqual(ids('todos', 'catppuccin'), ['catppuccin-mocha', 'catppuccin-latte']);
   assert.deepEqual(ids('escuros', 'light'), []);
-  assert.equal(ids('todos', '   ').length, 13);
+  assert.equal(ids('todos', '   ').length, 14);
 });
 
 test('nível do contraste: AAA a partir de 7, AA a partir de 4,5', () => {
@@ -170,14 +170,15 @@ test('interpretarImportacao rejeita id fora do padrão', () => {
   assert.equal(r.ok, false);
 });
 
-test('escolherTemaAtivo resolve por id e cai para grafite', () => {
+test('escolherTemaAtivo resolve por id e cai para o Clássico', () => {
   const imp = novo();
   const todos = [...TEMAS, imp];
   assert.equal(escolherTemaAtivo('meu-tema', todos).id, 'meu-tema');
   assert.equal(escolherTemaAtivo('nord', todos).id, 'nord');
-  assert.equal(escolherTemaAtivo('sumiu', todos).id, 'grafite');
-  assert.equal(escolherTemaAtivo(42, todos).id, 'grafite');
-  assert.equal(escolherTemaAtivo(undefined, TEMAS).id, 'grafite');
+  assert.equal(escolherTemaAtivo('grafite', todos).id, 'grafite'); // quem escolheu o Grafite continua com ele
+  assert.equal(escolherTemaAtivo('sumiu', todos).id, 'classico');
+  assert.equal(escolherTemaAtivo(42, todos).id, 'classico');
+  assert.equal(escolherTemaAtivo(undefined, TEMAS).id, 'classico');
 });
 
 test('lista salva: descarta inválidos e repetidos, mantém a marca de tema próprio', () => {
