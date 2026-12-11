@@ -320,6 +320,23 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
 - [ ] Feche o último terminal vivo de uma pasta, também numa pasta que tem um terminal encerrado; depois desmarque a caixa.
   Esperado: a faixa sai na hora e não volta. Desmarcada a caixa das pastas, o menu fica como era antes deste recurso (a barra de baixo segue conforme a caixa dela), e os terminais não mudam de tamanho em nenhum momento.
 
+## 18. Configurações com menu interno
+
+Nos passos acima que mandam abrir "Aparência e temas" ou "Atalhos" no menu lateral, use agora "Configurações" > "Tema" ou "Atalhos".
+
+- [ ] Olhe o menu lateral, aberto e recolhido.
+  Esperado: não há mais "Uso e custos", "Aparência e temas" nem "Atalhos". Em MINHA CONTA ficam só "CLIs e modelos" (em breve) e "Configurações". No rodapé continuam o seu nome e "Perfil local".
+- [ ] Abra "Configurações".
+  Esperado: na primeira vez abre em "Conta", só com "Seu nome". À esquerda, o menu: "Conta", uma linha, "Tema" e "Atalhos", outra linha, "Parâmetros". O item aberto tem fundo, negrito e uma barra de cor à esquerda.
+- [ ] Clique em cada item.
+  Esperado: "Tema" mostra a antiga tela de aparência inteira; "Atalhos", a antiga tela de atalhos; "Parâmetros", as caixas de antes, na mesma ordem e com os mesmos textos ("Terminais" e depois "IA do Chat"). Marcar e desmarcar cada caixa ainda vale na hora.
+- [ ] Vá para "Atalhos", troque de tela, volte com `Ctrl+,`; depois clique no seu nome no rodapé.
+  Esperado: `Ctrl+,` abre de novo em "Atalhos" (a última usada, até fechar o app); o nome no rodapé abre "Conta".
+- [ ] Em "Tema" > "Criar o meu", mude algo sem salvar e clique em "Parâmetros"; depois no seu nome no rodapé.
+  Esperado: as duas vezes aparece "Sair sem salvar?". "Ficar" mantém o editor com a mudança; "Sair" troca de seção (ou vai para "Conta").
+- [ ] Só com o teclado: `Tab` até o menu interno, setas para cima e para baixo, `Home`, `End`, `Enter`. Depois deixe a janela no menor tamanho.
+  Esperado: as setas só levam o anel de foco (bem visível); `Enter` ou `Espaço` abre a seção e o foco fica no item. Na janela pequena o menu vai para cima da seção, numa linha, com as duas linhas em pé; nada fica cortado nem passa da largura.
+
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## Se algo estiver errado
