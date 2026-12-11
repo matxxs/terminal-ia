@@ -3,6 +3,7 @@ import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
 import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } from './arquivos.ts';
 import type { ApiGit } from './git.ts';
+import type { EstadoAtualizacao, EventoAtualizacao, ResultadoInstalar, SituacaoAtualizacao } from './atualizacao.ts';
 
 /**
  * Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'cancelado': a pessoa recusou a
@@ -97,5 +98,19 @@ export interface Api {
   };
   /** Painel Commit, menu do ramo e junção (shared/git.ts). Erros com o resumo em `erro` e o texto do git em `detalhe`. */
   git: ApiGit;
+  /**
+   * Atualização automática (shared/atualizacao.ts), só no app instalado. Assine aoEvento antes de pedir estado(): a
+   * situação segue os eventos com aplicarEvento.
+   */
+  atualizacao: {
+    estado(): Promise<Resp<EstadoAtualizacao>>;
+    /** O botão "Procurar atualização"; no npm start e no portátil volta com o motivo. */
+    procurar(): Promise<Resp<SituacaoAtualizacao>>;
+    /** "Reiniciar agora". Com terminais rodando e confirmado false, volta { terminaisVivos } sem instalar: pergunte e chame com true. */
+    instalar(confirmado: boolean): Promise<Resp<ResultadoInstalar>>;
+    aoEvento(cb: (e: EventoAtualizacao) => void): () => void;
+  };
+  /** Pastas trazidas do Terminal IA 0.1 nesta abertura (para o aviso); a segunda pergunta já volta 0. */
+  importacao: { pendente(): Promise<Resp<number>> };
 }
 declare global { interface Window { api: Api } }

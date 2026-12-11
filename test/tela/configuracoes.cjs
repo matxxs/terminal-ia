@@ -1,7 +1,8 @@
 // Testes do menu lateral sem "Uso e custos", "Aparência e temas" e "Atalhos", e de Configurações com o menu interno
-// (Conta | Tema, Atalhos | Parâmetros). Quem roda é janela.cjs. Com TELA_FOTOS=<pasta>, um teste a mais grava as fotos.
+// (Conta | Tema, Atalhos | Parâmetros | Sobre). Quem roda é janela.cjs. Com TELA_FOTOS=<pasta>, um teste a mais grava as fotos.
+// O conteúdo de Sobre (atualização) está em atualizacao.cjs.
 const assert = require('node:assert/strict');
-const { aba, esperar, projeto, term } = require('./apoio.cjs');
+const { aba, esperar, projeto, ruins, term } = require('./apoio.cjs');
 
 const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro')];
 const C = ['control'];
@@ -19,21 +20,6 @@ const aoLado = async (j) => {
 };
 const temasGravados = async (j) => (await j.pedidos()).salvar.filter(([chave]) => chave === 'temas.importados');
 
-/** Na página, o que não passa: texto com contraste abaixo de 4,5:1 ou menor que 12px. */
-const ruins = (j, raiz) => j.js(`(() => {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true });
-  const cor = (c, sobre) => { g.clearRect(0, 0, 1, 1); if (sobre) { g.fillStyle = 'rgb(' + sobre.join() + ')'; g.fillRect(0, 0, 1, 1); } g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; };
-  const fundo = (e) => { const pilha = []; for (let p = e; p; p = p.parentElement) pilha.unshift(getComputedStyle(p).backgroundColor); return pilha.reduce((s, c) => cor(c, s).slice(0, 3), [255, 255, 255]); };
-  const lum = (c) => { const [r, v, b] = c.map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * v + .0722 * b; };
-  const ruins = [];
-  for (const e of document.querySelectorAll(${JSON.stringify(raiz)})) {
-    if (!e.checkVisibility() || e.closest('.so-leitor') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
-    const s = getComputedStyle(e), f = fundo(e), [a, b] = [lum(cor(s.color, f).slice(0, 3)), lum(f)].sort((x, y) => y - x), razao = (a + .05) / (b + .05);
-    if (razao < 4.5 || parseFloat(s.fontSize) < 12) ruins.push(e.className + '|' + e.textContent.slice(0, 20) + ' ' + razao.toFixed(2) + ' ' + s.fontSize);
-  }
-  return ruins;
-})()`);
-
 const testes = {
   async 'menu: "Uso e custos", "Aparência e temas" e "Atalhos" saíram; em MINHA CONTA ficam CLIs e modelos e Configurações'(abre) {
     const j = await abre([term(1, 'claude')], { projetos });
@@ -49,15 +35,15 @@ const testes = {
     assert.equal(await j.js(`document.querySelectorAll('[data-foco="nav-uso"], [data-foco="nav-aparencia"], [data-foco="nav-atalhos"]').length`), 0);
   },
 
-  async 'Configurações: menu interno Conta | linha | Tema, Atalhos | linha | Parâmetros; cada item abre a sua seção e só ela fica marcada'(abre) {
+  async 'Configurações: menu interno Conta | linha | Tema, Atalhos | linha | Parâmetros | linha | Sobre; cada item abre a sua seção e só ela fica marcada'(abre) {
     const j = await abre([term(1, 'claude')], { projetos });
     await j.clicar('[data-foco="nav-configuracoes"]');
-    assert.deepEqual(await menuInterno(j), ['Conta*', '|', 'Tema', 'Atalhos', '|', 'Parâmetros']);
+    assert.deepEqual(await menuInterno(j), ['Conta*', '|', 'Tema', 'Atalhos', '|', 'Parâmetros', '|', 'Sobre']);
     assert.deepEqual(await j.js(`(() => { const m = document.querySelector('.cf-menu'); return [m.tagName, m.getAttribute('aria-label'), m.querySelectorAll('button[type="button"]').length]; })()`),
-      ['NAV', 'Seções de Configurações', 4]);
+      ['NAV', 'Seções de Configurações', 5]);
     // As linhas aparecem: uma borda de 1px na largura do menu (em cima da seção, numa janela estreita, ficam em pé).
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-menu hr')].map((h) => { const s = getComputedStyle(h); return [s.borderTopWidth, s.borderTopStyle, h.getBoundingClientRect().width >= h.parentElement.clientWidth / 2]; })`),
-      [['1px', 'solid', true], ['1px', 'solid', true]]);
+      Array(3).fill(['1px', 'solid', true]));
     // Ao lado da seção, com a barra lateral aberta e recolhida: as medidas do menu não vêm do nav da barra lateral.
     assert.deepEqual(await aoLado(j), [140, 28, true], 'barra aberta');
     await j.clicar('.lateral-alternar'); await j.assentar();
@@ -65,8 +51,8 @@ const testes = {
     await j.clicar('.lateral-alternar'); await j.assentar();
     // Alvos de 32px ou mais e texto de 12px ou mais.
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-menu button')].map((b) => { const r = b.getBoundingClientRect(); return [r.width >= 32 && r.height >= 32, parseFloat(getComputedStyle(b).fontSize) >= 12]; })`),
-      Array(4).fill([true, true]));
-    for (const [secao, nome] of [['tema', 'Tema'], ['atalhos', 'Atalhos'], ['parametros', 'Parâmetros'], ['conta', 'Conta']]) {
+      Array(5).fill([true, true]));
+    for (const [secao, nome] of [['tema', 'Tema'], ['atalhos', 'Atalhos'], ['parametros', 'Parâmetros'], ['sobre', 'Sobre'], ['conta', 'Conta']]) {
       await j.clicar(`.cf-menu [data-secao="${secao}"]`);
       assert.deepEqual([await titulo(j), (await titulos(j))[0], await atual(j), await j.js(`document.querySelectorAll('.cf-menu [aria-current]').length`)],
         ['Configurações', `H2 ${nome}`, secao, 1], secao);
@@ -112,7 +98,8 @@ const testes = {
     await j.clicar('[data-foco="nav-configuracoes"]');
     await j.tecla('Tab');
     assert.deepEqual([await j.foco(), await j.js(`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle !== 'none'`)], ['Conta', true], 'foco à vista');
-    for (const [tecla, nome] of [['Down', 'Tema'], ['Down', 'Atalhos'], ['Down', 'Parâmetros'], ['Down', 'Conta'], ['Up', 'Parâmetros'], ['Home', 'Conta'], ['End', 'Parâmetros'], ['Left', 'Atalhos'], ['Right', 'Parâmetros']]) {
+    for (const [tecla, nome] of [['Down', 'Tema'], ['Down', 'Atalhos'], ['Down', 'Parâmetros'], ['Down', 'Sobre'], ['Down', 'Conta'], ['Up', 'Sobre'],
+      ['Home', 'Conta'], ['End', 'Sobre'], ['Left', 'Parâmetros'], ['Right', 'Sobre'], ['Left', 'Parâmetros']]) {
       await j.tecla(tecla);
       assert.equal(await j.foco(), nome, tecla);
     }
@@ -122,9 +109,9 @@ const testes = {
     await j.tecla('Up'); await j.tecla('Up'); await j.tecla('Space');
     assert.deepEqual([await atual(j), await j.foco(), (await titulos(j))[0]], ['tema', 'Tema', 'H2 Tema']);
     // Tab passa pelos itens que vêm depois e entra na seção.
-    for (const nome of ['Atalhos', 'Parâmetros', 'Importar arquivo de tema…']) { await j.tecla('Tab'); assert.equal(await j.foco(), nome); }
+    for (const nome of ['Atalhos', 'Parâmetros', 'Sobre', 'Importar arquivo de tema…']) { await j.tecla('Tab'); assert.equal(await j.foco(), nome); }
     await j.tecla('Tab', ['shift']); await j.tecla('Tab', ['shift']);
-    assert.equal(await j.foco(), 'Atalhos');
+    assert.equal(await j.foco(), 'Parâmetros');
   },
 
   async 'Configurações abre na última seção usada (Conta na primeira vez), pelo atalho e pelo menu; o nome no rodapé abre Conta'(abre) {
@@ -198,7 +185,7 @@ const testes = {
 
   async 'Configurações na janela mínima: o menu interno vai para cima da seção, em linha, e nada passa da largura'(abre) {
     const j = await abre([term(1, 'claude')], { projetos, largura: 884, altura: 561 });
-    for (const secao of ['conta', 'tema', 'atalhos', 'parametros']) {
+    for (const secao of ['conta', 'tema', 'atalhos', 'parametros', 'sobre']) {
       await j.configuracoes(secao);
       // Em cima, só o título "Configurações" (sem frase) e o menu; a frase que explica é a da seção.
       assert.deepEqual(await j.js(`[...document.querySelector('.cf > .tela-cabeca').querySelectorAll('h1, p')].map((e) => e.tagName + ' ' + e.textContent)`),
@@ -207,7 +194,7 @@ const testes = {
       assert.ok(menu.baixo <= conteudo.y && menu.altura <= 60, `${secao}: ${JSON.stringify([menu, conteudo])}`);
       assert.deepEqual(await j.js(`(() => { const p = document.getElementById('principal'); return [p.scrollWidth <= p.clientWidth,
         [...document.querySelectorAll('.cf-menu hr')].map((h) => { const s = getComputedStyle(h); return [s.borderLeftWidth, s.borderLeftStyle, h.getBoundingClientRect().height >= 16]; })]; })()`),
-      [true, [['1px', 'solid', true], ['1px', 'solid', true]]], secao);
+      [true, Array(3).fill(['1px', 'solid', true])], secao);
     }
     // Com a barra lateral recolhida há largura: o menu volta para o lado, com a mesma largura e o mesmo espaço.
     await j.clicar('.lateral-alternar'); await j.assentar();
@@ -217,11 +204,11 @@ const testes = {
 
 if (process.env.TELA_FOTOS) {
   Object.assign(testes, {
-    async 'fotos: menu e Configurações nas quatro seções, em Grafite e Claro, a 1280x800 e na janela mínima'(abre) {
+    async 'fotos: menu e Configurações nas cinco seções, em Grafite e Claro, a 1280x800 e na janela mínima'(abre) {
       for (const [tema, largura, altura] of [['grafite', 1280, 800], ['claro', 1280, 800], ['grafite', 884, 561], ['claro', 884, 561]]) {
         const j = await abre([term(1, 'claude'), term(2, 'codex')], { projetos, tema, largura, altura });
         await j.foto(`menu-${tema}-${largura}x${altura}`);
-        for (const secao of ['conta', 'tema', 'atalhos', 'parametros']) {
+        for (const secao of ['conta', 'tema', 'atalhos', 'parametros', 'sobre']) {
           await j.configuracoes(secao);
           await j.js(`document.activeElement.blur()`); // a foto sem o anel de foco do clique
           await j.foto(`configuracoes-${secao}-${tema}-${largura}x${altura}`);

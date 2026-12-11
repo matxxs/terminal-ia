@@ -2,7 +2,7 @@ export const TELAS = ['inicio', 'chat', 'terminais', 'orquestrar', 'memoria', 'p
 export type Tela = typeof TELAS[number];
 
 /** As seções de Configurações, na ordem do menu dela. */
-export const SECOES = ['conta', 'tema', 'atalhos', 'parametros'] as const;
+export const SECOES = ['conta', 'tema', 'atalhos', 'parametros', 'sobre'] as const;
 export type Secao = typeof SECOES[number];
 
 /** Aparência e Atalhos eram telas: quem ainda pede por elas chega à seção delas em Configurações. */

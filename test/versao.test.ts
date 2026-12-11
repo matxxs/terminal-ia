@@ -20,17 +20,25 @@ test('identidade: no app instalado, o appId e o nome do Windows, com o ícone do
   assert.equal(ID_DO_APP, 'com.altis.terminalia');
   assert.equal(b.appId, ID_DO_APP);
   // Sem ícone, o Electron usa o .ico do exe, com o desenho de 16 px feito à mão.
-  assert.deepEqual(identidade(true, 'C:\\qualquer\\resources\\app.asar\\dist\\main'), { idModelo: ID_DO_APP, nome: b.productName });
+  const instalado = 'C:\\qualquer\\resources\\app.asar\\dist\\main';
+  assert.deepEqual(identidade(true, instalado, {}), { idModelo: ID_DO_APP, nome: b.productName, atualizacao: 'instalado' });
   const pastaMain = path.join(fileURLToPath(raiz), 'dist', 'main');
-  const dev = identidade(false, pastaMain);
-  assert.deepEqual(dev, { idModelo: 'terminal-ia-v2', nome: 'Terminal IA v2', icone: path.join(fileURLToPath(raiz), 'build', 'icon.ico') });
+  const dev = identidade(false, pastaMain, {});
+  assert.deepEqual(dev, { idModelo: 'terminal-ia-v2', nome: 'Terminal IA v2', icone: path.join(fileURLToPath(raiz), 'build', 'icon.ico'), atualizacao: 'desenvolvimento' });
   assert.ok(existsSync(dev.icone!), dev.icone);
+});
+
+test('identidade: o portátil (o electron-builder põe PORTABLE_EXECUTABLE_DIR) não se atualiza sozinho; o npm start também não', () => {
+  const portatil = { PORTABLE_EXECUTABLE_DIR: 'C:\\Users\\x\\Downloads' };
+  assert.equal(identidade(true, 'C:\\tmp\\app.asar\\dist\\main', portatil).atualizacao, 'portatil');
+  assert.equal(identidade(true, 'C:\\tmp\\app.asar\\dist\\main', { PORTABLE_EXECUTABLE_DIR: '' }).atualizacao, 'instalado');
+  assert.equal(identidade(false, 'C:\\x\\dist\\main', portatil).atualizacao, 'desenvolvimento');
 });
 
 test('main.ts: uma só troca por app.isPackaged decide id, nome da janela, bandeja, notificação e caixa de erro, e ícone', () => {
   const main = ler('src/main/main.ts');
   assert.equal(main.match(/app\.isPackaged/g)?.length, 1);
-  assert.match(main, /const marca = identidade\(app\.isPackaged, __dirname\);/);
+  assert.match(main, /const marca = identidade\(app\.isPackaged, __dirname, process\.env\);/);
   assert.match(main, /app\.setAppUserModelId\(marca\.idModelo\);/);
   assert.match(main, /title: marca\.nome,/);
   assert.match(main, /\.\.\.\(marca\.icone \? \{ icon: marca\.icone \} : \{\}\)/);
@@ -64,24 +72,40 @@ test('instalador: leva dist/ (sem os .map), assets/, o package.json e as depend�
   assert.deepEqual(b.files, ['dist/**/*', 'assets/**/*', 'package.json', '!**/*.map']);
   assert.deepEqual(b.asarUnpack, ['**/node_modules/@lydell/**']);
   assert.equal(b.npmRebuild, false); // os binários do node-pty já vêm prontos (N-API): nada a recompilar nem a baixar
-  assert.deepEqual(Object.keys(pacote.dependencies), ['@lydell/node-pty']); // nenhuma dependência nova dentro do app
+  // Só o electron-updater entra além do node-pty, numa versão fixa: é ele que troca o app instalado de todo mundo.
+  assert.deepEqual(Object.keys(pacote.dependencies), ['@lydell/node-pty', 'electron-updater']);
+  assert.match(pacote.dependencies['electron-updater']!, /^6\.\d+\.\d+$/);
   assert.match(pacote.devDependencies['electron-builder']!, /^\^25\./);
 });
 
-test('instalador: usa o Electron já instalado, sai numa pasta própria ignorada pelo git e não publica nada', () => {
+test('instalador: usa o Electron já instalado e sai numa pasta própria ignorada pelo git; o build nunca publica', () => {
   assert.equal(b.electronDist, 'node_modules/electron/dist');
   assert.equal(b.directories.buildResources, 'build');
   assert.equal(b.directories.output, 'pacote');
   assert.ok(ler('.gitignore').split(/\r?\n/).includes('pacote/'), '.gitignore');
-  assert.equal(b.publish, null);
-  for (const s of ['dist', 'dist:portable']) assert.doesNotMatch(pacote.scripts[s]!, /--publish|\s-p\s/, s);
-  assert.equal(/electron-updater|autoUpdater/.test(ler('package.json') + ler('src/main/main.ts')), false);
+  for (const s of ['dist', 'dist:portable']) assert.match(pacote.scripts[s]!, / --publish never$/, s);
   assert.equal(pacote.version, '0.2.0');
 });
 
+test('atualização: o name é o do 0.1 (terminal-ia), o mesmo repositório das releases, e o main só carrega o electron-updater quando precisa', () => {
+  const p = pacote as unknown as { name: string };
+  assert.equal(p.name, 'terminal-ia');
+  // Objeto, não lista: o app-update.yml de dentro do instalador aponta para estas releases.
+  assert.deepEqual(b.publish, { provider: 'github', owner: 'matxxs', repo: 'terminal-ia', releaseType: 'release' });
+  assert.equal(pacote.scripts.publicar, 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publicar.ps1');
+  const main = ler('src/main/main.ts');
+  assert.equal(main.match(/electron-updater/g)?.length, 1);
+  assert.match(main, /carregar: \(\) => require\('electron-updater'\)\.autoUpdater/);
+  assert.doesNotMatch(main, /^import .*electron-updater/m);
+  // Fora do pacote do main: ele vem de node_modules, dentro do app.asar.
+  assert.match(ler('scripts/build.mjs'), /external: \['electron', '@lydell\/node-pty', 'electron-updater'\]/);
+  // A pasta de dados não depende do name: continua %APPDATA%\terminal-ia-v2.
+  assert.match(main, /app\.setName\('terminal-ia-v2'\);/);
+});
+
 test('scripts: dist esvazia dist/, monta o app e gera instalador e portátil; dist:portable só o portátil; icone refaz os ícones', () => {
-  assert.equal(pacote.scripts.dist, 'node scripts/build.mjs --limpo && electron-builder --win');
-  assert.equal(pacote.scripts['dist:portable'], 'node scripts/build.mjs --limpo && electron-builder --win portable');
+  assert.equal(pacote.scripts.dist, 'node scripts/build.mjs --limpo && electron-builder --win --publish never');
+  assert.equal(pacote.scripts['dist:portable'], 'node scripts/build.mjs --limpo && electron-builder --win portable --publish never');
   assert.equal(pacote.scripts.icone, 'node scripts/gerar-icone.mjs');
   assert.match(ler('scripts/build.mjs'), /await construir\(\{ limpo: process\.argv\.includes\('--limpo'\) \}\);/);
 });

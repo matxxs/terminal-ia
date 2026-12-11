@@ -19,6 +19,7 @@ import type { Api } from '../../src/shared/api.ts';
 const CLAUDE_FALSO = fileURLToPath(new URL('../fixtures/subagente/claude-falso.cjs', import.meta.url));
 const requireDoRepo = createRequire(import.meta.url);
 const TEMPORARIAS = tmpdir(); // lida antes de trocar o ambiente
+const VERSAO = (requireDoRepo('../../package.json') as { version: string }).version;
 
 type Carregar = (pedido: string, pai: { filename?: string } | undefined, ...resto: unknown[]) => unknown;
 const modulo = Module as unknown as { _load: Carregar };
@@ -43,6 +44,10 @@ export interface OpcoesApp {
   segundaInstancia?: boolean;
   /** Roda antes de o main carregar (ex.: deixar arquivos de uma execução anterior). */
   antes?: (pastas: Pastas) => void;
+  /** app.isPackaged: o app instalado, que se atualiza sozinho com o electron-updater de `autoUpdater`. */
+  empacotado?: boolean;
+  /** O autoUpdater que o main recebe ao carregar o electron-updater; sem ele, carregar é erro do teste. */
+  autoUpdater?: unknown;
 }
 export interface Pastas { raiz: string; dados: string; fila: string; projeto: string; projetosClaude: string; painelAberto: string; passos: string }
 
@@ -100,7 +105,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     show() {} focus() {} hide() {} restore() {}
   }
   const app = Object.assign(new EventEmitter(), {
-    setName() {}, setAppUserModelId() {},
+    setName() {}, setAppUserModelId() {}, isPackaged: o.empacotado === true, getVersion: () => VERSAO,
     setPath(nome: string, p: string) {
       assert.ok(daPasta(p), `pasta fora do teste: ${nome}`);
       mkdirSync(p, { recursive: true }); // o Electron cria a userData
@@ -197,6 +202,10 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     if (pai?.filename?.startsWith(construido.pasta)) {
       if (pedido === 'electron') return electron;
       if (pedido === 'node:child_process') return { ...childProcess, spawn: abrirProcesso };
+      if (pedido === 'electron-updater') {
+        assert.ok(o.autoUpdater, 'o main carregou o electron-updater sem ser o app instalado');
+        return { autoUpdater: o.autoUpdater };
+      }
       // Os pacotes externos ao bundle estão no repositório, e não ao lado da pasta temporária.
       if (pedido.startsWith('@')) return requireDoRepo(requireDoRepo.resolve(pedido));
     }

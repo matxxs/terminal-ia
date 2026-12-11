@@ -23,7 +23,7 @@ export async function construir({ limpo = false } = {}) {
 export async function construirMain(destino) {
   const d = (p) => destino + '/' + p;
   await build({ ...comum, entryPoints: [r('src/main/main.ts')], outfile: d('main/main.cjs'),
-    platform: 'node', format: 'cjs', external: ['electron', '@lydell/node-pty'] });
+    platform: 'node', format: 'cjs', external: ['electron', '@lydell/node-pty', 'electron-updater'] });
   cpSync(r('src/main/subagentes/hook.cjs'), d('main/hook.cjs')); // copiado para <userData>/hooks/ ao iniciar
   await build({ ...comum, entryPoints: [r('src/preload/preload.ts')], outfile: d('preload/preload.cjs'),
     platform: 'node', format: 'cjs', external: ['electron'] });

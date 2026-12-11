@@ -32,7 +32,7 @@ test('Aparência e Atalhos eram telas: os endereços antigos levam à seção de
 test('"Uso e custos" saiu do roteador, e Aparência e Atalhos são seções de Configurações, na ordem do menu dela', () => {
   // "pastas" (Organizar pastas) veio de v2.
   assert.deepEqual(TELAS, ['inicio', 'chat', 'terminais', 'orquestrar', 'memoria', 'permissoes', 'clis', 'configuracoes', 'pastas']);
-  assert.deepEqual(SECOES, ['conta', 'tema', 'atalhos', 'parametros']);
+  assert.deepEqual(SECOES, ['conta', 'tema', 'atalhos', 'parametros', 'sobre']); // Sobre: versão e atualização
 });
 
 test('quem fica na tela (a pergunta de sair respondida "ficar") não muda a seção lembrada', async () => {
