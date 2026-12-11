@@ -1,10 +1,10 @@
 ---
 slug: node-e-edicao-trecho-ausente
-vezes: 4
+vezes: 5
 ultima: 2026-12-10
 ---
 ## O que aconteceu
-Edições de arquivo feitas por `node -e` com asserção do trecho a trocar falharam quatro vezes no diário de 2026-12-10 (17:35, 18:44, 18:55 e 18:57), com exit 1: `nao achou: timeout`, `marcas`, `nao achei (ou repetido)` e `a`. Em cada caso a asserção deu throw antes da troca, então o arquivo não foi alterado por aquele script.
+Edições de arquivo feitas por `node -e` com asserção do trecho a trocar falharam cinco vezes no diário de 2026-12-10 (17:35, 18:44, 18:55, 18:57 e 22:18), com exit 1: `nao achou: timeout`, `marcas`, `nao achei (ou repetido)`, `a` e `NAO ACHOU OU REPETIDO` (22:18, três arquivos de `terminal_ia_v2_subagentes`). Em cada caso a asserção deu throw antes da troca, então o arquivo não foi alterado por aquele script.
 
 ## Causa
 O trecho buscado não batia com o conteúdo do arquivo (ausente ou repetido). O diário não registra por que o texto não bateu.
