@@ -97,6 +97,18 @@ module.exports = {
     assert.ok(item.y >= lista.y && item.baixo <= lista.baixo, JSON.stringify([item, lista]));
   },
 
+  async 'primeira abertura (sem tema salvo): Clássico em uso, primeiro da biblioteca e instalado com Grafite e Claro'(abre) {
+    const j = await abre([term(1, 'claude')], { projetos, config: { tema: undefined } });
+    assert.deepEqual(await j.js(`[getComputedStyle(document.documentElement).getPropertyValue('--fundo').trim(), getComputedStyle(document.body).backgroundColor]`),
+      ['#0e1015', 'rgb(14, 16, 21)']);
+    await j.configuracoes('tema');
+    const cartoes = () => j.js(`[...document.querySelectorAll('.ap-tema')].map((c) => [c.querySelector('.ap-nome').textContent, c.matches('.ap-ativo'), !!c.querySelector('.ap-acao-extra')])`);
+    assert.deepEqual((await cartoes())[0], ['Clássico', true, false]);
+    assert.equal((await cartoes()).length, 13);
+    await j.clicar('#ap-aba-instalados');
+    assert.deepEqual(await cartoes(), [['Clássico', true, false], ['Grafite', false, false], ['Claro', false, false]]); // nenhum com "Remover"
+  },
+
   async 'clicar num projeto não mexe na rolagem da barra lateral'(abre) {
     const muitos = Array.from({ length: 14 }, (_v, i) => projeto(i + 1, `projeto-${i + 1}`));
     const j = await abre([term(1, 'claude'), term(2, 'codex', { projetoId: 10 })], { projetos: muitos, largura: 884, altura: 561 });
@@ -110,3 +122,17 @@ module.exports = {
     }
   },
 };
+
+// Fotos da versão para distribuir: a tela principal e Configurações > Tema no Clássico, o tema padrão.
+if (process.env.TELA_FOTOS) {
+  module.exports['fotos: tela principal e Configurações > Tema no Clássico, a 1280x800'] = async (abre) => {
+    const j = await abre([term(1, 'claude'), term(2, 'codex', { estado: 'ocupado' }), term(3, 'comum')], { projetos, tema: 'classico' });
+    const saida = ['PS C:\\projetos\\exemplo> npm test', '\x1b[32m✔ 42 testes passaram\x1b[0m', '\x1b[33m! 1 aviso\x1b[0m',
+      '\x1b[31m✖ 0 falhas\x1b[0m', '\x1b[34mazul\x1b[0m \x1b[35mmagenta\x1b[0m \x1b[36mciano\x1b[0m', 'PS C:\\projetos\\exemplo> '];
+    await j.js(`window.falso.dados('t3', ${JSON.stringify(saida.join('\r\n'))})`); // o terminal comum, que é a aba aberta
+    await j.foto('classico-principal-1280x800');
+    await j.configuracoes('tema');
+    await j.js(`document.activeElement.blur()`); // a foto sem o anel de foco do clique
+    await j.foto('classico-configuracoes-tema-1280x800');
+  };
+}

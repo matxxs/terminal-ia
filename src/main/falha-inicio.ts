@@ -1,7 +1,9 @@
 // Texto da caixa de erro nativa quando o main não consegue iniciar (ex.: banco corrompido ou travado).
-import { NOME_VISIVEL } from '../shared/marca.ts';
 
-export const TITULO_FALHA_INICIO = `${NOME_VISIVEL} não conseguiu iniciar`;
+/** `nome`: o do app, que muda entre o instalado e o `npm start` (src/main/identidade.ts). */
+export function tituloFalhaInicio(nome: string): string {
+  return `${nome} não conseguiu iniciar`;
+}
 
 export function mensagemFalhaInicio(erro: unknown, caminhoBanco: string): string {
   const bruto = erro instanceof Error ? erro.message : erro === undefined || erro === null ? '' : String(erro);

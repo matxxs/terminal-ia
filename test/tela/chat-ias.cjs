@@ -225,7 +225,7 @@ const testes = {
     assert.deepEqual(await mensagens(), ['Você: oi', 'Codex: Olá.']);
   },
 
-  async 'IA do Chat: textos de 12px ou mais e contraste AA nos 12 temas, no Chat e em Configurações'(abre) {
+  async 'IA do Chat: textos de 12px ou mais e contraste AA nos 13 temas, no Chat e em Configurações'(abre) {
     const { c, ...j } = await abrirChat(abre, { ia: 'codex' });
     await c.abrir('a');
     await c.perguntar('e se eu já enviei?');
@@ -250,7 +250,7 @@ const testes = {
       await medir(`tema ${i + 1}`);
       await ir(j, 'aparencia');
     }
-    assert.equal(quantos, 12);
+    assert.equal(quantos, 13);
   },
 };
 

@@ -35,7 +35,7 @@ test('tokens.css define as 13 cores de tema', () => {
   }
 });
 
-import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
+import { TEMAS, TEMA_PADRAO, razaoContraste } from '../src/shared/temas.ts';
 import type { Tema } from '../src/shared/temas.ts';
 
 test('escala --fs-* em px, todas >= 12px, --fs-xs = 12px', () => {
@@ -52,13 +52,13 @@ test('escala --fs-* em px, todas >= 12px, --fs-xs = 12px', () => {
 const kebab = (s: string): string => s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 const CHAVES_COR = Object.keys(TEMAS[0]!).filter((k) => !['id', 'nome', 'escuro', 'autor'].includes(k));
 
-test('cores de tokens.css iguais ao tema grafite', () => {
+test('cores de tokens.css iguais ao tema padrão (Clássico)', () => {
   const t = ler('tokens.css');
   assert.equal(CHAVES_COR.length, 13);
   for (const k of CHAVES_COR) {
     const m = new RegExp(`--${kebab(k)}:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(t);
     assert.ok(m, k);
-    assert.equal(m[1]!.toLowerCase(), (TEMAS[0] as unknown as Record<string, string>)[k], k);
+    assert.equal(m[1]!.toLowerCase(), (TEMA_PADRAO as unknown as Record<string, string>)[k], k);
   }
 });
 

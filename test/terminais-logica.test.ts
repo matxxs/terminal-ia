@@ -207,7 +207,7 @@ test('aceitaEntrada: terminal encerrado ou indisponível não recebe digitação
   assert.equal(aceitaEntrada('indisponivel'), false);
 });
 
-test('cores ANSI definidas pelo app têm contraste >= 4,5:1 sobre o fundo do terminal nos 12 temas', () => {
+test('cores ANSI definidas pelo app têm contraste >= 4,5:1 sobre o fundo do terminal nos 13 temas', () => {
   for (const t of TEMAS) {
     const tema = temaXterm(lerTokenDe(t), !t.escuro) as Record<string, string | undefined>;
     assert.equal(tema.background, t.fundo, t.id);

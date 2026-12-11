@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TEMAS, achados, misturar, razaoContraste } from '../src/shared/temas.ts';
+import { TEMAS, TEMA_PADRAO, achados, misturar, razaoContraste } from '../src/shared/temas.ts';
 import type { CorTema, Tema } from '../src/shared/temas.ts';
 import { PESO_ACENTO_SUAVE, TOKENS_DERIVADOS, derivar, pesoDoAcento } from '../src/renderer/tema-derivado.ts';
 
-const grafite = TEMAS[0]!;
 const tema = (id: string): Tema => TEMAS.find((t) => t.id === id)!;
+const grafite = tema('grafite');
 
 /** Todo texto que o app põe sobre uma cor derivada. Devolve os pares abaixo de 4,5:1. */
 function ilegiveis(t: Tema): string[] {
@@ -50,7 +50,7 @@ test('barra lateral: painel nos temas escuros, fundo nos claros; item ativo semp
   }
 });
 
-test('os 12 temas: todo texto sobre cor derivada passa em AA', () => {
+test('os 13 temas: todo texto sobre cor derivada passa em AA', () => {
   for (const t of TEMAS) assert.deepEqual(ilegiveis(t), [], t.id);
 });
 
@@ -118,18 +118,20 @@ test('qualquer tema que o editor aceita continua legível: 4000 temas sorteados,
   assert.ok(noLimite > 800, `no limite: ${noLimite}`);
 });
 
-test('tokens.css traz os valores do Grafite para cada cor derivada', () => {
+test('tokens.css traz os valores do tema padrão (Clássico) para cada cor derivada', () => {
   const css = readFileSync(new URL('../src/renderer/tokens.css', import.meta.url), 'utf8');
-  const d = derivar(grafite);
+  assert.equal(TEMA_PADRAO.id, 'classico');
+  const d = derivar(TEMA_PADRAO);
   assert.deepEqual(Object.keys(d).sort(), [...TOKENS_DERIVADOS].sort());
   for (const k of TOKENS_DERIVADOS) {
     const valor = new RegExp(`${k}: ([^;]+);`).exec(css)?.[1];
-    assert.equal(valor?.replace('var(--acento)', grafite.acento), d[k], k);
+    assert.equal(valor?.replace('var(--acento)', TEMA_PADRAO.acento), d[k], k);
   }
 });
 
 test('azul e magenta: os do desenho nos temas do app; nos outros, das cores do próprio tema', () => {
   assert.deepEqual([derivar(grafite)['--azul'], derivar(grafite)['--magenta']], ['#5eb7f3', '#e39bdd']);
+  assert.deepEqual([derivar(tema('classico'))['--azul'], derivar(tema('classico'))['--magenta']], ['#6ea8fe', '#c084fc']);
   assert.deepEqual([derivar(tema('dracula'))['--azul'], derivar(tema('dracula'))['--magenta']], ['#8be9fd', '#fc99d0']);
   const meu = { ...grafite, id: 'meu' };
   assert.deepEqual([derivar(meu)['--azul'], derivar(meu)['--magenta']], [grafite.acentoTexto, misturar(grafite.vermelho, grafite.acentoTexto, 0.5)]);
