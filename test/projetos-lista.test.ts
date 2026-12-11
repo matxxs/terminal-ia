@@ -1,19 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { decidirAbertura, mesclarProjeto, trocarProjeto } from '../src/renderer/projetos-lista.ts';
+import { decidirAbertura, trocarProjeto } from '../src/renderer/projetos-lista.ts';
 
+// Pasta aberta de novo ou nova na lista do menu: test/pastas-logica.test.ts (incluirPasta).
 const p = (id: number, nome: string, ultimoUso = 0) => ({ id, caminho: 'C:/' + nome, nome, ultimoUso });
-
-test('id existente é substituído e vai para o início', () => {
-  const r = mesclarProjeto([p(1, 'a'), p(2, 'b'), p(3, 'c')], p(2, 'b', 9));
-  assert.deepEqual(r.map((x) => x.id), [2, 1, 3]);
-  assert.equal(r[0]!.ultimoUso, 9);
-});
-test('id novo é inserido no início', () => {
-  const r = mesclarProjeto([p(1, 'a')], p(5, 'e'));
-  assert.deepEqual(r.map((x) => x.id), [5, 1]);
-});
 
 test('decidirAbertura: sucesso abre, diálogo cancelado não faz nada', () => {
   assert.deepEqual(decidirAbertura({ ok: true, dados: p(2, 'b') }, null), { acao: 'abrir', projeto: p(2, 'b') });

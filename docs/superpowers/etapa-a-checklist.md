@@ -26,12 +26,12 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 
 ## 3. Abrir pasta (projeto) e recentes
 
-- [ ] Clique em "Abrir pasta…" e escolha uma pasta no diálogo nativo do Windows.
+- [ ] No menu, clique no "+" ao lado de "PASTAS" ("Abrir pasta…") e escolha uma pasta no diálogo nativo do Windows.
   Esperado: o projeto aparece na lateral e a tela de terminais abre. No alto há uma barra fina só com o "+" e, na ponta direita, o "⋯"; no meio, "Nenhum terminal neste projeto" e um botão para cada opção do "+". O rodapé, de uma linha, mostra o nome do projeto, "ramo <nome do ramo>" (ex.: "ramo main") se a pasta for um repositório git, ou "sem git" se não for, e "Nenhum terminal". Em HEAD destacado aparecem os 7 primeiros caracteres do commit. Nome do projeto ou ramo longos terminam em reticências; parando o mouse em cima aparece o texto inteiro.
 - [ ] Abra também uma pasta que seja um worktree do git (o `.git` dela é um arquivo).
   Esperado: o ramo do worktree aparece normalmente.
 - [ ] Clique no "⋯".
-  Esperado: abre logo abaixo um menu com o caminho da pasta (texto) e "Fechar projeto"; "Renomear terminal" só aparece quando o terminal à vista pode ser renomeado (seção 5).
+  Esperado: abre logo abaixo um menu com o caminho da pasta (texto), "Fechar projeto" e "Remover do app…" (seção 18); "Renomear terminal" só aparece quando o terminal à vista pode ser renomeado (seção 5).
 - [ ] Feche o projeto ("⋯" > "Fechar projeto") e arraste outra pasta do Explorer para a zona "Arraste uma pasta aqui ou".
   Esperado: ao soltar, a pasta abre como projeto, igual ao botão. Soltar um arquivo (não pasta) mostra um aviso, sem quebrar.
 - [ ] Pasta que sumiu: com o app aberto, renomeie no Explorer a pasta de um projeto já aberto antes. No Início, clique nesse projeto em "Recentes".
@@ -320,7 +320,22 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
 - [ ] Feche o último terminal vivo de uma pasta, também numa pasta que tem um terminal encerrado; depois desmarque a caixa.
   Esperado: a faixa sai na hora e não volta. Desmarcada a caixa das pastas, o menu fica como era antes deste recurso (a barra de baixo segue conforme a caixa dela), e os terminais não mudam de tamanho em nenhum momento.
 
-## 18. Configurações com menu interno
+## 18. Organizar e remover pastas
+
+- [ ] No menu, clique em "PASTAS"; depois, com o foco nele, aperte `Enter`. Saia do app e abra de novo.
+  Esperado: o grupo fecha (seta para o lado) e as pastas somem do menu; "EM <projeto>" continua. `Enter` abre de novo. Ao reabrir, o grupo está como você deixou.
+- [ ] Clique no "⋯" ao lado de "PASTAS". Mude a ordem arrastando pelo ⠿, pelos botões ↑ ↓ e com `Alt+↑` / `Alt+↓` com o foco numa linha.
+  Esperado: abre "Organizar pastas". Cada mudança vale na hora: o menu segue junto, e os terminais abertos não piscam. `Esc` no meio de um arraste desfaz o arraste.
+- [ ] Clique em "Ordenar por nome", saia do app e abra de novo.
+  Esperado: ordem alfabética, sem separar maiúsculas de minúsculas nem acentos ("ábaco" junto de "abelha"). Ao reabrir, a ordem continua; uma pasta aberta depois entra no fim.
+- [ ] Clique com o botão direito numa pasta do menu (também numa com a faixa de consumo); depois, com o foco em outra pasta, aperte `Shift+F10`.
+  Esperado: um menu com o caminho da pasta, "Remover do app…" e "Organizar pastas…". `Esc` fecha e o foco volta à pasta.
+- [ ] Numa pasta com terminais, um deles trabalhando, escolha "Remover do app…" (pelo botão direito, na tela "Organizar pastas" ou no "⋯" do projeto). Aperte "Cancelar"; depois repita e aperte "Remover".
+  Esperado: sempre pergunta antes, com o foco em "Cancelar", e diz quantos terminais vão fechar e quantos estão trabalhando. "Cancelar" não muda nada. "Remover" fecha os terminais e tira a pasta do menu, com a faixa de consumo dela (seção 17); as outras pastas ficam onde estavam. A pasta e os arquivos continuam no computador (confira no Explorer).
+- [ ] Com dois projetos lado a lado, remova o que está em uso; depois, sozinho na tela, remova o projeto aberto.
+  Esperado: no primeiro caso, o outro lado fica com a largura toda, com os mesmos terminais. No segundo, o app volta ao Início.
+
+## 19. Configurações com menu interno
 
 - [ ] Olhe o menu lateral, aberto e recolhido.
   Esperado: não há mais "Uso e custos", "Aparência e temas" nem "Atalhos". Em MINHA CONTA ficam só "CLIs e modelos" (em breve) e "Configurações". No rodapé continuam o seu nome e "Perfil local".

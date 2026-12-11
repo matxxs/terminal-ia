@@ -1,4 +1,4 @@
-export const TELAS = ['inicio', 'chat', 'terminais', 'orquestrar', 'memoria', 'permissoes', 'clis', 'configuracoes'] as const;
+export const TELAS = ['inicio', 'chat', 'terminais', 'orquestrar', 'memoria', 'permissoes', 'clis', 'configuracoes', 'pastas'] as const;
 export type Tela = typeof TELAS[number];
 
 /** As seções de Configurações, na ordem do menu dela. */

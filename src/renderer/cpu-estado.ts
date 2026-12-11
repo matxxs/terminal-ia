@@ -34,6 +34,8 @@ export interface Cpu {
   definirPastas(ligada: boolean): Promise<string | null>;
   /** Os valores ficaram velhos (a janela foi escondida). */
   esquecer(): void;
+  /** Terminais que acabaram sem evento (a pasta deles saiu do app): saem da pasta na hora, como os que terminam. */
+  esquecerTerminais(ids: readonly string[]): void;
 }
 
 interface Extras { ram: Record<string, number>; computador: ComputadorMedido | null }
@@ -73,6 +75,14 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
   const medindo = (): boolean => opcoes.pastas || opcoes.rodape;
 
   const avisar = (): void => { for (const cb of [...ouvintes]) { try { cb(); } catch (e) { reportError(e); } } };
+  /** Terminais que acabaram: saem da pasta na hora, sem esperar a próxima medida. */
+  const acabaram = (ids: readonly string[]): void => {
+    for (const id of ids) encerrados.add(id);
+    const resto = Object.fromEntries(Object.entries(projetoDe).filter(([id]) => !ids.includes(id)));
+    if (Object.keys(resto).length === Object.keys(projetoDe).length) return;
+    projetoDe = resto;
+    avisar();
+  };
   const mudar = (novo: Partial<EstadoCpu>, novosExtras: Extras = SEM_EXTRAS): void => {
     cancelar();
     cancelar = () => {};
@@ -130,12 +140,7 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
           cancelar = agendar(() => { mudar({}); }, VALIDADE_MS);
         });
         api().aoEvento?.((e) => {
-          if (e.tipo !== 'terminal.estado' || aceitaEntrada(e.estado)) return;
-          encerrados.add(e.terminalId);
-          if (!Object.hasOwn(projetoDe, e.terminalId)) return;
-          const { [e.terminalId]: _saiu, ...resto } = projetoDe;
-          projetoDe = resto;
-          avisar();
+          if (e.tipo === 'terminal.estado' && !aceitaEntrada(e.estado)) acabaram([e.terminalId]);
         });
         const rodape = (await api().config.obter<unknown>(CHAVE_CPU, false)) === true;
         // Antes havia uma caixa só: quem a tinha marcada começa com as duas marcadas.
@@ -155,6 +160,7 @@ export function criarCpu({ api, agendar }: Opcoes): Cpu {
       return gravar(CHAVE_PASTAS, ligada);
     },
     esquecer() { if (medindo()) mudar({}); },
+    esquecerTerminais: acabaram,
   };
 }
 

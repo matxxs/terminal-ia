@@ -3,7 +3,11 @@ import { irPara, aoMudarTela, podeSair, type Tela } from './roteador.ts';
 import { montarLateral } from './componentes/lateral.ts';
 import { CHAVE_LATERAL, lerRecolhida, salvarRecolhida } from './componentes/lateral-estado.ts';
 import { avisar } from './componentes/avisos.ts';
-import { decidirAbertura, mesclarProjeto, trocarProjeto } from './projetos-lista.ts';
+import { confirmar } from './componentes/confirmar.ts';
+import { decidirAbertura, trocarProjeto } from './projetos-lista.ts';
+import { criarPastas } from './pastas-estado.ts';
+import { incluirPasta, perguntaRemover, vizinhaAoRemover } from './telas/pastas-logica.ts';
+import { montarPastas, type TelaPastas } from './telas/pastas.ts';
 import { nomeDaConfig } from '../shared/nome.ts';
 import { CHAVE_ATALHOS, mapaEfetivo } from '../shared/atalhos.ts';
 import type { Resp } from '../shared/api.ts';
@@ -16,19 +20,23 @@ import { salvarConfig } from './telas/aparencia.ts';
 import { montarChat, novaConversa } from './telas/chat.ts';
 import { montarConfiguracoes } from './telas/configuracoes.ts';
 import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
-import { montarSemProjeto, montarTerminais, type ContextoTerminais } from './telas/terminais.ts';
+import { esquecerProjeto, montarSemProjeto, montarTerminais, type ContextoTerminais } from './telas/terminais.ts';
 import { criarLados } from './lados-estado.ts';
 import { desligar, escolher, ligar, outroLado, projetoEmUso, projetosNaTela, tirar, usar, type Vista } from './telas/lados-logica.ts';
 import { montarLados, type TelaLados } from './telas/lados.ts';
-import type { Projeto } from '../main/db.ts';
+import type { Projeto, TerminalReg } from '../main/db.ts';
 
 const TITULOS: Record<Tela, string> = {
   inicio: 'Início', chat: 'Chat', terminais: 'Terminais', orquestrar: 'Orquestrar',
   memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', configuracoes: 'Configurações',
+  pastas: 'Organizar pastas',
 };
 
 type Boas = Parameters<typeof montarBoasVindas>[2];
-interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void; configuracoes: (raiz: HTMLElement) => () => void }
+interface Montadores {
+  boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void;
+  configuracoes: (raiz: HTMLElement) => () => void; pastas: (raiz: HTMLElement) => () => void;
+}
 
 // Limpeza da tela atual (a de terminais solta xterm e assinaturas; os PTYs seguem vivos no main).
 let limparTela: (() => void) | null = null;
@@ -41,6 +49,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   if (tela === 'chat') { limparTela = montarChat(principal); return; }
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
   if (tela === 'configuracoes') { limparTela = m.configuracoes(principal); return; } // Tema e Atalhos são seções dela
+  if (tela === 'pastas') { limparTela = m.pastas(principal); return; }
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
   principal.replaceChildren(h);
@@ -59,7 +68,11 @@ async function iniciar(): Promise<void> {
   aplicarTema(temaAtivo(temas));
 
   let nome = nomeDaConfig(await window.api.config.obter<unknown>('usuario.nome', ''));
-  let projetos: Projeto[] = await window.api.projetos.listar();
+  const pastas = criarPastas({ config: () => window.api.config, avisar: (t) => { avisar(t, 'erro'); } });
+  await pastas.iniciar();
+  const doBanco = await window.api.projetos.listar(); // a usada por último primeiro
+  /** Na ordem do menu, que é a da pessoa (telas/pastas-logica.ts). */
+  let projetos: Projeto[] = pastas.ordenar(doBanco);
   const contagem: Record<number, number> = {};
   const recontar = async (): Promise<void> => {
     const n = await Promise.all(projetos.map((p) => contar(p.id)));
@@ -68,7 +81,7 @@ async function iniciar(): Promise<void> {
   await recontar();
   const principal = document.getElementById('principal')!;
   const lados = criarLados({ config: () => window.api.config, avisar: (t) => { avisar(t, 'erro'); } });
-  await lados.iniciar(projetos, contagem);
+  await lados.iniciar(doBanco, contagem); // sem nada gravado, abre a usada por último, como antes da ordem do menu
   /** O projeto aberto; com dois à vista, o do lado em uso. */
   const ativo = (): number | null => projetoEmUso(lados.vista());
   atalhos.definir(mapaEfetivo(await window.api.config.obter<unknown>(CHAVE_ATALHOS, {})));
@@ -82,6 +95,18 @@ async function iniciar(): Promise<void> {
     get projetosNaTela() { return naTela(); },
     aoEscolherPasta: () => { void adicionar(); },
     aoEscolherProjeto: (id: number) => { void abrirDaLateral(id); },
+    get pastasAbertas() { return pastas.grupoAberto(); },
+    aoAlternarPastas: () => { pastas.definirGrupoAberto(!pastas.grupoAberto()); redesenhar(); },
+    aoOrganizarPastas: () => { irPara('pastas'); },
+    // Removida pelo menu, o teclado fica nele: na pasta de baixo (ou na de cima), ou no "+" se não sobrou nenhuma.
+    aoRemoverPasta: (id: number) => {
+      const vizinha = vizinhaAoRemover(projetos.map((p) => p.id), id);
+      void removerPasta(id).then((removeu) => {
+        if (!removeu) return;
+        const na = (foco: string): HTMLElement | null => document.querySelector<HTMLElement>(`#lateral [data-foco="${foco}"]`);
+        (na(`projeto-${vizinha}`) ?? na('pastas-abrir') ?? na('abrir-pasta'))?.focus();
+      });
+    },
     get recolhida() { return lateralRecolhida; },
     // A barra muda na hora; se a gravação falhar, avisa e o estado vale até fechar o app.
     aoAlternarLateral: () => {
@@ -122,18 +147,65 @@ async function iniciar(): Promise<void> {
   atalhos.aoMudar(redesenhar); // as dicas da barra lateral trazem as teclas
   atalhos.instalar(window);
 
-  // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade).
-  async function removerRecente(id: number, aviso: string): Promise<void> {
+  // ---------- pastas que saem do app: o main fecha os terminais delas e apaga as abas (cascade); arquivo nenhum é tocado ----------
+  const terminaisDe = async (id: number): Promise<TerminalReg[]> => { try { return await window.api.terminais.listar(id); } catch { return []; } };
+  /** Tira do app e esquece o que a página guarda dela: a lista, a ordem, o contador, o terminal à vista e o consumo. */
+  async function tirarDoApp(id: number, terminais: readonly TerminalReg[]): Promise<boolean> {
     let r: Resp<null>;
     try { r = await window.api.projetos.remover(id); } catch { r = { ok: false, erro: 'Não foi possível remover o projeto.' }; }
-    if (!r.ok) { avisar(r.erro, 'erro'); return; }
-    try { projetos = await window.api.projetos.listar(); } catch { projetos = projetos.filter((p) => p.id !== id); }
+    if (!r.ok) { avisar(r.erro, 'erro'); return false; }
+    // Sem reler do banco: sem ordem gravada, ele lista pela usada por último, e as outras pastas mudariam de lugar no menu.
+    projetos = projetos.filter((p) => p.id !== id);
     estado.projetos = projetos;
     delete contagem[id];
+    pastas.esquecer(id);
+    esquecerProjeto(id, terminais.map((t) => t.id));
+    cpu.esquecerTerminais(terminais.map((t) => t.id)); // o main os fecha sem evento: uma medida a caminho não os traz de volta
+    return true;
+  }
+
+  // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade).
+  async function removerRecente(id: number, aviso: string): Promise<void> {
+    if (!(await tirarDoApp(id, await terminaisDe(id)))) return;
     for (const x of lados.vista().ids) if (x === id || !projetos.some((p) => p.id === x)) lados.mudar(tirar(lados.vista(), x));
     telaLados?.pintar(); // o outro lado, se há, fica com a largura toda
+    telaPastas?.pintar();
     redesenhar();
     avisar(aviso, 'erro');
+  }
+
+  // A pessoa pediu (menu, "Organizar pastas" ou o "⋯" do projeto): sempre pergunta antes. Se ela estava aberta na tela de
+  // terminais, a tela fica com o outro lado à vista ou vai para o Início, como em "Fechar projeto".
+  let removendo = false;
+  async function removerPasta(id: number): Promise<boolean> {
+    const p = projetos.find((x) => x.id === id);
+    if (!p || removendo) return false;
+    removendo = true;
+    try {
+      const terminais = await terminaisDe(id);
+      const estados = await Promise.all(terminais.map((t) => window.api.terminais.reproduzir(t.id).then((x) => x.estado, () => null)));
+      const pergunta = perguntaRemover(p.nome, terminais.length, estados.filter((e) => e === 'ocupado').length);
+      if (!(await confirmar({ ...pergunta, sim: 'Remover' }))) return false;
+      if (!(await tirarDoApp(id, terminais))) return false;
+      if (lados.vista().ids.includes(id)) {
+        if (tela === 'terminais') tirarDaVista(id); else lados.mudar(tirar(lados.vista(), id));
+      }
+      telaPastas?.pintar();
+      redesenharInicio();
+      redesenhar();
+      return true;
+    } finally { removendo = false; }
+  }
+  let telaPastas: TelaPastas | null = null; // a tela "Organizar pastas", quando é a que está aberta
+  let redesenharInicio = (): void => {}; // definida depois dos montadores das telas
+
+  /** Pasta aberta pelo "+", pelo Início ou solta na janela: a nova entra no fim do menu, e a ordem passa a ser gravada. */
+  function incluir(p: Projeto): void {
+    const nova = !projetos.some((x) => x.id === p.id);
+    projetos = incluirPasta(projetos, p);
+    estado.projetos = projetos;
+    if (nova) pastas.gravarOrdem(projetos);
+    telaPastas?.pintar();
   }
 
   // ---------- os projetos à vista: um ou, com a opção ligada, dois lado a lado (telas/lados-logica.ts) ----------
@@ -198,8 +270,7 @@ async function iniciar(): Promise<void> {
     const r = await window.api.projetos.escolher();
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
     if (!r.dados) return;
-    projetos = mesclarProjeto(projetos, r.dados);
-    estado.projetos = projetos;
+    incluir(r.dados);
     await recontar();
     redesenhar(); // o projeto entra na lista mesmo que a pessoa escolha ficar na tela aberta
     await trocarProjeto(r.dados, podeSair, trocar);
@@ -209,8 +280,7 @@ async function iniciar(): Promise<void> {
     nomeSalvo: nome,
     aoSalvarNome: (n) => { nome = n; redesenhar(); },
     aoAbrirProjeto: async (p) => {
-      projetos = mesclarProjeto(projetos, p);
-      estado.projetos = projetos;
+      incluir(p);
       lados.mudar(escolher(lados.vista(), p.id));
       await recontar();
       redesenhar();
@@ -231,7 +301,17 @@ async function iniciar(): Promise<void> {
       redesenhar();
     },
     aoFecharProjeto: () => { tirarDaVista(projeto.id); },
+    aoRemoverProjeto: () => { void removerPasta(projeto.id); },
   });
+  const organizar = (raiz: HTMLElement): (() => void) => {
+    const t = montarPastas(raiz, {
+      pastas: () => projetos,
+      aoMudarOrdem: (lista) => { projetos = [...lista]; estado.projetos = projetos; pastas.gravarOrdem(projetos); redesenhar(); },
+      aoRemover: removerPasta,
+    });
+    telaPastas = t;
+    return () => { telaPastas = null; t.limpar(); };
+  };
   const terminais = (raiz: HTMLElement): (() => void) => {
     const projeto = projetos.find((p) => p.id === ativo());
     if (!projeto) return montarSemProjeto(raiz, () => { void adicionar(); });
@@ -253,10 +333,12 @@ async function iniciar(): Promise<void> {
     const limpar = montarTerminais(raiz, projeto, { ...contextoDe(projeto), aoAbrir: (c) => { terminaisAbertos = c; } });
     return () => { terminaisAbertos = null; limpar(); };
   };
+  const montadores: Montadores = { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, configuracoes, pastas: organizar };
+  redesenharInicio = () => { if (tela === 'inicio') desenharTela('inicio', montadores); }; // os recentes sem a pasta removida
   aoMudarTela((t) => { tela = t; });
   aoMudarTela((t) => {
     if (t === 'terminais' && telaLados) { telaLados.pintar(); return; } // já aberta: os dois lados continuam como estão
-    desenharTela(t, { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, configuracoes });
+    desenharTela(t, montadores);
   });
   if (lidos.descartados > 0) avisar(`${lidos.descartados} tema(s) importado(s) inválido(s) foram ignorados.`);
   irPara(nome === '' ? 'inicio' : 'terminais');

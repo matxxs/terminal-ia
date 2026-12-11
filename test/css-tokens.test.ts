@@ -151,6 +151,14 @@ test('alvos da barra e dos menus com pelo menos 32px', () => {
   assert.match(ler('tokens.css'), /--alvo-min:\s*32px/);
 });
 
+test('Organizar pastas: a linha arrastada tem a barra ao lado, e os botões sem efeito, a borda tracejada (não só a cor)', () => {
+  assert.match(regra('.og-arrastando'), /box-shadow:\s*inset 3px 0 var\(--acento-texto\)/);
+  for (const s of ['.og-linha > .btn-icone[aria-disabled="true"]', '.og-por-nome[aria-disabled="true"]']) {
+    assert.match(regra(s), /border-style:\s*dashed/, s);
+    assert.doesNotMatch(regra(s), /opacity/, s);
+  }
+});
+
 test('terminal fora da vista: invisível, nunca display: none (o PTY mantém o tamanho)', () => {
   assert.match(regra('.ct-corpo[inert]'), /visibility:\s*hidden/);
   for (const m of ler('app.css').matchAll(/([^{}]*\.ct-corpo[^{}]*)\{([^{}]*)\}/g)) assert.doesNotMatch(m[2]!, /display:\s*none/, m[1]);

@@ -23,7 +23,7 @@ contextBridge.executeInMainWorld({
 
 const { projetos, terminais, instaladas, demoras, chat, config, lembrar } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [] };
 const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set() };
@@ -35,6 +35,10 @@ const demora = (qual) => new Promise((r) => { setTimeout(r, esperas[qual]); });
 const falhas = new Set(); // o que responde com erro
 const erro = { ok: false, erro: 'Falhou.' };
 const sumidos = new Set(); // pastas que deixaram de existir
+const escolhida = []; // o que o diálogo de "Abrir pasta…" devolve, uma vez cada
+const uso = (p) => p.ultimoUso ?? 0;
+let relogio = Math.max(0, ...projetos.map(uso));
+const usar = (p) => { if (p) p.ultimoUso = ++relogio; return p; };
 // lembrar: o que a página grava sobrevive a recarregar a página (e só a ela: cada janela de teste tem a sua sessionStorage).
 if (lembrar) Object.assign(config, JSON.parse(sessionStorage.getItem('falso.config') ?? '{}'));
 
@@ -151,10 +155,26 @@ contextBridge.exposeInMainWorld('api', {
       return ok(null);
     },
   },
+  // Como o banco: abrir (pelo diálogo, pelo menu ou pelos recentes) marca o uso, e a lista vem da usada por último para trás.
+  // No empate, fica a ordem do cenário (o banco desempata pelo id, do maior para o menor).
   projetos: {
-    escolher: async () => { pedidos.escolher++; return ok(null); }, listar: async () => projetos,
-    adicionar: async (caminho) => (sumidos.has(caminho) ? { ok: false, erro: 'A pasta não existe.', codigo: 'inexistente' } : ok(projetos.find((p) => p.caminho === caminho))),
-    remover: async (id) => { if (sumidos.size > 0) projetos.splice(projetos.findIndex((p) => p.id === id), 1); return ok(null); },
+    escolher: async () => {
+      pedidos.escolher++;
+      const p = escolhida.shift();
+      if (p && !projetos.some((x) => x.id === p.id)) projetos.push(p);
+      return ok(p ? usar(projetos.find((x) => x.id === p.id)) : null);
+    },
+    listar: async () => [...projetos].sort((a, b) => uso(b) - uso(a)),
+    adicionar: async (caminho) => (sumidos.has(caminho) ? { ok: false, erro: 'A pasta não existe.', codigo: 'inexistente' } : ok(usar(projetos.find((p) => p.caminho === caminho)))),
+    // Como o main: fecha os terminais da pasta (sem o evento de encerrado, que não vem quando é a pessoa que fecha) e apaga as abas.
+    remover: async (id) => {
+      pedidos.remover.push(id);
+      if (falhas.has('remover')) return erro;
+      const i = projetos.findIndex((p) => p.id === id);
+      if (i >= 0) projetos.splice(i, 1);
+      for (let k = terminais.length - 1; k >= 0; k--) if (terminais[k].projetoId === id) terminais.splice(k, 1);
+      return ok(null);
+    },
     ramo: async () => ok('main'),
   },
   clis: {
@@ -265,4 +285,6 @@ contextBridge.exposeInMainWorld('falso', {
   semPaineis: (motivo) => { motivoSemPaineis = motivo; },
   /** A pasta do projeto deixou de existir: abrir pela barra lateral falha, e ele sai dos recentes. */
   sumir: (caminho) => { sumidos.add(caminho); },
+  /** O próximo "Abrir pasta…" devolve esta pasta (nova ou já no app), como se a pessoa a escolhesse no diálogo. */
+  escolherDepois: (projeto) => { escolhida.push(projeto); },
 });

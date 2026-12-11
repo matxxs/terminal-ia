@@ -16,6 +16,7 @@ import { tituloNovoTerminal } from './titulo-terminal.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
 import { ROTULO_CLI } from '../shared/nome-terminal.ts';
 import { tratarRenomear } from './renomear-terminal.ts';
+import { tratarRemoverProjeto } from './remover-projeto.ts';
 import { dispensarSubagente, responderEstadoSubagentes, type FonteDispensar, type FonteEstado } from './subagentes/resposta.ts';
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
@@ -72,12 +73,8 @@ export function registrarIpc(
   });
   ipcMain.handle('projeto:adicionar', proteger('Não foi possível adicionar o projeto.', (_e: unknown, c: unknown) => adicionar(c)));
   ipcMain.handle('projeto:listar', lista(() => banco.listarProjetos()));
-  ipcMain.handle('projeto:remover', proteger('Não foi possível remover o projeto.', (_e: unknown, id: unknown) => {
-    if (typeof id !== 'number') return falha('Projeto inválido.');
-    for (const t of banco.listarTerminais(id)) gerenciador.fechar(t.id);
-    banco.removerProjeto(id);
-    return ok(null);
-  }));
+  ipcMain.handle('projeto:remover', proteger('Não foi possível remover o projeto.',
+    (e: IpcMainInvokeEvent, id: unknown) => tratarRemoverProjeto(banco, gerenciador, janela(), e.sender, id)));
   // O caminho vem do banco (nunca do renderer); leitura assíncrona do .git, sem executar git.
   ipcMain.handle('projeto:ramo', async (_e, id: unknown): Promise<Resp<string | null>> => {
     try {

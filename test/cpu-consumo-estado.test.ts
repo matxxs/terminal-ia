@@ -92,6 +92,19 @@ test('terminal que terminou sai da pasta na hora, e uma medida atrasada não o t
   assert.deepEqual(c.cpu.consumo().projetoDe, {});
 });
 
+test('pasta removida do app: os terminais dela saem da pasta na hora, sem evento nenhum, e uma medida atrasada não os traz de volta', async () => {
+  const c = montar();
+  await c.cpu.iniciar();
+  c.medir(MEDIDA);
+  const antes = c.mudancas();
+  c.cpu.esquecerTerminais(['x']); // nenhum deles na medida: nada muda
+  assert.equal(c.mudancas(), antes);
+  c.cpu.esquecerTerminais(['b', 'x']);
+  assert.deepEqual([c.cpu.consumo().projetoDe, c.mudancas()], [{ a: 1 }, antes + 1]);
+  c.medir(MEDIDA);
+  assert.deepEqual(c.cpu.consumo().projetoDe, { a: 1 });
+});
+
 test('medida com números estranhos: o que não é número fica de fora', async () => {
   const c = montar();
   await c.cpu.iniciar();
