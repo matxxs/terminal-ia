@@ -792,6 +792,34 @@ Object.assign(cenarios, {
     await j.tecla('Z', ['control']);
     assert.equal(await e.valor(), disco, 'nada a desfazer');
   },
+
+  async 'edição: apagar, Ctrl+Backspace e Ctrl+Delete como no VS Code, Enter, colar e recortar são feitos pelo editor, e Ctrl+Z os desfaz'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const original = (await e.disco()).replace(/\r\n/g, '\n');
+    const comeco = async () => (await e.valor()).slice(0, 16);
+    await e.abrir();
+    await e.editar();
+    await e.digitar('ab cd');
+    assert.equal(await comeco(), 'ab cdunit uPedid');
+    await j.tecla('Backspace', ['control']); assert.equal(await comeco(), 'ab unit uPedido;', 'Ctrl+Backspace: a palavra');
+    await j.tecla('Backspace'); assert.equal(await comeco(), 'abunit uPedido;\n');
+    await j.tecla('Delete'); assert.equal(await comeco(), 'abnit uPedido;\n\n');
+    await j.tecla('Delete', ['control']); assert.equal(await comeco(), 'ab uPedido;\n\nint', 'Ctrl+Delete: a palavra, sem o espaço depois');
+    await j.tecla('Enter'); assert.equal(await comeco(), 'ab\n uPedido;\n\nin');
+    // colar e recortar por eventos criados na página (a área de transferência de verdade não é usada)
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); t.setSelectionRange(0, 2); const d = new DataTransfer(); d.setData('text/plain', 'um\\r\\ndois');
+      t.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); })()`);
+    assert.equal(await comeco(), 'um\ndois\n uPedido', 'colar: as quebras do Windows viram uma só');
+    const recortado = await j.js(`(() => { const t = document.querySelector('${TEXTO}'); t.setSelectionRange(0, 3); const d = new DataTransfer();
+      t.dispatchEvent(new ClipboardEvent('cut', { clipboardData: d, bubbles: true, cancelable: true })); return d.getData('text/plain'); })()`);
+    assert.deepEqual([recortado, await comeco()], ['um\n', 'dois\n uPedido;\n\n'], 'recortar: o texto vai para a área de transferência e sai do editor');
+    // Ctrl+Z desfaz cada um, na ordem, até o texto do disco
+    await j.tecla('Z', ['control']); assert.equal(await comeco(), 'um\ndois\n uPedido');
+    await j.tecla('Z', ['control']); assert.equal(await comeco(), 'ab\n uPedido;\n\nin');
+    for (let i = 0; i < 12 && (await e.valor()) !== original; i++) await j.tecla('Z', ['control']);
+    assert.equal(await e.valor(), original);
+  },
 });
 
 Object.assign(cenarios, {

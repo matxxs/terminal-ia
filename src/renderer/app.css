@@ -1052,6 +1052,12 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .aq-regua-marcas > .cj-seu { background: var(--dif-marca-alterado); }
 .aq-regua-marcas > .cj-chega { background: var(--dif-marca-novo); }
 .aq-regua-marcas > .cj-base { background: var(--suave); }
+/* Editando o arquivo com conflito: as mesmas cores, na camada do texto e na margem dos números. */
+:is(.ed-l, .ed-n).cj-seu { background: var(--dif-alterado); }
+:is(.ed-l, .ed-n).cj-chega { background: var(--dif-novo); }
+:is(.ed-l, .ed-n).cj-base { background: var(--principal); }
+:is(.ed-l, .ed-n).cj-marca { background: var(--painel); }
+.ed-n.cj { color: var(--suave); }
 
 /* ---------- Painel Commit, ramo no rodapé e menu do ramo (src/renderer/git/) ---------- */
 .tt-barra > .tt-commit + .tt-projeto { margin-left: 0; }

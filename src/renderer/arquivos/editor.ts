@@ -1,10 +1,11 @@
 // O editor da aba de arquivo, sem biblioteca: um textarea de verdade (seleção, IME, leitor de tela) com o texto
 // transparente, por cima de uma camada que repete só as linhas à vista com as cores da linguagem. Na margem, o número e a
-// marca de cada linha desde o último commit ("+", "~", "−"), refeitos enquanto se digita. As teclas são as do VS Code, fixas:
-// Ctrl+S salva, Ctrl+Z desfaz e Ctrl+Y ou Ctrl+Shift+Z refazem (o desfazer é do arquivo, historico.ts, e não o do
-// navegador), Ctrl+F procura. Tab põe recuo (F6 sai do texto); Ctrl+↑ e Ctrl+↓ (as teclas de Configurações › Atalhos) e F7
-// vão à mudança anterior e à próxima, sem dar a volta. À direita, a régua (regua.ts) é a única barra vertical: o polegar e
-// as marcas, como lendo.
+// marca de cada linha desde o último commit ("+", "~", "−"), refeitos enquanto se digita; num arquivo com marcas de conflito
+// (junção parada), no lugar delas, a parte de cada ramo. As teclas são as do VS Code, fixas: Ctrl+S salva, Ctrl+Z desfaz e
+// Ctrl+Y ou Ctrl+Shift+Z refazem (o desfazer é do arquivo, historico.ts, e não o do navegador), Ctrl+F procura,
+// Ctrl+Backspace e Ctrl+Delete apagam a palavra. Tab põe recuo (F6 sai do texto); Ctrl+↑ e Ctrl+↓ (as teclas de
+// Configurações › Atalhos) e F7 vão à mudança (ou ao conflito) anterior e à próxima, sem dar a volta. À direita, a régua
+// (regua.ts) é a única barra vertical: o polegar e as marcas, como lendo.
 import type { Trecho } from '../../shared/arquivos.ts';
 import { lerTecla, mesmaCombinacao } from '../../shared/atalhos.ts';
 import { trechosDaDiferenca } from '../../shared/diff-linhas.ts';
@@ -12,8 +13,12 @@ import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { ICONES, botao, rotular } from '../componentes/pecas.ts';
-import { achar, indentar, marcasDaMargem, teclasDoEditor, tiposDaRegua, trechoParaIr, unidadeDeRecuo, type MarcaMargem } from './edicao-logica.ts';
+import { faixasDoConflito, marcarConflitos, type Conflitos, type NomesConflito } from '../git/conflito-logica.ts';
+import {
+  achar, edicaoDoInput, indentar, marcasDaMargem, teclasDoEditor, tiposDaRegua, trechoParaIr, unidadeDeRecuo, type MarcaMargem, type TrocaNoTexto,
+} from './edicao-logica.ts';
 import { diferenca, tipoDoInput, type Historico, type Selecao, type TipoMudanca, type Troca } from './historico.ts';
+import { trechoVizinho } from './linhas-logica.ts';
 import { montarRegua } from './regua.ts';
 import { colorir, type Linguagem, type Pedaco } from './sintaxe.ts';
 
@@ -35,8 +40,13 @@ export interface OpcoesEditor {
   referencia: readonly string[] | null;
   aoMudar(texto: string): void;
   aoSalvar(): void;
-  /** Os trechos desde o último commit, refeitos enquanto se digita (null: sem marcas). */
-  aoMudarTrechos(trechos: Trecho[] | null): void;
+  /**
+   * Os trechos desde o último commit, refeitos enquanto se digita (null: sem marcas), e quantos conflitos o texto ainda tem
+   * (null: nenhuma marca de conflito, ou sem junção parada).
+   */
+  aoMudarTrechos(trechos: Trecho[] | null, conflitos: number | null): void;
+  /** Numa junção parada com este arquivo em conflito, os nomes dos dois ramos (null: fora dela). */
+  conflito?: () => NomesConflito | null;
   /** O desfazer do arquivo, que vive fora do editor (desligar "Editar" e ligar de novo não o perde). */
   historico: Historico;
 }
@@ -71,6 +81,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
   let coloridas: string[] = []; // o texto de cada linha quando as cores foram feitas: linha que mudou vai sem cor até refazer
   let referencia = o.referencia;
   let trechos: Trecho[] | null = null;
+  let cf: Conflitos | null = null; // as partes de cada ramo, enquanto o texto tem marcas de conflito
   let marcas: MarcaMargem[] = [];
   let achados: [number, number][] = [];
   let achadoAtual = -1;
@@ -161,11 +172,25 @@ export function montarEditor(o: OpcoesEditor): Editor {
   function marcarAgora(): void {
     const atuais = doArquivo();
     trechos = referencia === null ? null : trechosDaDiferenca(referencia, atuais);
-    marcas = marcasDaMargem(atuais.length, trechos);
-    regua.marcar(tiposDaRegua(marcas, linhas.length), { altura: ALTURA, margem: MARGEM });
-    o.aoMudarTrechos(trechos);
+    const nomes = o.conflito?.() ?? null;
+    cf = nomes ? marcarConflitos(atuais, nomes) : null;
+    const g = { altura: ALTURA, margem: MARGEM };
+    if (cf) { // com conflito: a parte de cada ramo, como lendo, no lugar das marcas desde o commit (até tirar a última marca)
+      marcas = [];
+      const partes = [...cf.partes, ...Array<null>(Math.max(0, linhas.length - cf.partes.length)).fill(null)]; // a régua é do textarea
+      regua.marcarFaixas(faixasDoConflito(partes, g).map((f) => ({ ...f, tipo: `cj-${f.tipo}` })));
+    } else {
+      marcas = marcasDaMargem(atuais.length, trechos);
+      regua.marcar(tiposDaRegua(marcas, linhas.length), g);
+    }
+    o.aoMudarTrechos(trechos, cf ? cf.inicios.length : null);
     agendar();
   }
+  /** A classe da linha `i` na camada e na margem: a parte do conflito, ou a marca desde o commit. */
+  const classeDa = (i: number): string => {
+    const parte = cf?.partes[i]?.parte;
+    return parte ? ` cj cj-${parte}` : CLASSE_MARCA[marcas[i] ?? ''];
+  };
 
   // ---------- desenho: só as linhas à vista ----------
   function agendar(): void { if (!quadro && vivo) quadro = requestAnimationFrame(desenhar); }
@@ -179,7 +204,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     return r;
   }
   function linhaDaCamada(i: number): HTMLElement {
-    const d = el('div', `ed-l${CLASSE_MARCA[marcas[i] ?? '']}${i === linhaCursor ? ' ed-atual' : ''}`);
+    const d = el('div', `ed-l${classeDa(i)}${i === linhaCursor ? ' ed-atual' : ''}`);
     d.style.top = `${MARGEM + i * ALTURA}px`;
     const texto = linhas[i]!;
     const pedacos: readonly Pedaco[] = coloridas[i] === texto ? cores[i] ?? [['', texto]] : [['', texto]];
@@ -213,7 +238,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     const nums: HTMLElement[] = [];
     for (let i = primeira; i <= ultima; i++) {
       fileiras.push(linhaDaCamada(i));
-      const n = el('div', `ed-n${CLASSE_MARCA[marcas[i] ?? '']}${i === linhaCursor ? ' ed-atual' : ''}`, String(i + 1));
+      const n = el('div', `ed-n${classeDa(i)}${i === linhaCursor ? ' ed-atual' : ''}`, String(i + 1));
       n.style.top = `${MARGEM + i * ALTURA}px`;
       nums.push(n);
     }
@@ -239,38 +264,51 @@ export function montarEditor(o: OpcoesEditor): Editor {
   }
 
   // ---------- edição e desfazer ----------
-  // O desfazer é do arquivo (historico.ts): cada mudança do texto vira um passo pelo input, e Ctrl+Z, Ctrl+Y e Ctrl+Shift+Z
-  // o percorrem. O do navegador fica de fora: ele é um só para a página toda e desfaria o que se digitou em outro arquivo.
+  // O desfazer é do arquivo (historico.ts): cada mudança do texto vira um passo, e Ctrl+Z, Ctrl+Y e Ctrl+Shift+Z o percorrem.
+  // O do navegador fica de fora, e o editor não deixa passo nele: o que se digita, apaga, cola e recorta, o editor faz ele
+  // mesmo (beforeinput cancelado e setRangeText). A pilha do navegador é uma só para a página, e o Chromium manda o desfazer
+  // ao dono do passo de cima: um passo do editor ali prenderia o Ctrl+Z da mensagem do commit, do Chat e de todo campo, mesmo
+  // com o editor escondido. Ficam com o navegador (e o input registra o passo) só a composição (IME), o texto arrastado e
+  // soltado e o que o evento não traz.
   const h = o.historico;
-  let selAntes: Selecao | null = null; // a seleção antes da mudança que está chegando (beforeinput, ou quem a fez aqui)
-  let tipoForcado: TipoMudanca | null = null; // o recuo do Tab entra como um passo, e não como digitação
+  let selAntes: Selecao | null = null; // a seleção antes da mudança que o navegador está fazendo (beforeinput)
   const selecao = (): Selecao => [ta.selectionStart, ta.selectionEnd];
   function registrar(tipo: TipoMudanca): void {
     h.registrar(ta.value, selAntes, selecao(), tipo);
     selAntes = null;
-    tipoForcado = null;
   }
-  /** Troca a seleção por `t` como se digitasse; o input registra o passo. */
-  function inserir(t: string): void {
-    const [ini, fim, antes] = [ta.selectionStart, ta.selectionEnd, ta.value];
-    selAntes ??= [ini, fim];
-    tipoForcado = 'outro';
-    const ok = t === '' ? document.execCommand('delete') : document.execCommand('insertText', false, t);
-    if (!ok || (ta.value === antes && antes.slice(ini, fim) !== t)) {
-      // sem o comando (ou ele não mexeu no texto): troca direto; o passo entra do mesmo jeito, pelo input
-      ta.setRangeText(t, ini, fim, 'end');
-      ta.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    selAntes = null;
-    tipoForcado = null;
+  /**
+   * Faz a troca como se digitasse: um passo do Ctrl+Z, e o texto, as marcas e o "não salvo" acompanham, com o cursor à vista.
+   * `depois`: a seleção no fim (senão, o cursor no fim do texto posto).
+   */
+  function editar(t: TrocaNoTexto, tipo: TipoMudanca, depois?: Selecao): void {
+    selAntes ??= selecao();
+    const [topo, esquerda] = [ta.scrollTop, ta.scrollLeft];
+    ta.setRangeText(t.texto, t.inicio, t.fim, 'end');
+    if (depois) ta.setSelectionRange(depois[0], depois[1]);
+    [ta.scrollTop, ta.scrollLeft] = [topo, esquerda];
+    registrar(tipo);
+    mudou();
+    mostrarCursor();
+  }
+  /** Como o navegador ao digitar: rola só o que for preciso para o cursor ficar à vista. */
+  function mostrarCursor(): void {
+    const pos = ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd;
+    const l = linhaDe(pos);
+    const y = MARGEM + l * ALTURA;
+    if (y - MARGEM < ta.scrollTop) ta.scrollTop = Math.max(0, y - MARGEM);
+    else if (y + ALTURA + MARGEM > ta.scrollTop + ta.clientHeight) ta.scrollTop = y + ALTURA + MARGEM - ta.clientHeight;
+    if (!larguraChar) larguraChar = medida.getBoundingClientRect().width / 40;
+    const x = coluna(linhas[l]!, pos - inicios[l]!) * larguraChar;
+    const largura = ta.clientWidth - 28; // sem os respiros (padding) dos lados
+    if (x < ta.scrollLeft) ta.scrollLeft = Math.max(0, x - largura / 2);
+    else if (x > ta.scrollLeft + largura) ta.scrollLeft = x - largura / 2;
+    agendar();
   }
   function tab(menos: boolean): void {
     const r = indentar(ta.value, ta.selectionStart, ta.selectionEnd, recuo, menos);
     if (ta.value.slice(r.inicio, r.fim) === r.novo) return;
-    selAntes = selecao(); // Ctrl+Z volta a seleção de antes do Tab
-    ta.setSelectionRange(r.inicio, r.fim);
-    inserir(r.novo);
-    ta.setSelectionRange(r.selIni, r.selFim);
+    editar({ inicio: r.inicio, fim: r.fim, texto: r.novo }, 'outro', [r.selIni, r.selFim]); // Ctrl+Z volta a seleção de antes
   }
   /** Desfaz ou refaz só o trecho do passo, com a seleção dele; a rolagem só anda se o cursor ficar fora da vista. */
   function aplicar(t: Troca | null): void {
@@ -282,17 +320,14 @@ export function montarEditor(o: OpcoesEditor): Editor {
     mudou();
     revelar(t.selecao[1]);
   }
-  function irParaMudanca(passo: 1 | -1, repetida = false): void {
-    if (!trechos || trechos.length === 0) { avisar(trechos ? 'Nenhuma mudança desde o último commit.' : 'Sem marcas de mudança neste arquivo.', 'fala'); return; }
-    const linha = trechoParaIr(trechos, linhaDe(ta.selectionStart), passo);
-    if (linha === null) { // não dá a volta: diz que chegou ao fim (uma vez, mesmo com a tecla segurada), como lendo
-      const texto = passo > 0 ? 'Última mudança.' : 'Primeira mudança.';
-      if (!repetida || texto !== limite) avisar(texto);
-      limite = texto;
-      return;
-    }
+  /** Não dá a volta: diz que chegou ao fim (uma vez, mesmo com a tecla segurada), como lendo. */
+  function naPonta(texto: string, repetida: boolean): void {
+    if (!repetida || texto !== limite) avisar(texto);
+    limite = texto;
+  }
+  /** O cursor no começo da linha `alvo`, a um terço da altura. */
+  function irParaLinha(alvo: number): void {
     limite = '';
-    const alvo = Math.min(linha, linhas.length - 1);
     const pos = inicios[alvo]!;
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(pos, pos);
@@ -300,6 +335,21 @@ export function montarEditor(o: OpcoesEditor): Editor {
     ta.scrollLeft = 0;
     aoMoverCursor();
     agendar();
+  }
+  function irParaMudanca(passo: 1 | -1, repetida = false): void {
+    if (cf) { // com conflito: de conflito em conflito, como lendo
+      const i = trechoVizinho(cf.inicios, linhaDe(ta.selectionStart), passo);
+      if (i === null) { naPonta(passo > 0 ? 'Último conflito.' : 'Primeiro conflito.', repetida); return; }
+      const alvo = Math.min(cf.inicios[i]!, linhas.length - 1);
+      irParaLinha(alvo);
+      avisar(`Conflito ${i + 1} de ${cf.inicios.length}, linha ${alvo + 1}.`, 'fala');
+      return;
+    }
+    if (!trechos || trechos.length === 0) { avisar(trechos ? 'Nenhuma mudança desde o último commit.' : 'Sem marcas de mudança neste arquivo.', 'fala'); return; }
+    const linha = trechoParaIr(trechos, linhaDe(ta.selectionStart), passo);
+    if (linha === null) { naPonta(passo > 0 ? 'Última mudança.' : 'Primeira mudança.', repetida); return; }
+    const alvo = Math.min(linha, linhas.length - 1);
+    irParaLinha(alvo);
     const i = trechos.findIndex((t) => Math.min(t.linha, linhas.length - 1) === alvo);
     avisar(`Mudança ${i + 1} de ${trechos.length}, linha ${alvo + 1}.`, 'fala');
   }
@@ -318,17 +368,40 @@ export function montarEditor(o: OpcoesEditor): Editor {
     if (!busca.hidden) buscar(false);
   }
   ta.addEventListener('beforeinput', (e) => {
-    // desfazer do navegador (outro campo, com o passo deste por cima na pilha única da página): nunca mexe neste texto
+    // desfazer do navegador (um passo que sobrou deste editor, de uma composição): nunca mexe neste texto
     if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); return; }
-    selAntes ??= selecao();
+    if (e.cancelable && !e.isComposing && !ta.readOnly) {
+      const transferido = e.dataTransfer?.types.includes('text/plain') ? e.dataTransfer.getData('text/plain') : null;
+      const t = edicaoDoInput(e.inputType, e.data ?? transferido, ta.value, ta.selectionStart, ta.selectionEnd);
+      if (t !== undefined) {
+        e.preventDefault();
+        if (t) editar(t, tipoDoInput(e.inputType));
+        return;
+      }
+    }
+    selAntes ??= selecao(); // o navegador faz: o input registra o passo
   });
   ta.addEventListener('input', (e) => {
     // compondo um caractere (acento, IME): o passo entra quando a composição acaba
     const ev = e as Partial<InputEvent>;
-    if (!ev.isComposing) registrar(tipoForcado ?? tipoDoInput(ev.inputType ?? ''));
+    if (!ev.isComposing) registrar(tipoDoInput(ev.inputType ?? ''));
     mudou();
   });
   ta.addEventListener('compositionend', () => { registrar('digitar'); });
+  // colar e recortar também são do editor (pelo evento: o texto vem e vai pela área de transferência dele)
+  ta.addEventListener('paste', (e) => {
+    const t = e.clipboardData?.getData('text/plain');
+    if (ta.readOnly || !t) return; // sem texto (uma imagem): o navegador segue, e não cola nada
+    e.preventDefault();
+    editar({ inicio: ta.selectionStart, fim: ta.selectionEnd, texto: t.replace(/\r\n?/g, '\n') }, 'outro');
+  });
+  ta.addEventListener('cut', (e) => {
+    const [ini, fim] = selecao();
+    if (ta.readOnly || ini === fim || !e.clipboardData) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', ta.value.slice(ini, fim));
+    editar({ inicio: ini, fim, texto: '' }, 'outro');
+  });
   ta.addEventListener('scroll', agendar, { passive: true });
   // a margem dos números não rola sozinha: a roda sobre ela rola o texto, como sobre a régua (Ctrl+roda segue o caminho dela)
   margem.addEventListener('wheel', (e) => {

@@ -156,3 +156,68 @@ export function posDaLinha(texto: string, n: number): number {
   }
   return p;
 }
+
+/** Trocar [inicio, fim) do texto por `texto`. */
+export interface TrocaNoTexto { inicio: number; fim: number; texto: string }
+
+// Ctrl+Backspace e Ctrl+Delete, como no VS Code: a pontuação (os separadores dele) é uma palavra à parte.
+const SEPARADORES = '`~!@#$%^&*()-=+[{]}\\|;:\'",.<>/?';
+const ehEspaco = (c: string | undefined): boolean => c === ' ' || c === '\t';
+const classe = (c: string): number => (SEPARADORES.includes(c) ? 1 : 2);
+/** Onde Ctrl+Backspace leva o cursor `p`: no começo da linha, a quebra; dois espaços ou mais, só eles; senão a palavra (e um espaço). */
+function palavraAntes(texto: string, p: number): number {
+  if (texto[p - 1] === '\n') return p - 1;
+  let i = p;
+  while (i > 0 && ehEspaco(texto[i - 1])) i--;
+  if (p - i >= 2 || i === 0 || texto[i - 1] === '\n') return i;
+  const k = classe(texto[i - 1]!);
+  while (i > 0 && texto[i - 1] !== '\n' && !ehEspaco(texto[i - 1]) && classe(texto[i - 1]!) === k) i--;
+  return i;
+}
+/** Onde Ctrl+Delete leva o cursor `p`, como palavraAntes para a frente. */
+function palavraDepois(texto: string, p: number): number {
+  if (texto[p] === '\n') return p + 1;
+  let i = p;
+  while (i < texto.length && ehEspaco(texto[i])) i++;
+  if (i - p >= 2 || i === texto.length || texto[i] === '\n') return i;
+  const k = classe(texto[i]!);
+  while (i < texto.length && texto[i] !== '\n' && !ehEspaco(texto[i]) && classe(texto[i]!) === k) i++;
+  return i;
+}
+const letras = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/** O começo da letra inteira antes de `p` (um emoji, ou a letra com o acento à parte, é uma letra só). */
+function letraAntes(texto: string, p: number): number {
+  const de = Math.max(0, p - 32);
+  let r = de;
+  for (const s of letras.segment(texto.slice(de, p))) r = de + s.index;
+  return r;
+}
+function letraDepois(texto: string, p: number): number {
+  const s = letras.segment(texto.slice(p, p + 32))[Symbol.iterator]().next();
+  return p + (s.done ? 1 : s.value.segment.length);
+}
+
+/**
+ * O que um `beforeinput` do editor faz no texto (`ini`…`fim`: a seleção), para o editor aplicar ele mesmo, sem passo na pilha
+ * de desfazer do navegador (ela é uma só para a página, e o passo do editor por cima prenderia o Ctrl+Z dos outros campos).
+ * null: nada muda (Backspace no começo). undefined: o editor não aplica este tipo, e o navegador faz (composição, soltar
+ * texto arrastado, correção ortográfica, ou o evento sem o texto).
+ */
+export function edicaoDoInput(tipo: string, dado: string | null, texto: string, ini: number, fim: number): TrocaNoTexto | null | undefined {
+  const naSelecao = (t: string): TrocaNoTexto | null => (ini === fim && t === '' ? null : { inicio: ini, fim, texto: t });
+  const tirar = (a: number, b: number): TrocaNoTexto | null => (a === b ? null : { inicio: a, fim: b, texto: '' });
+  switch (tipo) {
+    case 'insertText': case 'insertFromPaste': case 'insertFromPasteAsQuotation':
+      return dado === null ? undefined : naSelecao(dado.replace(/\r\n?/g, '\n')); // o textarea só guarda \n
+    case 'insertLineBreak': case 'insertParagraph': return naSelecao('\n');
+    case 'deleteContent': return naSelecao('');
+  }
+  if (ini !== fim && /^delete(Content|Word)(Backward|Forward)$/.test(tipo)) return naSelecao(''); // com seleção: a seleção
+  switch (tipo) {
+    case 'deleteContentBackward': return ini === 0 ? null : tirar(letraAntes(texto, ini), ini);
+    case 'deleteContentForward': return ini >= texto.length ? null : tirar(ini, letraDepois(texto, ini));
+    case 'deleteWordBackward': return ini === 0 ? null : tirar(palavraAntes(texto, ini), ini);
+    case 'deleteWordForward': return ini >= texto.length ? null : tirar(ini, palavraDepois(texto, ini));
+    default: return undefined;
+  }
+}

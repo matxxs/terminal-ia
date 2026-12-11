@@ -547,6 +547,10 @@ Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravaç�
   Esperado: `Ctrl+Z` traz de volta o texto de antes; o outro arquivo não muda. Fechar a aba esquece o desfazer dela.
 - [ ] Em "Configurações" > "Atalhos", veja o grupo "No editor de arquivo" e busque "refazer" e "ctrl z".
   Esperado: `Ctrl+S`, `Ctrl+Z`, `Ctrl+Y` ou `Ctrl+Shift+Z` e `Ctrl+F`, "Fixas, como no VS Code", sem "Alterar". Mesmo com outro atalho do app em `Ctrl+S`, dentro do editor `Ctrl+S` salva.
+- [ ] Escreva na mensagem do painel Commit, digite no editor (inclusive `Ctrl+V`, `Ctrl+X`, `Ctrl+Backspace`, `Enter`), volte à mensagem e use `Ctrl+Z`. Repita com a aba do terminal à vista no lugar do editor, e na busca do editor (`Ctrl+F`). Depois digite no editor, vá ao Chat, escreva e use `Ctrl+Z`.
+  Esperado: `Ctrl+Z` desfaz o que se digitou na mensagem (na busca, no Chat); o texto do arquivo não muda. No editor, `Ctrl+Z` desfaz o que se digitou nele.
+- [ ] Numa junção parada, abra o arquivo com conflito pelo painel Commit, use `Ctrl+↓`, `Ctrl+↑` e `F7` lendo; depois "Editar", resolva um conflito à mão e depois o outro.
+  Esperado: lendo, "Conflito 1 de 2" e "Último conflito." (uma vez com a tecla segurada). Editando, as partes de cada ramo ficam marcadas, o topo diz "2 conflitos neste arquivo", depois "1 conflito"; sem marcas, volta a contar os trechos desde o último commit.
 
 ## Se algo estiver errado
 

@@ -4,8 +4,8 @@ import type { LeituraArquivo } from '../src/shared/arquivos.ts';
 import { trechosDaDiferenca } from '../src/shared/diff-linhas.ts';
 import { montarVista } from '../src/renderer/arquivos/linhas-logica.ts';
 import {
-  achar, indentar, listaDeNomes, marcasDaMargem, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, teclasDoEditor, textoDoRodapeEditando,
-  tiposDaRegua, trechoParaIr, unidadeDaLinha, unidadeDeRecuo,
+  achar, edicaoDoInput, indentar, listaDeNomes, marcasDaMargem, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, teclasDoEditor,
+  textoDoRodapeEditando, tiposDaRegua, trechoParaIr, unidadeDaLinha, unidadeDeRecuo,
 } from '../src/renderer/arquivos/edicao-logica.ts';
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
@@ -107,4 +107,59 @@ test('busca: sem diferenciar maiúsculas, com caracteres especiais tratados como
   assert.deepEqual(achar('a.b a*b', '.'), [[1, 2]]);
   assert.deepEqual(achar('abc', ''), []);
   assert.deepEqual([posDaLinha('a\nbc\nd', 0), posDaLinha('a\nbc\nd', 2), posDaLinha('a\nbc\nd', 9)], [0, 5, 6]);
+});
+
+// O editor aplica ele mesmo o que se digita (beforeinput cancelado): nenhum passo fica na pilha de desfazer do navegador,
+// que é uma só para a página e prenderia o Ctrl+Z da mensagem do commit, do Chat e dos outros campos.
+test('edicaoDoInput: digitar, Enter e colar trocam a seleção; o que o editor não aplica fica com o navegador (undefined)', () => {
+  const ed = (tipo: string, dado: string | null, texto: string, ini: number, fim = ini) => edicaoDoInput(tipo, dado, texto, ini, fim);
+  assert.deepEqual(ed('insertText', 'x', 'abc', 1), { inicio: 1, fim: 1, texto: 'x' });
+  assert.deepEqual(ed('insertText', 'x', 'abc', 1, 3), { inicio: 1, fim: 3, texto: 'x' }, 'por cima da seleção');
+  assert.deepEqual(ed('insertLineBreak', null, 'abc', 3), { inicio: 3, fim: 3, texto: '\n' });
+  assert.deepEqual(ed('insertParagraph', null, 'abc', 0, 3), { inicio: 0, fim: 3, texto: '\n' });
+  assert.deepEqual(ed('insertFromPaste', 'um\r\ndois\rtrês', '', 0), { inicio: 0, fim: 0, texto: 'um\ndois\ntrês' }, 'quebras do Windows viram \\n, como no textarea');
+  assert.deepEqual(ed('insertText', 'a\r\nb', '', 0), { inicio: 0, fim: 0, texto: 'a\nb' });
+  // sem o texto (o evento não o trouxe), ou um tipo que o editor não aplica: o navegador faz (e o input registra o passo)
+  for (const [tipo, dado] of [['insertText', null], ['insertFromPaste', null], ['insertFromDrop', 'x'], ['deleteByDrag', null],
+    ['insertReplacementText', 'x'], ['insertCompositionText', 'x'], ['historyUndo', null], ['formatBold', null]] as const) {
+    assert.equal(ed(tipo, dado, 'abc', 1), undefined, tipo);
+  }
+});
+
+test('edicaoDoInput: Backspace e Delete tiram a seleção, ou uma letra inteira (acento e emoji juntos); na ponta, nada', () => {
+  const ed = (tipo: string, texto: string, ini: number, fim = ini) => edicaoDoInput(tipo, null, texto, ini, fim);
+  assert.deepEqual(ed('deleteContentBackward', 'abc', 2), { inicio: 1, fim: 2, texto: '' });
+  assert.deepEqual(ed('deleteContentBackward', 'abc', 0, 2), { inicio: 0, fim: 2, texto: '' });
+  assert.equal(ed('deleteContentBackward', 'abc', 0), null, 'no começo: nada a tirar');
+  assert.deepEqual(ed('deleteContentBackward', 'a\nb', 2), { inicio: 1, fim: 2, texto: '' }, 'junta as linhas');
+  assert.deepEqual(ed('deleteContentForward', 'abc', 1), { inicio: 1, fim: 2, texto: '' });
+  assert.equal(ed('deleteContentForward', 'abc', 3), null, 'no fim: nada a tirar');
+  const emoji = 'a👍🏽b'; // 👍🏽 são 4 unidades UTF-16 e uma letra só
+  assert.deepEqual(ed('deleteContentBackward', emoji, 5), { inicio: 1, fim: 5, texto: '' });
+  assert.deepEqual(ed('deleteContentForward', emoji, 1), { inicio: 1, fim: 5, texto: '' });
+  const acento = 'pão'; // "pão" com o til à parte
+  assert.deepEqual(ed('deleteContentBackward', acento, 3), { inicio: 1, fim: 3, texto: '' });
+  assert.deepEqual(ed('deleteContent', 'abc', 0, 1), { inicio: 0, fim: 1, texto: '' });
+  assert.equal(ed('deleteContent', 'abc', 1), null);
+});
+
+test('edicaoDoInput: Ctrl+Backspace e Ctrl+Delete por palavra, como no VS Code (espaços, pontuação e fim de linha)', () => {
+  const antes = (texto: string, p: number) => { const r = edicaoDoInput('deleteWordBackward', null, texto, p, p); return r && texto.slice(0, r.inicio) + texto.slice(r.fim); };
+  const depois = (texto: string, p: number) => { const r = edicaoDoInput('deleteWordForward', null, texto, p, p); return r && texto.slice(0, r.inicio) + texto.slice(r.fim); };
+  assert.equal(antes('foo bar', 7), 'foo ');
+  assert.equal(antes('foo bar ', 8), 'foo ', 'um espaço vai junto com a palavra');
+  assert.equal(antes('foo bar   ', 10), 'foo bar', 'dois espaços ou mais: só os espaços');
+  assert.equal(antes('Total := Soma', 9), 'Total Soma', 'a pontuação é uma palavra à parte');
+  assert.equal(antes('a.b', 3), 'a.');
+  assert.equal(antes('a\n  ', 4), 'a\n', 'só espaço até o começo da linha: só ele');
+  assert.equal(antes('a\nb', 2), 'ab', 'no começo da linha: a quebra');
+  assert.equal(antes('abc', 0), null);
+  assert.equal(depois('foo bar', 3), 'foo', 'um espaço vai junto com a palavra');
+  assert.equal(depois('foo bar', 0), ' bar');
+  assert.equal(depois('foo   bar', 3), 'foobar', 'dois espaços ou mais: só os espaços');
+  assert.equal(depois('foo \nbar', 3), 'foo\nbar', 'espaço e fim da linha: só o espaço');
+  assert.equal(depois('foo\nbar', 3), 'foobar', 'no fim da linha: a quebra');
+  assert.equal(depois(':= x', 0), ' x');
+  assert.equal(depois('abc', 3), null);
+  assert.deepEqual(edicaoDoInput('deleteWordBackward', null, 'foo bar', 1, 5), { inicio: 1, fim: 5, texto: '' }, 'com seleção: a seleção');
 });

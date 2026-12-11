@@ -34,6 +34,11 @@ const SUBMODULO = { caminho: 'libs/comum', pronto: false, tipo: 'submodulo' };
 const CONFLITO = ['unit uPedido;', '', 'function TPedido.Total: Currency;', 'begin', '<<<<<<< HEAD', '  Result := Soma * 0.95; // desconto à vista',
   '=======', '  Result := SomaValidada; // só itens válidos', '>>>>>>> feature/desconto', 'end;', ''].join('\r\n');
 const JUNCAO = { chega: 'feature/desconto', conflitos: [{ caminho: 'src/Vendas/uPedido.pas', pronto: false }, { caminho: 'scripts/pedidos.sql', pronto: true }] };
+/** Dois conflitos: começam nas linhas 5 e 14. */
+const CONFLITO2 = ['unit uPedido;', '', 'function TPedido.Total: Currency;', 'begin',
+  '<<<<<<< HEAD', '  Result := Soma * 0.95;', '=======', '  Result := SomaValidada;', '>>>>>>> feature/desconto', 'end;', '',
+  'procedure TPedido.Gravar;', 'begin',
+  '<<<<<<< HEAD', '  Salvar(True);', '=======', '  Salvar(False);', '>>>>>>> feature/desconto', 'end;', ''].join('\r\n');
 const ARQS = {
   1: {
     git: true, escondidas: {},
@@ -47,6 +52,20 @@ const ARQS = {
 };
 const projetos = [projeto(1, 'erp-vendas')];
 const base = (o = {}, g = {}) => ({ projetos, arquivos: ARQS, git: { 1: estado(g) }, ...o });
+
+/** Os avisos falados e à vista até agora. */
+const falas = (j) => j.js(`[...document.querySelectorAll('#avisos .so-leitor, #avisos .aviso')].map((a) => a.textContent)`);
+/** Junção parada com uPedido.pas em conflito (CONFLITO2), aberto pelo painel Commit. */
+async function abreConflitos(abre) {
+  const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO2, marca: 'M', trechos: [] } } } };
+  const j = await abre([term(1, 'claude')], base({ arquivos }, { juncao: JUNCAO, mudancas: [] }));
+  await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+  await j.clicar(BOTAO);
+  await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção parada');
+  await j.clicar('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');
+  await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito marcado');
+  return j;
+}
 
 /** A árvore das mudanças como se vê: recuo, marcação ([x], [-], [ ]), nome e marca. */
 const arvore = (j) => j.js(`[...document.querySelectorAll('.gc-item')].map((i) => '  '.repeat(Number(i.getAttribute('aria-level')) - 1)
@@ -646,6 +665,120 @@ const cenarios = {
     await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'desfazerJuncao')`, 'desfez');
   },
 
+  async 'git: arquivo com conflito, lendo: Ctrl+↓/↑ e F7 vão de conflito em conflito ("Conflito i de n"); "Último conflito." uma vez com a tecla segurada'(abre) {
+    const j = await abreConflitos(abre);
+    assert.equal(await texto(j, `${VISTA} .aq-conta`), '2 conflitos neste arquivo');
+    const atual = () => j.js(`(() => { const l = document.querySelector('${VISTA} .aq-l.atual'); return l ? [...document.querySelectorAll('${VISTA} .aq-l')].indexOf(l) : null; })()`);
+    const ditas = async (t) => (await falas(j)).filter((f) => f === t).length;
+    await j.focar(`${VISTA} .aq-texto`);
+    await j.tecla('Down', ['control']); assert.equal(await atual(), 4);
+    assert.ok((await falas(j)).includes('Conflito 1 de 2, linha 5.'), JSON.stringify(await falas(j)));
+    await j.tecla('Down', ['control']); assert.equal(await atual(), 13);
+    assert.ok((await falas(j)).includes('Conflito 2 de 2, linha 14.'));
+    await j.tecla('Down', ['control']); assert.equal(await atual(), 13, 'não dá a volta');
+    assert.equal(await ditas('Último conflito.'), 1);
+    await j.segurar('Down', 3, ['control']);
+    assert.equal(await ditas('Último conflito.'), 2, 'segurou Ctrl+↓: o primeiro aperto avisa, as repetições não');
+    await j.tecla('Up', ['control']); assert.equal(await atual(), 4);
+    await j.tecla('Up', ['control']); assert.equal(await atual(), 4);
+    assert.equal(await ditas('Primeiro conflito.'), 1);
+    await j.tecla('F7'); assert.equal(await atual(), 13);
+    await j.tecla('F7', ['shift']); assert.equal(await atual(), 4);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-regua-marcas span')].map((s) => s.className)`), ['cj-seu', 'cj-chega', 'cj-seu', 'cj-chega']);
+  },
+
+  async 'git: arquivo com conflito, editando: a régua, o topo e Ctrl+↓/↑ seguem os conflitos que faltam; sem marcas, voltam aos trechos'(abre) {
+    const j = await abreConflitos(abre);
+    const TEXTO = `${VISTA} .ed-texto`;
+    await j.clicar(`${VISTA} .aq-editar`);
+    await j.ate(`document.activeElement?.matches('${TEXTO}')`, 'editor');
+    const marcas = () => j.js(`[...document.querySelectorAll('${VISTA} .aq-editor .aq-regua-marcas span')].map((s) => s.className)`);
+    const linhaDoCursor = () => j.js(`(() => { const t = document.querySelector('${TEXTO}'); return t.value.slice(0, t.selectionStart).split('\\n').length - 1; })()`);
+    assert.deepEqual([await texto(j, `${VISTA} .aq-conta`), await marcas()], ['2 conflitos neste arquivo', ['cj-seu', 'cj-chega', 'cj-seu', 'cj-chega']]);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .ed-l')].slice(3, 10).map((l) => [...l.classList].find((c) => c.startsWith('cj-')) ?? '-')`),
+      ['-', 'cj-marca', 'cj-seu', 'cj-marca', 'cj-chega', 'cj-marca', '-']);
+    await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 4);
+    assert.ok((await falas(j)).includes('Conflito 1 de 2, linha 5.'), JSON.stringify(await falas(j)));
+    await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 13);
+    await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 13);
+    assert.ok((await falas(j)).includes('Último conflito.'));
+    // resolve o primeiro à mão (as 5 linhas viram uma): sobra um, e a régua e o topo acompanham
+    const resolver = async (de) => {
+      await j.js(`(() => { const t = document.querySelector('${TEXTO}'); const l = t.value.split('\\n'); const a = l.slice(0, ${de}).join('\\n').length + 1;
+        t.setSelectionRange(a, a + l.slice(${de}, ${de} + 5).join('\\n').length); })()`);
+      await j.tecla('R');
+    };
+    await resolver(4);
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '1 conflito neste arquivo'`, 'um conflito');
+    assert.deepEqual(await marcas(), ['cj-seu', 'cj-chega']);
+    await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 9, 'o que sobrou subiu 4 linhas');
+    assert.ok((await falas(j)).includes('Conflito 1 de 1, linha 10.'));
+    // sem marcas: os trechos desde o último commit, como em qualquer arquivo
+    await resolver(9);
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '2 trechos desde o último commit'`, 'trechos');
+    assert.deepEqual(await marcas(), ['alterada', 'apagada', 'alterada', 'apagada']);
+    await j.tecla('Up', ['control']);
+    assert.ok((await falas(j)).some((f) => f.startsWith('Mudança 1 de 2, linha 5')), JSON.stringify(await falas(j)));
+  },
+
+  async 'edição: Ctrl+Z na mensagem do commit, na busca do editor e no Chat desfaz o que se digitou ali, com o editor à vista ou escondido'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    await j.clicar(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`);
+    await j.ate(`!!document.querySelector('${VISTA} .aq-editar')`, 'aba de leitura');
+    await j.clicar(`${VISTA} .aq-editar`);
+    const TEXTO = '.ed-texto';
+    const MSG = '.gc-mensagem';
+    await j.ate(`document.activeElement?.matches('${TEXTO}')`, 'editor');
+    const valor = (sel) => j.js(`document.querySelector('${sel}').value`);
+    const digitar = async (t) => { for (const c of t) await j.tecla(c); };
+    // a mensagem, e o editor depois: Ctrl+Z na mensagem desfaz a mensagem, e o arquivo não muda
+    await j.focar(MSG); await digitar('abc');
+    await j.focar(TEXTO); await digitar('xy');
+    const editado = await valor(TEXTO);
+    assert.ok(editado.startsWith('xyunit uPedido;'), editado);
+    await j.focar(MSG); await j.tecla('Z', ['control']);
+    assert.deepEqual([await valor(MSG), await valor(TEXTO)], ['', editado], 'mensagem, com o editor à vista');
+    // a busca do editor (Ctrl+F), o mesmo
+    await j.focar(TEXTO); await j.tecla('F', ['control']);
+    await j.ate(`document.activeElement?.matches('.ed-busca-campo')`, 'busca');
+    await digitar('ped');
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); t.focus(); t.setSelectionRange(0, 0); })()`);
+    await digitar('w');
+    const comBusca = await valor(TEXTO);
+    // (a cada letra a busca marca o achado no editor, e o navegador junta as letras em passos conforme o tempo: sai o fim)
+    await j.focar('.ed-busca-campo'); await j.tecla('Z', ['control']);
+    const busca = await valor('.ed-busca-campo');
+    assert.ok(busca.length < 3 && 'ped'.startsWith(busca), `busca do editor: ${busca}`);
+    assert.equal(await valor(TEXTO), comBusca, 'busca do editor: o arquivo não muda');
+    // com o editor escondido (o terminal à vista), o mesmo
+    await j.focar(MSG); await digitar('def');
+    await j.focar(TEXTO); await digitar('k');
+    const escondido = await valor(TEXTO);
+    await j.clicar(aba('t1'));
+    await j.ate(`!document.querySelector('${TEXTO}').checkVisibility()`, 'editor escondido');
+    await j.focar(MSG); await j.tecla('Z', ['control']);
+    assert.deepEqual([await valor(MSG), await valor(TEXTO)], ['', escondido], 'mensagem, com o editor escondido');
+    // o Chat: outra tela (o editor sai da página enquanto ela está à vista); Ctrl+Z no campo dele desfaz o que se digitou ali
+    await j.clicar('.ab-item-arquivo .ab-aba');
+    await j.ate(`document.querySelector('${TEXTO}')?.checkVisibility()`, 'editor de volta');
+    await j.focar(TEXTO); await digitar('m');
+    const comChat = await valor(TEXTO);
+    await j.clicar('[data-foco="nav-chat"]');
+    await j.ate(`document.activeElement?.id === 'ch-campo'`, 'campo do Chat');
+    await digitar('oi');
+    await j.tecla('Z', ['control']);
+    assert.equal(await valor('#ch-campo'), '', 'Chat');
+    await j.clicar('[data-foco="projeto-1"]');
+    await j.ate(`document.querySelector('${TEXTO}')?.checkVisibility()`, 'editor de volta');
+    assert.equal(await valor(TEXTO), comChat, 'o Ctrl+Z do Chat não mexeu no arquivo');
+    // e o Ctrl+Z do editor continua sendo dele: tira o que se digitou nele por último ("k" e "m", por cima do achado que a
+    // busca marcou ao desfazer), e volta ao texto de depois do "w"
+    await j.focar(TEXTO); await j.tecla('Z', ['control']);
+    assert.equal(await valor(TEXTO), comBusca);
+  },
+
   async 'git: juntar que para em conflito abre o painel Commit'(abre) {
     const ramos = { atual: 'main', locais: ['main', 'feature/desconto'], remotos: [], soNoServidor: [] };
     const j = await abre([term(1, 'claude')], base({}, { ramos, mudancas: [], conflitos: JUNCAO.conflitos }));
@@ -731,6 +864,10 @@ const cenarios = {
       await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito');
       assert.deepEqual(await ruins(j, `${PAINEL} *, ${VISTA} .aq-l *`), [], `${tema}: junção`);
       assert.deepEqual(await pequenos(j, `${PAINEL} button`), [], `${tema}: alvos da junção`);
+      // editando o arquivo com conflito: as partes na camada do texto e na margem
+      await j.clicar(`${VISTA} .aq-editar`);
+      await j.ate(`document.querySelectorAll('${VISTA} .ed-l.cj').length > 0 && document.querySelectorAll('${VISTA} .ed-n.cj').length > 0`, 'editando o conflito');
+      assert.deepEqual(await ruins(j, `${VISTA} .ed-l, ${VISTA} .ed-l *, ${VISTA} .ed-n`), [], `${tema}: editando o conflito`);
       // a janela de escolher o lado e a de atenção
       await j.clicar('.gc-escolher[data-caminho="img/logo.png"]');
       await j.ate(`!document.getElementById('modal-fundo').hidden`, 'escolher');

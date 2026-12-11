@@ -89,6 +89,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   let edicao: Edicao | null = null;
   let editor: Editor | null = null;
   let trechosEditando: Trecho[] | null = null;
+  let conflitosEditando: number | null = null; // os conflitos que o texto do editor ainda tem (junção parada)
   let timerSalvar: ReturnType<typeof setTimeout> | undefined;
   // desfazer, lendo
   let desfazendo = false;
@@ -277,12 +278,13 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     }
     avisos.replaceChildren(...els);
   }
-  /** O topo: "Editar", a contagem e as setas (com as mudanças de agora, editando). */
+  /** O topo: "Editar", a contagem e as setas (com as mudanças, ou os conflitos, de agora, editando). */
   function pintarCab(): void {
     const texto = textoLido();
     const editando = editor !== null;
     const contagem = editando
-      ? (trechosEditando === null ? null : textoDosTrechos(texto?.marca === 'A' ? 'A' : 'M', trechosEditando))
+      ? (conflitosEditando !== null ? textoDosConflitos(conflitosEditando)
+        : trechosEditando === null ? null : textoDosTrechos(texto?.marca === 'A' ? 'A' : 'M', trechosEditando))
       : cf ? textoDosConflitos(cf.inicios.length) : texto ? textoDosTrechos(texto.marca, texto.trechos) : null;
     const podeEditar = texto !== null && texto.versao !== null && texto.bloqueio === null;
     const lendoGit = texto !== null && texto.versao === null && texto.bloqueio === null && texto.git === 'lendo';
@@ -297,9 +299,9 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     conta.textContent = contagem ?? '';
     btnAnterior.hidden = btnProxima.hidden = !temMudancas();
   }
-  /** Há para onde ir com Ctrl+↑/↓ e F7: as mudanças do editor, editando; as da leitura, lendo. */
+  /** Há para onde ir com Ctrl+↑/↓ e F7: as mudanças (ou os conflitos) do editor, editando; as da leitura, lendo. */
   function temMudancas(): boolean {
-    return editor ? (trechosEditando?.length ?? 0) > 0 : textoLido() !== null && vista.inicios.length > 0;
+    return editor ? (conflitosEditando ?? trechosEditando?.length ?? 0) > 0 : textoLido() !== null && vista.inicios.length > 0;
   }
   function pintar(): void {
     const texto = textoLido();
@@ -499,7 +501,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
         agendarSalvar();
       },
       aoSalvar: () => { historicoDe(projetoId, caminho).quebrar(); void salvarAgora(); }, // o que se digita depois é outro passo
-      aoMudarTrechos: (t) => { trechosEditando = t; if (editor) pintarCab(); },
+      aoMudarTrechos: (t, c) => { trechosEditando = t; conflitosEditando = c; if (editor) pintarCab(); },
+      conflito: () => conflito?.() ?? null,
       historico: historicoDe(projetoId, caminho),
     });
     editor = ed;
@@ -515,6 +518,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     editor?.destruir();
     editor = null;
     trechosEditando = null;
+    conflitosEditando = null;
     caixaEditor.replaceChildren();
     caixaEditor.hidden = true;
     if (tinhaFoco) btnEditar.focus();

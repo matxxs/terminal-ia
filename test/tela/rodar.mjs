@@ -13,9 +13,10 @@ import { construirRenderer } from '../../scripts/build.mjs';
 // das IAs do Chat (+50 s: os 10 cenários levam uns 20 s), de organizar e remover pastas (+170 s: os 13 levam uns 85 s)
 // do menu interno de Configurações (+40 s: os 8 levam uns 25 s), do painel Arquivos (+90 s: os 12 levam uns 55 s), do terminal de
 // administrador (+30 s: os 4 levam uns 15 s), da edição de arquivos (+270 s: os 14 levam uns 140 s, com a construção), da
-// atualização automática (+60 s: os 7 levam uns 40 s), das teclas do editor como no VS Code (+40 s: os 2 levam uns 20 s) e
-// do painel Commit (+150 s: os 16 levam uns 80 s, quase tudo nos 13 temas).
-const LIMITE_MS = 2_140_000;
+// atualização automática (+60 s: os 7 levam uns 40 s), das teclas do editor como no VS Code (+40 s: os 2 levam uns 20 s),
+// do painel Commit (+150 s: os 16 levam uns 80 s, quase tudo nos 13 temas) e do Ctrl+Z dos outros campos, das teclas de apagar,
+// colar e recortar e do conflito lendo e editando (+80 s: os 4 levam uns 40 s, mais o editor do conflito nos 13 temas).
+const LIMITE_MS = 2_220_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.

@@ -48,6 +48,12 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
   trocar o texto (o que veio do disco, "Ficar com a do disco", descartar e ligar "Editar" de novo) também, então Ctrl+Z
   traz de volta o texto de antes. Ctrl+Z depois do Ctrl+S volta para antes do salvar ("não salvo" de novo). O desfazer
   dura enquanto a aba do arquivo estiver aberta, mesmo com "Editar" desligado ou a tela indo e voltando.
+- O editor faz ele mesmo o que se digita, apaga (Backspace, Delete, Ctrl+Backspace e Ctrl+Delete por palavra, como no
+  VS Code), Enter, colar e recortar: nenhum passo dele fica na pilha de desfazer do navegador. O Chromium manda o desfazer
+  ao dono do passo de cima, e um passo do editor ali prenderia o Ctrl+Z da mensagem do commit, do Chat e de todo outro
+  campo, mesmo com o editor escondido. Ficam com o navegador a composição (IME) e o texto arrastado e soltado.
+- Arquivo com conflito (junção parada), editando: a margem, a régua, o topo ("N conflitos neste arquivo") e Ctrl+↓/↑
+  seguem os conflitos que o texto ainda tem, como lendo; sem a última marca, voltam aos trechos desde o último commit.
 - Não salvo: a aba troca o X por uma bolinha (`aria-label` "não salvo").
 - Pergunta "Salvar as alterações em <nome>?" com "Salvar" (foco nele), "Descartar alterações" e "Voltar": ao desligar
   "Editar", fechar a aba, fechar ou remover o projeto e fechar o app (junto com a confirmação de saída que o app já tem).
