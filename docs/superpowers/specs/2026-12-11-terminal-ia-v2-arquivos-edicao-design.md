@@ -1,0 +1,50 @@
+# Arquivos, passo 2: desfazer trechos e editar na própria aba
+
+Data: 2026-12-11. Aprovado pelo usuário no chat ("sim, pode seguir"), depois de pedir: "clicar na linha que foi alterada ou
+selecionar um bloco e clicar em revert ou alterar manual o arquivo"; "tire os botões de cancelar e gravar, faça igual o
+Visual: se não for salvo com Ctrl+S pergunta ao usuário se deseja cancelar alterações; uma checkbox para marcar autosave em
+configurações". Vem depois do passo 1 (`2026-12-11-terminal-ia-v2-arquivos-design.md`, só leitura), que já precisa estar
+entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desfazer um trecho, ou só as linhas marcadas",
+"Editando: sem botões, Ctrl+S salva", "Fechar sem salvar pergunta antes" e "Caixinha de salvar sozinho em Parâmetros".
+
+## Regra que vale para tudo (substitui o "só lê" do passo 1 nestes casos)
+
+- O app grava só o arquivo aberto na aba, só quando a pessoa desfaz um trecho, salva (Ctrl+S) ou deixou marcado "Salvar
+  sozinho". Nunca grava outro arquivo, nunca fora da pasta do projeto, nunca executa nada.
+- Mantém o formato de cada arquivo: UTF-8 (com ou sem BOM) ou Windows-1252, e as quebras de linha (CRLF ou LF) como estavam.
+  As partes não mexidas saem iguais, byte a byte. Caractere que não existe em Windows-1252 num arquivo Windows-1252: o app
+  avisa antes de gravar e não grava errado.
+- Antes de gravar, confere que o arquivo no disco ainda é o que foi aberto. Se mudou (por exemplo, uma IA editou), não grava
+  por cima: avisa e mostra as duas versões, com "Ficar com a do disco" e "Gravar a minha por cima" (este pede confirmação).
+- Arquivo cortado por ser grande, binário ou marcado como somente leitura no Windows: não edita nem desfaz, e diz por quê.
+
+## 1. Desfazer
+
+- Ao passar o mouse (ou o foco) num trecho mudado, aparece "Desfazer este trecho": volta aquelas linhas ao último commit.
+- Selecionar linhas dentro de trechos mudados mostra "Desfazer as N linhas marcadas": volta só essas.
+- Depois de desfazer, um aviso "Trecho desfeito" com "Desfazer" (trazer de volta) por alguns segundos; Ctrl+Z faz o mesmo.
+- Só aparece quando há git e mudanças; o resto do arquivo não muda.
+
+## 2. Editar
+
+- Botão "Editar" no topo da aba (`aria-pressed`); ligado, mostra "Editando" e o lembrete "Ctrl+S salva". Sem botões
+  "Salvar" e "Cancelar".
+- "Mostrar mudanças", a contagem de trechos e os botões de anterior e próxima continuam no topo durante a edição. Editando,
+  a versão antiga das linhas não aparece no texto; a margem mostra "+" (nova), "~" (alterada) e "−" (onde linhas saíram),
+  atualizando enquanto digita. O lembrete "Ctrl+S salva" fica na barra de baixo.
+- Editor simples, sem biblioteca nova: cores da linguagem, número de linha, seleção, Tab indenta, Ctrl+Z e Ctrl+Y, busca
+  (Ctrl+F). Sem autocompletar.
+- Não salvo: a aba troca o X por uma bolinha (`aria-label` "não salvo").
+- Pergunta "Salvar as alterações em <nome>?" com "Salvar" (foco nele), "Descartar alterações" e "Voltar": ao desligar
+  "Editar", fechar a aba, fechar ou remover o projeto e fechar o app (junto com a confirmação de saída que o app já tem).
+- Configurações › Parâmetros ganha um bloco "Arquivos" com a caixinha "Salvar sozinho os arquivos editados", desmarcada por
+  padrão: marcada, grava um segundo depois que a pessoa para de digitar e ao trocar de aba, e a pergunta não aparece.
+
+## Pronto quando
+
+1. Desfazer trecho, desfazer linhas, trazer de volta, editar, salvar, perguntar ao fechar e salvar sozinho funcionam como
+   acima, inclusive com o arquivo mudado no disco durante a edição.
+2. Um teste prova que só o arquivo aberto é gravado e que formato e quebras de linha ficam iguais nas partes não mexidas.
+3. Valem as regras do app e as do passo 1; nenhum teste usa a área de transferência real nem envia teclas de copiar, recortar
+   ou colar.
+4. `npm test`, `npm run typecheck`, `npm run build` e `npm run test:tela` passam.
