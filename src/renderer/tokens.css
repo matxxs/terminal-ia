@@ -31,6 +31,19 @@
   --acento-forte: color-mix(in srgb, var(--acento) 36%, transparent);
   --azul: #5eb7f3;
   --magenta: #e39bdd;
+  /* aba de leitura de arquivo (calculadas em tema-codigo.ts): sintaxe e mudanças desde o último commit */
+  --sx-chave: #a5adff;
+  --sx-texto: #9fd49a;
+  --sx-comentario: #a0a2ab;
+  --sx-numero: #f0b37e;
+  --sx-tipo: #7fd4e0;
+  --linha-num: #8b8d96;
+  --dif-novo: #1d3527;
+  --dif-alterado: #3a3420;
+  --dif-apagado: #3d2226;
+  --dif-marca-novo: #7fd48a;
+  --dif-marca-alterado: #efb233;
+  --dif-marca-apagado: #f39397;
 
   --fonte-ui: 'Inter', system-ui, sans-serif;
   --fonte-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace; /* a do desenho, se estiver instalada */

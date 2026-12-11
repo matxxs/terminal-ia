@@ -1,4 +1,5 @@
 import type { Tema } from '../shared/temas.ts';
+import { derivarCodigo } from './tema-codigo.ts';
 import { derivar } from './tema-derivado.ts';
 
 const TOKENS: [keyof Tema, string][] = [
@@ -10,7 +11,8 @@ const TOKENS: [keyof Tema, string][] = [
 
 /** Todos os tokens de cor de um tema, com os valores: as 13 cores dele e as que o app calcula. */
 export function tokensDoTema(t: Tema): Record<string, string> {
-  return { ...Object.fromEntries(TOKENS.map(([chave, token]) => [token, t[chave] as string])), ...derivar(t) };
+  const d = derivar(t);
+  return { ...Object.fromEntries(TOKENS.map(([chave, token]) => [token, t[chave] as string])), ...d, ...derivarCodigo(t, d) };
 }
 
 /** Leitor de token CSS a partir de um tema que não está aplicado (prévias e cores do terminal dele). */
