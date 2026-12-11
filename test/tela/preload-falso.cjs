@@ -23,7 +23,7 @@ contextBridge.executeInMainWorld({
 
 const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], vigiar: [], mostrarNaPasta: [], ler: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [] };
 const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set() };
@@ -144,48 +144,67 @@ const apiChatIa = {
 };
 
 // Arquivos de cada projeto, em memória: { [projetoId]: { git, escondidas: { pasta: [...] }, arquivos: { caminho: dados } } }.
-// dados: { texto, codificacao?, marca?, trechos?, cortado? } ou { binario: bytes }. As pastas saem dos caminhos.
+// dados: { texto, codificacao?, marca?, trechos?, cortado?, demais? } ou { binario: bytes }. As pastas saem dos caminhos.
+// Mais: gitEstado ('demorou'); gitDevagar (sem esperar, o git ainda está 'lendo'); semVigia (vigiar diz false); enormes
+// ({ pasta: total }: uma pasta com `total` arquivos, da qual o main mandaria só os 2.000 primeiros).
 const comparar = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true }).compare;
 const doProjeto = (id) => arquivos[id] ?? { git: false, escondidas: {}, arquivos: {} };
 // Arquivo comprido sem estourar a linha de comando do processo da página: `gerar` repete um modelo ({i} = 1, 2…).
 const textoDe = (d) => d.texto + (d.gerar ? Array.from({ length: d.gerar.vezes }, (_v, i) => d.gerar.modelo.replaceAll('{i}', String(i + 1))).join('') + (d.gerar.fim ?? '') : '');
+/** O git do projeto: 'lendo' até alguém pedir esperando (gitDevagar); depois, o de sempre. */
+const gitDe = (p, esperar) => {
+  if (!p.git) return 'nao';
+  if (p.gitDevagar && !esperar && !p.gitLido) return 'lendo';
+  if (esperar) p.gitLido = true;
+  return p.gitEstado ?? 'sim';
+};
 const apiArquivos = {
-  listar: async (projetoId, pasta) => {
+  listar: async (projetoId, pasta, esperar = false) => {
+    if (esperar) pedidos.listarEsperando.push([projetoId, pasta]);
     const p = doProjeto(projetoId);
+    const git = gitDe(p, esperar);
     const prefixo = pasta ? `${pasta}/` : '';
+    if (p.enormes?.[pasta]) {
+      const total = p.enormes[pasta];
+      const entradas = Array.from({ length: Math.min(total, 2000) }, (_v, i) => ({ nome: `log${String(i + 1).padStart(5, '0')}.txt`, pasta: false, marca: null }));
+      return ok({ entradas, total, escondidas: [], git });
+    }
     const nomes = new Map();
-    for (const c of Object.keys(p.arquivos)) {
+    for (const c of [...Object.keys(p.arquivos), ...Object.keys(p.enormes ?? {}).map((e) => `${e}/x`)]) {
       if (!c.startsWith(prefixo)) continue;
       const [nome, ...resto] = c.slice(prefixo.length).split('/');
       nomes.set(nome, (nomes.get(nome) ?? false) || resto.length > 0);
     }
     if (pasta && nomes.size === 0) return { ok: false, erro: 'Essa pasta não existe mais.' };
     const marca = (n) => p.arquivos[prefixo + n]?.marca ?? null;
-    const entradas = [...nomes].map(([nome, ehPasta]) => ({ nome, pasta: ehPasta, marca: ehPasta || !p.git ? null : marca(nome) }))
+    const entradas = [...nomes].map(([nome, ehPasta]) => ({ nome, pasta: ehPasta, marca: ehPasta || git !== 'sim' ? null : marca(nome) }))
       .sort((a, b) => (a.pasta === b.pasta ? comparar(a.nome, b.nome) : a.pasta ? -1 : 1));
-    return ok({ entradas, escondidas: p.escondidas?.[pasta] ?? [], git: !!p.git });
+    return ok({ entradas, total: entradas.length, escondidas: p.escondidas?.[pasta] ?? [], git });
   },
   filtrar: async (projetoId, texto) => {
     const p = doProjeto(projetoId);
     const t = semAcento(texto.trim());
     const itens = Object.keys(p.arquivos).filter((c) => t && semAcento(c.split('/').at(-1)).includes(t)).sort(comparar)
-      .map((caminho) => ({ caminho, marca: p.git ? p.arquivos[caminho].marca ?? null : null }));
+      .map((caminho) => ({ caminho, marca: gitDe(p, false) === 'sim' ? p.arquivos[caminho].marca ?? null : null }));
     return ok({ itens, incompleto: false });
   },
-  ler: async (projetoId, caminho) => {
-    pedidos.ler.push([projetoId, caminho]);
+  ler: async (projetoId, caminho, esperar = false) => {
+    pedidos.ler.push(esperar ? [projetoId, caminho, true] : [projetoId, caminho]);
     const p = doProjeto(projetoId);
     const d = p.arquivos[caminho];
     if (!d) return ok({ tipo: 'ausente' });
     if (d.binario) return ok({ tipo: 'binario', bytesTotal: d.binario });
     const texto = textoDe(d);
     const linhas = texto.split(/\r\n|\n/).length - (/\n$/.test(texto) ? 1 : 0);
-    const marca = p.git ? d.marca ?? null : null;
-    const trechos = d.trechos ?? (marca === 'A' ? [{ linha: 0, novas: linhas, antigas: [] }] : null);
-    return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: marca ? trechos : null });
+    const git = gitDe(p, esperar);
+    const marca = git === 'sim' ? d.marca ?? null : null;
+    const trechos = d.demais ? null : d.trechos ?? (marca === 'A' ? [{ linha: 0, novas: linhas, antigas: [] }] : null);
+    // como o main: sem esperar, o arquivo alterado vem sem a comparação, que precisa do git
+    if (p.gitDevagar && !esperar && marca === 'M') return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: null, git: 'lendo', demais: false });
+    return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: marca ? trechos : null, git, demais: !!d.demais });
   },
   mostrarNaPasta: async (projetoId, caminho) => { pedidos.mostrarNaPasta.push([projetoId, caminho]); return ok(null); },
-  vigiar: async (projetoId, ligar) => { pedidos.vigiar.push([projetoId, ligar]); return ok(null); },
+  vigiar: async (projetoId, ligar) => { pedidos.vigiar.push([projetoId, ligar]); return ok(ligar && !doProjeto(projetoId).semVigia); },
   aoMudar: ouvir(ouvintes.arquivos),
 };
 
@@ -340,4 +359,11 @@ contextBridge.exposeInMainWorld('falso', {
     if (dados === null) delete arquivos[projetoId].arquivos[caminho]; else arquivos[projetoId].arquivos[caminho] = dados;
     for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [caminho], git: false });
   },
+  /** Uma pasta do projeto foi apagada (ou renomeada): os arquivos dela somem, e a vigia avisa só a pasta. */
+  apagarPasta: (projetoId, pasta) => {
+    for (const c of Object.keys(arquivos[projetoId]?.arquivos ?? {})) if (c.startsWith(`${pasta}/`)) delete arquivos[projetoId].arquivos[c];
+    for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [pasta], git: false });
+  },
+  /** Um aviso qualquer da vigia (ex.: { caminhos: null, git: false, vigia: true }). */
+  avisoArquivos: (projetoId, m) => { for (const cb of ouvintes.arquivos) cb({ projetoId, ...m }); },
 });

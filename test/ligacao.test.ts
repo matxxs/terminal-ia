@@ -232,19 +232,20 @@ test('Arquivos: a página lista, lê e vigia a pasta do projeto pelo main de ver
   const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
   assert.ok(projeto.ok, JSON.stringify(projeto));
   const id = projeto.dados.id;
-  assert.deepEqual(await app.api.arquivos.listar(id, ''), { ok: true, dados: { entradas: [{ nome: 'src', pasta: true, marca: null }], escondidas: [], git: false } });
+  assert.deepEqual(await app.api.arquivos.listar(id, ''), { ok: true, dados: { entradas: [{ nome: 'src', pasta: true, marca: null }], total: 1, escondidas: [], git: 'nao' } });
   assert.deepEqual(await app.api.arquivos.ler(id, 'src/uPedido.pas'),
-    { ok: true, dados: { tipo: 'texto', texto: 'unit uPedido; // ação\r\n', codificacao: 'Windows-1252', cortado: null, marca: null, trechos: null } });
+    { ok: true, dados: { tipo: 'texto', texto: 'unit uPedido; // ação\r\n', codificacao: 'Windows-1252', cortado: null, marca: null, trechos: null, git: 'nao', demais: false } });
+  assert.equal((await app.api.arquivos.ler(id, 'src/uPedido.pas', true)).ok, true);
   assert.deepEqual(await app.api.arquivos.ler(id, '../fora.txt'), { ok: false, erro: 'Caminho inválido.' });
   assert.deepEqual(await app.pedir('arquivos:ler', id, path.join(app.pastas.raiz, 'fora.txt')), { ok: false, erro: 'Caminho inválido.' });
   const mudancas: unknown[] = [];
   const parar = app.api.arquivos.aoMudar((m) => { mudancas.push(m); });
-  assert.deepEqual(await app.api.arquivos.vigiar(id, true), { ok: true, dados: null });
+  assert.deepEqual(await app.api.arquivos.vigiar(id, true), { ok: true, dados: true });
   await new Promise((r) => setTimeout(r, 150));
   writeFileSync(path.join(app.pastas.projeto, 'src', 'novo.sql'), 'select 1 from dual;');
   const chegou = (): boolean => mudancas.some((m) => (m as { caminhos: string[] | null }).caminhos?.includes('src/novo.sql') === true);
   await ate('a mudança chegar à página', chegou, () => JSON.stringify(mudancas));
   assert.ok(mudancas.every((m) => (m as { projetoId: number }).projetoId === id), JSON.stringify(mudancas)); // o Windows avisa também da pasta
   parar();
-  assert.deepEqual(await app.api.arquivos.vigiar(id, false), { ok: true, dados: null });
+  assert.deepEqual(await app.api.arquivos.vigiar(id, false), { ok: true, dados: false });
 });

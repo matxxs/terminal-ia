@@ -141,12 +141,15 @@ const cenarios = {
       const c = await j.caixa(s);
       assert.ok(c.altura >= 32, `${s}: ${c.altura}`);
     }
-    // teclado, como numa árvore do Windows
+    // teclado, como numa árvore do Windows; andar não redesenha a árvore (numa pasta enorme, isso travaria a janela)
     await j.focar(LINHA('dados'));
+    await j.js(`window.__redesenhos = 0; new MutationObserver((ms) => { window.__redesenhos += ms.length; }).observe(document.querySelector('.aq-arvore'), { childList: true })`);
     await j.tecla('Down'); assert.equal(await a.focado(), 'docs');
     await j.tecla('End'); assert.equal(await a.focado(), 'README.md');
     await j.tecla('Home'); assert.equal(await a.focado(), 'dados');
     for (let i = 0; i < 3; i++) await j.tecla('Down');
+    assert.equal(await j.js('window.__redesenhos'), 0, 'as setas só mudam o foco');
+    assert.equal(await j.js(`[...document.querySelectorAll('.aq-item')].filter((i) => i.tabIndex === 0).map((i) => i.dataset.caminho).join()`), 'src');
     await j.tecla('Right');
     await j.ate(`document.querySelector('${LINHA('src')}').ariaExpanded === 'true' && !!document.querySelector('${LINHA('src/Vendas')}')`, 'abriu src');
     await j.tecla('Right'); assert.equal(await a.focado(), 'src/Banco');
@@ -199,8 +202,11 @@ const cenarios = {
     await j.clicar(LINHA('src/Vendas/uPedido.pas'));
     assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, só leitura *']);
     assert.equal((await j.pedidos()).ler.length, 1, 'a aba que já existe não relê o arquivo');
+    await j.js(`window.__redesenhos = 0; new MutationObserver((ms) => { window.__redesenhos += ms.length; }).observe(document.querySelector('.aq-arvore'), { childList: true })`);
     await a.abrirArquivo('src/Vendas/uCliente.pas');
     assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, só leitura', 'uCliente.pas, só leitura *']);
+    assert.equal(await j.js('window.__redesenhos'), 0, 'abrir um arquivo só troca a marca de "à vista"');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.aq-item[aria-current]')].map((i) => i.dataset.caminho)`), ['src/Vendas/uCliente.pas']);
     // setas na barra passam por terminais e arquivos; Delete fecha a aba de arquivo e a vizinha (à esquerda) aparece
     await j.focar(ABA_ARQ); await j.tecla('Left'); assert.equal(await j.vista(), 't2');
     await j.tecla('Right'); await j.tecla('Right'); assert.deepEqual(await a.abasArquivo(), ['uPedido.pas, só leitura', 'uCliente.pas, só leitura *']);
@@ -229,7 +235,7 @@ const cenarios = {
       '  15     function Total: Currency;',
       ...PEDIDO.slice(15, 25).map((l, i) => ` ${String(16 + i).padStart(3)} ${l}`),
       '  26   for I := 0 to FItens.Count - 1 do',
-      '−    linha apagada:     Result := Result + TItem(FItens[I]).Valor;',
+      '−    versão anterior da linha 27:     Result := Result + TItem(FItens[I]).Valor;',
       '~ 27 linha alterada:     Result := Result + TItem(FItens[I]).Valor * 0.95;',
       '+ 28 linha nova:   if Result = 0 then',
     ]);
@@ -344,6 +350,62 @@ const cenarios = {
     assert.deepEqual((await j.pedidos()).vigiar, [[1, true], [2, true]], 'a aba aberta ainda precisa da vigia');
     await j.mouse(`${LADO(1)} ${ABA_ARQ}`); await j.clicar(`${LADO(1)} ${ABA_ARQ} + .ab-x`);
     assert.deepEqual((await j.pedidos()).vigiar, [[1, true], [2, true], [2, false]]);
+  },
+
+  async 'arquivos: o git devagar não segura a árvore nem o texto; pasta enorme, git que demorou, vigia parada e pasta apagada'(abre) {
+    const projeto1 = { ...ARQUIVOS[1], gitDevagar: true, enormes: { logs: 25300 }, semVigia: true };
+    const j = await abre([term(1, 'claude')], base({ arquivos: { ...ARQUIVOS, 1: projeto1 } }));
+    const a = aq(j);
+    await a.abrirPainel();
+    // a árvore veio sem esperar o git; a página pediu de novo esperando, e as marcas entraram
+    await a.abrirArquivo('scripts/pedidos.sql');
+    await j.ate(`document.querySelector('${LINHA('scripts/pedidos.sql')} .aq-marca')?.textContent === 'A'`, 'marca depois do git');
+    assert.ok((await j.pedidos()).listarEsperando.length >= 1);
+    // a aba: o texto na hora; a leitura esperando o git trouxe as mudanças
+    await a.abrirArquivo('src/Vendas/uPedido.pas');
+    await j.ate(`document.querySelector('${VISTA} .aq-conta')?.textContent === '2 trechos desde o último commit'`, 'trechos');
+    assert.deepEqual((await j.pedidos()).ler.filter(([, c]) => c === 'src/Vendas/uPedido.pas'), [[1, 'src/Vendas/uPedido.pas'], [1, 'src/Vendas/uPedido.pas', true]]);
+    // pasta enorme: só as primeiras, e o aviso de como achar o resto
+    await j.clicar(LINHA('logs'));
+    await j.ate(`!!document.querySelector('${LINHA('logs/log02000.txt')}')`, 'logs');
+    assert.equal(await j.js(`document.querySelectorAll('.aq-item[data-caminho^="logs/"]').length`), 2000);
+    assert.equal(await j.js(`document.querySelector('.aq-cortes').textContent`), 'Em logs: mostrando 2.000 de 25.300. Use o filtro para achar o resto.');
+    // andar pela pasta enorme não redesenha nada
+    await j.focar(LINHA('logs/log00001.txt'));
+    await j.js(`window.__redesenhos = 0; new MutationObserver((ms) => { window.__redesenhos += ms.length; }).observe(document.querySelector('.aq-arvore'), { childList: true })`);
+    const t0 = Date.now();
+    for (let i = 0; i < 20; i++) await j.tecla('Down');
+    await j.tecla('End');
+    assert.deepEqual([await a.focado(), await j.js('window.__redesenhos')], ['README.md', 0]);
+    assert.ok(Date.now() - t0 < 5000, `${Date.now() - t0} ms`);
+    // a vigia não abriu: o painel e a aba dizem que não se atualizam sozinhos; quando ela volta, o aviso sai
+    const SEM = 'Atualização automática desligada: o app não está conseguindo acompanhar esta pasta.';
+    assert.equal(await j.js(`(() => { const p = document.querySelector('.aq-sem-vigia'); return p.hidden ? null : p.textContent; })()`), SEM);
+    assert.ok((await a.notas()).includes(SEM));
+    await j.js(`window.falso.avisoArquivos(1, { caminhos: null, git: false, vigia: true })`);
+    await j.ate(`document.querySelector('.aq-sem-vigia').hidden`, 'vigia de volta');
+    assert.ok(!(await a.notas()).includes(SEM));
+    // a pasta do arquivo aberto foi apagada: a aba diz que ele não existe mais
+    await j.js(`window.falso.apagarPasta(1, 'src/Vendas')`);
+    await j.ate(`document.querySelector('${VISTA} .aq-mensagem p').textContent === 'Este arquivo não existe mais.'`, 'pasta apagada');
+  },
+
+  async 'arquivos: git que passou do tempo avisa na legenda; mudanças demais avisam na aba, sem marcar linha'(abre) {
+    const projeto1 = { ...ARQUIVOS[1], gitEstado: 'demorou', arquivos: { ...ARQUIVOS[1].arquivos, 'muitas.txt': { texto: 'a\nb\n', marca: 'M', demais: true } } };
+    const j = await abre([term(1, 'claude')], base({ arquivos: { ...ARQUIVOS, 1: projeto1 } }));
+    const a = aq(j);
+    await a.abrirPainel();
+    assert.equal(await j.js(`document.querySelector('.aq-legenda').innerText.trim()`), 'Marcas do git demoraram demais.');
+    assert.equal(await j.js(`document.querySelectorAll('.aq-marca').length`), 0);
+    await a.abrirArquivo('README.md');
+    assert.deepEqual(await a.notas(), ['O git demorou demais para responder: as marcas e as mudanças desde o último commit não aparecem.']);
+    j.fechar();
+    const j2 = await abre([term(1, 'claude')], base({ arquivos: { ...ARQUIVOS, 1: { ...projeto1, gitEstado: 'sim' } } }));
+    const a2 = aq(j2);
+    await a2.abrirPainel();
+    await a2.abrirArquivo('muitas.txt');
+    assert.deepEqual([await a2.notas(), await j2.js(`document.querySelectorAll('${VISTA} .aq-l:is(.nova, .alterada, .apagada)').length`)],
+      [['Mudanças demais para marcar linha a linha.'], 0]);
   },
 };
 

@@ -7,9 +7,10 @@ import { idDaAba, idDoCorpo } from '../componentes/barra-abas.ts';
 import { el, icone } from '../componentes/dom.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
 import {
-  avisosDaLeitura, faixasDaRegua, LEITOR, montarVista, partesDoTitulo, tamanho, textoDoRodape, textoDosTrechos, trechoVizinho,
+  avisosDaLeitura, faixasDaRegua, LEITOR, leitorDe, montarVista, partesDoTitulo, tamanho, textoDoRodape, textoDosTrechos, trechoVizinho,
   type LinhaVista, type Vista,
 } from './linhas-logica.ts';
+import { TEXTO_SEM_VIGIA } from './painel.ts';
 import { colorir, linguagemDoArquivo, SEM_LINGUAGEM, type Pedaco } from './sintaxe.ts';
 
 const ALTURA = 21; // px de cada linha: igual ao line-height do CSS (.aq-l)
@@ -23,12 +24,14 @@ const CLASSE_SX = { '': '', k: 'sx-k', s: 'sx-s', c: 'sx-c', n: 'sx-n', t: 'sx-t
 export interface VistaArquivo {
   el: HTMLElement;
   caminho: string;
-  /** Lê de novo do disco, mantendo a linha que está no alto da tela. */
+  /** Lê de novo do disco, mantendo a linha que está no alto da tela (e de novo, esperando o git, se as mudanças não vieram). */
   carregar(): Promise<void>;
   /** Texto do rodapé do app enquanto a aba está à vista; null: nada. */
   rodape(): string | null;
   focar(): void;
   definirAVista(v: boolean): void;
+  /** A vigia da pasta parou (true) ou voltou: um aviso diz que o texto não se atualiza sozinho. */
+  definirSemVigia(sem: boolean): void;
   destruir(): void;
 }
 
@@ -46,6 +49,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   let marcada: number | null = null; // linha (em vista.linhas) do último trecho visitado
   let pedido = 0;
   let timerEncher: ReturnType<typeof setTimeout> | undefined;
+  let semVigia = false;
   let vivo = true;
 
   const secao = el('section', 'aq-vista');
@@ -103,7 +107,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     const n = el('span', 'aq-n', l.atual === null ? '' : String(l.atual + 1));
     n.setAttribute('aria-hidden', 'true');
     d.append(n);
-    if (l.tipo) d.append(el('span', 'so-leitor', `${LEITOR[l.tipo]}: `));
+    const leitor = leitorDe(l);
+    if (leitor) d.append(el('span', 'so-leitor', `${leitor}: `));
     const c = el('span', 'aq-c');
     if (l.atual === null) c.textContent = l.antiga ?? '';
     else {
@@ -183,6 +188,11 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     btnAnterior.hidden = btnProxima.hidden = !mostrar || vista.inicios.length === 0;
   }
 
+  function pintarAvisos(): void {
+    const texto = leitura?.tipo === 'texto' ? leitura : null;
+    const notas = [...(semVigia ? [TEXTO_SEM_VIGIA] : []), ...(texto ? avisosDaLeitura(texto, atuais.length) : [])];
+    avisos.replaceChildren(...notas.map((a) => el('p', 'aq-nota', a)));
+  }
   function pintar(): void {
     const texto = leitura?.tipo === 'texto' ? leitura : null;
     const contagem = texto ? textoDosTrechos(texto.marca, texto.trechos) : null;
@@ -190,7 +200,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     btnMudancas.hidden = texto?.trechos == null;
     conta.textContent = contagem ?? '';
     btnMudancas.setAttribute('aria-pressed', String(mostrar));
-    avisos.replaceChildren(...(texto ? avisosDaLeitura(texto, atuais.length) : []).map((a) => el('p', 'aq-nota', a)));
+    pintarAvisos();
     corpo.hidden = texto === null;
     mensagem.hidden = texto !== null;
     btnPasta.hidden = leitura?.tipo !== 'binario';
@@ -200,21 +210,26 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     aoMudarRodape();
   }
 
-  async function carregar(): Promise<void> {
+  /** Lê o arquivo; sem `esperar`, o texto vem na hora e, se as mudanças dependem do git, uma segunda leitura espera por ele. */
+  async function carregar(esperar = false): Promise<void> {
     const meu = ++pedido;
     let r: Awaited<ReturnType<typeof api.arquivos.ler>>;
-    try { r = await api.arquivos.ler(projetoId, caminho); } catch { r = { ok: false, erro: 'Não foi possível ler o arquivo.' }; }
+    try { r = await api.arquivos.ler(projetoId, caminho, esperar); } catch { r = { ok: false, erro: 'Não foi possível ler o arquivo.' }; }
     if (!vivo || meu !== pedido) return;
     if (!r.ok) { erro = r.erro; leitura = null; pintar(); return; }
     erro = null;
+    const antes = leitura?.tipo === 'texto' ? leitura.texto : null;
     leitura = r.dados;
     if (r.dados.tipo === 'texto') {
-      const linhas = r.dados.texto.split(/\r\n|\n|\r/);
-      if (linhas.length > 0 && linhas.at(-1) === '') linhas.pop(); // a quebra do fim não é uma linha a mais
-      atuais = linhas;
-      cores = colorir(atuais, linguagemDoArquivo(nome, atuais[0] ?? ''));
+      if (r.dados.texto !== antes) { // o mesmo texto (só as mudanças chegaram): as cores já estão prontas
+        const linhas = r.dados.texto.split(/\r\n|\n|\r/);
+        if (linhas.length > 0 && linhas.at(-1) === '') linhas.pop(); // a quebra do fim não é uma linha a mais
+        atuais = linhas;
+        cores = colorir(atuais, linguagemDoArquivo(nome, atuais[0] ?? ''));
+      }
     } else { atuais = []; cores = []; }
     pintar();
+    if (!esperar && r.dados.tipo === 'texto' && r.dados.git === 'lendo') void carregar(true);
   }
 
   function irParaTrecho(passo: 1 | -1): void {
@@ -230,7 +245,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     encherAVista();
     marcar(linha);
     const l = vista.linhas[linha]!;
-    const tipo = l.tipo ? LEITOR[l.tipo] : '';
+    const tipo = l.anteriorDe !== null ? LEITOR.alterada : l.tipo ? LEITOR[l.tipo] : '';
     // a linha alterada vem logo depois da versão anterior: o número dela diz onde se está no arquivo
     const n = (l.atual ?? vista.linhas[linha + 1]?.atual ?? null);
     avisar(`Trecho ${i + 1} de ${vista.inicios.length}: ${tipo}${n === null ? '' : `, linha ${n + 1}`}.`, 'fala');
@@ -254,7 +269,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   return {
     el: secao,
     caminho,
-    carregar,
+    carregar: () => carregar(),
     rodape() {
       if (leitura?.tipo === 'texto') return textoDoRodape(linguagemDoArquivo(nome, atuais[0] ?? '')?.nome ?? SEM_LINGUAGEM, leitura.codificacao, atuais.length);
       if (leitura?.tipo === 'binario') return `Não é texto · ${tamanho(leitura.bytesTotal)}`;
@@ -268,6 +283,11 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     definirAVista(v) {
       secao.hidden = !v;
       if (v) encherAVista();
+    },
+    definirSemVigia(sem) {
+      if (sem === semVigia) return;
+      semVigia = sem;
+      pintarAvisos();
     },
     destruir() { vivo = false; clearTimeout(timerEncher); },
   };

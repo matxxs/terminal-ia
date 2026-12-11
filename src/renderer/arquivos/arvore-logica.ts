@@ -1,5 +1,6 @@
 // A árvore do painel Arquivos, sem DOM: as linhas visíveis (pastas abertas, carregadas sob demanda) e o que cada tecla
-// faz, como numa árvore do Windows (APG treeview). Testado em test/arquivos-arvore.test.ts.
+// faz, como numa árvore do Windows (APG treeview). Testado em test/arquivos-arvore.test.ts. Tudo aqui é linear no número de
+// linhas: uma pasta com milhares de arquivos não pode travar a janela (e os terminais, que estão nela).
 import type { ListaPasta, MarcaGit } from '../../shared/arquivos.ts';
 
 export interface LinhaArvore {
@@ -11,6 +12,9 @@ export interface LinhaArvore {
   marca: MarcaGit | null;
   /** Só na pasta aberta que ainda não chegou ou não pôde ser lida. */
   carregando: boolean;
+  /** A posição entre as irmãs (1…) e quantas são: aria-posinset e aria-setsize. */
+  posicao: number;
+  irmaos: number;
 }
 
 export const juntarCaminho = (pasta: string, nome: string): string => (pasta ? `${pasta}/${nome}` : nome);
@@ -20,14 +24,34 @@ export const pastaDe = (caminho: string): string => caminho.split('/').slice(0, 
 export function linhasVisiveis(listas: ReadonlyMap<string, ListaPasta>, abertas: ReadonlySet<string>): LinhaArvore[] {
   const r: LinhaArvore[] = [];
   const descer = (pasta: string, nivel: number): void => {
-    for (const e of listas.get(pasta)?.entradas ?? []) {
+    const entradas = listas.get(pasta)?.entradas ?? [];
+    entradas.forEach((e, i) => {
       const caminho = juntarCaminho(pasta, e.nome);
       const aberta = e.pasta && abertas.has(caminho);
-      r.push({ caminho, nome: e.nome, nivel, pasta: e.pasta, aberta, marca: e.marca, carregando: aberta && !listas.has(caminho) });
+      r.push({ caminho, nome: e.nome, nivel, pasta: e.pasta, aberta, marca: e.marca, carregando: aberta && !listas.has(caminho), posicao: i + 1, irmaos: entradas.length });
       if (aberta) descer(caminho, nivel + 1);
-    }
+    });
   };
   descer('', 1);
+  return r;
+}
+
+/** As pastas cujo conteúdo está à vista: a raiz e as abertas que aparecem. */
+export function pastasVisiveis(linhas: readonly LinhaArvore[]): string[] {
+  return ['', ...linhas.filter((l) => l.pasta && l.aberta).map((l) => l.caminho)];
+}
+
+const milhar = (n: number): string => n.toLocaleString('pt-BR');
+
+/** Pastas à vista que vieram cortadas (enormes): quantas aparecem de quantas, e o caminho para achar o resto. */
+export function avisosDeCorte(listas: ReadonlyMap<string, ListaPasta>, visiveis: readonly string[]): string[] {
+  const r: string[] = [];
+  for (const p of visiveis) {
+    const l = listas.get(p);
+    if (!l || l.total <= l.entradas.length) continue;
+    const texto = `ostrando ${milhar(l.entradas.length)} de ${milhar(l.total)}. Use o filtro para achar o resto.`;
+    r.push(p === '' ? `M${texto}` : `Em ${p}: m${texto}`);
+  }
   return r;
 }
 

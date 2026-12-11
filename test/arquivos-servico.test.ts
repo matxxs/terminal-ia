@@ -10,6 +10,7 @@ import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } fro
 import { resolverNoProjeto } from '../src/main/arquivos/confinar.ts';
 import type { ExecutorGit } from '../src/main/arquivos/git-status.ts';
 import { registrarIpcArquivos } from '../src/main/arquivos/ipc.ts';
+import { FS_DE_VERDADE, filtrarArvore, listarPasta, type FsLeitura } from '../src/main/arquivos/listar.ts';
 import { CANAL_MUDOU, criarServicoArquivos, observarPasta, type DepsArquivos, type Dono, type Observar } from '../src/main/arquivos/servico.ts';
 
 // Uma pasta de projeto de mentira, criada aqui, com uma pasta "de fora" ao lado. Nenhum repositório de verdade, nenhum git.
@@ -73,12 +74,12 @@ const dados = <T>(r: Resp<T>): T => { assert.ok(r.ok, JSON.stringify(r)); return
 
 test('árvore: pastas primeiro, sem diferenciar acentos; escondidas numa linha; junção para fora não aparece', async () => {
   const { s } = servico();
-  const raiz: ListaPasta = dados(await s.listar(1, ''));
+  const raiz: ListaPasta = dados(await s.listar(1, '', true));
   assert.deepEqual(raiz.entradas.map((e) => `${e.pasta ? 'pasta' : 'arq'} ${e.nome}${e.marca ? ' ' + e.marca : ''}`), [
     'pasta fontes', 'pasta scripts', 'pasta src', 'arq Ação.txt', 'arq build.cmd', 'arq logo.png', 'arq README.md',
   ]);
-  assert.deepEqual(raiz.escondidas, ['.git', 'bin', 'node_modules']);
-  assert.equal(raiz.git, true);
+  assert.deepEqual([raiz.escondidas, raiz.total], [['.git', 'bin', 'node_modules'], 7]);
+  assert.equal(raiz.git, 'sim');
   const vendas = dados(await s.listar(1, 'src/Vendas'));
   assert.deepEqual(vendas.entradas.map((e) => [e.nome, e.marca]), [['uCliente.pas', null], ['uPedido.pas', 'M']]);
   assert.deepEqual(dados(await s.listar(1, 'scripts')).entradas.map((e) => e.marca), ['A']);
@@ -112,28 +113,149 @@ test('confinamento: o que passa por uma junção ou link para fora conta como fo
 
 test('ler: Windows-1252 com acentos certos; sem marca, sem trechos', async () => {
   const { s } = servico();
-  const r: LeituraArquivo = dados(await s.ler(1, 'src/Vendas/uCliente.pas'));
-  assert.deepEqual(r, { tipo: 'texto', texto: 'unit Ação;\r\n// é\r\n', codificacao: 'Windows-1252', cortado: null, marca: null, trechos: null });
+  const r: LeituraArquivo = dados(await s.ler(1, 'src/Vendas/uCliente.pas', true));
+  assert.deepEqual(r, { tipo: 'texto', texto: 'unit Ação;\r\n// é\r\n', codificacao: 'Windows-1252', cortado: null, marca: null, trechos: null, git: 'sim', demais: false });
 });
 
 test('ler: alterado (M) vem com os trechos desde o último commit; novo (A), com todas as linhas novas', async () => {
   const { s } = servico();
-  const m = dados(await s.ler(1, 'src/Vendas/uPedido.pas'));
+  const m = dados(await s.ler(1, 'src/Vendas/uPedido.pas', true));
   assert.ok(m.tipo === 'texto');
-  assert.deepEqual([m.marca, m.trechos], ['M', [{ linha: 2, novas: 1, antigas: [] }, { linha: 4, novas: 0, antigas: ['begin'] }]]);
+  assert.deepEqual([m.marca, m.trechos, m.git], ['M', [{ linha: 2, novas: 1, antigas: [] }, { linha: 4, novas: 0, antigas: ['begin'] }], 'sim']);
   const a = dados(await s.ler(1, 'scripts/pedidos.sql'));
   assert.ok(a.tipo === 'texto');
-  assert.deepEqual([a.marca, a.trechos], ['A', [{ linha: 0, novas: 1, antigas: [] }]]);
+  assert.deepEqual([a.marca, a.trechos, a.git], ['A', [{ linha: 0, novas: 1, antigas: [] }], 'sim'], 'o arquivo novo não precisa do git para os trechos');
 });
 
 test('sem git (ou fora de um repositório): sem marcas, sem legenda e sem erro', async () => {
   for (const git of [() => null, () => gitEm({})]) {
     const { s } = servico({ git });
-    const l = dados(await s.listar(1, 'src/Vendas'));
-    assert.deepEqual([l.git, l.entradas.map((e) => e.marca)], [false, [null, null]]);
+    const l = dados(await s.listar(1, 'src/Vendas', true));
+    assert.deepEqual([l.git, l.entradas.map((e) => e.marca)], ['nao', [null, null]]);
     const r = dados(await s.ler(1, 'src/Vendas/uPedido.pas'));
-    assert.ok(r.tipo === 'texto' && r.marca === null && r.trechos === null);
+    assert.ok(r.tipo === 'texto' && r.marca === null && r.trechos === null && r.git === 'nao');
   }
+});
+
+/** Git que responde como REPO, mas o status leva `demoraMs` (ou passa do tempo, com 'demorou'). */
+function gitDevagar(demoraMs: number | 'demorou', respostas: Record<string, string> = REPO, chamadas: string[] = []): ExecutorGit {
+  const rapido = gitEm(respostas, chamadas);
+  return async (args, pasta, max) => {
+    if (args[0] !== 'status') return rapido(args, pasta, max);
+    if (demoraMs === 'demorou') { chamadas.push(args.join(' ')); return 'demorou'; }
+    await esperar(demoraMs);
+    return rapido(args, pasta, max);
+  };
+}
+
+test('git devagar (repositório grande): listar e ler não esperam por ele; com esperar, as marcas e os trechos chegam', async () => {
+  const { s } = servico({ git: () => gitDevagar(2500) });
+  const t0 = performance.now();
+  const l = dados(await s.listar(1, 'src/Vendas'));
+  const r = dados(await s.ler(1, 'src/Vendas/uPedido.pas'));
+  assert.ok(performance.now() - t0 < 2000, 'sem esperar o status');
+  assert.deepEqual([l.git, l.entradas.map((e) => e.marca)], ['lendo', [null, null]]);
+  assert.ok(r.tipo === 'texto' && r.texto.startsWith('unit uPedido;') && r.git === 'lendo' && r.trechos === null);
+  const l2 = dados(await s.listar(1, 'src/Vendas', true));
+  assert.deepEqual([l2.git, l2.entradas.map((e) => e.marca)], ['sim', [null, 'M']]);
+  // com o status já lido, o arquivo alterado vem com a marca e pede a comparação, que só sai esperando
+  const r2 = dados(await s.ler(1, 'src/Vendas/uPedido.pas'));
+  assert.ok(r2.tipo === 'texto' && r2.marca === 'M' && r2.git === 'lendo' && r2.trechos === null);
+  const r3 = dados(await s.ler(1, 'src/Vendas/uPedido.pas', true));
+  assert.ok(r3.tipo === 'texto' && r3.git === 'sim' && r3.trechos?.length === 2);
+});
+
+test('git que passa do tempo: "demorou", sem marcas, em vez de sumir com elas calado', async () => {
+  const { s } = servico({ git: () => gitDevagar('demorou') });
+  const l = dados(await s.listar(1, 'src/Vendas', true));
+  assert.deepEqual([l.git, l.entradas.map((e) => e.marca)], ['demorou', [null, null]]);
+  const r = dados(await s.ler(1, 'src/Vendas/uPedido.pas', true));
+  assert.ok(r.tipo === 'texto' && r.git === 'demorou' && r.marca === null);
+  // a versão do commit que demora: o arquivo diz que o git demorou
+  const lento = { ...REPO };
+  const s2 = servico({ git: () => async (args, pasta, max) => (args[0] === 'cat-file' ? 'demorou' : gitEm(lento)(args, pasta, max)) }).s;
+  const m = dados(await s2.ler(1, 'src/Vendas/uPedido.pas', true));
+  assert.ok(m.tipo === 'texto' && m.marca === 'M' && m.git === 'demorou' && m.trechos === null);
+});
+
+test('o status guardado vence em 10 s mesmo com vigia (a pasta .git pode ficar fora), e quem vigia é avisado se as marcas mudaram', async () => {
+  let relogio = 1_000_000;
+  const chamadas: string[] = [];
+  const respostas: Record<string, string> = { ...REPO };
+  const v = vigiaFalsa();
+  const { s } = servico({ observar: v.observar, agora: () => relogio, git: () => gitEm(respostas, chamadas) });
+  const a = donoFalso();
+  await s.vigiar(a.dono, 1, true);
+  await s.listar(1, '', true);
+  relogio += 9000;
+  await s.listar(1, '');
+  assert.equal(chamadas.filter((c) => c === STATUS).length, 1, 'dentro dos 10 s, guardado');
+  // um commit em outra pasta: nada chega à vigia, mas depois de 10 s o status é relido
+  respostas[STATUS] = '?? scripts/pedidos.sql\0';
+  relogio += 2000;
+  const l = dados(await s.listar(1, 'src/Vendas'));
+  assert.deepEqual(l.entradas.map((e) => e.marca), [null, 'M'], 'enquanto relê, vale o que se tinha');
+  for (let i = 0; i < 40 && a.recebidas.length === 0; i++) await esperar(10);
+  assert.equal(chamadas.filter((c) => c === STATUS).length, 2);
+  assert.deepEqual(a.recebidas, [{ projetoId: 1, caminhos: [], git: true }]);
+  assert.deepEqual(dados(await s.listar(1, 'src/Vendas')).entradas.map((e) => e.marca), [null, null]);
+  s.parar();
+});
+
+test('mudanças demais para marcar linha a linha: nenhum trecho (nada de linha igual marcada como alterada) e o aviso', async () => {
+  const antes = Array.from({ length: 1400 }, (_v, i) => (i % 2 ? `igual ${i}` : `velha ${i}`));
+  escrever('muitas.txt', antes.map((l) => l.replace('velha', 'nova')).join('\n') + '\n');
+  const respostas = { ...REPO, [STATUS]: ' M muitas.txt\0', 'cat-file blob HEAD:muitas.txt': antes.join('\n') + '\n' };
+  const { s } = servico({ git: () => gitEm(respostas) });
+  const r = dados(await s.ler(1, 'muitas.txt', true));
+  rmSync(path.join(proj, 'muitas.txt'));
+  assert.ok(r.tipo === 'texto');
+  assert.deepEqual([r.marca, r.trechos, r.demais, r.git], ['M', null, true, 'sim']);
+});
+
+test('arquivo novo (A) grande, que veio só o começo: todas as linhas mostradas são novas', async () => {
+  escrever('dados/novo-grande.sql', 'insert into t values (1);\n'.repeat(45_000)); // 1,2 MB
+  const respostas = { ...REPO, [STATUS]: '?? dados/novo-grande.sql\0' };
+  const { s } = servico({ git: () => gitEm(respostas) });
+  const r = dados(await s.ler(1, 'dados/novo-grande.sql', true));
+  rmSync(path.join(proj, 'dados'), { recursive: true, force: true });
+  assert.ok(r.tipo === 'texto' && r.cortado !== null);
+  assert.deepEqual([r.marca, r.trechos], ['A', [{ linha: 0, novas: r.texto.replace(/\n$/, '').split('\n').length, antigas: [] }]]);
+});
+
+test('pasta enorme: só as primeiras (pastas primeiro), com o total para a tela dizer que há mais', async () => {
+  const { s } = servico({ limitePasta: 3 });
+  const l = dados(await s.listar(1, ''));
+  assert.deepEqual([l.entradas.map((e) => e.nome), l.total], [['fontes', 'scripts', 'src'], 7]);
+});
+
+/** Disco de verdade, mas `nuvem` faz de conta que é um ponto de nova análise que não é link (OneDrive, só na nuvem). */
+function fsComNuvem(nuvem: string[], lstatDiz: Record<string, boolean> = {}): FsLeitura {
+  const nome = (c: string): string => path.basename(c);
+  return {
+    ...FS_DE_VERDADE,
+    readdir: async (p) => (await FS_DE_VERDADE.readdir(p)).map((d) => (nuvem.includes(d.name)
+      ? { name: d.name, isDirectory: () => false, isFile: () => false, isSymbolicLink: () => true } : d)),
+    readlink: async (c) => {
+      if (nuvem.includes(nome(c))) throw Object.assign(new Error('não é link'), { code: 'EINVAL' });
+      return FS_DE_VERDADE.readlink(c);
+    },
+    lstat: async (c) => (nome(c) in lstatDiz ? { isSymbolicLink: () => lstatDiz[nome(c)]! } : FS_DE_VERDADE.lstat(c)),
+  };
+}
+
+test('o Windows dá como link o arquivo do OneDrive (ponto de nova análise): ele aparece e é achado, se ficar dentro do projeto', async () => {
+  const fs = fsComNuvem(['README.md', 'scripts', 'atalho']);
+  const l = await listarPasta(proj, proj, '', null, { fs });
+  assert.deepEqual(l.entradas.map((e) => `${e.pasta ? 'pasta' : 'arq'} ${e.nome}`), [
+    'pasta fontes', 'pasta scripts', 'pasta src', 'arq Ação.txt', 'arq build.cmd', 'arq logo.png', 'arq README.md',
+  ], 'a junção para fora (atalho) continua de fora: o lstat diz que ela é link');
+  assert.deepEqual((await filtrarArvore(proj, 'readme', null, undefined, undefined, fs)).itens.map((i) => i.caminho), ['README.md']);
+  assert.deepEqual((await filtrarArvore(proj, 'pedidos', null, undefined, undefined, fs)).itens.map((i) => i.caminho), ['scripts/pedidos.sql']);
+  // mesmo se o lstat disser que não é link, o caminho real de fora não entra
+  const mentira = fsComNuvem(['atalho'], { atalho: false });
+  assert.ok(!(await listarPasta(proj, proj, '', null, { fs: mentira })).entradas.some((e) => e.nome === 'atalho'));
+  assert.deepEqual((await filtrarArvore(proj, 'segredo', null, undefined, undefined, mentira)).itens, []);
 });
 
 test('ler: binário, apagado, pasta, projeto que sumiu e projeto que não existe', async () => {
@@ -148,6 +270,7 @@ test('ler: binário, apagado, pasta, projeto que sumiu e projeto que não existe
 
 test('filtro: em toda a árvore, sem diferenciar maiúsculas e acentos; sem as escondidas e sem seguir junções', async () => {
   const { s } = servico();
+  await s.listar(1, '', true); // o filtro não espera o git: usa as marcas que já se tem
   const r: ResultadoFiltro = dados(await s.filtrar(1, 'PEDIDO'));
   assert.deepEqual(r, { itens: [{ caminho: 'scripts/pedidos.sql', marca: 'A' }, { caminho: 'src/Vendas/uPedido.pas', marca: 'M' }], incompleto: false });
   assert.deepEqual(dados(await s.filtrar(1, 'acao')).itens.map((i) => i.caminho), ['Ação.txt']);
@@ -225,7 +348,7 @@ test('vigia: uma por projeto; as mudanças de uma leva chegam juntas, sem as das
   await s.vigiar(a.dono, 1, true); // o painel e uma aba do mesmo projeto
   await s.vigiar(b.dono, 1, true);
   assert.deepEqual([v.abertas.length, v.abertas[0]!.raiz, s.vigiando()], [1, proj, [1]]);
-  await s.listar(1, '');
+  await s.listar(1, '', true);
   await s.listar(1, 'src');
   assert.equal(chamadas.filter((c) => c === STATUS).length, 1, 'com vigia, o status fica guardado');
   v.abertas[0]!.mudar('src\\Vendas\\uPedido.pas');
@@ -235,8 +358,9 @@ test('vigia: uma por projeto; as mudanças de uma leva chegam juntas, sem as das
   await esperar(120);
   const esperado = { projetoId: 1, caminhos: ['src/Vendas/uPedido.pas'], git: true };
   assert.deepEqual([a.recebidas, b.recebidas], [[esperado], [esperado]]);
-  await s.listar(1, '');
+  await s.listar(1, '', true);
   assert.equal(chamadas.filter((c) => c === STATUS).length, 2, 'depois da mudança, o status é lido de novo');
+  assert.equal(a.recebidas.length, 1, 'as mesmas marcas: nenhum aviso a mais');
   // desligar: só quando todos que ligaram desligam
   await s.vigiar(a.dono, 1, false);
   await s.vigiar(b.dono, 1, false);
@@ -245,25 +369,45 @@ test('vigia: uma por projeto; as mudanças de uma leva chegam juntas, sem as das
   assert.deepEqual([v.abertas[0]!.fechada, s.vigiando()], [true, []]);
 });
 
-test('vigia: a página que some, o projeto que sai do app e a pasta apagada param a vigia', async () => {
+test('vigia: a página que some e o projeto que sai do app param a vigia; a que falha avisa a tela e é tentada de novo', async () => {
   const v = vigiaFalsa();
-  const { s } = servico({ observar: v.observar, esperaMs: 20 });
+  const { s } = servico({ observar: v.observar, esperaMs: 20, retentarMs: 40 });
   const a = donoFalso();
-  await s.vigiar(a.dono, 1, true);
+  assert.deepEqual(await s.vigiar(a.dono, 1, true), { ok: true, dados: true });
   s.soltarDono(a.dono);
   assert.equal(v.abertas[0]!.fechada, true);
   await s.vigiar(a.dono, 1, true);
   s.esquecerProjeto(1);
   assert.equal(v.abertas[1]!.fechada, true);
   await s.vigiar(a.dono, 1, true);
+  // a pasta ficou inacessível: a tela relê, sabe que a atualização automática parou, e a vigia volta quando der
   v.abertas[2]!.falhar();
-  await esperar(60);
-  assert.deepEqual([v.abertas[2]!.fechada, a.recebidas], [true, [{ projetoId: 1, caminhos: null, git: false }]]);
+  assert.deepEqual([v.abertas[2]!.fechada, a.recebidas, s.vigiando()], [true, [{ projetoId: 1, caminhos: null, git: false, vigia: false }], []]);
+  v.abertas[2]!.mudar('README.md'); // o observador velho não conta mais
+  for (let i = 0; i < 30 && v.abertas.length < 4; i++) await esperar(10);
+  assert.deepEqual([v.abertas.length, s.vigiando()], [4, [1]]);
+  assert.deepEqual(a.recebidas, [{ projetoId: 1, caminhos: null, git: false, vigia: false }, { projetoId: 1, caminhos: null, git: false, vigia: true }]);
   a.destruir();
-  v.abertas[2]!.mudar('README.md');
+  v.abertas[3]!.mudar('README.md');
   await esperar(60);
-  assert.equal(a.recebidas.length, 1, 'página destruída não recebe');
+  assert.equal(a.recebidas.length, 2, 'página destruída não recebe');
   assert.deepEqual(await s.vigiar(a.dono, 9, true), { ok: false, erro: 'Projeto não encontrado.' });
+  s.parar();
+});
+
+test('vigia que não abre: vigiar diz false (a tela avisa), e ela é tentada de novo até abrir', async () => {
+  const v = vigiaFalsa();
+  let falhas = 2;
+  const observar: Observar = (raiz, mudar, falhar) => {
+    if (falhas-- > 0) throw new Error('EPERM');
+    return v.observar(raiz, mudar, falhar);
+  };
+  const { s } = servico({ observar, retentarMs: 20 });
+  const a = donoFalso();
+  assert.deepEqual(await s.vigiar(a.dono, 1, true), { ok: true, dados: false });
+  assert.deepEqual(await s.vigiar(donoFalso().dono, 1, true), { ok: true, dados: false }, 'a segunda página também sabe');
+  for (let i = 0; i < 30 && s.vigiando().length === 0; i++) await esperar(10);
+  assert.deepEqual([s.vigiando(), a.recebidas], [[1], [{ projetoId: 1, caminhos: null, git: false, vigia: true }]]);
   s.parar();
 });
 
@@ -301,9 +445,14 @@ test('IPC: só a página da janela do app; projeto, caminho e argumentos conferi
   assert.deepEqual(await pedir('ler', pagina, 1, ''), { ok: false, erro: 'Caminho inválido.' });
   assert.deepEqual(await pedir('ler', pagina, 1, { toString: () => 'README.md' }), { ok: false, erro: 'Caminho inválido.' });
   assert.deepEqual(await pedir('ler', pagina, 1, 'README.md', 'extra'), { ok: false, erro: 'Pedido inválido.' });
+  assert.deepEqual(await pedir('ler', pagina, 1, 'README.md', true, false), { ok: false, erro: 'Pedido inválido.' });
+  assert.deepEqual(await pedir('listar', pagina, 1, '', 1), { ok: false, erro: 'Pedido inválido.' });
+  assert.deepEqual(await pedir('mostrarNaPasta', pagina, 1, 'README.md', true), { ok: false, erro: 'Pedido inválido.' }, 'só listar e ler esperam o git');
+  assert.equal(((await pedir('ler', pagina, 1, 'README.md', true)) as Resp<LeituraArquivo>).ok, true);
+  assert.equal(((await pedir('listar', pagina, 1, 'src', false)) as Resp<ListaPasta>).ok, true);
   assert.deepEqual(await pedir('filtrar', pagina, 1, 5), { ok: false, erro: 'Texto do filtro inválido.' });
   assert.deepEqual(await pedir('vigiar', pagina, 1, 'sim'), { ok: false, erro: 'Valor inválido.' });
-  assert.deepEqual(await pedir('vigiar', pagina, 1, true), { ok: true, dados: null });
+  assert.deepEqual(await pedir('vigiar', pagina, 1, true), { ok: true, dados: true });
   assert.deepEqual(s.vigiando(), [1]);
   pagina.emit('did-navigate'); // recarregou
   assert.deepEqual([s.vigiando(), v.abertas[0]!.fechada], [[], true]);

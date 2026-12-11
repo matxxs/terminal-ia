@@ -64,18 +64,21 @@ test('acharGit: só git.exe de pastas absolutas e locais do PATH, nunca .cmd, ne
   assert.equal(acharGit({}, 'win32', () => true), null);
 });
 
-test('executor: argumentos seguros antes de tudo, sem trava opcional, na pasta pedida; falha e demora viram null', async () => {
+test('executor: argumentos seguros antes de tudo, sem trava opcional, na pasta pedida; falha vira null e demora, "demorou"', async () => {
   const { exec, chamadas } = gitFalso([
     { args: ['rev-parse', '--show-prefix'], saida: 'sub/\n' },
     { args: ['falha'], codigo: 1, saida: 'x' },
     { args: ['devagar'], demora: 3000, saida: 'tarde' },
-  ], 700);
-  assert.equal(new TextDecoder().decode((await exec(['rev-parse', '--show-prefix'], temp, 1000))!), 'sub/\n');
+  ], 10_000);
+  const r = await exec(['rev-parse', '--show-prefix'], temp, 1000);
+  assert.ok(r instanceof Uint8Array);
+  assert.equal(new TextDecoder().decode(r), 'sub/\n');
   assert.equal(await exec(['falha'], temp, 1000), null);
   assert.equal(await exec(['nada', 'disso'], temp, 1000), null, 'fora de um repositório (128)');
+  // o executor espera até 10 s; este pedido, só 1 s: sem o tempo do pedido, viria "tarde" depois de 3 s
   const t0 = Date.now();
-  assert.equal(await exec(['devagar'], temp, 1000), null);
-  assert.ok(Date.now() - t0 < 2500, 'parado no tempo limite');
+  assert.equal(await exec(['devagar'], temp, 1000, 1000), 'demorou');
+  assert.ok(Date.now() - t0 < 2900, 'parado no tempo limite do pedido');
   const c = chamadas();
   assert.ok(c.every((x) => ARGS_SEGUROS.every((a, i) => x.args[i] === a) && x.env === '0' && path.resolve(x.pasta) === path.resolve(temp)), JSON.stringify(c));
 });
@@ -93,13 +96,19 @@ test('lerStatus e versaoNoCommit: só comandos de leitura, e o caminho a partir 
     { args: ['cat-file', 'blob', 'HEAD:app/uPedido.pas'], base64: Buffer.from([0x63, 0x61, 0x66, 0xe9]).toString('base64') },
   ]);
   const st = await lerStatus(exec, temp);
-  assert.deepEqual(st && [st.prefixo, [...st.marcas]], ['app/', [['uPedido.pas', { marca: 'M', origem: null }], ['novo.sql', { marca: 'A', origem: null }]]]);
+  assert.ok(st !== null && st !== 'demorou');
+  assert.deepEqual([st.prefixo, [...st.marcas]], ['app/', [['uPedido.pas', { marca: 'M', origem: null }], ['novo.sql', { marca: 'A', origem: null }]]]);
   assert.deepEqual([...(await versaoNoCommit(exec, temp, 'app/uPedido.pas', 1000))!], [0x63, 0x61, 0x66, 0xe9]);
   const comandos = chamadas().map((x) => x.args[ARGS_SEGUROS.length]);
   assert.deepEqual(comandos, ['rev-parse', 'status', 'cat-file']);
 });
 
-test('sem repositório: lerStatus devolve null', async () => {
+test('sem repositório: lerStatus devolve null; o status que passa do tempo, "demorou"', async () => {
   const { exec } = gitFalso([]);
   assert.equal(await lerStatus(exec, temp), null);
+  const devagar = gitFalso([
+    { args: ['rev-parse', '--show-prefix'], saida: '\n' },
+    { args: ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all', '--', '.'], demora: 3000, saida: '' },
+  ], 5000);
+  assert.equal(await lerStatus(devagar.exec, temp, 300), 'demorou');
 });

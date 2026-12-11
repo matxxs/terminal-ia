@@ -33,6 +33,42 @@ test('binário: um byte 0 no primeiro bloco; UTF-8 com acentos não é binário'
   assert.deepEqual(textoDeBytes(bytes(0x4d, 0x5a, 0x90, 0x00, 0x03), 5), { tipo: 'binario', bytesTotal: 5 });
 });
 
+/** UTF-16 com BOM, como o Bloco de Notas e o PowerShell gravam: little-endian (FF FE) ou big-endian (FE FF). */
+function utf16(t: string, ordem: 'le' | 'be'): Uint8Array {
+  const r = new Uint8Array(2 + t.length * 2);
+  r.set(ordem === 'le' ? [0xff, 0xfe] : [0xfe, 0xff]);
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    r.set(ordem === 'le' ? [c & 0xff, c >> 8] : [c >> 8, c & 0xff], 2 + i * 2);
+  }
+  return r;
+}
+
+test('UTF-16 com BOM (LE e BE) é texto, não binário: acentos certos, sem o BOM, e o rodapé diz "UTF-16"', () => {
+  for (const ordem of ['le', 'be'] as const) {
+    const b = utf16('unit Ação;\r\n// é €\r\n', ordem);
+    assert.equal(ehBinario(b), false, ordem);
+    assert.deepEqual(decodificar(b), { texto: 'unit Ação;\r\n// é €\r\n', codificacao: 'UTF-16' }, ordem);
+    assert.deepEqual(textoDeBytes(b, b.length), { tipo: 'texto', texto: 'unit Ação;\r\n// é €\r\n', linhas: ['unit Ação;', '// é €'], codificacao: 'UTF-16', cortado: null }, ordem);
+  }
+  // sem BOM, os bytes 0 continuam dizendo que não é texto
+  assert.equal(ehBinario(utf16('abc', 'le').subarray(2)), true);
+});
+
+test('UTF-16 grande: corta na última linha inteira (nunca no meio de um caractere) e conta os bytes de 2 em 2', () => {
+  for (const ordem of ['le', 'be'] as const) {
+    const inteiro = utf16('ação\ncafé\nmeio', ordem);
+    const lidos = inteiro.subarray(0, inteiro.length - 3); // ímpar: termina no meio de um caractere
+    const r = textoDeBytes(lidos, inteiro.length);
+    assert.deepEqual(r, { tipo: 'texto', texto: 'ação\ncafé\n', linhas: ['ação', 'café'], codificacao: 'UTF-16', cortado: { bytesLidos: 2 + 10 * 2, bytesTotal: inteiro.length } }, ordem);
+  }
+  const muitas = utf16(Array.from({ length: LIMITE_LINHAS + 5 }, (_v, i) => `l${i}`).join('\n'), 'le');
+  const r = textoDeBytes(muitas, muitas.length);
+  assert.ok(r.tipo === 'texto' && r.linhas.length === LIMITE_LINHAS);
+  const esperado = Array.from({ length: LIMITE_LINHAS }, (_v, i) => `l${i}\n`).join('').length;
+  assert.deepEqual(r.cortado, { bytesLidos: 2 + esperado * 2, bytesTotal: muitas.length });
+});
+
 test('linhas: CRLF, LF e CR; a quebra do fim não conta', () => {
   assert.deepEqual(separarLinhas('a\r\nb\nc\rd\r\n'), ['a', 'b', 'c', 'd']);
   assert.deepEqual(separarLinhas(''), []);

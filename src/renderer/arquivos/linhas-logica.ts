@@ -8,6 +8,8 @@ export interface LinhaVista {
   /** Índice da linha no arquivo (0…); null na linha apagada, que está em `antiga`. */
   atual: number | null;
   antiga: string | null;
+  /** Na versão anterior de uma linha alterada (logo acima dela): o índice da linha de agora. */
+  anteriorDe: number | null;
 }
 export interface Vista {
   linhas: LinhaVista[];
@@ -21,7 +23,13 @@ export const LEITOR: Readonly<Record<Exclude<TipoLinha, ''>, string>> = {
   nova: 'linha nova', alterada: 'linha alterada', apagada: 'linha apagada',
 };
 
-const igual = (atual: number): LinhaVista => ({ tipo: '', atual, antiga: null });
+/** O que o leitor de tela diz antes do texto da linha ('' nas iguais). */
+export function leitorDe(l: LinhaVista): string {
+  if (l.anteriorDe !== null) return `versão anterior da linha ${l.anteriorDe + 1}`;
+  return l.tipo ? LEITOR[l.tipo] : '';
+}
+
+const igual = (atual: number): LinhaVista => ({ tipo: '', atual, antiga: null, anteriorDe: null });
 
 /**
  * As linhas do arquivo com os trechos encaixados. Linha alterada: a versão anterior logo acima, como apagada e sem número.
@@ -37,11 +45,11 @@ export function montarVista(total: number, trechos: readonly Trecho[] | null, mo
     inicios.push(linhas.length);
     const pares = Math.min(t.novas, t.antigas.length);
     for (let k = 0; k < pares; k++) {
-      linhas.push({ tipo: 'apagada', atual: null, antiga: t.antigas[k]! });
-      linhas.push({ tipo: 'alterada', atual: i++, antiga: null });
+      linhas.push({ tipo: 'apagada', atual: null, antiga: t.antigas[k]!, anteriorDe: i });
+      linhas.push({ tipo: 'alterada', atual: i++, antiga: null, anteriorDe: null });
     }
-    for (let k = pares; k < t.novas; k++) linhas.push({ tipo: 'nova', atual: i++, antiga: null });
-    for (let k = pares; k < t.antigas.length; k++) linhas.push({ tipo: 'apagada', atual: null, antiga: t.antigas[k]! });
+    for (let k = pares; k < t.novas; k++) linhas.push({ tipo: 'nova', atual: i++, antiga: null, anteriorDe: null });
+    for (let k = pares; k < t.antigas.length; k++) linhas.push({ tipo: 'apagada', atual: null, antiga: t.antigas[k]!, anteriorDe: null });
   }
   while (i < total) linhas.push(igual(i++));
   return { linhas, inicios };
@@ -79,7 +87,8 @@ const plural = (n: number, um: string, varios: string): string => `${numero(n)} 
 export function textoDosTrechos(marca: 'M' | 'A' | null, trechos: readonly Trecho[] | null): string | null {
   if (marca === 'A') return 'Arquivo novo desde o último commit';
   if (marca !== 'M' || trechos === null) return null;
-  if (trechos.length === 0) return 'Só mudanças de espaço ou fim de linha desde o último commit';
+  // nenhuma linha mudou: só o que a comparação de linhas não vê (fim de linha, BOM, codificação, modo, a quebra do fim)
+  if (trechos.length === 0) return 'Só mudou o fim de linha, a codificação ou o modo do arquivo';
   return `${plural(trechos.length, 'trecho', 'trechos')} desde o último commit`;
 }
 
@@ -95,13 +104,17 @@ export function textoDoRodape(linguagem: string, codificacao: Codificacao, linha
   return `${linguagem} · ${codificacao} · só leitura · ${plural(linhas, 'linha', 'linhas')}`;
 }
 
-/** Avisos sobre o texto mostrado: arquivo grande (só o começo) e mudanças que não deu para mostrar. */
+/** Avisos sobre o texto mostrado: arquivo grande (só o começo), git que demorou e mudanças que não deu para mostrar. */
 export function avisosDaLeitura(l: Extract<LeituraArquivo, { tipo: 'texto' }>, linhas: number): string[] {
   const r: string[] = [];
   if (l.cortado) {
     r.push(`Arquivo grande: aqui está só o começo, até a linha ${numero(linhas)} (${tamanho(l.cortado.bytesLidos)} de ${tamanho(l.cortado.bytesTotal)}).`);
     if (l.marca === 'M') r.push('Num arquivo grande, as mudanças desde o último commit não aparecem.');
-  } else if (l.marca === 'M' && l.trechos === null) {
+  } else if (l.git === 'demorou') {
+    r.push('O git demorou demais para responder: as marcas e as mudanças desde o último commit não aparecem.');
+  } else if (l.marca === 'M' && l.trechos === null && l.demais) {
+    r.push('Mudanças demais para marcar linha a linha.');
+  } else if (l.marca === 'M' && l.trechos === null && l.git === 'sim') {
     r.push('Não deu para comparar com o último commit: a versão de lá é grande demais ou não é texto.');
   }
   return r;

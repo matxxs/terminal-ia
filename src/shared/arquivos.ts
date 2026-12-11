@@ -4,13 +4,22 @@
 /** "M": alterado desde o último commit; "A": novo, ainda sem commit. */
 export type MarcaGit = 'M' | 'A';
 
+/**
+ * As marcas do git. 'sim': lidas (há marcas e legenda); 'nao': sem git ou fora de um repositório (sem marcas, sem aviso);
+ * 'lendo': o git ainda não respondeu (a tela pede de novo com `esperar`); 'demorou': passou do tempo, e a tela diz isso.
+ * Listar e ler nunca esperam pelo git.
+ */
+export type EstadoGit = 'sim' | 'nao' | 'lendo' | 'demorou';
+
 export interface EntradaPasta { nome: string; pasta: boolean; marca: MarcaGit | null }
 export interface ListaPasta {
+  /** No máximo LIMITE_PASTA, pastas primeiro. */
   entradas: EntradaPasta[];
+  /** Quantas a pasta tem (sem as escondidas): mais que `entradas`, a lista foi cortada. */
+  total: number;
   /** Nomes desta pasta que o painel não mostra (ESCONDIDAS). */
   escondidas: string[];
-  /** A pasta é de um repositório git que o app conseguiu ler: há marcas e legenda. */
-  git: boolean;
+  git: EstadoGit;
 }
 
 export interface ResultadoFiltro {
@@ -20,7 +29,7 @@ export interface ResultadoFiltro {
   incompleto: boolean;
 }
 
-export type Codificacao = 'UTF-8' | 'UTF-8 com BOM' | 'Windows-1252';
+export type Codificacao = 'UTF-8' | 'UTF-8 com BOM' | 'UTF-16' | 'Windows-1252';
 
 /**
  * Um trecho mudado desde o último commit: a partir da linha `linha` (0 = a primeira) do arquivo de agora, `novas` linhas
@@ -34,18 +43,25 @@ export type LeituraArquivo =
       /** Arquivo grande: só o começo veio. */
       cortado: { bytesLidos: number; bytesTotal: number } | null;
       marca: MarcaGit | null;
-      /** null: sem comparação (sem git, sem marca, arquivo cortado ou versão do commit ilegível). */
+      /** null: sem comparação (sem git, sem marca, arquivo alterado e cortado, versão do commit ilegível ou mudanças demais). */
       trechos: Trecho[] | null;
+      /** 'lendo': as marcas ou a comparação ainda não vieram (a tela lê de novo com `esperar`). */
+      git: EstadoGit;
+      /** Mudanças demais para marcar linha a linha (nada é marcado, para não marcar linha igual como alterada). */
+      demais: boolean;
     }
   | { tipo: 'binario'; bytesTotal: number }
   | { tipo: 'ausente' };
 
-/** Arquivos mudaram na pasta do projeto. `caminhos` null: muitos ou não se sabe quais. `git`: mudou algo em .git. */
-export interface MudancaArquivos { projetoId: number; caminhos: string[] | null; git: boolean }
+/**
+ * Arquivos mudaram na pasta do projeto. `caminhos` null: muitos ou não se sabe quais; vazio: só as marcas do git mudaram.
+ * `git`: mudou algo em .git. `vigia`: a vigia da pasta parou (false) ou voltou (true).
+ */
+export interface MudancaArquivos { projetoId: number; caminhos: string[] | null; git: boolean; vigia?: boolean }
 export function mudancaValida(m: unknown): m is MudancaArquivos {
   if (typeof m !== 'object' || m === null) return false;
   const o = m as Record<string, unknown>;
-  return Number.isSafeInteger(o.projetoId) && typeof o.git === 'boolean'
+  return Number.isSafeInteger(o.projetoId) && typeof o.git === 'boolean' && (o.vigia === undefined || typeof o.vigia === 'boolean')
     && (o.caminhos === null || (Array.isArray(o.caminhos) && o.caminhos.every((c) => typeof c === 'string')));
 }
 
@@ -59,6 +75,8 @@ export function escondida(nome: string): boolean {
 /** Arquivo maior que isto mostra só o começo. 1 MB e 20 mil linhas: a aba abre em menos de um segundo. */
 export const LIMITE_BYTES = 1024 * 1024;
 export const LIMITE_LINHAS = 20_000;
+/** Uma pasta mostra no máximo isto (pastas primeiro); o resto se acha pelo filtro. Assim a árvore não trava a janela. */
+export const LIMITE_PASTA = 2000;
 /** Do filtro: resultados mostrados e o maior texto aceito. */
 export const LIMITE_RESULTADOS = 200;
 export const MAX_FILTRO = 200;

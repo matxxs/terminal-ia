@@ -74,12 +74,14 @@ export interface Api {
    * dela ("" é a própria pasta). Cada vigiar(id, true) precisa de um vigiar(id, false); recarregar a página desliga todos.
    */
   arquivos: {
-    listar(projetoId: number, pasta: string): Promise<Resp<ListaPasta>>;
+    /** `esperar`: espera o git (a resposta sem ele pode vir com git 'lendo'). */
+    listar(projetoId: number, pasta: string, esperar?: boolean): Promise<Resp<ListaPasta>>;
     filtrar(projetoId: number, texto: string): Promise<Resp<ResultadoFiltro>>;
-    ler(projetoId: number, caminho: string): Promise<Resp<LeituraArquivo>>;
+    ler(projetoId: number, caminho: string, esperar?: boolean): Promise<Resp<LeituraArquivo>>;
     /** O Explorador com o arquivo selecionado; o arquivo nunca é aberto nem executado. */
     mostrarNaPasta(projetoId: number, caminho: string): Promise<Resp<null>>;
-    vigiar(projetoId: number, ligar: boolean): Promise<Resp<null>>;
+    /** dados: ao ligar, se a pasta está sendo vigiada (false: a atualização automática não funciona agora). */
+    vigiar(projetoId: number, ligar: boolean): Promise<Resp<boolean>>;
     aoMudar(cb: (m: MudancaArquivos) => void): () => void;
   };
 }

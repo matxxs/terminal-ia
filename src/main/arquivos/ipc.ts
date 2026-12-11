@@ -27,18 +27,20 @@ export function registrarIpcArquivos(ipc: ReceptorIpc, servico: ServicoArquivos,
       }
     });
   };
-  /** Canal com o projeto e um caminho dentro dele. */
-  const comCaminho = (nome: string, erro: string, fn: (id: number, caminho: string) => Promise<Resp<unknown>>): void => {
+  /** Canal com o projeto e um caminho dentro dele; `comEsperar`: aceita um terceiro argumento, esperar pelo git (true/false). */
+  const comCaminho = (nome: string, erro: string, fn: (id: number, caminho: string, esperar: boolean) => Promise<Resp<unknown>>, comEsperar = false): void => {
     canal(nome, erro, (_p, id, caminho, ...resto) => {
-      if (resto.length > 0) return Promise.resolve(falha('Pedido inválido.'));
+      const extra = comEsperar && resto.length === 1 && typeof resto[0] === 'boolean' ? 1 : 0;
+      if (resto.length > extra) return Promise.resolve(falha('Pedido inválido.'));
       if (!ehId(id)) return Promise.resolve(falha('Projeto inválido.'));
       if (!ehCaminho(caminho)) return Promise.resolve(falha('Caminho inválido.'));
-      return fn(id, caminho);
+      return fn(id, caminho, resto[0] === true);
     });
   };
 
-  comCaminho('listar', 'Não foi possível ler a pasta.', (id, c) => servico.listar(id, c));
-  comCaminho('ler', 'Não foi possível ler o arquivo.', (id, c) => (c === '' ? Promise.resolve(falha('Caminho inválido.')) : servico.ler(id, c)));
+  comCaminho('listar', 'Não foi possível ler a pasta.', (id, c, esperar) => servico.listar(id, c, esperar), true);
+  comCaminho('ler', 'Não foi possível ler o arquivo.',
+    (id, c, esperar) => (c === '' ? Promise.resolve(falha('Caminho inválido.')) : servico.ler(id, c, esperar)), true);
   comCaminho('mostrarNaPasta', 'Não foi possível mostrar o arquivo na pasta.',
     (id, c) => (c === '' ? Promise.resolve(falha('Caminho inválido.')) : servico.mostrarNaPasta(id, c)));
   canal('filtrar', 'Não foi possível procurar os arquivos.', async (_p, id, texto, ...resto) => {

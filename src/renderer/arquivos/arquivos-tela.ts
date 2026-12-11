@@ -73,6 +73,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
   const velhas = new Set<string>(); // mudaram no disco fora da vista: relidas ao aparecer
   let emVista: string | null = null;
   let vigiando = false;
+  let semVigia = false; // a vigia da pasta não funciona: o painel e as abas dizem que não se atualizam sozinhos
   let vivo = true;
 
   const btn = botao('btn-icone tt-arquivos', '', ICONE_PAINEL);
@@ -100,7 +101,14 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     const precisa = vivo && (painel.aberto() || vistas.size > 0);
     if (precisa === vigiando) return;
     vigiando = precisa;
-    void api.arquivos.vigiar(g.projetoId, precisa).catch(() => {});
+    if (!precisa) { definirSemVigia(false); void api.arquivos.vigiar(g.projetoId, false).catch(() => {}); return; }
+    api.arquivos.vigiar(g.projetoId, true).then((r) => { if (vivo && vigiando) definirSemVigia(!r.ok || !r.dados); }, () => {});
+  }
+  function definirSemVigia(sem: boolean): void {
+    if (sem === semVigia) return;
+    semVigia = sem;
+    painel.definirSemVigia(sem);
+    for (const v of vistas.values()) v.definirSemVigia(sem);
   }
   function pintarRodape(): void {
     const t = emVista === null ? null : vistas.get(emVista)?.rodape() ?? null;
@@ -117,6 +125,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
   function criarVista(caminho: string): string {
     const id = `arq${++contador}`;
     const v = montarVistaArquivo(g.projetoId, id, caminho, () => { if (id === emVista) pintarRodape(); });
+    if (semVigia) v.definirSemVigia(true);
     vistas.set(id, v);
     g.colocar(v.el);
     return id;
@@ -148,9 +157,12 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
 
   const pararMudancas = api.arquivos.aoMudar((m) => {
     if (m.projetoId !== g.projetoId) return;
+    if (m.vigia !== undefined) definirSemVigia(!m.vigia);
     painel.aoMudar(m);
     for (const [id, v] of vistas) {
-      if (m.caminhos !== null && !m.git && !m.caminhos.includes(v.caminho)) continue;
+      // o próprio arquivo, ou uma pasta dele (renomeada ou apagada: a aba diz que ele não existe mais)
+      const toca = (c: string): boolean => c === v.caminho || v.caminho.startsWith(`${c}/`);
+      if (m.caminhos !== null && !m.git && !m.caminhos.some(toca)) continue;
       if (id === emVista) void v.carregar(); else velhas.add(id);
     }
   });

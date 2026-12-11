@@ -1,17 +1,23 @@
 // Marcas "M" e "A" e a versão do último commit, pelo git que a pessoa tem no PATH. Só comandos de leitura (rev-parse, status,
 // cat-file), com tempo limite e sem shell; o git nunca é procurado na pasta do projeto (um git.exe dela rodaria no lugar).
 // --no-optional-locks: o status não regrava o índice; core.fsmonitor=false: a configuração do repositório não roda nada.
-// Sem git, fora de um repositório ou qualquer falha: null, e a tela fica sem marcas e sem aviso.
+// Sem git, fora de um repositório ou qualquer falha: null, e a tela fica sem marcas e sem aviso. Passou do tempo: 'demorou', e a
+// tela diz isso.
 import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { MarcaGit } from '../../shared/arquivos.ts';
 import { caminhoDeRede } from '../git.ts';
 
-/** Roda o git com estes argumentos na pasta; null se falhou, demorou ou passou de `maxBytes`. */
-export type ExecutorGit = (args: readonly string[], pasta: string, maxBytes: number) => Promise<Uint8Array | null>;
+/**
+ * Roda o git com estes argumentos na pasta: a saída; null se falhou ou passou de `maxBytes`; 'demorou' se passou do tempo
+ * (`tempoMs`, ou o do executor).
+ */
+export type ExecutorGit = (args: readonly string[], pasta: string, maxBytes: number, tempoMs?: number) => Promise<Uint8Array | null | 'demorou'>;
 
 export const TEMPO_GIT_MS = 5000;
+/** O status de um repositório grande demora: ninguém espera por ele (listar e ler não esperam), então ele tem mais tempo. */
+export const TEMPO_STATUS_MS = 20_000;
 /** Antes de qualquer comando: nada que o git faça por conta própria grava ou executa algo. */
 export const ARGS_SEGUROS = ['--no-optional-locks', '-c', 'core.fsmonitor=false'] as const;
 
@@ -35,12 +41,17 @@ export function acharGit(env: Env = process.env, plataforma: string = process.pl
 
 /** Executor de verdade: `programa` é o git (nos testes, o node com um git falso em `prefixo`). */
 export function criarExecutorGit(programa: string, prefixo: readonly string[] = [], tempoMs = TEMPO_GIT_MS, env: Env = process.env): ExecutorGit {
-  return (args, pasta, maxBytes) => new Promise((resolver) => {
+  return (args, pasta, maxBytes, tempo = tempoMs) => new Promise((resolver) => {
     try {
       execFile(programa, [...prefixo, ...ARGS_SEGUROS, ...args], {
-        cwd: pasta, timeout: tempoMs, maxBuffer: maxBytes, encoding: 'buffer', windowsHide: true, shell: false,
+        cwd: pasta, timeout: tempo, maxBuffer: maxBytes, encoding: 'buffer', windowsHide: true, shell: false,
         env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' },
-      }, (erro, saida) => { resolver(erro ? null : new Uint8Array(saida)); });
+      }, (erro, saida) => {
+        // parado pelo tempo limite: `killed` sem ser pela saída grande demais (que também para o processo)
+        const e = erro as (Error & { killed?: boolean; code?: unknown }) | null;
+        if (e) resolver(e.killed && e.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'demorou' : null);
+        else resolver(new Uint8Array(saida));
+      });
     } catch {
       resolver(null);
     }
@@ -86,15 +97,17 @@ export function interpretarStatus(saida: string, prefixo: string): Map<string, I
 
 const texto = (b: Uint8Array): string => new TextDecoder().decode(b);
 
-export async function lerStatus(git: ExecutorGit, pasta: string): Promise<StatusGit | null> {
+/** O status da pasta: null sem repositório (ou falha); 'demorou' se o git passou do tempo. */
+export async function lerStatus(git: ExecutorGit, pasta: string, tempoStatusMs = TEMPO_STATUS_MS): Promise<StatusGit | null | 'demorou'> {
   const p = await git(['rev-parse', '--show-prefix'], pasta, 64 * 1024);
-  if (p === null) return null;
+  if (p === null || p === 'demorou') return p;
   const prefixo = texto(p).trim();
-  const s = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all', '--', '.'], pasta, 32 * 1024 * 1024);
-  return s === null ? null : { prefixo, marcas: interpretarStatus(texto(s), prefixo) };
+  const s = await git(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all', '--', '.'], pasta, 32 * 1024 * 1024, tempoStatusMs);
+  if (s === null || s === 'demorou') return s;
+  return { prefixo, marcas: interpretarStatus(texto(s), prefixo) };
 }
 
 /** O arquivo como está no último commit; `caminhoNaRaiz` a partir da raiz do repositório. Grande demais ou ausente: null. */
-export function versaoNoCommit(git: ExecutorGit, pasta: string, caminhoNaRaiz: string, maxBytes: number): Promise<Uint8Array | null> {
+export function versaoNoCommit(git: ExecutorGit, pasta: string, caminhoNaRaiz: string, maxBytes: number): Promise<Uint8Array | null | 'demorou'> {
   return git(['cat-file', 'blob', `HEAD:${caminhoNaRaiz}`], pasta, maxBytes);
 }

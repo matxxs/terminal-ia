@@ -1,15 +1,17 @@
 // O painel Arquivos e as abas de leitura, no main: listar, procurar, ler (com as mudanças desde o último commit), mostrar no
 // Explorador e vigiar a pasta. O app só lê: nada aqui grava, move, abre com outro programa ou executa arquivo do projeto.
 // Tudo o que a tela pede passa por resolverNoProjeto: nada fora da pasta do projeto é lido.
+// Listar e ler nunca esperam pelo git (num repositório grande o status leva segundos): vão com as marcas que já se tem, ou
+// com git 'lendo', e a tela pede de novo com `esperar`. Quando o status relido muda, as páginas que vigiam são avisadas.
 import { watch } from 'node:fs';
-import type { LeituraArquivo, ListaPasta, MarcaGit, MudancaArquivos, ResultadoFiltro, Trecho } from '../../shared/arquivos.ts';
+import type { EstadoGit, LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro, Trecho } from '../../shared/arquivos.ts';
 import { LIMITE_BYTES, LIMITE_LINHAS, MAX_FILTRO, escondida } from '../../shared/arquivos.ts';
 import type { Resp } from '../../shared/api.ts';
 import { trechosDaDiferenca, trechosDeArquivoNovo } from '../../shared/diff-linhas.ts';
 import { raizReal, resolverNoProjeto } from './confinar.ts';
-import type { ExecutorGit, StatusGit } from './git-status.ts';
+import type { ExecutorGit, InfoGit, StatusGit } from './git-status.ts';
 import { lerStatus, versaoNoCommit } from './git-status.ts';
-import { filtrarArvore, listarPasta, type LimitesFiltro } from './listar.ts';
+import { filtrarArvore, listarPasta, type FsLeitura, type LimitesFiltro } from './listar.ts';
 import { decodificar, ehBinario, lerComeco, separarLinhas, textoDeBytes } from './texto.ts';
 
 /** Quem recebe as mudanças: a página (webContents). */
@@ -26,11 +28,20 @@ export interface DepsArquivos {
   /** Espera depois da última mudança antes de avisar a tela, e o máximo desde a primeira. */
   esperaMs?: number;
   esperaMaxMs?: number;
+  /** Depois que a vigia de uma pasta falha, quanto esperar para tentar de novo. */
+  retentarMs?: number;
   limitesFiltro?: LimitesFiltro;
+  /** Nos testes: o relógio do status guardado, o tamanho máximo de uma pasta e o disco. */
+  agora?: () => number;
+  limitePasta?: number;
+  fs?: FsLeitura;
 }
 
 export const CANAL_MUDOU = 'arquivos:mudou';
-const VALIDADE_STATUS_MS = 2000; // sem vigia, o status do git vale por pouco tempo
+/** Quanto vale o status do git lido: pouco sem vigia; com vigia, até uma mudança na pasta ou este tempo (a pasta .git pode
+ * ficar fora da pasta do projeto, e um commit lá não chega à vigia). */
+export const VALIDADE_STATUS_MS = 2000;
+export const VALIDADE_VIGIADO_MS = 10_000;
 const MAX_CAMINHOS = 200; // mais que isto numa leva: "muitos", e a tela relê o que mostra
 
 /** Vigia de verdade: fs.watch recursivo (no Windows, uma só alça para a pasta inteira). */
@@ -42,7 +53,12 @@ export const observarPasta: Observar = (raiz, aoMudar, aoFalhar) => {
 
 interface Vigia {
   donos: Map<Dono, number>;
+  /** A primeira abertura do observador (a pasta real ainda sendo resolvida). */
+  ligando: Promise<boolean>;
   observador: Observador | null;
+  /** Muda a cada observador novo: o aviso de um observador velho não conta. */
+  vez: object;
+  retentar: ReturnType<typeof setTimeout> | null;
   caminhos: Set<string>;
   tudo: boolean;
   git: boolean;
@@ -50,10 +66,32 @@ interface Vigia {
   primeira: number;
 }
 
+/** O que o git disse da pasta do projeto. */
+type Git = { estado: 'sim'; st: StatusGit } | { estado: 'nao' } | { estado: 'demorou' };
+interface StatusGuardado {
+  valor: Git | null;
+  quando: number;
+  /** A pasta mudou depois da leitura: vale até chegar o novo. */
+  velho: boolean;
+  geracao: number;
+  lendo: Promise<Git> | null;
+}
+
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 const FORA = 'Esse caminho fica fora da pasta do projeto.';
 const INVALIDO = 'Caminho inválido.';
+
+function mesmoGit(a: Git, b: Git): boolean {
+  if (a.estado !== b.estado) return false;
+  if (a.estado !== 'sim' || b.estado !== 'sim') return true;
+  if (a.st.prefixo !== b.st.prefixo || a.st.marcas.size !== b.st.marcas.size) return false;
+  for (const [c, i] of a.st.marcas) {
+    const j = b.st.marcas.get(c);
+    if (!j || j.marca !== i.marca || j.origem !== i.origem) return false;
+  }
+  return true;
+}
 
 export type ServicoArquivos = ReturnType<typeof criarServicoArquivos>;
 
@@ -61,21 +99,60 @@ export function criarServicoArquivos(d: DepsArquivos) {
   const observar = d.observar ?? observarPasta;
   const espera = d.esperaMs ?? 300;
   const esperaMax = d.esperaMaxMs ?? 1500;
-  const status = new Map<number, { quando: number; valor: Promise<StatusGit | null> }>();
+  const retentarMs = d.retentarMs ?? 5000;
+  const agora = d.agora ?? Date.now;
+  const status = new Map<number, StatusGuardado>();
   const vigias = new Map<number, Vigia>();
 
   async function raizDe(id: number): Promise<string | null> {
     const c = d.caminhoDoProjeto(id);
     return c === null ? null : raizReal(c);
   }
-  function lerGit(id: number, raiz: string): Promise<StatusGit | null> {
-    const guardado = status.get(id);
-    if (guardado && (vigias.get(id)?.observador || Date.now() - guardado.quando < VALIDADE_STATUS_MS)) return guardado.valor;
-    const git = d.git();
-    const valor = git ? lerStatus(git, raiz).catch(() => null) : Promise.resolve(null);
-    status.set(id, { quando: Date.now(), valor });
-    return valor;
+
+  // ---------- o status do git, guardado por projeto ----------
+  function guardado(id: number): StatusGuardado {
+    let g = status.get(id);
+    if (!g) { g = { valor: null, quando: 0, velho: false, geracao: 0, lendo: null }; status.set(id, g); }
+    return g;
   }
+  function valido(id: number, g: StatusGuardado): boolean {
+    const prazo = vigias.get(id)?.observador ? VALIDADE_VIGIADO_MS : VALIDADE_STATUS_MS;
+    return g.valor !== null && !g.velho && agora() - g.quando < prazo;
+  }
+  /** Lê o status (um por vez por projeto). Se ele mudou, avisa quem vigia: a tela relê com as marcas novas. */
+  function reler(id: number, raiz: string): Promise<Git> {
+    const g = guardado(id);
+    if (g.lendo) return g.lendo;
+    const geracao = g.geracao;
+    const git = d.git();
+    if (!git) { // sem git no PATH: já se sabe, sem esperar
+      Object.assign(g, { valor: { estado: 'nao' }, quando: agora(), velho: false });
+      return Promise.resolve(g.valor!);
+    }
+    const lido = lerStatus(git, raiz).catch(() => null);
+    g.lendo = lido.then((r): Git => {
+      const novo: Git = r === null ? { estado: 'nao' } : r === 'demorou' ? { estado: 'demorou' } : { estado: 'sim', st: r };
+      if (status.get(id) !== g) return novo; // o projeto foi esquecido enquanto o git respondia
+      const mudou = g.valor !== null && !mesmoGit(g.valor, novo);
+      Object.assign(g, { valor: novo, quando: agora(), velho: g.geracao !== geracao, lendo: null });
+      if (mudou) avisarDonos(id, { projetoId: id, caminhos: [], git: true });
+      return novo;
+    });
+    return g.lendo;
+  }
+  /** O que já se sabe, sem esperar (null: ainda nada); vencido, o git é relido por trás. */
+  function gitAgora(id: number, raiz: string): Git | null {
+    const g = guardado(id);
+    if (!valido(id, g)) void reler(id, raiz);
+    return g.valor;
+  }
+  function gitEsperando(id: number, raiz: string): Promise<Git> {
+    const g = guardado(id);
+    return valido(id, g) ? Promise.resolve(g.valor!) : reler(id, raiz);
+  }
+  const marcasDe = (g: Git | null): ReadonlyMap<string, InfoGit> | null => (g?.estado === 'sim' ? g.st.marcas : null);
+  const estadoDe = (g: Git | null): EstadoGit => g?.estado ?? 'lendo';
+
   /** A raiz do projeto, ou a resposta de erro. */
   async function comRaiz<T>(id: number, fn: (raiz: string) => Promise<Resp<T>>): Promise<Resp<T>> {
     if (d.caminhoDoProjeto(id) === null) return falha('Projeto não encontrado.');
@@ -83,14 +160,14 @@ export function criarServicoArquivos(d: DepsArquivos) {
     return raiz === null ? falha('A pasta do projeto não existe mais.') : fn(raiz);
   }
 
-  async function listar(id: number, relativo: string): Promise<Resp<ListaPasta>> {
+  async function listar(id: number, relativo: string, esperar = false): Promise<Resp<ListaPasta>> {
     return comRaiz(id, async (raiz) => {
       const r = await resolverNoProjeto(raiz, relativo);
       if (!r.ok) return falha(r.motivo === 'ausente' ? 'Essa pasta não existe mais.' : r.motivo === 'fora' ? FORA : INVALIDO);
-      const git = await lerGit(id, raiz);
+      const git = esperar ? await gitEsperando(id, raiz) : gitAgora(id, raiz);
       try {
-        const l = await listarPasta(raiz, r.caminho, relativo, git?.marcas ?? null);
-        return ok({ ...l, git: git !== null });
+        const l = await listarPasta(raiz, r.caminho, relativo, marcasDe(git), { limite: d.limitePasta, fs: d.fs });
+        return ok({ ...l, git: estadoDe(git) });
       } catch (e) {
         const codigo = (e as NodeJS.ErrnoException)?.code;
         return falha(codigo === 'ENOTDIR' ? 'Isso não é uma pasta.' : codigo === 'ENOENT' ? 'Essa pasta não existe mais.' : 'Não foi possível ler a pasta.');
@@ -100,25 +177,23 @@ export function criarServicoArquivos(d: DepsArquivos) {
 
   async function filtrar(id: number, texto: string): Promise<Resp<ResultadoFiltro>> {
     if (texto.length > MAX_FILTRO) return falha('Texto do filtro grande demais.');
-    return comRaiz(id, async (raiz) => {
-      const git = await lerGit(id, raiz);
-      return ok(await filtrarArvore(raiz, texto, git?.marcas ?? null, d.limitesFiltro));
-    });
+    return comRaiz(id, async (raiz) => ok(await filtrarArvore(raiz, texto, marcasDe(gitAgora(id, raiz)), d.limitesFiltro, undefined, d.fs)));
   }
 
-  async function mudancas(id: number, raiz: string, relativo: string, linhas: string[]): Promise<{ marca: MarcaGit | null; trechos: Trecho[] | null }> {
-    const st = await lerGit(id, raiz);
-    const info = st?.marcas.get(relativo);
-    if (!st || !info) return { marca: null, trechos: null };
-    if (info.marca === 'A') return { marca: 'A', trechos: trechosDeArquivoNovo(linhas.length) };
+  /** Arquivo alterado: os trechos desde o último commit (precisa do git: só com `esperar`). */
+  async function comparar(st: StatusGit, raiz: string, relativo: string, info: InfoGit, linhas: string[]):
+  Promise<{ trechos: Trecho[] | null; git: EstadoGit; demais: boolean }> {
     const git = d.git();
     const antes = git ? await versaoNoCommit(git, raiz, info.origem ?? st.prefixo + relativo, LIMITE_BYTES + 1) : null;
-    if (!antes || antes.length > LIMITE_BYTES || ehBinario(antes)) return { marca: 'M', trechos: null };
+    if (antes === 'demorou') return { trechos: null, git: 'demorou', demais: false };
+    if (!antes || antes.length > LIMITE_BYTES || ehBinario(antes)) return { trechos: null, git: 'sim', demais: false };
     const antigas = separarLinhas(decodificar(antes).texto);
-    return { marca: 'M', trechos: antigas.length > LIMITE_LINHAS ? null : trechosDaDiferenca(antigas, linhas) };
+    if (antigas.length > LIMITE_LINHAS) return { trechos: null, git: 'sim', demais: false };
+    const trechos = trechosDaDiferenca(antigas, linhas);
+    return { trechos, git: 'sim', demais: trechos === null };
   }
 
-  async function ler(id: number, relativo: string): Promise<Resp<LeituraArquivo>> {
+  async function ler(id: number, relativo: string, esperar = false): Promise<Resp<LeituraArquivo>> {
     return comRaiz<LeituraArquivo>(id, async (raiz) => {
       const r = await resolverNoProjeto(raiz, relativo);
       if (!r.ok) return r.motivo === 'ausente' ? ok({ tipo: 'ausente' }) : falha(r.motivo === 'fora' ? FORA : INVALIDO);
@@ -130,8 +205,16 @@ export function criarServicoArquivos(d: DepsArquivos) {
       if (lido === null) return falha('Isso não é um arquivo.');
       const b = textoDeBytes(lido.bytes, lido.total);
       if (b.tipo === 'binario') return ok(b);
-      const m = b.cortado ? { marca: (await lerGit(id, raiz))?.marcas.get(relativo)?.marca ?? null, trechos: null } : await mudancas(id, raiz, relativo, b.linhas);
-      return ok({ tipo: 'texto', texto: b.texto, codificacao: b.codificacao, cortado: b.cortado, marca: m.marca, trechos: m.trechos });
+      const git = esperar ? await gitEsperando(id, raiz) : gitAgora(id, raiz);
+      const info = git?.estado === 'sim' ? git.st.marcas.get(relativo) : undefined;
+      const base = { tipo: 'texto' as const, texto: b.texto, codificacao: b.codificacao, cortado: b.cortado, marca: info?.marca ?? null,
+        trechos: null, git: estadoDe(git), demais: false };
+      if (!info || git?.estado !== 'sim') return ok(base);
+      // novo: todas as linhas mostradas são novas, também no arquivo grande que veio só o começo
+      if (info.marca === 'A') return ok({ ...base, trechos: trechosDeArquivoNovo(b.linhas.length) });
+      if (b.cortado) return ok(base);
+      if (!esperar) return ok({ ...base, git: 'lendo' }); // a comparação pede o git: a tela lê de novo esperando
+      return ok({ ...base, ...(await comparar(git.st, raiz, relativo, info, b.linhas)) });
     });
   }
 
@@ -145,16 +228,21 @@ export function criarServicoArquivos(d: DepsArquivos) {
   }
 
   // ---------- vigia: uma por projeto, enquanto alguma página tem o painel ou um arquivo dele aberto ----------
+  function avisarDonos(id: number, m: MudancaArquivos): void {
+    for (const dono of vigias.get(id)?.donos.keys() ?? []) {
+      try { if (!dono.isDestroyed()) dono.send(CANAL_MUDOU, m); } catch { /* página fechando */ }
+    }
+  }
   function avisar(id: number, v: Vigia): void {
     v.timer = null;
     const m: MudancaArquivos = { projetoId: id, caminhos: v.tudo ? null : [...v.caminhos], git: v.git };
     v.caminhos.clear();
     v.tudo = false;
     v.git = false;
-    status.delete(id); // as marcas podem ter mudado
-    for (const dono of v.donos.keys()) {
-      try { if (!dono.isDestroyed()) dono.send(CANAL_MUDOU, m); } catch { /* página fechando */ }
-    }
+    // as marcas podem ter mudado: as que se tem valem até o git responder de novo
+    const g = status.get(id);
+    if (g) { g.velho = true; g.geracao++; }
+    avisarDonos(id, m);
   }
   function anotar(id: number, v: Vigia, nome: string | null): void {
     if (vigias.get(id) !== v) return;
@@ -164,46 +252,78 @@ export function criarServicoArquivos(d: DepsArquivos) {
     else if (partes.slice(0, -1).some(escondida)) return; // dentro de uma pasta que o painel não mostra
     else v.caminhos.add(partes.join('/'));
     if (v.caminhos.size > MAX_CAMINHOS) v.tudo = true;
-    const agora = Date.now();
-    if (v.timer === null) v.primeira = agora; else clearTimeout(v.timer);
-    v.timer = setTimeout(() => { avisar(id, v); }, Math.max(0, Math.min(espera, v.primeira + esperaMax - agora)));
+    const t = agora();
+    if (v.timer === null) v.primeira = t; else clearTimeout(v.timer);
+    v.timer = setTimeout(() => { avisar(id, v); }, Math.max(0, Math.min(espera, v.primeira + esperaMax - t)));
+  }
+  /** Abre o observador da pasta; se falhar, a tela é avisada (a atualização automática parou) e ele é tentado de novo depois. */
+  function ligarObservador(id: number, v: Vigia, raiz: string): boolean {
+    const vez = {};
+    v.vez = vez;
+    const aoFalhar = (): void => {
+      if (vigias.get(id) !== v || v.vez !== vez) return;
+      v.observador?.fechar();
+      v.observador = null;
+      v.vez = {};
+      avisarDonos(id, { projetoId: id, caminhos: null, git: false, vigia: false }); // a tela relê o que sobrou e diz que parou
+      agendarRetentativa(id, v, raiz);
+    };
+    try {
+      v.observador = observar(raiz, (nome) => { if (v.vez === vez) anotar(id, v, nome); }, aoFalhar);
+      return true;
+    } catch {
+      v.observador = null;
+      agendarRetentativa(id, v, raiz);
+      return false;
+    }
+  }
+  function agendarRetentativa(id: number, v: Vigia, raiz: string): void {
+    if (v.retentar) return;
+    v.retentar = setTimeout(() => {
+      v.retentar = null;
+      if (vigias.get(id) !== v || v.observador) return;
+      if (ligarObservador(id, v, raiz)) avisarDonos(id, { projetoId: id, caminhos: null, git: false, vigia: true });
+    }, retentarMs);
+    v.retentar.unref?.();
   }
   function fecharVigia(id: number): void {
     const v = vigias.get(id);
     if (!v) return;
     vigias.delete(id);
     if (v.timer) clearTimeout(v.timer);
+    if (v.retentar) clearTimeout(v.retentar);
+    v.vez = {};
     v.observador?.fechar();
     status.delete(id);
   }
 
-  async function vigiar(dono: Dono, id: number, ligar: boolean): Promise<Resp<null>> {
+  /** Liga (ou desliga) a vigia da pasta para esta página. dados: a pasta está sendo vigiada (false: atualização automática parada). */
+  async function vigiar(dono: Dono, id: number, ligar: boolean): Promise<Resp<boolean>> {
     if (!ligar) {
       const v = vigias.get(id);
       const n = v?.donos.get(dono) ?? 0;
       if (v && n > 1) v.donos.set(dono, n - 1);
       else if (v) { v.donos.delete(dono); if (v.donos.size === 0) fecharVigia(id); }
-      return ok(null);
+      return ok(false);
     }
     if (d.caminhoDoProjeto(id) === null) return falha('Projeto não encontrado.');
-    let v = vigias.get(id);
-    if (v) { v.donos.set(dono, (v.donos.get(dono) ?? 0) + 1); return ok(null); }
-    const nova: Vigia = { donos: new Map([[dono, 1]]), observador: null, caminhos: new Set(), tudo: false, git: false, timer: null, primeira: 0 };
-    v = nova;
+    const existente = vigias.get(id);
+    if (existente) {
+      existente.donos.set(dono, (existente.donos.get(dono) ?? 0) + 1);
+      await existente.ligando;
+      return ok(existente.observador !== null);
+    }
+    const nova: Vigia = {
+      donos: new Map([[dono, 1]]), ligando: Promise.resolve(false), observador: null, vez: {}, retentar: null,
+      caminhos: new Set(), tudo: false, git: false, timer: null, primeira: 0,
+    };
     vigias.set(id, nova);
-    status.delete(id);
-    const raiz = await raizDe(id);
-    if (vigias.get(id) !== nova) return ok(null); // desligada enquanto a pasta era resolvida
-    if (raiz === null) return ok(null); // a pasta sumiu: a tela descobre ao ler
-    try {
-      nova.observador = observar(raiz, (nome) => { anotar(id, nova, nome); }, () => {
-        // a pasta foi apagada ou ficou inacessível: avisa uma vez e para de vigiar (a tela relê e mostra o que sobrou)
-        nova.observador?.fechar();
-        nova.observador = null;
-        anotar(id, nova, null);
-      });
-    } catch { /* sem vigia: a tela continua, só não se atualiza sozinha */ }
-    return ok(null);
+    nova.ligando = raizDe(id).then((raiz) => {
+      // desligada enquanto a pasta era resolvida, ou a pasta sumiu (a tela descobre ao ler)
+      if (vigias.get(id) !== nova || raiz === null) return false;
+      return ligarObservador(id, nova, raiz);
+    }, () => false);
+    return ok(await nova.ligando);
   }
 
   /** A página fechou, recarregou ou caiu: as vigias dela param. */

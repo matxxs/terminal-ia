@@ -77,9 +77,9 @@ const api: Api = {
     return () => { ipcRenderer.removeListener('subagente:dados', h); };
   },
   arquivos: {
-    listar: (projetoId, pasta) => ipcRenderer.invoke('arquivos:listar', projetoId, pasta),
+    listar: (projetoId, pasta, esperar = false) => ipcRenderer.invoke('arquivos:listar', projetoId, pasta, esperar),
     filtrar: (projetoId, texto) => ipcRenderer.invoke('arquivos:filtrar', projetoId, texto),
-    ler: (projetoId, caminho) => ipcRenderer.invoke('arquivos:ler', projetoId, caminho),
+    ler: (projetoId, caminho, esperar = false) => ipcRenderer.invoke('arquivos:ler', projetoId, caminho, esperar),
     mostrarNaPasta: (projetoId, caminho) => ipcRenderer.invoke('arquivos:mostrarNaPasta', projetoId, caminho),
     vigiar: (projetoId, ligar) => ipcRenderer.invoke('arquivos:vigiar', projetoId, ligar),
     aoMudar: (cb) => {

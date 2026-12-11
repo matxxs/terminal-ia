@@ -1,11 +1,11 @@
 // Diferença linha a linha entre a versão do último commit e a de agora (Myers, sem dependência). Pura: testada em
-// test/diff-linhas.test.ts. O começo e o fim iguais saem antes; com mudanças demais no meio, o meio inteiro vira um trecho só
-// (continua certo, só não é o menor possível).
+// test/diff-linhas.test.ts. O começo e o fim iguais saem antes; com mudanças demais no meio, null: a tela avisa em vez de
+// marcar como alteradas linhas que não mudaram.
 import type { Trecho } from './arquivos.ts';
 
 type Passo = '=' | 'd' | 'i';
 
-/** Até quantas mudanças o Myers procura (memória ~ quadrado disto): passou, o meio vira um trecho. */
+/** Até quantas mudanças o Myers procura (memória ~ quadrado disto): passou, "mudanças demais". */
 export const MAX_EDICOES = 1000;
 
 function myers(a: readonly string[], b: readonly string[], max: number): Passo[] | null {
@@ -48,8 +48,8 @@ function voltar(trilha: Int32Array[], n: number, m: number): Passo[] {
   return passos.reverse();
 }
 
-/** Os trechos que levam de `antigas` (o commit) a `novas` (agora), na ordem do arquivo. */
-export function trechosDaDiferenca(antigas: readonly string[], novas: readonly string[], max = MAX_EDICOES): Trecho[] {
+/** Os trechos que levam de `antigas` (o commit) a `novas` (agora), na ordem do arquivo; null: mudanças demais. */
+export function trechosDaDiferenca(antigas: readonly string[], novas: readonly string[], max = MAX_EDICOES): Trecho[] | null {
   let ini = 0;
   while (ini < antigas.length && ini < novas.length && antigas[ini] === novas[ini]) ini++;
   let fimA = antigas.length;
@@ -58,7 +58,9 @@ export function trechosDaDiferenca(antigas: readonly string[], novas: readonly s
   const a = antigas.slice(ini, fimA);
   const b = novas.slice(ini, fimN);
   if (a.length === 0 && b.length === 0) return [];
-  const passos = myers(a, b, max) ?? [...a.map((): Passo => 'd'), ...b.map((): Passo => 'i')];
+  if (a.length === 0 || b.length === 0) return [{ linha: ini, novas: b.length, antigas: a }]; // só entrou ou só saiu
+  const passos = myers(a, b, max);
+  if (passos === null) return null;
   const trechos: Trecho[] = [];
   let atual: Trecho | null = null;
   let i = 0;

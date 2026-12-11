@@ -1,16 +1,21 @@
 // Painel Arquivos, à direita da área dos terminais: a árvore da pasta do projeto (pastas primeiro, carregadas ao abrir),
 // o filtro por nome e as marcas do git. Árvore no padrão treeview do APG: uma linha com o foco por vez (tabindex
-// móvel), setas, Home, End, Enter e espaço.
+// móvel), setas, Home, End, Enter e espaço. A árvore só é redesenhada quando muda (pasta aberta ou fechada, lista relida,
+// filtro): andar com as setas e marcar o arquivo à vista só mexem nas linhas envolvidas, porque a janela (e os terminais
+// nela) não pode parar numa pasta com milhares de arquivos.
 import type { ListaPasta, MarcaGit, MudancaArquivos } from '../../shared/arquivos.ts';
 import { el, icone } from '../componentes/dom.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
-import { acaoDaTecla, fecharPasta, indiceDoCaminho, linhasVisiveis, pastaDe, type LinhaArvore } from './arvore-logica.ts';
+import {
+  acaoDaTecla, avisosDeCorte, fecharPasta, indiceDoCaminho, linhasVisiveis, pastaDe, pastasVisiveis, type LinhaArvore,
+} from './arvore-logica.ts';
 
 const ICONE_LUPA = 'M11 5a6 6 0 1 1 0 12a6 6 0 0 1 0-12zM20 20l-4.5-4.5';
 const ICONE_ABERTA = 'M6 9l6 6 6-6';
 const ICONE_FECHADA = 'M9 6l6 6-6 6';
 const ESPERA_FILTRO_MS = 200;
 const NOME_MARCA: Readonly<Record<MarcaGit, string>> = { M: 'alterado', A: 'novo' };
+export const TEXTO_SEM_VIGIA = 'Atualização automática desligada: o app não está conseguindo acompanhar esta pasta.';
 
 export interface OpcoesPainel {
   projetoId: number;
@@ -33,6 +38,8 @@ export interface PainelArquivos {
   /** O arquivo à vista numa aba: a linha dele fica destacada. */
   marcarAtual(caminho: string | null): void;
   aoMudar(m: MudancaArquivos): void;
+  /** A vigia da pasta parou (true) ou voltou: uma linha diz que a árvore não se atualiza sozinha. */
+  definirSemVigia(sem: boolean): void;
   destruir(): void;
 }
 
@@ -45,11 +52,14 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   let atual: string | null = null; // arquivo à vista numa aba
   let focado: string | null = null; // linha com tabindex 0
   let linhas: Linha[] = [];
+  let porCaminho = new Map<string, HTMLElement>();
+  let comTab: HTMLElement | null = null;
   let erroRaiz: string | null = null;
   let filtro = '';
   let resultado: { itens: Linha[]; incompleto: boolean } | null = null;
   let timerFiltro: ReturnType<typeof setTimeout> | undefined;
   let pedidoFiltro = 0;
+  let esperandoGit = false;
   let vivo = true;
 
   const painel = el('aside', 'aq-painel');
@@ -78,8 +88,11 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   arvore.setAttribute('aria-labelledby', idTitulo);
   const nota = el('p', 'aq-painel-nota');
   nota.setAttribute('role', 'status');
+  const cortes = el('p', 'aq-painel-nota aq-cortes');
+  const semVigia = el('p', 'aq-painel-nota aq-sem-vigia', TEXTO_SEM_VIGIA);
+  semVigia.hidden = true;
   const escondidas = el('p', 'aq-escondidas');
-  rolagem.append(arvore, nota, escondidas);
+  rolagem.append(arvore, nota, cortes, semVigia, escondidas);
 
   const legenda = el('div', 'aq-legenda');
   const chaves = el('p', 'aq-legenda-marcas');
@@ -88,17 +101,20 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     s.append(el('b', `aq-marca-${m}`, m), ` ${NOME_MARCA[m]}`);
     chaves.append(s);
   }
-  legenda.append(chaves, el('p', 'aq-legenda-desde', 'desde o último commit'));
+  const desde = el('p', 'aq-legenda-desde', 'desde o último commit');
+  const demorou = el('p', 'aq-legenda-aviso', 'Marcas do git demoraram demais.');
+  legenda.append(chaves, desde, demorou);
   painel.append(cab, campo, rolagem, legenda);
 
   // ---------- leitura ----------
-  async function carregar(pasta: string): Promise<void> {
+  async function carregar(pasta: string, esperar = false): Promise<void> {
     let r: Awaited<ReturnType<typeof api.arquivos.listar>>;
-    try { r = await api.arquivos.listar(o.projetoId, pasta); } catch { r = { ok: false, erro: 'Não foi possível ler a pasta.' }; }
+    try { r = await api.arquivos.listar(o.projetoId, pasta, esperar); } catch { r = { ok: false, erro: 'Não foi possível ler a pasta.' }; }
     if (!vivo) return;
     if (r.ok) {
       listas.set(pasta, r.dados);
       if (pasta === '') erroRaiz = null;
+      if (r.dados.git === 'lendo') esperarGit();
     } else if (pasta === '') {
       listas.delete('');
       erroRaiz = r.erro;
@@ -109,20 +125,32 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   }
   /** Relê a raiz e as pastas abertas (ao abrir o painel e quando muitas coisas mudam). */
   async function recarregarTudo(): Promise<void> {
-    await Promise.all(['', ...o.abertas].map(carregar));
+    await Promise.all(['', ...o.abertas].map((p) => carregar(p)));
     for (const p of [...listas.keys()]) if (p !== '' && !o.abertas.has(p)) listas.delete(p);
     pintar();
   }
+  /** O git ainda não respondeu (repositório grande): a árvore já está à vista; as marcas entram quando ele responder. */
+  function esperarGit(): void {
+    if (esperandoGit) return;
+    esperandoGit = true;
+    void api.arquivos.listar(o.projetoId, '', true).catch(() => null).then(() => {
+      esperandoGit = false;
+      if (!vivo || !aberto) return;
+      void recarregarTudo();
+      if (filtro.trim() !== '') void filtrar();
+    });
+  }
 
   // ---------- desenho ----------
-  function linhaDom(l: Linha, indice: number, irmaos: Linha[]): HTMLElement {
+  function linhaDom(l: Linha, indice: number): HTMLElement {
     const d = el('div', l.pasta ? 'aq-item aq-item-pasta' : 'aq-item');
     d.setAttribute('role', 'treeitem');
     d.dataset.caminho = l.caminho;
     d.dataset.indice = String(indice);
+    d.tabIndex = -1;
     d.setAttribute('aria-level', String(l.nivel));
-    d.setAttribute('aria-setsize', String(irmaos.length));
-    d.setAttribute('aria-posinset', String(irmaos.indexOf(l) + 1));
+    d.setAttribute('aria-setsize', String(l.irmaos));
+    d.setAttribute('aria-posinset', String(l.posicao));
     d.style.setProperty('--nivel', String(l.nivel - 1));
     if (l.pasta) {
       d.setAttribute('aria-expanded', String(l.aberta));
@@ -143,47 +171,65 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     return d;
   }
 
+  /** A linha com o Tab da árvore (tabindex 0): só ela e a anterior mudam. */
+  function darTab(alvo: HTMLElement | null): void {
+    if (alvo === comTab) return;
+    if (comTab) comTab.tabIndex = -1;
+    comTab = alvo;
+    if (alvo) alvo.tabIndex = 0;
+  }
+
   function pintar(): void {
     const tinhaFoco = arvore.contains(document.activeElement);
     const raiz = listas.get('');
-    if (resultado) {
-      linhas = resultado.itens;
-    } else {
-      linhas = linhasVisiveis(listas, o.abertas);
-    }
-    const grupos = new Map<string, Linha[]>();
-    for (const l of linhas) {
-      const g = resultado ? '' : pastaDe(l.caminho);
-      grupos.set(g, [...(grupos.get(g) ?? []), l]);
-    }
-    arvore.replaceChildren(...linhas.map((l, i) => linhaDom(l, i, grupos.get(resultado ? '' : pastaDe(l.caminho))!)));
+    linhas = resultado ? resultado.itens : linhasVisiveis(listas, o.abertas);
+    const doms = linhas.map((l, i) => linhaDom(l, i));
+    porCaminho = new Map(linhas.map((l, i) => [l.caminho, doms[i]!]));
+    comTab = null;
+    arvore.replaceChildren(...doms);
     const i = indiceDoCaminho(linhas, focado ?? atual);
     focado = i >= 0 ? linhas[i]!.caminho : null;
-    const alvo = i >= 0 ? (arvore.children[i] as HTMLElement) : null;
-    if (alvo) alvo.tabIndex = 0;
-    for (const c of arvore.children) if (c !== alvo) (c as HTMLElement).tabIndex = -1;
+    const alvo = i >= 0 ? doms[i]! : null;
+    darTab(alvo);
     if (tinhaFoco) alvo?.focus(); // relida enquanto se andava pela árvore: o foco continua na mesma linha
 
     // nota: carregando, erro, vazio, filtro
     let texto = '';
     if (resultado) {
-      if (resultado.itens.length === 0) texto = `Nenhum arquivo com “${filtro.trim()}” no nome.`;
-      else if (resultado.incompleto) texto = `Mostrando os primeiros ${resultado.itens.length} resultados.`;
+      const t = filtro.trim();
+      if (resultado.itens.length === 0) {
+        texto = resultado.incompleto ? `A procura parou antes de olhar todas as pastas e não achou “${t}” até ali.` : `Nenhum arquivo com “${t}” no nome.`;
+      } else if (resultado.incompleto) texto = `Mostrando os primeiros ${resultado.itens.length} resultados.`;
     } else if (erroRaiz) texto = erroRaiz;
     else if (!raiz) texto = 'Carregando…';
     else if (raiz.entradas.length === 0) texto = 'Esta pasta está vazia.';
     nota.textContent = texto;
     nota.hidden = texto === '';
     arvore.hidden = linhas.length === 0;
-    // pastas que o painel não mostra, das pastas à vista
-    const nomes = resultado ? [] : [...new Set(['', ...o.abertas].filter((p) => p === '' || linhas.some((l) => l.caminho === p))
-      .flatMap((p) => listas.get(p)?.escondidas ?? []))];
+    // pastas enormes cortadas, e as pastas que o painel não mostra, das pastas à vista
+    const visiveis = resultado ? [] : pastasVisiveis(linhas);
+    const avisos = avisosDeCorte(listas, visiveis);
+    cortes.textContent = avisos.join(' ');
+    cortes.hidden = avisos.length === 0;
+    const nomes = [...new Set(visiveis.flatMap((p) => listas.get(p)?.escondidas ?? []))];
     escondidas.textContent = nomes.length > 0 ? `Escondidas: ${nomes.join(', ')}` : '';
     escondidas.hidden = nomes.length === 0;
-    legenda.hidden = !raiz?.git;
+    const git = raiz?.git;
+    legenda.hidden = git !== 'sim' && git !== 'demorou';
+    chaves.hidden = desde.hidden = git !== 'sim';
+    demorou.hidden = git !== 'demorou';
   }
 
   // ---------- ações ----------
+  /** Foco (ou só o Tab) numa linha, sem redesenhar. */
+  function moverPara(i: number, focar: boolean): void {
+    const alvo = arvore.children[i] as HTMLElement | undefined;
+    const l = linhas[i];
+    if (!alvo || !l) return;
+    focado = l.caminho;
+    darTab(alvo);
+    if (focar) alvo.focus();
+  }
   async function abrirPasta(caminho: string): Promise<void> {
     o.abertas.add(caminho);
     focado = caminho;
@@ -198,8 +244,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     if (acao.tipo === 'abrir' && !resultado) { void abrirPasta(l.caminho); return; }
     if (acao.tipo === 'fechar' && !resultado) { fecharPasta(o.abertas, l.caminho); pintar(); return; }
     if (acao.tipo === 'ativar') { o.aoAbrirArquivo(l.caminho, teclado); return; }
-    pintar();
-    (arvore.children[acao.indice] as HTMLElement | undefined)?.focus();
+    moverPara(acao.indice, true);
   }
 
   arvore.addEventListener('click', (e) => {
@@ -210,7 +255,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     if (!l) return;
     focado = l.caminho;
     if (l.pasta) executar({ tipo: l.aberta ? 'fechar' : 'abrir', indice: i }, false);
-    else { pintar(); (arvore.children[i] as HTMLElement | undefined)?.focus(); o.aoAbrirArquivo(l.caminho, false); }
+    else { moverPara(i, true); o.aoAbrirArquivo(l.caminho, false); }
   });
   arvore.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
@@ -226,7 +271,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     const item = e.target instanceof Element ? e.target.closest<HTMLElement>('.aq-item') : null;
     if (!item) return;
     focado = item.dataset.caminho ?? null;
-    for (const c of arvore.children) (c as HTMLElement).tabIndex = c === item ? 0 : -1;
+    darTab(item);
   });
 
   async function filtrar(): Promise<void> {
@@ -238,16 +283,19 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     if (!vivo || meu !== pedidoFiltro) return;
     resultado = r.ok
       ? {
-          itens: r.dados.itens.map((i) => {
+          itens: r.dados.itens.map((i, k, todos) => {
             const nome = i.caminho.split('/').at(-1)!;
             const sub = pastaDe(i.caminho);
-            return { caminho: i.caminho, nome, nivel: 1, pasta: false, aberta: false, marca: i.marca, carregando: false, ...(sub ? { sub } : {}) };
+            return {
+              caminho: i.caminho, nome, nivel: 1, pasta: false, aberta: false, marca: i.marca, carregando: false, posicao: k + 1, irmaos: todos.length,
+              ...(sub ? { sub } : {}),
+            };
           }),
           incompleto: r.dados.incompleto,
         }
       : { itens: [], incompleto: false };
-    if (!r.ok) nota.textContent = r.erro;
     pintar();
+    if (!r.ok) { nota.textContent = r.erro; nota.hidden = false; }
   }
   entrada.addEventListener('input', () => {
     filtro = entrada.value;
@@ -264,7 +312,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     } else if (e.key === 'ArrowDown' && linhas.length > 0) {
       e.preventDefault();
       clearTimeout(timerFiltro);
-      const ir = (): void => { (arvore.querySelector<HTMLElement>('.aq-item[tabindex="0"]') ?? arvore.firstElementChild as HTMLElement | null)?.focus(); };
+      const ir = (): void => { (comTab ?? arvore.firstElementChild as HTMLElement | null)?.focus(); };
       if (filtro.trim() !== '' && !resultado) void filtrar().then(ir); else ir();
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -293,14 +341,19 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     },
     aberto: () => aberto,
     focar() {
-      const alvo = arvore.querySelector<HTMLElement>('.aq-item[tabindex="0"]');
-      if (alvo && !arvore.hidden) alvo.focus(); else entrada.focus();
+      if (comTab && !arvore.hidden) comTab.focus(); else entrada.focus();
     },
     marcarAtual(caminho) {
       if (caminho === atual) return;
+      porCaminho.get(atual ?? '')?.removeAttribute('aria-current');
       atual = caminho;
-      if (caminho !== null && !arvore.contains(document.activeElement)) focado = caminho;
-      if (aberto) pintar();
+      const linha = caminho === null ? undefined : porCaminho.get(caminho);
+      linha?.setAttribute('aria-current', 'true');
+      // o Tab da árvore vai para o arquivo à vista, a não ser que a pessoa esteja andando por ela
+      if (caminho !== null && !arvore.contains(document.activeElement)) {
+        focado = caminho;
+        if (linha) darTab(linha);
+      }
     },
     aoMudar(m) {
       if (!aberto) return;
@@ -312,9 +365,9 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
         if (listas.has(c)) pastas.add(c);
       }
       if (pastas.size === 0) return;
-      void Promise.all([...pastas].map(carregar)).then(() => { if (vivo) pintar(); });
+      void Promise.all([...pastas].map((p) => carregar(p))).then(() => { if (vivo) pintar(); });
     },
+    definirSemVigia(sem) { semVigia.hidden = !sem; },
     destruir() { vivo = false; clearTimeout(timerFiltro); },
   };
 }
-

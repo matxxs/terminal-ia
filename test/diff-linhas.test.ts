@@ -4,7 +4,8 @@ import type { Trecho } from '../src/shared/arquivos.ts';
 import { trechosDaDiferenca, trechosDeArquivoNovo } from '../src/shared/diff-linhas.ts';
 
 /** Desfaz os trechos no texto de agora: tem de dar o do commit. */
-function desfazer(novas: readonly string[], trechos: readonly Trecho[]): string[] {
+function desfazer(novas: readonly string[], trechos: readonly Trecho[] | null): string[] {
+  assert.ok(trechos !== null, 'dentro do limite de mudanças');
   const r: string[] = [];
   let i = 0;
   for (const t of trechos) {
@@ -59,15 +60,19 @@ test('linhas repetidas: o menor número de mudanças, e desfazer volta ao commit
   const agora = linhas('x|x|y|x|z|z|x|w');
   const t = trechosDaDiferenca(antes, agora);
   assert.deepEqual(desfazer(agora, t), antes);
-  const mudancas = t.reduce((n, x) => n + x.novas + x.antigas.length, 0);
+  const mudancas = t!.reduce((n, x) => n + x.novas + x.antigas.length, 0);
   assert.equal(mudancas, 3); // a maior parte comum tem 6 linhas (x x y x z x): 7 + 8 - 2 × 6
 });
 
-test('muitas mudanças passam do limite: o meio vira um trecho só, e continua certo', () => {
+test('mudanças demais (passam do limite): null, e nenhuma linha igual é marcada como alterada', () => {
   const antes = Array.from({ length: 300 }, (_v, i) => `a${i}`);
   const agora = ['igual', ...Array.from({ length: 300 }, (_v, i) => `b${i}`), 'fim'];
-  const t = trechosDaDiferenca(['igual', ...antes, 'fim'], agora, 50);
-  assert.deepEqual(t, [{ linha: 1, novas: 300, antigas: antes }]);
+  assert.equal(trechosDaDiferenca(['igual', ...antes, 'fim'], agora, 50), null);
+  // linhas iguais no meio de muitas mudanças: antes viravam "alteradas" num trecho só
+  const meio = Array.from({ length: 200 }, (_v, i) => (i % 2 ? `igual${i}` : `velha${i}`));
+  assert.equal(trechosDaDiferenca(meio, meio.map((l) => l.replace('velha', 'nova')), 50), null);
+  // dentro do limite, a mesma conta sai linha a linha
+  assert.equal(trechosDaDiferenca(meio, meio.map((l) => l.replace('velha', 'nova')))?.length, 100);
 });
 
 test('arquivo grande com uma mudança só é rápido (começo e fim iguais saem antes)', () => {
