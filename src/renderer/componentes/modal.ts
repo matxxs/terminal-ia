@@ -24,9 +24,11 @@ function aoTeclar(e: KeyboardEvent): void {
 // Política: abrirModal com outro modal já aberto fecha o anterior primeiro (resolve a promessa dele
 // e devolve o foco ao gatilho dele); o novo modal então guarda seu próprio gatilho.
 // Os botões de ação fecham o modal depois que aoClicar roda.
+// `foco`: o índice da ação que começa com o foco (sem ele, o primeiro controle do modal).
 export function abrirModal(opts: {
   titulo: string; corpo: HTMLElement;
   acoes: { rotulo: string; primaria?: boolean; aoClicar: () => void }[];
+  foco?: number;
 }): Promise<void> {
   fechar?.();
   return new Promise((resolve) => {
@@ -71,7 +73,8 @@ export function abrirModal(opts: {
     }
     fundo().hidden = false;
     const modal = document.getElementById('modal')!;
-    const primeiro = modal.querySelector<HTMLElement>(SELETOR_FOCAVEL);
+    const escolhido = opts.foco === undefined ? null : acoes.querySelectorAll('button')[opts.foco] ?? null;
+    const primeiro = escolhido ?? modal.querySelector<HTMLElement>(SELETOR_FOCAVEL);
     (primeiro ?? modal).focus();
   });
 }

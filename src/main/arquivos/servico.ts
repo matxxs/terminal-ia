@@ -1,18 +1,26 @@
-// O painel Arquivos e as abas de leitura, no main: listar, procurar, ler (com as mudanças desde o último commit), mostrar no
-// Explorador e vigiar a pasta. O app só lê: nada aqui grava, move, abre com outro programa ou executa arquivo do projeto.
-// Tudo o que a tela pede passa por resolverNoProjeto: nada fora da pasta do projeto é lido.
+// O painel Arquivos e as abas de arquivo, no main: listar, procurar, ler (com as mudanças desde o último commit), mostrar no
+// Explorador, vigiar a pasta e gravar o arquivo aberto na aba. Só grava o arquivo que a página leu, quando a pessoa salva ou
+// desfaz um trecho, e só se o disco ainda tem o que ela leu (gravar.ts); nada aqui cria, move, abre com outro programa ou
+// executa arquivo do projeto. Tudo o que a tela pede passa por resolverNoProjeto: nada fora da pasta do projeto é lido.
 // Listar e ler nunca esperam pelo git (num repositório grande o status leva segundos): vão com as marcas que já se tem, ou
 // com git 'lendo', e a tela pede de novo com `esperar`. Quando o status relido muda, as páginas que vigiam são avisadas.
 import { watch } from 'node:fs';
-import type { EstadoGit, LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro, Trecho } from '../../shared/arquivos.ts';
-import { LIMITE_BYTES, LIMITE_LINHAS, MAX_FILTRO, escondida } from '../../shared/arquivos.ts';
-import type { Resp } from '../../shared/api.ts';
+import type {
+  Codificacao, EstadoGit, FormatoGravar, LeituraArquivo, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro, Trecho,
+} from '../../shared/arquivos.ts';
+import { LIMITE_BYTES, LIMITE_LINHAS, MAX_FILTRO, MAX_TEXTO, escondida, pedacosValidos } from '../../shared/arquivos.ts';
+import type { Gravado, Resp } from '../../shared/api.ts';
+import { quebraDoTexto, type Formato } from '../../shared/codificar.ts';
 import { trechosDaDiferenca, trechosDeArquivoNovo } from '../../shared/diff-linhas.ts';
 import { raizReal, resolverNoProjeto } from './confinar.ts';
 import type { ExecutorGit, InfoGit, StatusGit } from './git-status.ts';
 import { lerStatus, versaoNoCommit } from './git-status.ts';
+import {
+  MUDOU, NAO_EDITAVEL, SUMIU, bytesNovos, ehDeUtf8, formatoParaAscii, gravarNoLugar, interpretar, semPerda, textoDesfeito, versaoDe,
+  type Feito,
+} from './gravar.ts';
 import { filtrarArvore, listarPasta, type FsLeitura, type LimitesFiltro } from './listar.ts';
-import { decodificar, ehBinario, lerComeco, separarLinhas, textoDeBytes } from './texto.ts';
+import { decodificar, ehBinario, lerComeco, separarLinhas, textoDeBytes, type Bruto } from './texto.ts';
 
 /** Quem recebe as mudanças: a página (webContents). */
 export interface Dono { send(canal: string, ...args: unknown[]): void; isDestroyed(): boolean }
@@ -81,6 +89,19 @@ const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 const FORA = 'Esse caminho fica fora da pasta do projeto.';
 const INVALIDO = 'Caminho inválido.';
+
+/** Por que a aba não edita nem desfaz. O somente leitura muda fora do app: quem decide na hora de gravar é o disco. */
+type Bloqueio = 'grande' | 'formato' | 'so-leitura';
+const NAO_DA = 'Não dá para editar nem desfazer mudanças: ';
+const BLOQUEIOS: Record<Bloqueio, string> = {
+  grande: NAO_DA + 'o app abriu só o começo deste arquivo, que é grande.',
+  formato: NAO_DA + 'o formato deste arquivo não volta igual ao ser gravado.',
+  'so-leitura': NAO_DA + 'o arquivo está marcado como somente leitura no Windows.',
+};
+const SEM_COMMIT = 'Não há versão do último commit para voltar.';
+const MARCAS_MUDARAM = 'As mudanças do arquivo não são mais as que estavam marcadas.';
+const mesmoTrecho = (a: Trecho, b: Trecho): boolean =>
+  a.linha === b.linha && a.novas === b.novas && a.antigas.length === b.antigas.length && a.antigas.every((l, i) => l === b.antigas[i]);
 
 function mesmoGit(a: Git, b: Git): boolean {
   if (a.estado !== b.estado) return false;
@@ -180,14 +201,21 @@ export function criarServicoArquivos(d: DepsArquivos) {
     return comRaiz(id, async (raiz) => ok(await filtrarArvore(raiz, texto, marcasDe(gitAgora(id, raiz)), d.limitesFiltro, undefined, d.fs)));
   }
 
-  /** Arquivo alterado: os trechos desde o último commit (precisa do git: só com `esperar`). */
-  async function comparar(st: StatusGit, raiz: string, relativo: string, info: InfoGit, linhas: string[]):
-  Promise<{ trechos: Trecho[] | null; git: EstadoGit; demais: boolean }> {
+  /** O arquivo no último commit; null: sem git, sem commit, grande demais ou binário. */
+  async function doCommit(raiz: string, st: StatusGit, relativo: string, info: InfoGit): Promise<Uint8Array | null | 'demorou'> {
     const git = d.git();
     const antes = git ? await versaoNoCommit(git, raiz, info.origem ?? st.prefixo + relativo, LIMITE_BYTES + 1) : null;
+    if (antes === 'demorou') return 'demorou';
+    return !antes || antes.length > LIMITE_BYTES || ehBinario(antes) ? null : antes;
+  }
+  /** O texto do commit, lido como o arquivo de agora: no Windows-1252, também o "Ã©" do commit fica como está. */
+  const textoDoCommit = (antes: Uint8Array, lida: Codificacao): string => decodificar(antes, false, lida === 'Windows-1252').texto;
+
+  /** Arquivo alterado: os trechos desde o último commit (precisa do git: só com `esperar`). */
+  function comparar(antes: Uint8Array | null | 'demorou', lida: Codificacao, linhas: string[]): { trechos: Trecho[] | null; git: EstadoGit; demais: boolean } {
     if (antes === 'demorou') return { trechos: null, git: 'demorou', demais: false };
-    if (!antes || antes.length > LIMITE_BYTES || ehBinario(antes)) return { trechos: null, git: 'sim', demais: false };
-    const antigas = separarLinhas(decodificar(antes).texto);
+    if (!antes) return { trechos: null, git: 'sim', demais: false };
+    const antigas = separarLinhas(textoDoCommit(antes, lida));
     if (antigas.length > LIMITE_LINHAS) return { trechos: null, git: 'sim', demais: false };
     const trechos = trechosDaDiferenca(antigas, linhas);
     return { trechos, git: 'sim', demais: trechos === null };
@@ -203,19 +231,206 @@ export function criarServicoArquivos(d: DepsArquivos) {
         return falha('Não foi possível ler o arquivo.');
       }
       if (lido === null) return falha('Isso não é um arquivo.');
-      const b = textoDeBytes(lido.bytes, lido.total);
+      let b: Bruto = textoDeBytes(lido.bytes, lido.total);
       if (b.tipo === 'binario') return ok(b);
       const git = esperar ? await gitEsperando(id, raiz) : gitAgora(id, raiz);
       const info = git?.estado === 'sim' ? git.st.marcas.get(relativo) : undefined;
+      // UTF-8 sem BOM com acento, fora das extensões de UTF-8 (ehDeUtf8): só o commit diz se é Windows-1252 com "Ã©". Num
+      // arquivo mudado (ou que ainda não se sabe), o commit é consultado; sem esperar o git não se sabe: o texto vem, mas sem
+      // versão (não edita) até a leitura que espera.
+      const ambiguo = b.codificacao === 'UTF-8' && !b.cortado && !ehDeUtf8(relativo);
+      const emDuvida = ambiguo && (git === null || info?.marca === 'M');
+      let antes: Uint8Array | null | 'demorou' | undefined; // undefined: o commit ainda não foi lido
+      let certa = !ambiguo; // os bytes só se leem de um jeito, ou o commit foi consultado
+      if (emDuvida && esperar && git?.estado === 'sim' && info) {
+        antes = await doCommit(raiz, git.st, relativo, info);
+        certa = antes !== 'demorou';
+        if (antes instanceof Uint8Array && interpretar(lido.bytes, antes, relativo) === 'Windows-1252') b = textoDeBytes(lido.bytes, lido.total, true);
+      }
+      if (b.tipo === 'binario') return ok(b); // (não acontece: o mesmo começo)
+      const provisoria = emDuvida && !esperar;
+      const bloqueio: Bloqueio | null = b.cortado ? 'grande' : !semPerda(lido.bytes) ? 'formato' : lido.somenteLeitura ? 'so-leitura' : null;
+      const versao = bloqueio === null && !provisoria ? versaoDe(lido.bytes) : null;
+      let lida: Lida | null = null;
+      if (versao !== null) {
+        // a primeira decisão sobre estes bytes fica até eles mudarem: o commit feito no meio da edição (o arquivo deixa de estar
+        // mudado) ou o git que demora não trocam o texto da aba nem impedem de salvar
+        lida = decidir(id, r.caminho, versao, { codificacao: b.codificacao, certa });
+        if (lida.codificacao !== b.codificacao) {
+          const outra = textoDeBytes(lido.bytes, lido.total, lida.codificacao === 'Windows-1252');
+          if (outra.tipo === 'texto') b = outra;
+        }
+      }
+      abrir(id, relativo, r.caminho, bloqueio, versao === null || lida === null ? null : { versao, lida });
       const base = { tipo: 'texto' as const, texto: b.texto, codificacao: b.codificacao, cortado: b.cortado, marca: info?.marca ?? null,
-        trechos: null, git: estadoDe(git), demais: false };
+        trechos: null, git: provisoria ? 'lendo' as const : estadoDe(git), demais: false, versao,
+        quebra: quebraDoTexto(b.texto), bloqueio: bloqueio === null ? null : BLOQUEIOS[bloqueio] };
       if (!info || git?.estado !== 'sim') return ok(base);
       // novo: todas as linhas mostradas são novas, também no arquivo grande que veio só o começo
       if (info.marca === 'A') return ok({ ...base, trechos: trechosDeArquivoNovo(b.linhas.length) });
       if (b.cortado) return ok(base);
       if (!esperar) return ok({ ...base, git: 'lendo' }); // a comparação pede o git: a tela lê de novo esperando
-      return ok({ ...base, ...(await comparar(git.st, raiz, relativo, info, b.linhas)) });
+      if (antes === undefined) antes = await doCommit(raiz, git.st, relativo, info);
+      return ok({ ...base, ...comparar(antes, b.codificacao, b.linhas) });
     });
+  }
+
+  // ---------- gravar: só o arquivo que a página leu, e só se o disco ainda tem o que ela leu ----------
+  /** Como os bytes de uma versão são lidos. `certa`: sem dúvida (os bytes só se leem de um jeito, o commit foi consultado ou
+   * o app gravou); senão, um palpite (UTF-8) da leitura que não pôde consultar o commit. */
+  interface Lida { codificacao: Codificacao; certa: boolean }
+  /** Um arquivo lido como texto: o bloqueio da última leitura (null: dá para editar) e, das últimas versões lidas ou gravadas,
+   * como os bytes de cada uma foram lidos. */
+  interface Aberto { bloqueio: Bloqueio | null; lidas: Map<string, Lida> }
+  const MAX_LIDAS = 16;
+  /** Os arquivos lidos como texto, por projeto e caminho real. */
+  const abertos = new Map<number, Map<string, Aberto>>();
+  /** O caminho real de cada caminho que a página leu: para esquecer o arquivo ao fechar a aba, mesmo que ele tenha sumido. */
+  const reais = new Map<string, string>();
+  /** O último desfazer de cada arquivo: os bytes de antes (e como eram lidos) e o hash de depois (trazer de volta só vale com o
+   * disco assim). */
+  const desfeitos = new Map<string, { antes: Uint8Array; codificacao: Codificacao; depois: string }>();
+  const chave = (id: number, caminho: string): string => `${id}\0${caminho}`;
+  function anotarLida(a: Aberto, versao: string, lida: Lida): void {
+    a.lidas.delete(versao);
+    a.lidas.set(versao, lida);
+    if (a.lidas.size > MAX_LIDAS) a.lidas.delete(a.lidas.keys().next().value!);
+  }
+  /** Como ler a versão: como já foi lida (ou gravada), até os bytes mudarem; só um palpite cede à leitura que consultou o commit. */
+  function decidir(id: number, caminho: string, versao: string, agora: Lida): Lida {
+    const antes = abertos.get(id)?.get(caminho)?.lidas.get(versao);
+    return antes && (antes.certa || !agora.certa) ? antes : agora;
+  }
+  function abrir(id: number, relativo: string, caminho: string, bloqueio: Bloqueio | null, lida: { versao: string; lida: Lida } | null): void {
+    let m = abertos.get(id);
+    if (!m) { m = new Map(); abertos.set(id, m); }
+    const a: Aberto = { bloqueio, lidas: m.get(caminho)?.lidas ?? new Map() };
+    if (lida) anotarLida(a, lida.versao, lida.lida);
+    m.set(caminho, a);
+    reais.set(chave(id, relativo), caminho);
+  }
+  /**
+   * Como os bytes de agora são lidos: como foram lidos (ou gravados) da última vez. Sem registro deles, como decodificar lê;
+   * null se eles são UTF-8 sem BOM com acento, que só o commit diz como ler (a tela lê de novo), fora da extensão de UTF-8.
+   */
+  function lidaDe(id: number, caminho: string, atuais: Uint8Array): Codificacao | null {
+    const l = abertos.get(id)?.get(caminho)?.lidas.get(versaoDe(atuais))?.codificacao;
+    if (l) return l;
+    const c = decodificar(atuais).codificacao;
+    return c === 'UTF-8' && !ehDeUtf8(caminho) ? null : c;
+  }
+  const nomeDe = (relativo: string): string => relativo.slice(relativo.lastIndexOf('/') + 1);
+
+  async function comAberto<T>(id: number, relativo: string, fn: (raiz: string, caminho: string) => Promise<Resp<T>>): Promise<Resp<T>> {
+    return comRaiz(id, async (raiz) => {
+      const r = await resolverNoProjeto(raiz, relativo);
+      if (!r.ok) return falha(r.motivo === 'ausente' ? SUMIU : r.motivo === 'fora' ? FORA : INVALIDO);
+      const bloqueio = abertos.get(id)?.get(r.caminho)?.bloqueio;
+      if (bloqueio === undefined) return falha('Esse arquivo não está aberto no app.');
+      if (bloqueio === 'grande' || bloqueio === 'formato') return falha(NAO_EDITAVEL);
+      return fn(raiz, r.caminho);
+    });
+  }
+  /**
+   * Feito → resposta, e o formato dos bytes gravados fica anotado. O que foi gravado deixa de poder ser trazido de volta, a não
+   * ser que `desfeitoDe` (como os bytes de antes eram lidos) diga o contrário.
+   */
+  function respostaDe(id: number, caminho: string, r: Feito<{ versao: string; antes: Uint8Array }>, codificacao: Codificacao,
+    desfeitoDe?: Codificacao): Resp<Gravado> {
+    if (!r.ok) return r;
+    const a = abertos.get(id)?.get(caminho);
+    if (a) anotarLida(a, r.dados.versao, { codificacao, certa: true }); // o app sabe como gravou
+    if (desfeitoDe) desfeitos.set(chave(id, caminho), { antes: r.dados.antes, codificacao: desfeitoDe, depois: r.dados.versao });
+    else desfeitos.delete(chave(id, caminho));
+    return ok({ versao: r.dados.versao, codificacao });
+  }
+  /** Os bytes de agora ainda podem ser lidos e gravados sem perda? (o hash já confere com a leitura; isto é só garantia) */
+  const editavel = (atuais: Uint8Array): { ok: false; erro: string } | null => (semPerda(atuais) && !ehBinario(atuais) ? null : falha(NAO_EDITAVEL));
+  /** bytesNovos → Feito; falta a escolha da codificação: o pedido diz de qual arquivo. */
+  function feitoDe(relativo: string, b: ReturnType<typeof bytesNovos>, anotar: (c: Codificacao) => void): Feito<Uint8Array> {
+    if (!b.ok) return b.codigo ? { ok: false, erro: `Escolha a codificação para salvar ${nomeDe(relativo)}.`, codigo: b.codigo } : b;
+    anotar(b.codificacao);
+    return { ok: true, dados: b.bytes };
+  }
+
+  /** O arquivo no último commit, se ele mudou desde então (sem mudança, o commit é o próprio disco; novo, não há commit). */
+  async function commitDoMudado(id: number, raiz: string, relativo: string): Promise<Uint8Array | null> {
+    const git = await gitEsperando(id, raiz);
+    const info = git.estado === 'sim' ? git.st.marcas.get(relativo) : undefined;
+    if (git.estado !== 'sim' || info?.marca !== 'M') return null;
+    const antes = await doCommit(raiz, git.st, relativo, info);
+    return antes instanceof Uint8Array ? antes : null;
+  }
+
+  /**
+   * Salvar: grava `texto` (com "\n") no lugar do arquivo, no formato dele, se o disco ainda tem a `versao` lida e os bytes
+   * são lidos como a tela leu (`formato.lida`). O só ASCII que ganha um acento: formatoParaAscii (commit, extensão, escolha).
+   */
+  async function gravar(id: number, relativo: string, texto: string, versao: string, formato: FormatoGravar): Promise<Resp<Gravado>> {
+    if (texto.length > MAX_TEXTO) return falha('Texto grande demais.');
+    return comAberto(id, relativo, async (raiz, caminho) => {
+      let alvoAscii: Formato | null = null;
+      if (formato.lida === 'ASCII' && /[^\u0000-\u007f]/.test(texto)) {
+        alvoAscii = formatoParaAscii(relativo, await commitDoMudado(id, raiz, relativo), formato.escolha);
+      }
+      let codificacao = formato.lida;
+      const r = await gravarNoLugar(caminho, versao, (atuais) => {
+        const nao = editavel(atuais);
+        if (nao) return nao;
+        if (lidaDe(id, caminho, atuais) !== formato.lida) return { ok: false, erro: MUDOU, codigo: 'mudou' };
+        return feitoDe(relativo, bytesNovos(atuais, texto, { lida: formato.lida, alvoAscii }), (c) => { codificacao = c; });
+      });
+      return respostaDe(id, caminho, r, codificacao);
+    });
+  }
+
+  /** Desfazer: volta os pedaços (trechos inteiros ou linhas marcadas) ao último commit. Os trechos têm de ser os de agora. */
+  async function desfazer(id: number, relativo: string, versao: string, pedacos: PedacoDesfazer[]): Promise<Resp<Gravado>> {
+    if (!pedacosValidos(pedacos)) return falha('Trechos inválidos.');
+    return comAberto(id, relativo, async (raiz, caminho) => {
+      const git = await gitEsperando(id, raiz);
+      const info = git.estado === 'sim' ? git.st.marcas.get(relativo) : undefined;
+      if (git.estado !== 'sim' || info?.marca !== 'M' || !d.git()) return falha(SEM_COMMIT);
+      const head = await doCommit(raiz, git.st, relativo, info);
+      if (head === 'demorou') return falha('O git demorou para responder. Tente de novo.');
+      if (!head) return falha(SEM_COMMIT);
+      let lida: Codificacao = 'UTF-8';
+      let codificacao: Codificacao = 'UTF-8';
+      const r = await gravarNoLugar(caminho, versao, (atuais) => {
+        const nao = editavel(atuais);
+        if (nao) return nao;
+        const l = lidaDe(id, caminho, atuais);
+        if (l === null) return { ok: false, erro: MUDOU, codigo: 'mudou' };
+        lida = l;
+        const { texto } = decodificar(atuais, false, lida === 'Windows-1252');
+        const doHead = textoDoCommit(head, lida);
+        const trechos = trechosDaDiferenca(separarLinhas(doHead), separarLinhas(texto));
+        if (!trechos || !pedacos.every((p) => trechos.some((t) => mesmoTrecho(t, p.trecho)))) return { ok: false, erro: MARCAS_MUDARAM, codigo: 'mudou' };
+        const alvoAscii = lida === 'ASCII' ? formatoParaAscii(relativo, head, null) : null; // o acento que volta: o formato do commit
+        return feitoDe(relativo, bytesNovos(atuais, textoDesfeito(texto, doHead, pedacos), { lida, alvoAscii }), (c) => { codificacao = c; });
+      });
+      return respostaDe(id, caminho, r, codificacao, lida);
+    });
+  }
+
+  /** Trazer de volta: os bytes exatos de antes do último desfazer, se o arquivo ainda está como o desfazer deixou. */
+  async function trazerDeVolta(id: number, relativo: string, versao: string): Promise<Resp<Gravado>> {
+    return comAberto(id, relativo, async (_raiz, caminho) => {
+      const s = desfeitos.get(chave(id, caminho));
+      if (!s || s.depois !== versao) return falha('Não há o que trazer de volta.');
+      return respostaDe(id, caminho, await gravarNoLugar(caminho, versao, () => ({ ok: true, dados: s.antes })), s.codificacao);
+    });
+  }
+
+  /** A última aba do arquivo fechou: ele deixa de estar aberto (não grava, nem traz de volta, até ser lido de novo). */
+  function esquecerArquivo(id: number, relativo: string): void {
+    const k = chave(id, relativo);
+    const real = reais.get(k);
+    reais.delete(k);
+    if (real === undefined) return;
+    for (const [c, r] of reais) if (r === real && c.startsWith(`${id}\0`)) return; // aberto por outro nome (maiúsculas)
+    abertos.get(id)?.delete(real);
+    desfeitos.delete(chave(id, real));
   }
 
   async function mostrarNaPasta(id: number, relativo: string): Promise<Resp<null>> {
@@ -335,9 +550,13 @@ export function criarServicoArquivos(d: DepsArquivos) {
   }
 
   return {
-    listar, filtrar, ler, mostrarNaPasta, vigiar, soltarDono,
+    listar, filtrar, ler, mostrarNaPasta, vigiar, soltarDono, gravar, desfazer, trazerDeVolta, esquecerArquivo,
     /** O projeto saiu do app. */
-    esquecerProjeto(id: number): void { fecharVigia(id); status.delete(id); },
+    esquecerProjeto(id: number): void {
+      fecharVigia(id); status.delete(id); abertos.delete(id);
+      for (const k of [...desfeitos.keys()]) if (k.startsWith(`${id}\0`)) desfeitos.delete(k);
+      for (const k of [...reais.keys()]) if (k.startsWith(`${id}\0`)) reais.delete(k);
+    },
     /** O git do app mudou arquivos ou o ramo (commit, puxar, trocar…): as marcas guardadas ficam velhas e quem vigia é avisado. */
     gitMudou(id: number): void {
       const g = status.get(id);

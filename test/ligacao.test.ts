@@ -233,9 +233,21 @@ test('Arquivos: a página lista, lê e vigia a pasta do projeto pelo main de ver
   assert.ok(projeto.ok, JSON.stringify(projeto));
   const id = projeto.dados.id;
   assert.deepEqual(await app.api.arquivos.listar(id, ''), { ok: true, dados: { entradas: [{ nome: 'src', pasta: true, marca: null }], total: 1, escondidas: [], git: 'nao' } });
-  assert.deepEqual(await app.api.arquivos.ler(id, 'src/uPedido.pas'),
-    { ok: true, dados: { tipo: 'texto', texto: 'unit uPedido; // ação\r\n', codificacao: 'Windows-1252', cortado: null, marca: null, trechos: null, git: 'nao', demais: false } });
+  const lido = await app.api.arquivos.ler(id, 'src/uPedido.pas');
+  const versao = lido.ok && lido.dados.tipo === 'texto' ? lido.dados.versao : null;
+  assert.match(versao ?? '', /^[0-9a-f]{64}$/);
+  assert.deepEqual(lido, { ok: true, dados: { tipo: 'texto', texto: 'unit uPedido; // ação\r\n', codificacao: 'Windows-1252', cortado: null, marca: null,
+    trechos: null, git: 'nao', demais: false, versao, quebra: 'CRLF', bloqueio: null } });
   assert.equal((await app.api.arquivos.ler(id, 'src/uPedido.pas', true)).ok, true);
+  // salvar pelo main de verdade: o mesmo arquivo, em Windows-1252 com CRLF; fora do projeto, nada
+  const formato = { lida: 'Windows-1252', escolha: null } as const;
+  const salvo = await app.api.arquivos.gravar(id, 'src/uPedido.pas', 'unit uPedido; // ação\nend.\n', versao!, formato);
+  assert.ok(salvo.ok, JSON.stringify(salvo));
+  assert.deepEqual(readFileSync(path.join(app.pastas.projeto, 'src', 'uPedido.pas')), Buffer.from('unit uPedido; // a\xe7\xe3o\r\nend.\r\n', 'latin1'));
+  assert.deepEqual(await app.api.arquivos.gravar(id, 'src/uPedido.pas', 'x', versao!, formato), { ok: false, erro: 'O arquivo mudou no disco depois que foi aberto.', codigo: 'mudou' });
+  assert.deepEqual(await app.pedir('arquivos:gravar', id, '../fora.txt', 'x', versao, formato), { ok: false, erro: 'Caminho inválido.' });
+  assert.deepEqual(await app.api.arquivos.esquecer(id, 'src/uPedido.pas'), { ok: true, dados: null });
+  assert.equal(readFileSync(path.join(app.pastas.raiz, 'fora.txt'), 'utf8'), 'segredo');
   assert.deepEqual(await app.api.arquivos.ler(id, '../fora.txt'), { ok: false, erro: 'Caminho inválido.' });
   assert.deepEqual(await app.pedir('arquivos:ler', id, path.join(app.pastas.raiz, 'fora.txt')), { ok: false, erro: 'Caminho inválido.' });
   const mudancas: unknown[] = [];
@@ -248,6 +260,28 @@ test('Arquivos: a página lista, lê e vigia a pasta do projeto pelo main de ver
   assert.ok(mudancas.every((m) => (m as { projetoId: number }).projetoId === id), JSON.stringify(mudancas)); // o Windows avisa também da pasta
   parar();
   assert.deepEqual(await app.api.arquivos.vigiar(id, false), { ok: true, dados: false });
+});
+
+test('Arquivos: com arquivo não salvo, sair espera a página perguntar e, liberado, o app sai', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido);
+  let perguntas = 0;
+  const parar = app.api.arquivos.aoPedirParaSair(() => { perguntas++; });
+  assert.deepEqual(await app.api.arquivos.naoSalvos(1), { ok: true, dados: null });
+  const saindo = app.sair();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([perguntas, app.saiu], [1, false], 'segurou e perguntou');
+  app.sair(); // pediu de novo enquanto a pergunta está aberta: pergunta de novo, e nada sai
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([perguntas, app.saiu], [2, false]);
+  // liberou, mas a página ainda diz que há um não salvo (digitou no meio): pergunta de novo, e nada sai
+  assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([perguntas, app.saiu], [3, false]);
+  assert.deepEqual(await app.api.arquivos.naoSalvos(0), { ok: true, dados: null }); // a pessoa salvou ou descartou tudo
+  assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
+  await saindo;
+  assert.equal(app.saiu, true);
+  parar();
 });
 
 test('Git: a página chega ao git pelo main de verdade; sem git no PATH, nada de painel Commit e as ações dizem por quê', NO_WINDOWS, async (t) => {

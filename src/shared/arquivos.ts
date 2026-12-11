@@ -1,5 +1,7 @@
-// Painel Arquivos e aba de leitura: o que passa entre o main e a tela, e as regras que os dois lados usam. O app só lê:
-// nada aqui cria, altera, move ou executa arquivo do projeto.
+// Painel Arquivos e aba de arquivo: o que passa entre o main e a tela, e as regras que os dois lados usam. O app só grava o
+// arquivo aberto na aba, e só quando a pessoa desfaz um trecho ou salva (Ctrl+S ou "Salvar sozinho"); nunca cria, move,
+// apaga ou executa arquivo do projeto.
+import type { Quebra } from './codificar.ts';
 
 /** "M": alterado desde o último commit; "A": novo, ainda sem commit. */
 export type MarcaGit = 'M' | 'A';
@@ -29,7 +31,19 @@ export interface ResultadoFiltro {
   incompleto: boolean;
 }
 
-export type Codificacao = 'UTF-8' | 'UTF-8 com BOM' | 'UTF-16' | 'Windows-1252';
+/** 'ASCII': só bytes abaixo de 0x80, sem BOM; ainda não diz se o arquivo é Windows-1252 ou UTF-8 (a escolha vem ao gravar um acento). */
+export type Codificacao = 'ASCII' | 'UTF-8' | 'UTF-8 com BOM' | 'UTF-16' | 'Windows-1252';
+export const CODIFICACOES: readonly Codificacao[] = ['ASCII', 'UTF-8', 'UTF-8 com BOM', 'UTF-16', 'Windows-1252'];
+/** O que a pessoa escolhe para o arquivo só ASCII que ganha um acento, quando nem o commit nem a extensão dizem. */
+export type EscolhaAscii = 'Windows-1252' | 'UTF-8';
+/** Ao gravar: como a tela leu o texto (o main só grava se lê os bytes do mesmo jeito) e a escolha, se houve. */
+export interface FormatoGravar { lida: Codificacao; escolha: EscolhaAscii | null }
+export function formatoGravarValido(f: unknown): f is FormatoGravar {
+  if (typeof f !== 'object' || f === null || Array.isArray(f)) return false;
+  const o = f as Record<string, unknown>;
+  return Object.keys(o).length === 2 && CODIFICACOES.includes(o.lida as Codificacao)
+    && (o.escolha === null || o.escolha === 'Windows-1252' || o.escolha === 'UTF-8');
+}
 
 /**
  * Um trecho mudado desde o último commit: a partir da linha `linha` (0 = a primeira) do arquivo de agora, `novas` linhas
@@ -49,9 +63,16 @@ export type LeituraArquivo =
       git: EstadoGit;
       /** Mudanças demais para marcar linha a linha (nada é marcado, para não marcar linha igual como alterada). */
       demais: boolean;
+      /** O hash (SHA-256) do arquivo lido: o main só grava se o disco ainda tem este. null quando não dá para editar. */
+      versao: string | null;
+      /** A quebra de linha que o arquivo mais usa; null: nenhuma. */
+      quebra: Quebra | null;
+      /** Por que não dá para editar nem desfazer (arquivo grande, somente leitura, formato que não volta igual); null: dá. */
+      bloqueio: string | null;
     }
   | { tipo: 'binario'; bytesTotal: number }
   | { tipo: 'ausente' };
+
 
 /**
  * Arquivos mudaram na pasta do projeto. `caminhos` null: muitos ou não se sabe quais; vazio: só as marcas do git mudaram.
@@ -111,4 +132,47 @@ export function semAcento(t: string): string {
 export function ordenarEntradas<T extends { nome: string; pasta: boolean }>(entradas: readonly T[]): T[] {
   const col = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
   return [...entradas].sort((a, b) => (a.pasta === b.pasta ? col.compare(a.nome, b.nome) || (a.nome < b.nome ? -1 : a.nome > b.nome ? 1 : 0) : a.pasta ? -1 : 1));
+}
+
+// ---------- editar e desfazer ----------
+
+/** Um trecho como veio na leitura e, dele, as linhas a desfazer (null: todas). A "unidade" `u` do trecho: para u menor que
+ * `novas` e que `antigas.length`, a linha `linha + u`, que volta a ser `antigas[u]`; depois, a nova que sai ou a apagada que volta. */
+export interface PedacoDesfazer { trecho: Trecho; unidades: number[] | null }
+export const unidadesDoTrecho = (t: Trecho): number => Math.max(t.novas, t.antigas.length);
+
+/** O maior texto que a tela pode mandar gravar (o arquivo gravado ainda tem de caber em LIMITE_BYTES). */
+export const MAX_TEXTO = 2 * LIMITE_BYTES;
+export const MAX_PEDACOS = 1000;
+export const ehVersao = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+
+function trechoValido(t: unknown): t is Trecho {
+  if (typeof t !== 'object' || t === null || Array.isArray(t)) return false;
+  const o = t as Record<string, unknown>;
+  if (Object.keys(o).length !== 3) return false;
+  const conta = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= LIMITE_LINHAS;
+  return conta(o.linha) && conta(o.novas) && Array.isArray(o.antigas) && o.antigas.length <= LIMITE_LINHAS
+    && o.antigas.every((a) => typeof a === 'string' && a.length <= MAX_TEXTO);
+}
+/** O que a tela manda desfazer: de 1 a MAX_PEDACOS trechos, cada um com unidades que existem nele, sem repetir; nem o mesmo
+ * trecho duas vezes, nem dois trechos um por cima do outro (desfeitos de baixo para cima, sairiam linhas trocadas). */
+export function pedacosValidos(p: unknown): p is PedacoDesfazer[] {
+  if (!Array.isArray(p) || p.length === 0 || p.length > MAX_PEDACOS) return false;
+  let tamanho = 0;
+  for (const x of p) {
+    if (typeof x !== 'object' || x === null || Array.isArray(x) || Object.keys(x).length !== 2) return false;
+    const { trecho, unidades } = x as Record<string, unknown>;
+    if (!trechoValido(trecho) || unidadesDoTrecho(trecho) === 0) return false;
+    for (const a of trecho.antigas) tamanho += a.length;
+    if (unidades === null) continue;
+    if (!Array.isArray(unidades) || unidades.length === 0) return false;
+    const n = unidadesDoTrecho(trecho);
+    if (!unidades.every((u) => Number.isSafeInteger(u) && u >= 0 && u < n) || new Set(unidades).size !== unidades.length) return false;
+  }
+  const trechos = (p as PedacoDesfazer[]).map((x) => x.trecho).sort((a, b) => a.linha - b.linha);
+  for (let i = 1; i < trechos.length; i++) {
+    const a = trechos[i - 1]!;
+    if (trechos[i]!.linha < a.linha + Math.max(a.novas, 1)) return false;
+  }
+  return tamanho <= MAX_TEXTO;
 }

@@ -97,3 +97,27 @@ test('app instalado: procura ao abrir, eventos chegam à página pelo preload e 
   const log = path.join(app.pastas.dados, 'logs', 'atualizacao.log');
   assert.ok(existsSync(log) && readFileSync(log, 'utf8').includes('instalando a versão 0.2.1'), log);
 });
+
+test('"Reiniciar agora" com arquivo editado e não salvo: a página pergunta antes, e o instalador só abre depois que ela libera', NO_WINDOWS, async (t) => {
+  const u = new UpdaterFalso();
+  const app = await abrirApp(t, construido, { empacotado: true, autoUpdater: u });
+  assert.deepEqual(await app.api.atualizacao.procurar(), { ok: true, dados: { fase: 'pronta', versao: '0.2.1' } }); // a 2ª procura acha
+  let perguntas = 0;
+  const parar = app.api.arquivos.aoPedirParaSair(() => { perguntas++; });
+  try {
+    assert.deepEqual(await app.api.arquivos.naoSalvos(1), { ok: true, dados: null });
+    assert.deepEqual(await app.api.atualizacao.instalar(true), { ok: true, dados: { segurado: true } });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual([perguntas, u.instalacoes], [1, []], 'perguntou, e nada instalou');
+    // a pessoa salvou (ou descartou) e a página libera: só agora o instalador abre
+    assert.deepEqual(await app.api.arquivos.naoSalvos(0), { ok: true, dados: null });
+    assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
+    for (let i = 0; i < 100 && u.instalacoes.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(u.instalacoes, [[true, true]]);
+  } finally {
+    // se algo falhou no meio, a guarda não segura o fim do teste (o app sairia só depois de a página liberar)
+    parar();
+    await app.api.arquivos.naoSalvos(0);
+    await app.api.arquivos.podeSair();
+  }
+});

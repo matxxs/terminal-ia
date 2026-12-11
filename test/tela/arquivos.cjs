@@ -240,7 +240,7 @@ const cenarios = {
     await a.abrirPainel();
     await a.abrirArquivo('src/Vendas/uPedido.pas');
     assert.equal(await a.conta(), '2 trechos desde o último commit');
-    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-alternar, ${VISTA} [aria-pressed]').length`), 0, 'sem o botão "Mostrar mudanças": as marcas estão sempre lá');
+    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-alternar:not(.aq-editar), ${VISTA} [aria-pressed]:not(.aq-editar)').length`), 0, 'sem o botão "Mostrar mudanças": as marcas estão sempre lá');
     assert.deepEqual(await a.linhas(12, 29), [
       '  13   public',
       '+ 14 linha nova:     // soma os itens, já com o desconto à vista',
@@ -307,9 +307,9 @@ const cenarios = {
       '+  1 linha nova: alter table pedidos add desconto_vista number(5,2);',
       "+  2 linha nova: comment on column pedidos.desconto_vista is '%';",
     ]]);
-    // sem marca: nem botão, nem contagem
+    // sem marca: nem botões de mudança, nem contagem (só "Editar")
     await a.abrirArquivo('src/Vendas/uCliente.pas');
-    assert.equal(await j.js(`document.querySelector('${VISTA} .aq-acoes').hidden`), true);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes > :not([hidden])')].map((e) => e.textContent)`), ['Editar']);
   },
 
   async 'arquivos: binário com "Mostrar na pasta", arquivo grande avisa até onde foi, e o texto se seleciona'(abre) {
@@ -322,7 +322,8 @@ const cenarios = {
     await j.clicar(`${VISTA} .aq-mensagem .btn`);
     assert.deepEqual((await j.pedidos()).mostrarNaPasta, [[1, 'logo.png']]);
     await a.abrirArquivo('dados/grande.sql');
-    assert.deepEqual(await a.notas(), ['Arquivo grande: aqui está só o começo, até a linha 10.240 (1.023 KB de 3,4 MB).']);
+    assert.deepEqual(await a.notas(), ['Arquivo grande: aqui está só o começo, até a linha 10.240 (1.023 KB de 3,4 MB).',
+      'Não dá para editar nem desfazer mudanças: o app abriu só o começo deste arquivo, que é grande.']);
     assert.match(await j.rodape(), /SQL · UTF-8 · só leitura · 10\.240 linhas$/);
     // as linhas entram aos poucos, mas todas chegam, e o fim se alcança rolando
     await j.ate(`document.querySelectorAll('${VISTA} .aq-l').length === 10240`, 'todas as linhas');

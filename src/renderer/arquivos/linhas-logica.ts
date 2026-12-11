@@ -2,6 +2,15 @@
 // trechos para "Mudança anterior/Próxima mudança", a régua ao lado (que é a barra de rolagem do texto: as marcas e o
 // polegar) e os textos. Testado em test/arquivos-linhas.test.ts.
 import type { Codificacao, LeituraArquivo, Trecho } from '../../shared/arquivos.ts';
+import { partesCombinacao, type Combinacao } from '../../shared/atalhos.ts';
+
+/** As setas como na tecla ("Ctrl+↓"), para a dica e o nome dos botões de mudança. */
+const SETAS: Readonly<Record<string, string>> = {
+  'Seta para cima': '↑', 'Seta para baixo': '↓', 'Seta para a esquerda': '←', 'Seta para a direita': '→',
+};
+export const teclaCurta = (c: Combinacao): string => partesCombinacao(c).map((p) => SETAS[p] ?? p).join('+');
+/** A combinação no formato de aria-keyshortcuts ("Control+ArrowDown"). */
+export const teclaAria = (c: Combinacao): string => c.replace(/^Ctrl\+/, 'Control+').replace('Win+', 'Meta+');
 
 export type TipoLinha = '' | 'nova' | 'alterada' | 'apagada';
 export interface LinhaVista {
@@ -61,7 +70,7 @@ export function montarVista(total: number, trechos: readonly Trecho[] | null): V
  * tem `margem` px de respiro em cima e embaixo e `altura` px por linha. Assim cada marca fica onde a linha está, na mesma
  * escala do polegar.
  */
-export function faixasDaRegua(linhas: readonly LinhaVista[], g: { altura: number; margem: number }): { tipo: Exclude<TipoLinha, ''>; inicio: number; tamanho: number }[] {
+export function faixasDaRegua(linhas: readonly { tipo: TipoLinha }[], g: { altura: number; margem: number }): { tipo: Exclude<TipoLinha, ''>; inicio: number; tamanho: number }[] {
   const r: { tipo: Exclude<TipoLinha, ''>; inicio: number; tamanho: number }[] = [];
   const total = 2 * g.margem + linhas.length * g.altura;
   for (let i = 0; i < linhas.length;) {
@@ -155,6 +164,7 @@ export function avisosDaLeitura(l: Extract<LeituraArquivo, { tipo: 'texto' }>, l
   } else if (l.marca === 'M' && l.trechos === null && l.git === 'sim') {
     r.push('Não deu para comparar com o último commit: a versão de lá é grande demais ou não é texto.');
   }
+  if (l.bloqueio) r.push(l.bloqueio); // por que não dá para editar nem desfazer
   return r;
 }
 

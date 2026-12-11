@@ -509,7 +509,58 @@ Use um repositório de teste com servidor de verdade (um repositório novo no Gi
 - [ ] Use só o teclado e o leitor de tela (NVDA ou Narrador): `Tab` até o botão Commit; setas e `Espaço` na árvore; `Enter` num arquivo; `F6` entre o painel e o terminal. Faça o mesmo na janela mínima e em dois temas (um escuro e o Claro).
   Esperado: o foco aparece sempre. O leitor fala "Commit, 5 arquivos mudados", o estado da caixa em cada linha (marcado, não marcado ou parcialmente marcado), e "alterado"/"novo"/"apagado". Na janela mínima só a parte de dentro do painel rola; a janela do app nunca rola. Tudo se lê bem nos dois temas.
 
-## 26. Sugestão da mensagem: botão só com ícone e texto em português
+## 26. Desfazer um trecho e editar o arquivo
+
+Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravação no TortoiseGit ("Diff" e "Check for modifications").
+
+- [ ] Num `.pas` com "M" (Windows-1252, CRLF), passe o mouse sobre um trecho mudado e clique em "Desfazer este trecho". Depois, em "Trecho desfeito", clique em "Desfazer".
+  Esperado: só aquele trecho volta a como está no último commit; o Diff do TortoiseGit mostra que o resto do arquivo não mudou (nem acentos, nem fins de linha, nem a última linha). "Desfazer" devolve o arquivo exatamente como estava (o Tortoise volta a mostrar a mudança, idêntica).
+- [ ] Selecione com o mouse só algumas linhas de um trecho (por exemplo, as duas novas) e use "Desfazer as N linhas marcadas". Repita com `F7` e `Tab` até "Desfazer este trecho", `Enter`, e depois `Ctrl+Z`.
+  Esperado: voltam só as linhas marcadas; o teclado faz o mesmo que o mouse; `Ctrl+Z` logo depois traz de volta.
+- [ ] Com a aba lendo o arquivo, peça a uma IA para mexer nele e, antes de a aba se atualizar, clique em "Desfazer este trecho".
+  Esperado: o app não grava; avisa que o arquivo mudou e relê. Nada do que a IA gravou se perde.
+- [ ] Clique em "Editar", digite, use `Tab`, `Shift+Tab`, `Ctrl+Z`, `Ctrl+Y`, `Ctrl+F` (Enter, Shift+Enter, Esc), `Ctrl+↓`, `Ctrl+↑`, `F7`. Escreva com acentos e com teclado de outra língua (ou IME, se tiver).
+  Esperado: as cores continuam enquanto digita; a margem mostra "+", "~" e "−" e muda ao digitar; a contagem do topo acompanha; as setas com `Ctrl` levam o cursor ao começo da mudança, e depois da última avisam "Última mudança." (sem voltar ao começo). A aba troca o X por um ponto ("não salvo"); a barra de baixo diz "… · CRLF · não salvo · Ctrl+S salva". Na vertical, só a régua à direita do texto, como lendo: o polegar e as marcas, que mudam ao digitar; arrastar, clicar no trilho e a roda rolam o texto. A página não rola inteira.
+- [ ] `Ctrl+S`. Depois abra o arquivo no Delphi e no Diff do TortoiseGit.
+  Esperado: o ponto volta a ser X; o arquivo continua Windows-1252 com CRLF; só as linhas que você mexeu aparecem no Diff. Num arquivo UTF-8 com BOM, LF ou UTF-16, o formato também fica igual.
+- [ ] Digite um caractere que não existe em Windows-1252 (por exemplo "→" ou "中") e salve.
+  Esperado: o app avisa qual caractere e em que linha, e não grava nada.
+- [ ] Editando sem salvar, peça a uma IA para gravar o mesmo arquivo; depois `Ctrl+S`.
+  Esperado: aparece o aviso "O arquivo mudou no disco…"; `Ctrl+S` não grava por cima e mostra as duas versões. "Ficar com a do disco" troca o texto do editor pelo da IA; "Gravar a minha por cima" pergunta antes e só então grava.
+- [ ] Com algo não salvo: desligue "Editar"; feche a aba (X, botão do meio, `Delete`, `Ctrl+Shift+W`); use "Fechar projeto" e "Remover do app…"; feche a janela pelo X (e com a opção de bandeja, saia pelo menu da bandeja).
+  Esperado: sempre "Salvar as alterações em <nome>?", com o foco em "Salvar". "Voltar" (ou `Esc`) não muda nada; "Descartar alterações" fecha sem gravar; "Salvar" grava e segue. Ao sair do app, depois de responder, ele fecha de verdade.
+- [ ] Em Configurações > Parâmetros > Arquivos, marque "Salvar sozinho os arquivos editados", edite e espere; troque de aba no meio de uma digitação; feche a aba com algo por salvar.
+  Esperado: grava um segundo depois que você para de digitar e ao trocar de aba; fechar não pergunta (salva). Desmarcado, volta o `Ctrl+S` e a pergunta.
+- [ ] Abra um arquivo grande (mais de 1 MB), um marcado como "Somente leitura" nas propriedades do Windows e uma imagem.
+  Esperado: "Editar" não liga e o topo diz por quê; nos dois primeiros não aparece "Desfazer este trecho". Nada é gravado.
+- [ ] Repita o editar e a pergunta só com o teclado e com o leitor de tela (NVDA ou Narrador), em Grafite e em Claro.
+  Esperado: o texto é lido como "Texto de <nome>, editando"; `F6` sai do texto; o anel de foco aparece em "Editar", nos botões de desfazer, na busca e no modal; seleção e cursor se veem bem nos dois temas.
+- [ ] Num `.pas` com "M" cujo commit é Windows-1252 e que tem "Ã©" escrito de propósito, clique em "Editar", digite e, sem salvar, faça o commit do arquivo pelo terminal (ou pelo TortoiseGit). Depois `Ctrl+S`.
+  Esperado: o texto da aba não muda ("Ã©" continua "Ã©"), o rodapé continua "Windows-1252", e `Ctrl+S` grava sem aviso de "mudou no disco". Num `.md` com os mesmos bytes, o app sempre lê "é" (UTF-8).
+- [ ] Com um arquivo editado e não salvo, aperte "Reiniciar agora" no cartão "Atualização pronta" (ou em "Sobre").
+  Esperado: antes de instalar, "Salvar as alterações em <nome>?". "Voltar" não instala e o app continua aberto; "Salvar" ou "Descartar alterações" e a instalação segue.
+- [ ] Em "Configurações" > "Atalhos", tente pôr "Próxima mudança no arquivo" em `Ctrl+←`, `Ctrl+Z`, `Tab` e numa letra.
+  Esperado: recusado, com o motivo ("No editor de arquivo, … anda pelo texto." e parecidos); `F9` ou `Ctrl+Shift+Y` são aceitos.
+- [ ] Editando, digite duas palavras; `Ctrl+Z` duas vezes, `Ctrl+Y` e `Ctrl+Shift+Z`. Depois `Ctrl+S` e `Ctrl+Z`.
+  Esperado: como no VS Code, cada `Ctrl+Z` tira uma palavra e `Ctrl+Y` ou `Ctrl+Shift+Z` a põem de volta. Depois do `Ctrl+S`, `Ctrl+Z` volta para antes do salvar: a aba ganha o ponto de "não salvo", e a margem marca a linha.
+- [ ] Use "Ficar com a do disco" (com uma IA gravando o arquivo), "Descartar alterações" ao desligar "Editar" e ligue "Editar" de novo; em cada caso, `Ctrl+Z`. Edite também dois arquivos em abas diferentes e use `Ctrl+Z` em um deles.
+  Esperado: `Ctrl+Z` traz de volta o texto de antes; o outro arquivo não muda. Fechar a aba esquece o desfazer dela.
+- [ ] Em "Configurações" > "Atalhos", veja o grupo "No editor de arquivo" e busque "refazer" e "ctrl z".
+  Esperado: `Ctrl+S`, `Ctrl+Z`, `Ctrl+Y` ou `Ctrl+Shift+Z` e `Ctrl+F`, "Fixas, como no VS Code", sem "Alterar". Mesmo com outro atalho do app em `Ctrl+S`, dentro do editor `Ctrl+S` salva.
+- [ ] Escreva na mensagem do painel Commit, digite no editor (inclusive `Ctrl+V`, `Ctrl+X`, `Ctrl+Backspace`, `Enter`), volte à mensagem e use `Ctrl+Z`. Repita com a aba do terminal à vista no lugar do editor, e na busca do editor (`Ctrl+F`). Depois digite no editor, vá ao Chat, escreva e use `Ctrl+Z`.
+  Esperado: `Ctrl+Z` desfaz o que se digitou na mensagem (na busca, no Chat); o texto do arquivo não muda, nem o cursor e a rolagem dele. No editor, `Ctrl+Z` desfaz o que se digitou nele.
+- [ ] Com o teclado ABNT2, digite no editor "ação" e "é" com as teclas de acento (`~` e `´`, depois a letra). Vá à mensagem do painel Commit, escreva e use `Ctrl+Z`.
+  Esperado: no editor sai "ação" e "é", sem acento sobrando nem letra a mais; `Ctrl+Z` no editor tira a palavra inteira. Na mensagem, `Ctrl+Z` desfaz o que se escreveu nela, e o editor não muda.
+- [ ] Abra um arquivo de 20.000 linhas, clique em "Editar" e digite rápido, segure uma letra, `Backspace`, `Delete` e `Enter` no meio dele.
+  Esperado: as letras aparecem sem atraso, como num arquivo pequeno; ao soltar a tecla, nada continua a ser escrito.
+- [ ] No VS Code e no editor, com o cursor em `foo| bar` use `Ctrl+Delete`; no fim de uma linha seguida de outra recuada (`foo|` e `    bar`), `Ctrl+Delete`; e em `foo bar|`, `Ctrl+Backspace`.
+  Esperado: o mesmo nos dois: só os espaços somem (`foobar`); as linhas se juntam sem o recuo (`foobar`); a palavra `bar` some. Cada um é um `Ctrl+Z`.
+- [ ] Com a busca (`Ctrl+F`) aberta e um achado marcado, clique no texto e digite uma palavra.
+  Esperado: entra o que se digitou, no lugar do cursor; o achado não é trocado nem selecionado. A contagem se refaz; `Enter` e os botões da busca levam ao achado.
+- [ ] Numa junção parada, abra o arquivo com conflito pelo painel Commit, use `Ctrl+↓`, `Ctrl+↑` e `F7` lendo; depois "Editar", resolva um conflito à mão e depois o outro.
+  Esperado: lendo, "Conflito 1 de 2" e "Último conflito." (uma vez com a tecla segurada). Editando, as partes de cada ramo ficam marcadas, o topo diz "2 conflitos neste arquivo", depois "1 conflito"; sem marcas, volta a contar os trechos desde o último commit.
+
+## 27. Sugestão da mensagem: botão só com ícone e texto em português
 
 - [ ] No painel Commit, passe o mouse sobre o botão da faísca (abaixo da mensagem), depois chegue nele com Tab.
   Esperado: nos dois casos aparece a dica "Sugerir a mensagem com a IA"; Esc fecha a dica sem tirar o foco; o botão tem o anel de foco visível e não é menor que 32 px.

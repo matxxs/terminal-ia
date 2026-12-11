@@ -1,15 +1,18 @@
 import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
-import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } from './arquivos.ts';
+import type { Codificacao, FormatoGravar, LeituraArquivo, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
 import type { ApiGit } from './git.ts';
 import type { EstadoAtualizacao, EventoAtualizacao, ResultadoInstalar, SituacaoAtualizacao } from './atualizacao.ts';
 
 /**
  * Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'cancelado': a pessoa recusou a
- * confirmação do Windows, ou parou a sugestão da mensagem do commit).
+ * confirmação do Windows, ou parou a sugestão da mensagem do commit; 'mudou': o arquivo no disco não é mais o que a aba leu, e
+ * nada foi gravado; 'codificacao': o arquivo só ASCII ganhou um acento e a pessoa precisa escolher o formato, e nada foi gravado).
  */
-export type CodigoErro = 'inexistente' | 'cancelado';
+export type CodigoErro = 'inexistente' | 'cancelado' | 'mudou' | 'codificacao';
+/** O que gravar, desfazer e trazer de volta devolvem: a versão nova e o formato em que o arquivo ficou. */
+export interface Gravado { versao: string; codificacao: Codificacao }
 /** `detalhe`: o texto original de quem falhou (o git), para mostrar abaixo do resumo em `erro`. */
 export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro; detalhe?: string };
 export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
@@ -82,8 +85,9 @@ export interface Api {
   /** Texto novo do transcript de um subagente; sempre chega antes do evento subagente.encerrado. */
   aoDadosSubagente(cb: (d: DadosSubagente) => void): () => void;
   /**
-   * Painel Arquivos e aba de leitura (shared/arquivos.ts). Só leitura, só dentro da pasta do projeto; caminhos com "/" a partir
-   * dela ("" é a própria pasta). Cada vigiar(id, true) precisa de um vigiar(id, false); recarregar a página desliga todos.
+   * Painel Arquivos e aba de arquivo (shared/arquivos.ts). Só dentro da pasta do projeto; caminhos com "/" a partir dela ("" é
+   * a própria pasta). Grava só o arquivo que a página leu, e só se o disco ainda tem a `versao` lida (senão erro com código
+   * 'mudou', e nada é gravado). Cada vigiar(id, true) precisa de um vigiar(id, false); recarregar a página desliga todos.
    */
   arquivos: {
     /** `esperar`: espera o git (a resposta sem ele pode vir com git 'lendo'). */
@@ -95,6 +99,21 @@ export interface Api {
     /** dados: ao ligar, se a pasta está sendo vigiada (false: a atualização automática não funciona agora). */
     vigiar(projetoId: number, ligar: boolean): Promise<Resp<boolean>>;
     aoMudar(cb: (m: MudancaArquivos) => void): () => void;
+    /** Salvar: `texto` com "\n"; o main põe o formato e as quebras do arquivo. `formato.lida`: a codificação que a leitura
+     * deu (o main só grava se lê os bytes do mesmo jeito). dados: a versão nova e o formato em que o arquivo ficou. */
+    gravar(projetoId: number, caminho: string, texto: string, versao: string, formato: FormatoGravar): Promise<Resp<Gravado>>;
+    /** Volta trechos (ou linhas deles) ao último commit. */
+    desfazer(projetoId: number, caminho: string, versao: string, pedacos: PedacoDesfazer[]): Promise<Resp<Gravado>>;
+    /** Devolve os bytes de antes do último desfazer, se o arquivo ainda está como ele deixou (`versao`). */
+    trazerDeVolta(projetoId: number, caminho: string, versao: string): Promise<Resp<Gravado>>;
+    /** A última aba do arquivo fechou: o main esquece que ele foi lido (não grava nem traz de volta até ser lido de novo). */
+    esquecer(projetoId: number, caminho: string): Promise<Resp<null>>;
+    /** Quantos arquivos a página tem editados e não salvos: com algum, fechar a janela ou sair espera a pergunta. */
+    naoSalvos(quantos: number): Promise<Resp<null>>;
+    /** A pessoa resolveu todos (salvou ou descartou): o fechar ou sair que esperava segue. */
+    podeSair(): Promise<Resp<null>>;
+    /** O main segurou um fechar ou sair: pergunte sobre os não salvos e chame podeSair() se a pessoa não voltar. */
+    aoPedirParaSair(cb: () => void): () => void;
   };
   /** Painel Commit, menu do ramo e junção (shared/git.ts). Erros com o resumo em `erro` e o texto do git em `detalhe`. */
   git: ApiGit;

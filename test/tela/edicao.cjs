@@ -1,0 +1,942 @@
+// Etapa 2 do painel Arquivos: desfazer um trecho (ou as linhas marcadas) e editar o arquivo na aba dele, com Ctrl+S, a
+// pergunta antes de fechar e "Salvar sozinho". Os arquivos estão em memória (preload-falso.cjs), que grava como o main:
+// conferindo a versão (o hash do texto) e mantendo as quebras de linha. Gravar de verdade está em test/arquivos-gravar.test.ts.
+// Nenhuma tecla de copiar, recortar ou colar é mandada (apoio.cjs recusa).
+const assert = require('node:assert/strict');
+const { aba, esperar, projeto, term } = require('./apoio.cjs');
+
+const PAINEL = '.aq-painel';
+const LINHA = (c) => `.aq-item[data-caminho="${c}"]`;
+const VISTA = '.aq-vista:not([hidden])';
+const ABA_ARQ = '.ab-item-arquivo .ab-aba';
+const BTN = `${VISTA} > .aq-desfazer`;
+const SELECAO = `${VISTA} > .aq-selecao`;
+const DESFEITO = `${VISTA} > .aq-desfeito`;
+const EDITAR = `${VISTA} .aq-editar`;
+const TEXTO = `${VISTA} .ed-texto`;
+/** A linha `i` da vista de leitura (blocos de 200). */
+const NA_VISTA = (i) => `${VISTA} .aq-bloco:nth-child(${Math.floor(i / 200) + 1}) > .aq-l:nth-child(${(i % 200) + 1})`;
+const PEDIDO_CAMINHO = 'src/Vendas/uPedido.pas';
+
+// uPedido.pas como no desenho: a linha 14 é nova, a 27 mudou e as 28 e 29 são novas. O `head` (o último commit) faz o
+// preload falso refazer a marca e os trechos depois de cada gravação.
+const INICIO = [
+  'unit uPedido;', '', 'interface', '', 'uses', '  System.SysUtils, System.Classes, uConexao;', '', 'type', '  TPedido = class',
+  '  private', '    FNumero: Integer;', '    FItens: TList;', '  public', '    // soma os itens, já com o desconto à vista',
+  '    function Total: Currency;', '    procedure Gravar;', '  end;', '', 'implementation', '', 'function TPedido.Total: Currency;',
+  'var', '  I: Integer;', 'begin', '  Result := 0;', '  for I := 0 to FItens.Count - 1 do',
+  '    Result := Result + TItem(FItens[I]).Valor * 0.95;', '  if Result = 0 then', "    raise Exception.Create('Pedido sem itens válidos');",
+  'end;', '',
+];
+const ANTIGA = '    Result := Result + TItem(FItens[I]).Valor;';
+const HEAD = [...INICIO.slice(0, 13), ...INICIO.slice(14, 26), ANTIGA, ...INICIO.slice(29)];
+const GERAR = {
+  modelo: 'procedure TPedido.Passo{i};\r\nbegin\r\n  { passo {i} da gravação }\r\n  FNumero := FNumero + {i};\r\nend;\r\n\r\n',
+  vezes: 30, fim: 'initialization\r\nfinalization\r\nend.\r\n',
+};
+const crlf = (linhas) => linhas.join('\r\n') + '\r\n';
+const pas = (o = {}) => ({ texto: crlf(INICIO), gerar: GERAR, head: { texto: crlf(HEAD), gerar: GERAR }, codificacao: 'Windows-1252', ...o });
+const T1 = { linha: 13, novas: 1, antigas: [] };
+const T2 = { linha: 26, novas: 3, antigas: [ANTIGA] };
+
+const ARQUIVOS = {
+  1: {
+    git: true,
+    escondidas: {},
+    arquivos: {
+      [PEDIDO_CAMINHO]: pas(),
+      'src/Vendas/uCliente.pas': { texto: 'unit uCliente;\r\n\r\ninterface\r\n\r\nimplementation\r\n\r\nend.\r\n', codificacao: 'Windows-1252' },
+      'src/Vendas/uTravado.pas': { ...pas(), bloqueio: 'so-leitura' },
+      'dados/grande.sql': { texto: '', gerar: { modelo: "insert into pedidos values ({i}, 'Pedido {i}');\n", vezes: 2000 }, cortado: { bytesLidos: 1047552, bytesTotal: 3617587 } },
+      'README.md': { texto: '# erp-vendas\n\nSistema de vendas.\n' },
+      'docs/notas.txt': { texto: 'notas do pedido\r\n', codificacao: 'ASCII' },
+    },
+  },
+};
+const CLIENTE = 'src/Vendas/uCliente.pas';
+const NAO_SALVA = ' O texto não pode ser salvo agora; copie o que precisar.';
+/** Põe `t` no lugar da seleção do editor, como se fosse digitado (o Chromium de teste não digita "ç" nem "中" pelas teclas). */
+const inserir = (j, t, ini = 0) => j.js(`(() => { const x = document.querySelector('${TEXTO}'); x.setRangeText(${JSON.stringify(t)}, ${ini}, ${ini}, 'end'); x.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+const projetos = [projeto(1, 'erp-vendas')];
+const base = (o = {}) => ({ projetos, arquivos: ARQUIVOS, ...o });
+
+/** Ajudas da aba de arquivo. */
+function ed(j) {
+  const e = {
+    conta: () => j.js(`(() => { const c = document.querySelector('${VISTA} .aq-conta'); return c.hidden ? null : c.textContent; })()`),
+    disco: (c = PEDIDO_CAMINHO) => j.js(`window.falso.textoArquivo(1, ${JSON.stringify(c)})`),
+    desfeito: () => j.js(`(() => { const d = document.querySelector('${DESFEITO}'); return !d || d.hidden ? null : d.querySelector('.aq-desfeito-t').textContent; })()`),
+    abas: () => j.js(`[...document.querySelectorAll('${ABA_ARQ}')].map((a) => a.getAttribute('aria-label') + (a.ariaSelected === 'true' ? ' *' : ''))`),
+    valor: () => j.js(`document.querySelector('${TEXTO}').value`),
+    /** A linha (0…) do cursor no editor. */
+    cursor: () => j.js(`(() => { const t = document.querySelector('${TEXTO}'); return t.value.slice(0, t.selectionStart).split('\\n').length - 1; })()`),
+    notas: () => j.js(`[...document.querySelectorAll('${VISTA} .aq-nota')].map((p) => p.firstChild.textContent)`),
+    botoes: () => j.js(`[...document.querySelectorAll('#modal-acoes button')].map((b) => b.textContent)`),
+    async clicarNoModal(rotulo) { await e.clicarTexto('#modal-acoes button', rotulo); },
+    /** Clica, com o mouse, no elemento de `seletor` que tem este texto. */
+    async clicarTexto(seletor, texto) {
+      await j.js(`(() => { document.querySelector('[data-teste]')?.removeAttribute('data-teste');
+        [...document.querySelectorAll(${JSON.stringify(seletor)})].find((b) => b.textContent === ${JSON.stringify(texto)}).setAttribute('data-teste', 'x'); })()`);
+      await j.clicar('[data-teste="x"]');
+    },
+    async abrir(caminho = PEDIDO_CAMINHO) {
+      if (await j.js(`document.querySelector('${PAINEL}').hidden`)) {
+        await j.clicar('.tt-arquivos');
+        await j.ate(`document.querySelectorAll('.aq-item').length > 0`, 'árvore');
+      }
+      const partes = caminho.split('/');
+      for (let i = 1; i < partes.length; i++) {
+        const pasta = partes.slice(0, i).join('/');
+        if (await j.js(`document.querySelector('${LINHA(pasta)}').ariaExpanded`) !== 'true') {
+          await j.clicar(LINHA(pasta));
+          await j.ate(`!!document.querySelector('${LINHA(partes.slice(0, i + 1).join('/'))}')`, `abrir ${pasta}`);
+        }
+      }
+      await j.clicar(LINHA(caminho));
+      await j.ate(`!!document.querySelector('${VISTA}') && !document.querySelector('${VISTA} .aq-mensagem p').textContent.startsWith('Carregando')`, `abrir ${caminho}`);
+      await j.assentar();
+    },
+    async editar() {
+      await j.clicar(EDITAR);
+      await j.ate(`document.activeElement?.matches('${TEXTO}')`, 'editor com o foco');
+    },
+    /** Digita, letra por letra, pelo teclado do Chromium. */
+    async digitar(texto) { for (const c of texto) await j.tecla(c); },
+    /** A régua do editor: a barra vertical do sistema (px), a rolagem, o trilho, o polegar e as marcas (px do alto do trilho). */
+    regua: () => j.js(`(() => {
+      const t = document.querySelector('${TEXTO}'); const r = document.querySelector('${VISTA} .aq-editor .aq-regua'); const rr = r.getBoundingClientRect();
+      const p = r.querySelector('.aq-polegar'); const pr = p.getBoundingClientRect();
+      return { barra: t.offsetWidth - t.clientWidth, total: t.scrollHeight, visivel: t.clientHeight, trilho: r.clientHeight, x: rr.left + rr.width / 2, y: rr.top,
+        polegar: p.hidden ? null : { inicio: pr.top - rr.top, tamanho: pr.height },
+        marcas: [...r.querySelectorAll('.aq-regua-marcas span')].map((s) => ({ tipo: s.className, inicio: s.getBoundingClientRect().top - rr.top })) };
+    })()`),
+    /** Os avisos falados e à vista até agora. */
+    falas: () => j.js(`[...document.querySelectorAll('#avisos .so-leitor, #avisos .aviso')].map((a) => a.textContent)`),
+  };
+  return e;
+}
+
+/** Textos abaixo de 12 px ou sem contraste AA (4,5:1) sobre o fundo de verdade (as camadas de fundo somadas). */
+const ruins = (j, raiz) => j.js(`(() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true });
+  const cor = (c, sobre) => { g.clearRect(0, 0, 1, 1); if (sobre) { g.fillStyle = 'rgb(' + sobre.join() + ')'; g.fillRect(0, 0, 1, 1); } g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; };
+  const fundo = (e) => { const pilha = []; for (let p = e; p; p = p.parentElement) pilha.unshift(getComputedStyle(p).backgroundColor); return pilha.reduce((s, c) => cor(c, s).slice(0, 3), [255, 255, 255]); };
+  const lum = (c) => { const [r, v, b] = c.map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * v + .0722 * b; };
+  const ruins = [];
+  for (const e of document.querySelectorAll(${JSON.stringify(raiz)})) {
+    if (!e.checkVisibility() || e.closest('.so-leitor') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
+    const s = getComputedStyle(e), f = fundo(e), [a, b] = [lum(cor(s.color, f).slice(0, 3)), lum(f)].sort((x, y) => y - x), razao = (a + .05) / (b + .05);
+    if (razao < 4.5 || parseFloat(s.fontSize) < 12) ruins.push(e.className + '|' + e.textContent.slice(0, 20) + ' ' + razao.toFixed(2) + ' ' + s.fontSize);
+  }
+  return ruins;
+})()`);
+const TEMAS = ['classico', 'grafite', 'claro', 'dracula', 'nord', 'tokyo-night', 'catppuccin-mocha', 'one-dark', 'gruvbox-dark', 'solarized-dark',
+  'solarized-light', 'github-light', 'catppuccin-latte'];
+
+const cenarios = {
+  async 'edição: "Desfazer este trecho" pelo mouse e pelo teclado; "Desfazer" e Ctrl+Z trazem de volta o que estava antes'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    assert.equal(await e.conta(), '2 trechos desde o último commit');
+    const original = await e.disco();
+    // o mouse sobre a linha nova mostra o botão ao lado do trecho, com 32 px ou mais
+    assert.equal(await j.js(`document.querySelector('${BTN}').hidden`), true);
+    await j.mouse(NA_VISTA(13));
+    await j.ate(`!document.querySelector('${BTN}').hidden`, 'botão do trecho');
+    assert.deepEqual(await j.js(`(() => { const b = document.querySelector('${BTN}'); return [b.textContent, b.getAttribute('aria-label')]; })()`),
+      ['Desfazer este trecho', 'Desfazer este trecho: volta as linhas ao último commit (trecho 1 de 2)']);
+    const [b, l, t] = [await j.caixa(BTN), await j.caixa(NA_VISTA(13)), await j.caixa(`${VISTA} .aq-texto`)];
+    assert.ok(b.altura >= 32 && b.y <= l.y && b.baixo >= l.baixo && b.direita <= t.direita && b.x > t.x + t.largura / 2, JSON.stringify([b, l, t]));
+    await j.foto('desfazer-trecho-grafite');
+    await j.clicar(BTN);
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '1 trecho desde o último commit'`, 'desfeito');
+    assert.deepEqual((await j.pedidos()).desfazer.map(([p, c, , pedacos]) => [p, c, pedacos]), [[1, PEDIDO_CAMINHO, [{ trecho: T1, unidades: null }]]]);
+    assert.equal(await e.disco(), original.replace('    // soma os itens, já com o desconto à vista\r\n', ''), 'só aquele trecho, com CRLF');
+    assert.equal(await e.desfeito(), 'Trecho desfeito.');
+    assert.equal(await j.js(`document.querySelector('${DESFEITO}').getAttribute('role')`), 'status');
+    // "Desfazer" traz de volta exatamente o que estava antes
+    assert.equal(await j.js(`document.querySelector('${DESFEITO} .btn').getAttribute('aria-label')`), 'Desfazer: traz de volta o que estava antes (Ctrl+Z)');
+    await j.clicar(`${DESFEITO} .btn`);
+    await j.ate(`window.falso.pedidos().trazerDeVolta.length === 1 && document.querySelector('${VISTA} .aq-conta').textContent === '2 trechos desde o último commit'`, 'de volta');
+    assert.deepEqual([await e.disco(), await e.desfeito()], [original, null]);
+    // pelo teclado: F7 vai ao trecho e o botão fica nele, Tab chega ao botão, Enter desfaz, Ctrl+Z traz de volta
+    await j.focar(`${VISTA} .aq-texto`);
+    await j.tecla('F7'); await j.tecla('F7');
+    await j.ate(`!document.querySelector('${BTN}').hidden && document.querySelector('${BTN}').getAttribute('aria-label').endsWith('(trecho 2 de 2)')`, 'botão no trecho 2');
+    await j.tecla('Tab');
+    assert.equal(await j.foco(), 'Desfazer este trecho: volta as linhas ao último commit (trecho 2 de 2)');
+    assert.equal(await j.js(`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle !== 'none'`), true, 'foco à vista');
+    await j.tecla('Enter');
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '1 trecho desde o último commit'`, 'trecho 2 desfeito');
+    assert.equal(await e.disco(), original.replace(crlf(INICIO.slice(26, 29)), ANTIGA + '\r\n'));
+    assert.equal(await j.foco(), 'Texto de uPedido.pas, só leitura');
+    await j.tecla('Z', ['control']);
+    await j.ate(`window.falso.pedidos().trazerDeVolta.length === 2`, 'Ctrl+Z');
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '2 trechos desde o último commit'`, 'de volta pelo Ctrl+Z');
+    assert.equal(await e.disco(), original);
+  },
+
+  async 'edição: "Desfazer as N linhas marcadas" volta só as linhas mudadas da seleção'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    const original = await e.disco();
+    const selecionar = (de, ate) => j.js(`(() => { const a = document.querySelector('${NA_VISTA(de)} .aq-c'); const b = document.querySelector('${NA_VISTA(ate)} .aq-c');
+      getSelection().setBaseAndExtent(a, 0, b, b.childNodes.length); })()`);
+    // uma linha igual e a alterada (com a versão anterior): conta uma linha
+    await selecionar(25, 27);
+    await j.ate(`!document.querySelector('${SELECAO}').hidden`, 'barra da seleção');
+    assert.equal(await j.js(`document.querySelector('${SELECAO} .aq-desfazer').textContent`), 'Desfazer a linha marcada');
+    // só linhas iguais: nada a desfazer
+    await selecionar(2, 5);
+    await j.ate(`document.querySelector('${SELECAO}').hidden`, 'sem barra');
+    // as duas linhas novas do segundo trecho
+    await selecionar(28, 29);
+    await j.ate(`!document.querySelector('${SELECAO}').hidden`, 'barra das duas');
+    assert.equal(await j.js(`document.querySelector('${SELECAO} .aq-desfazer').textContent`), 'Desfazer as 2 linhas marcadas');
+    const [s, l] = [await j.caixa(`${SELECAO} .aq-desfazer`), await j.caixa(NA_VISTA(29))];
+    assert.ok(s.altura >= 32 && s.y >= l.baixo - 10, JSON.stringify([s, l]));
+    await j.foto('desfazer-linhas-grafite');
+    await j.clicar(`${SELECAO} .aq-desfazer`);
+    await j.ate(`window.falso.pedidos().desfazer.length === 1`, 'pedido');
+    assert.deepEqual((await j.pedidos()).desfazer[0][3], [{ trecho: T2, unidades: [1, 2] }]);
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '2 trechos desde o último commit' && document.querySelectorAll('${VISTA} .aq-l.nova').length === 1`, 'releu');
+    assert.equal(await e.disco(), original.replace(crlf(INICIO.slice(27, 29)), ''));
+    assert.equal(await e.desfeito(), '2 linhas desfeitas.');
+    assert.equal(await j.js(`getSelection().isCollapsed`), true);
+  },
+
+  async 'edição: Editar vira editor; a margem e a aba mostram o que mudou; Ctrl+S salva no formato do arquivo; Ctrl+↑/↓, F7, Tab, Ctrl+F e Ctrl+Z'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    const original = await e.disco();
+    assert.deepEqual(await j.js(`(() => { const b = document.querySelector('${EDITAR}'); return [b.textContent, b.getAttribute('aria-pressed'), b.title]; })()`),
+      ['Editar', 'false', 'Editar o arquivo (Ctrl+S salva)']);
+    await e.editar();
+    await j.assentar(); // a camada de cores e a margem se desenham no próximo quadro
+    assert.deepEqual(await j.js(`(() => { const b = document.querySelector('${EDITAR}'); return [b.textContent, b.getAttribute('aria-pressed')]; })()`), ['Editando', 'true']);
+    assert.deepEqual([await j.foco(), await e.conta(), await e.abas()], ['Texto de uPedido.pas, editando', '2 trechos desde o último commit', ['uPedido.pas, editando *']]);
+    assert.match(await j.rodape(), /Pascal · Windows-1252 · CRLF · salvo · Ctrl\+S salva$/);
+    assert.equal(await e.valor(), original.replace(/\r\n/g, '\n'), 'o texto do disco, com o cursor no começo');
+    assert.equal(await j.js(`document.querySelector('${VISTA} .aq-corpo').hidden && !document.querySelector('${VISTA} .aq-alternar:not(.aq-editar)')?.checkVisibility()`), true, 'nem a versão antiga das linhas, nem "Mostrar mudanças"');
+    // a margem: "+" na linha nova, "~" na alterada; uma barra de rolagem só (a do texto) e a página não rola
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .ed-n')].slice(12, 29).map((n) => n.textContent + ([...n.classList].find((c) => ['nova', 'alterada', 'apagada'].includes(c)) ?? ''))`),
+      ['13', '14nova', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27alterada', '28nova', '29nova']);
+    assert.equal(await j.js(`[...document.querySelectorAll('${VISTA} *')].filter((x) => x.scrollHeight > x.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(x).overflowY)).length`), 1);
+    assert.equal(await j.js(`document.scrollingElement.scrollHeight <= document.scrollingElement.clientHeight && document.getElementById('principal').scrollTop === 0`), true);
+    // a régua, como lendo: a única barra vertical do texto (o textarea só mostra a horizontal), com o polegar e as marcas no
+    // lugar das linhas mudadas; clicar no trilho e a roda sobre ela rolam o texto
+    const r0 = await e.regua();
+    const nTa = (await e.valor()).split('\n').length;
+    assert.deepEqual([r0.barra, r0.polegar?.inicio, r0.marcas.map((m) => m.tipo)], [0, 0, ['nova', 'alterada', 'nova']]);
+    assert.ok(Math.abs(r0.total - (20 + nTa * 21)) <= 1, `o texto rolado tem ${r0.total} px`);
+    r0.marcas.forEach((m, k) => assert.ok(Math.abs(m.inicio - ((10 + [13, 26, 27][k] * 21) / r0.total) * r0.trilho) <= 1, `marca ${k}: ${m.inicio}`));
+    assert.ok(Math.abs(r0.polegar.tamanho - Math.max(24, (r0.visivel / r0.total) * r0.trilho)) <= 1, 'polegar do tamanho da parte à vista');
+    j.apertar({ x: Math.round(r0.x), y: Math.round(r0.y + r0.trilho - 4) });
+    await j.ate(`document.querySelector('${TEXTO}').scrollTop >= ${r0.total - r0.visivel - 2}`, 'clique no fim do trilho');
+    const r1 = await e.regua();
+    assert.ok(Math.abs(r1.polegar.inicio + r1.polegar.tamanho - r1.trilho) <= 1, `o polegar foi ao fim: ${JSON.stringify(r1.polegar)}`);
+    // a roda para cima (no sendInputEvent, deltaY positivo; na janela oculta, ela só anda quando a janela desenha: tenta de novo)
+    const topo = () => j.js(`document.querySelector('${TEXTO}').scrollTop`);
+    const noFim = await topo();
+    const sobre = { x: Math.round(r0.x), y: Math.round(r0.y + r0.trilho / 2) };
+    for (let k = 0; k < 6 && (await topo()) === noFim; k++) {
+      j.pagina.sendInputEvent({ type: 'mouseMove', ...sobre });
+      await esperar(60);
+      j.pagina.sendInputEvent({ type: 'mouseWheel', ...sobre, deltaX: 0, deltaY: 240, canScroll: true });
+      for (let n = 0; n < 3 && (await topo()) === noFim; n++) await j.assentar();
+    }
+    assert.ok((await topo()) < noFim, 'a roda sobre a régua sobe o texto');
+    const r2 = await e.regua();
+    assert.ok(r2.polegar.inicio < r1.polegar.inicio, 'o polegar subiu junto');
+    await j.js(`document.querySelector('${TEXTO}').scrollTop = 0`);
+    // a roda sobre a margem dos números também rola o texto (para baixo: deltaY negativo no sendInputEvent)
+    const margem = await j.js(`(() => { const r = document.querySelector('${VISTA} .ed-margem').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    for (let k = 0; k < 6 && (await topo()) === 0; k++) {
+      j.pagina.sendInputEvent({ type: 'mouseMove', ...margem });
+      await esperar(60);
+      j.pagina.sendInputEvent({ type: 'mouseWheel', ...margem, deltaX: 0, deltaY: -240, canScroll: true });
+      for (let n = 0; n < 3 && (await topo()) === 0; n++) await j.assentar();
+    }
+    assert.ok((await topo()) > 0, 'a roda sobre a margem desce o texto');
+    assert.equal(await j.js(`Math.round(document.querySelector('${VISTA} .ed-margem > .ed-camada').getBoundingClientRect().top - document.querySelector('${VISTA} .ed-margem').getBoundingClientRect().top) + document.querySelector('${TEXTO}').scrollTop`), 0, 'os números acompanham');
+    await j.js(`document.querySelector('${TEXTO}').scrollTop = 0`);
+    assert.equal(await j.js(`document.activeElement.matches('${TEXTO}')`), true, 'a régua não tira o foco do texto');
+    // Ctrl+Z e Ctrl+Y do editor (historico.ts): como no VS Code, a palavra digitada é um passo
+    await e.digitar('//x');
+    assert.ok((await e.valor()).startsWith('//xunit uPedido;'));
+    await j.tecla('Z', ['control']);
+    assert.ok((await e.valor()).startsWith('unit uPedido;'), `Ctrl+Z: ${JSON.stringify((await e.valor()).slice(0, 30))}`);
+    await j.tecla('Y', ['control']);
+    assert.ok((await e.valor()).startsWith('//xunit uPedido;'), `Ctrl+Y: ${JSON.stringify((await e.valor()).slice(0, 30))}`);
+    await j.tecla('Enter');
+    // a contagem e a margem acompanham a digitação; a aba ganha o ponto de "não salvo"
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '3 trechos desde o último commit'`, 'contagem ao digitar');
+    await j.ate(`document.querySelector('${VISTA} .ed-n').className === 'ed-n nova'`, 'margem ao digitar');
+    assert.deepEqual((await e.regua()).marcas.map((m) => m.tipo), ['nova', 'nova', 'alterada', 'nova'], 'a régua acompanha a digitação');
+    assert.deepEqual(await e.abas(), ['uPedido.pas, não salvo *']);
+    assert.deepEqual(await j.js(`(() => { const x = document.querySelector('.ab-item-arquivo .ab-x'); return [x.getAttribute('aria-label'), x.title, getComputedStyle(x.querySelector('.ab-ponto')).display, getComputedStyle(x).visibility]; })()`),
+      ['Fechar uPedido.pas, não salvo', 'Não salvo', 'block', 'visible']);
+    assert.match(await j.rodape(), /Pascal · Windows-1252 · CRLF · não salvo · Ctrl\+S salva$/);
+    await j.foto('editando-grafite');
+    // Ctrl+S: grava o texto com as quebras do arquivo (CRLF); a aba e o rodapé voltam a "salvo"
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 1 && document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uPedido.pas, editando'`, 'salvou');
+    assert.equal(await e.disco(), '//x\r\n' + original);
+    assert.equal((await j.pedidos()).gravar[0][2], '//x\n' + original.replace(/\r\n/g, '\n'));
+    assert.match(await j.rodape(), / · salvo · Ctrl\+S salva$/);
+    assert.deepEqual((await j.pedidos()).naoSalvos, [1, 0, 1, 0], 'o main sabe quantos não estão salvos (o Ctrl+Z que desfez tudo também)');
+    // Ctrl+↓ e Ctrl+↑ (e F7, Shift+F7 e os botões) levam o cursor ao começo da mudança seguinte e da anterior; como lendo, não
+    // dão a volta: na ponta, avisam "Última mudança." (a tecla segurada avisa uma vez; apertar de novo avisa de novo)
+    const pontas = async (t) => (await e.falas()).filter((f) => f === t).length;
+    assert.equal(await e.cursor(), 1);
+    await j.tecla('Down', ['control']); assert.equal(await e.cursor(), 14);
+    await j.tecla('Down', ['control']); assert.equal(await e.cursor(), 27);
+    await j.tecla('Down', ['control']); assert.equal(await e.cursor(), 27, 'não dá a volta');
+    assert.equal(await pontas('Última mudança.'), 1);
+    await j.segurar('Down', 3, ['control']);
+    assert.deepEqual([await e.cursor(), await pontas('Última mudança.')], [27, 2], 'segurou Ctrl+↓: o primeiro aperto avisa, as repetições não');
+    await j.tecla('F7'); assert.equal(await pontas('Última mudança.'), 3, 'F7 na ponta também avisa');
+    await j.tecla('Up', ['control']); assert.equal(await e.cursor(), 14);
+    await j.tecla('Up', ['control']); assert.equal(await e.cursor(), 0);
+    await j.tecla('Up', ['control']); assert.equal(await e.cursor(), 0);
+    assert.equal(await pontas('Primeira mudança.'), 1);
+    await j.tecla('F7'); assert.equal(await e.cursor(), 14);
+    await j.tecla('F7'); assert.equal(await e.cursor(), 27);
+    await j.tecla('F7', ['shift']); assert.equal(await e.cursor(), 14);
+    await j.clicar(`${VISTA} .aq-anterior`); assert.equal(await e.cursor(), 0);
+    await j.clicar(`${VISTA} .aq-proxima`); assert.equal(await e.cursor(), 14);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes .btn-icone')].map((b) => b.getAttribute('aria-label'))`),
+      ['Mudança anterior (Ctrl+↑)', 'Próxima mudança (Ctrl+↓)']);
+    assert.match(await j.js(`document.querySelector('${TEXTO}').getAttribute('aria-keyshortcuts')`), /Control\+ArrowUp Shift\+F7 Control\+ArrowDown F7$/);
+    assert.equal(await j.js(`(() => { const t = document.querySelector('${TEXTO}'); return t.selectionStart === t.selectionEnd && t.value[t.selectionStart - 1] === '\\n'; })()`), true, 'no começo da linha');
+    assert.ok((await j.js(`[...document.querySelectorAll('#avisos .so-leitor')].map((a) => a.textContent)`)).includes('Mudança 2 de 3, linha 15.'));
+    // Tab põe o recuo do arquivo (2 espaços) e Shift+Tab tira; o foco fica no texto
+    await j.tecla('Tab');
+    assert.equal((await e.valor()).split('\n')[14], '      // soma os itens, já com o desconto à vista');
+    assert.equal(await j.foco(), 'Texto de uPedido.pas, editando');
+    await j.tecla('Tab', ['shift']);
+    assert.equal((await e.valor()).split('\n')[14], '    // soma os itens, já com o desconto à vista');
+    // Ctrl+F procura sem diferenciar maiúsculas, a partir do cursor; Enter e Shift+Enter andam; Esc volta ao texto
+    await j.tecla('F', ['control']);
+    assert.equal(await j.foco(), 'Procurar no arquivo');
+    await e.digitar('fitens');
+    await j.ate(`document.querySelector('${VISTA} .ed-busca-conta').textContent === '2 de 3'`, 'busca');
+    await j.ate(`document.querySelectorAll('${VISTA} .ed-achado').length >= 1 && document.querySelectorAll('${VISTA} .ed-achado-atual').length === 1`, 'os achados aparecem no texto');
+    await j.tecla('Enter'); assert.equal(await j.js(`document.querySelector('${VISTA} .ed-busca-conta').textContent`), '3 de 3');
+    await j.tecla('Enter'); assert.equal(await j.js(`document.querySelector('${VISTA} .ed-busca-conta').textContent`), '1 de 3');
+    await j.tecla('Enter', ['shift']); assert.equal(await j.js(`document.querySelector('${VISTA} .ed-busca-conta').textContent`), '3 de 3');
+    await j.tecla('Escape');
+    assert.deepEqual([await j.foco(), await j.js(`document.querySelector('${VISTA} .ed-busca').hidden`), await e.cursor()], ['Texto de uPedido.pas, editando', true, 27]);
+    // as ações do editor (e o "Editar") têm 32 px ou mais
+    for (const sel of [EDITAR, `${VISTA} .aq-anterior`]) assert.ok((await j.caixa(sel)).altura >= 32, sel);
+    // desligar "Editar" sem nada a salvar não pergunta
+    await j.clicar(EDITAR);
+    assert.deepEqual([await j.modal(), await e.abas(), await j.js(`document.querySelector('${EDITAR}').getAttribute('aria-pressed')`)], [null, ['uPedido.pas, só leitura *'], 'false']);
+    assert.equal((await j.pedidos()).gravar.length, 1);
+  },
+
+  async 'edição: "Salvar as alterações em…?" ao desligar Editar, fechar a aba, fechar o projeto e sair do app'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const original = await e.disco();
+    await e.abrir();
+    await e.editar();
+    await e.digitar('a');
+    // desligar "Editar": a pergunta, com o foco em "Salvar"; Esc é "Voltar" e nada muda
+    await j.clicar(EDITAR);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
+    assert.equal(await j.modal(), 'Salvar as alterações em uPedido.pas?');
+    assert.deepEqual([await e.botoes(), await j.foco(), await j.js(`document.getElementById('modal-corpo').textContent`)],
+      [['Voltar', 'Descartar alterações', 'Salvar'], 'Salvar', 'Você mudou o arquivo e ainda não salvou. Se descartar, ele volta a como está no disco.']);
+    await j.foto('pergunta-ao-fechar-grafite');
+    await j.tecla('Escape');
+    assert.deepEqual([await j.modal(), await j.js(`document.querySelector('${EDITAR}').getAttribute('aria-pressed')`), await e.abas()], [null, 'true', ['uPedido.pas, não salvo *']]);
+    // o X da aba: "Descartar alterações" fecha sem gravar
+    await j.mouse(ABA_ARQ);
+    await j.clicar('.ab-item-arquivo .ab-x');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta no X');
+    await e.clicarNoModal('Descartar alterações');
+    await j.ate(`document.querySelectorAll('${ABA_ARQ}').length === 0`, 'aba fechada');
+    assert.deepEqual([(await j.pedidos()).gravar.length, await e.disco()], [0, original]);
+    // de novo aberto, lê o disco (o texto descartado não volta)
+    await e.abrir();
+    assert.equal(await j.js(`document.querySelector('${EDITAR}').getAttribute('aria-pressed')`), 'false');
+    // Ctrl+Shift+W: Enter (em "Salvar") grava e fecha
+    await e.editar();
+    await e.digitar('b');
+    await j.tecla('W', ['control', 'shift']);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta no Ctrl+Shift+W');
+    await j.tecla('Enter');
+    await j.ate(`document.querySelectorAll('${ABA_ARQ}').length === 0 && window.falso.pedidos().gravar.length === 1`, 'salvou e fechou');
+    assert.equal(await e.disco(), 'b' + original);
+    // fechar o projeto: "Voltar" deixa tudo como estava
+    await e.abrir();
+    await e.editar();
+    await e.digitar('c');
+    await j.clicar('.tt-projeto');
+    await e.clicarTexto('.menu:popover-open .menu-item', 'Fechar projeto');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta ao fechar o projeto');
+    assert.equal(await j.modal(), 'Salvar as alterações em uPedido.pas?');
+    await e.clicarNoModal('Voltar');
+    assert.deepEqual([await j.modal(), await e.abas(), await j.js(`!!document.querySelector('.tt')`)], [null, ['uPedido.pas, não salvo *'], true]);
+    // sair do app (o main segurou o fechar da janela): "Salvar" grava e libera a saída
+    await j.js('window.falso.pedirParaSair()');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta ao sair');
+    await e.clicarNoModal('Salvar');
+    await j.ate(`window.falso.pedidos().podeSair === 1`, 'liberou a saída');
+    assert.equal(await e.disco(), 'cb' + original);
+    assert.deepEqual((await j.pedidos()).naoSalvos, [1, 0, 1, 0, 1, 0]);
+  },
+
+  async 'edição: outro programa grava o arquivo no meio da edição: nada por cima; as duas versões; ficar com a do disco ou gravar a minha'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    await e.editar();
+    await e.digitar('a');
+    // a IA trocou uma linha lá embaixo
+    const daIa = (linha) => { const l = [...INICIO]; l[3] = linha; return pas({ texto: crlf(l) }); };
+    await j.js(`window.falso.mudarArquivo(1, '${PEDIDO_CAMINHO}', ${JSON.stringify(daIa('// mexido pela IA'))})`);
+    await j.ate(`[...document.querySelectorAll('${VISTA} .aq-nota')].some((p) => p.textContent.startsWith('O arquivo mudou no disco'))`, 'aviso');
+    assert.ok((await e.valor()).startsWith('aunit uPedido;\n\ninterface\n\n'), 'o texto da pessoa fica');
+    // Ctrl+S não grava por cima: mostra as duas versões
+    await j.tecla('S', ['control']);
+    await j.ate(`document.getElementById('modal-titulo')?.textContent === 'O arquivo mudou no disco' && !document.getElementById('modal-fundo').hidden`, 'as duas versões');
+    assert.equal((await e.disco()).split('\r\n')[3], '// mexido pela IA', 'nada gravado por cima');
+    assert.deepEqual(await e.botoes(), ['Voltar', 'Ficar com a do disco', 'Gravar a minha por cima']);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('#modal .ed-versao-quem')].map((p) => p.textContent)`), ['No disco', 'A sua', 'No disco', 'A sua']);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('#modal .ed-versao-linhas')].map((p) => p.textContent)`), ['unit uPedido;', 'aunit uPedido;', '// mexido pela IA', '']);
+    await j.foto('duas-versoes-grafite');
+    // "Gravar a minha por cima" pede confirmação
+    await e.clicarNoModal('Gravar a minha por cima');
+    await j.ate(`document.getElementById('modal-titulo').textContent === 'Gravar a sua versão por cima?'`, 'confirmação');
+    await e.clicarNoModal('Gravar por cima');
+    await j.ate(`window.falso.pedidos().gravar.length === 2 && document.getElementById('modal-fundo').hidden`, 'gravou');
+    assert.ok((await e.disco()).startsWith('aunit uPedido;\r\n\r\ninterface\r\n\r\n'), 'a da pessoa, com CRLF');
+    await j.ate(`![...document.querySelectorAll('${VISTA} .aq-nota')].some((p) => p.textContent.startsWith('O arquivo mudou no disco'))`, 'sem aviso');
+    assert.deepEqual(await e.abas(), ['uPedido.pas, editando *']);
+    // de novo, e agora "Ficar com a do disco" pelo botão do aviso
+    await e.digitar('b');
+    await j.js(`window.falso.mudarArquivo(1, '${PEDIDO_CAMINHO}', ${JSON.stringify(daIa('// de novo'))})`);
+    await j.ate(`!!document.querySelector('${VISTA} .aq-nota-btn')`, 'aviso com botão');
+    await j.clicar(`${VISTA} .aq-nota-btn`);
+    await j.ate(`document.getElementById('modal-titulo')?.textContent === 'O arquivo mudou no disco' && !document.getElementById('modal-fundo').hidden`, 'as duas versões de novo');
+    await e.clicarNoModal('Ficar com a do disco');
+    await j.ate(`document.getElementById('modal-fundo').hidden`, 'fechou');
+    assert.equal(await e.valor(), (await e.disco()).replace(/\r\n/g, '\n'));
+    assert.deepEqual(await e.abas(), ['uPedido.pas, editando *']);
+    // sem nada por salvar, o que vem do disco entra no editor sem perguntar
+    await j.js(`window.falso.mudarArquivo(1, '${PEDIDO_CAMINHO}', ${JSON.stringify(daIa('// terceira'))})`);
+    await j.ate(`document.querySelector('${TEXTO}').value.split('\\n')[3] === '// terceira'`, 'entrou no editor');
+    assert.equal(await j.modal(), null);
+  },
+
+  async 'edição: arquivo grande, somente leitura ou que não é texto não edita nem desfaz, e a aba diz por quê; caractere fora do Windows-1252 não grava'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir('src/Vendas/uTravado.pas');
+    const SO_LEITURA = 'Não dá para editar nem desfazer mudanças: o arquivo está marcado como somente leitura no Windows.';
+    assert.ok((await e.notas()).includes(SO_LEITURA));
+    assert.deepEqual(await j.js(`(() => { const b = document.querySelector('${EDITAR}'); return [b.getAttribute('aria-disabled'), b.title]; })()`), ['true', SO_LEITURA]);
+    await j.clicar(EDITAR);
+    assert.equal(await j.js(`document.querySelector('${EDITAR}').getAttribute('aria-pressed')`), 'false');
+    assert.ok((await j.avisos()).some((a) => a.includes(SO_LEITURA)));
+    await j.mouse(NA_VISTA(13));
+    await esperar(200);
+    assert.equal(await j.js(`document.querySelector('${BTN}').hidden`), true, 'sem desfazer');
+    await e.abrir('dados/grande.sql');
+    assert.equal(await j.js(`document.querySelector('${EDITAR}').getAttribute('aria-disabled')`), 'true');
+    assert.ok((await e.notas()).includes('Não dá para editar nem desfazer mudanças: o app abriu só o começo deste arquivo, que é grande.'));
+    // Windows-1252 não tem "中": salvar avisa e não grava
+    await e.abrir();
+    await e.editar();
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); t.setRangeText('中', 0, 0, 'end'); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await j.tecla('S', ['control']);
+    await j.ate(`[...document.querySelectorAll('.aviso')].some((a) => a.textContent.includes('não existe em Windows-1252'))`, 'aviso do caractere');
+    assert.ok((await j.avisos()).includes('O caractere “中” (linha 1) não existe em Windows-1252, o formato deste arquivo. Troque-o para salvar.'));
+    assert.equal((await j.pedidos()).gravar.length, 0);
+  },
+
+  async 'edição: com "Salvar sozinho", grava um segundo depois da última tecla e ao trocar de aba, e fechar não pergunta'(abre) {
+    const j = await abre([term(1, 'claude')], base({ config: { 'arquivos.salvarSozinho': true } }));
+    const e = ed(j);
+    const original = await e.disco();
+    await e.abrir();
+    await e.editar();
+    await e.digitar('ab');
+    await esperar(400);
+    assert.equal((await j.pedidos()).gravar.length, 0, 'ainda digitando');
+    await j.ate(`window.falso.pedidos().gravar.length === 1`, 'um segundo depois');
+    assert.deepEqual([await e.disco(), (await j.pedidos()).gravar.length], ['ab' + original, 1]);
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uPedido.pas, editando'`, 'salvo');
+    // trocar de aba antes do segundo: salva na hora
+    await e.digitar('c');
+    await j.clicar(aba('t1'));
+    await j.ate(`window.falso.pedidos().gravar.length === 2`, 'ao trocar de aba');
+    assert.equal(await e.disco(), 'abc' + original);
+    // fechar a aba com algo por salvar: salva, sem perguntar
+    await j.clicar(ABA_ARQ);
+    await j.focar(TEXTO);
+    await e.digitar('d');
+    await j.tecla('W', ['control', 'shift']);
+    await j.ate(`document.querySelectorAll('${ABA_ARQ}').length === 0`, 'fechou');
+    assert.deepEqual([await j.modal(), await e.disco()], [null, 'abcd' + original]);
+  },
+};
+
+// Rodada de correção 1: a leitura que chega depois do salvar, o arquivo que some no meio da edição, o só ASCII que ganha
+// um acento, o "Salvar sozinho" que não consegue salvar e a pasta do projeto que sumiu com arquivo não salvo.
+Object.assign(cenarios, {
+  async 'edição: a leitura pedida antes de salvar e respondida depois não volta o texto de antes nem acusa "mudou no disco"'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const original = (await e.disco(CLIENTE)).replace(/\r\n/g, '\n');
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('a');
+    await j.js('window.falso.vigiaAoGravar(false)'); // só a leitura presa está a caminho
+    const presa = async () => {
+      await j.js('window.falso.segurarLer()');
+      await j.js(`window.falso.avisoArquivos(1, { caminhos: ['${CLIENTE}'], git: false })`);
+      await j.ate('window.falso.lerPresos() === 1', 'leitura presa');
+    };
+    const mudouNoDisco = () => j.js(`[...document.querySelectorAll('${VISTA} .aq-nota')].some((p) => p.textContent.startsWith('O arquivo mudou no disco'))`);
+    // a leitura saiu antes do Ctrl+S, com o texto de antes; a resposta chega depois de salvo
+    await presa();
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 1 && document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uCliente.pas, editando'`, 'salvou');
+    await j.js('window.falso.soltarLer()');
+    await j.ate(`window.falso.pedidos().ler.length >= 3`, 'leu de novo');
+    await j.assentar();
+    assert.deepEqual([await e.valor(), await mudouNoDisco(), await e.abas()], ['a' + original, false, ['uCliente.pas, editando *']]);
+    // de novo, com texto não salvo quando a resposta chega
+    await e.digitar('b');
+    await presa();
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 2`, 'salvou de novo');
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uCliente.pas, editando'`, 'salvo');
+    await e.digitar('c');
+    await j.js('window.falso.soltarLer()');
+    await esperar(300);
+    assert.deepEqual([await e.valor(), await mudouNoDisco(), await e.abas()], ['abc' + original, false, ['uCliente.pas, não salvo *']]);
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 3`, 'o terceiro salvar não acha conflito');
+    assert.equal(await e.disco(CLIENTE), ('abc' + original).replace(/\n/g, '\r\n'));
+  },
+
+  async 'edição: o arquivo apagado, renomeado ou que ficou somente leitura no meio da edição: o texto fica à vista, só leitura, e fechar pergunta'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const disco = await e.disco(CLIENTE);
+    const original = disco.replace(/\r\n/g, '\n');
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('x');
+    // apagado (ou renomeado: para a aba, é o mesmo): o editor fica, só leitura, com o texto da pessoa
+    await j.js(`window.falso.mudarArquivo(1, '${CLIENTE}', null)`);
+    await j.ate(`document.querySelector('${TEXTO}')?.readOnly === true`, 'só leitura');
+    assert.deepEqual(await e.notas(), ['O arquivo foi apagado ou renomeado.' + NAO_SALVA]);
+    assert.deepEqual([await e.valor(), await j.js(`document.querySelector('${VISTA} .aq-mensagem').hidden`), await e.abas()],
+      ['x' + original, true, ['uCliente.pas, não salvo *']]);
+    assert.equal(await j.js(`document.querySelector('${TEXTO}').getAttribute('aria-label')`), 'Texto de uCliente.pas, não dá para salvar');
+    await j.foto('apagado-editando-grafite');
+    await j.focar(TEXTO);
+    await e.digitar('y');
+    assert.equal(await e.valor(), 'x' + original, 'só leitura: digitar não muda');
+    await j.tecla('S', ['control']);
+    await j.ate(`[...document.querySelectorAll('.aviso')].some((a) => a.textContent === 'O arquivo foi apagado ou renomeado.')`, 'Ctrl+S diz por quê');
+    assert.equal((await j.pedidos()).gravar.length, 0);
+    // voltou (renomeado de volta): edita de novo, com o texto da pessoa
+    await j.js(`window.falso.mudarArquivo(1, '${CLIENTE}', ${JSON.stringify({ texto: disco, codificacao: 'Windows-1252' })})`);
+    await j.ate(`document.querySelector('${TEXTO}').readOnly === false`, 'edita de novo');
+    assert.deepEqual([await e.valor(), await e.notas()], ['x' + original, []]);
+    // somente leitura no Windows
+    await j.js(`window.falso.mudarArquivo(1, '${CLIENTE}', ${JSON.stringify({ texto: disco, codificacao: 'Windows-1252', bloqueio: 'so-leitura' })})`);
+    await j.ate(`document.querySelector('${TEXTO}').readOnly === true`, 'só leitura de novo');
+    assert.deepEqual(await e.notas(), ['Não dá para editar nem desfazer mudanças: o arquivo está marcado como somente leitura no Windows.' + NAO_SALVA]);
+    // fechar a aba: não há como salvar, só voltar ou descartar
+    await j.mouse(ABA_ARQ);
+    await j.clicar('.ab-item-arquivo .ab-x');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
+    assert.deepEqual([await j.modal(), await e.botoes(), await j.foco()], ['As alterações em uCliente.pas não foram salvas', ['Voltar', 'Descartar alterações'], 'Voltar']);
+    assert.match(await j.js(`document.getElementById('modal-corpo').textContent`), /volte e copie o texto se precisar\.$/);
+    await e.clicarNoModal('Voltar');
+    assert.deepEqual([await j.modal(), await e.abas()], [null, ['uCliente.pas, não salvo *']]);
+    // a pasta renomeada: o arquivo sumiu com ela
+    await j.js(`window.falso.apagarPasta(1, 'src/Vendas')`);
+    await j.ate(`[...document.querySelectorAll('${VISTA} .aq-nota')].some((p) => p.textContent.startsWith('O arquivo foi apagado ou renomeado.'))`, 'pasta renomeada');
+    assert.equal(await e.valor(), 'x' + original);
+    await j.mouse(ABA_ARQ);
+    await j.clicar('.ab-item-arquivo .ab-x');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta de novo');
+    await e.clicarNoModal('Descartar alterações');
+    await j.ate(`document.querySelectorAll('${ABA_ARQ}').length === 0`, 'fechou');
+    assert.deepEqual((await j.pedidos()).esquecer, [[1, CLIENTE]], 'o main esquece o arquivo');
+  },
+
+  async 'edição: arquivo só ASCII: o rodapé diz ASCII; com um acento, salvar pergunta a codificação uma vez e lembra até a aba fechar'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir('docs/notas.txt');
+    assert.match(await j.rodape(), / · ASCII · só leitura · 1 linha$/);
+    await e.editar();
+    assert.match(await j.rodape(), / · ASCII · CRLF · salvo · Ctrl\+S salva$/);
+    await inserir(j, 'ç', 5);
+    await j.tecla('S', ['control']);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta da codificação');
+    assert.deepEqual([await j.modal(), await e.botoes()], ['Em que codificação salvar notas.txt?', ['Voltar', 'UTF-8', 'Windows-1252 (Delphi e ERP)']]);
+    await j.foto('codificacao-grafite');
+    // Voltar: nada gravado, a edição continua
+    await e.clicarNoModal('Voltar');
+    assert.deepEqual([await j.modal(), await e.disco('docs/notas.txt'), await e.abas()], [null, 'notas do pedido\r\n', ['notas.txt, não salvo *']]);
+    await j.tecla('S', ['control']);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta de novo');
+    await e.clicarNoModal('Windows-1252 (Delphi e ERP)');
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'notas.txt, editando'`, 'salvou');
+    assert.deepEqual((await j.pedidos()).gravar.map((g) => g[4]), [{ lida: 'ASCII', escolha: null }, { lida: 'ASCII', escolha: null },
+      { lida: 'ASCII', escolha: 'Windows-1252' }]);
+    assert.match(await j.rodape(), / · Windows-1252 · CRLF · salvo · /);
+    // sem o acento volta a ser ASCII; com outro, a escolha já feita vale, sem perguntar
+    await j.js(`(() => { const x = document.querySelector('${TEXTO}'); x.setRangeText('', 5, 6, 'end'); x.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 4 && / · ASCII · /.test([...document.querySelectorAll('.tt-rodape p:not([hidden])')].map((p) => p.textContent).join(' · '))`, 'ASCII de novo');
+    await inserir(j, 'ã', 5);
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 5 && document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'notas.txt, editando'`, 'salvou sem perguntar');
+    assert.deepEqual([await j.modal(), (await j.pedidos()).gravar[4][4]], [null, { lida: 'ASCII', escolha: 'Windows-1252' }]);
+  },
+
+  async 'edição: com "Salvar sozinho", o que impede de salvar vira uma nota que fica até o texto mudar, sem um aviso a cada pausa'(abre) {
+    const j = await abre([term(1, 'claude')], base({ config: { 'arquivos.salvarSozinho': true } }));
+    const e = ed(j);
+    const INVALIDO = 'Não foi salvo: O caractere “中” (linha 1) não existe em Windows-1252, o formato deste arquivo. Troque-o para salvar.';
+    await e.abrir();
+    await e.editar();
+    await inserir(j, '中');
+    await j.ate(`[...document.querySelectorAll('${VISTA} .aq-nota-forte')].some((p) => p.textContent === ${JSON.stringify(INVALIDO)})`, 'a nota');
+    await esperar(1500);
+    assert.deepEqual([await e.notas(), await j.avisos(), (await j.pedidos()).gravar.length], [[INVALIDO], [], 0], 'nenhum aviso, nada gravado');
+    // o texto mudou: a nota sai; uma pausa depois, o mesmo problema volta (como nota, de novo sem aviso)
+    await j.focar(TEXTO);
+    await j.tecla('End');
+    await e.digitar('x');
+    assert.deepEqual(await e.notas(), []);
+    await j.ate(`document.querySelectorAll('${VISTA} .aq-nota-forte').length === 1`, 'a nota de novo');
+    assert.deepEqual(await j.avisos(), []);
+    // tirou o caractere: salva sozinho e a nota some
+    await j.js(`(() => { const x = document.querySelector('${TEXTO}'); x.setRangeText('', 0, 1, 'start'); x.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await j.ate(`window.falso.pedidos().gravar.length === 1`, 'salvou sozinho');
+    await j.ate(`document.querySelectorAll('${VISTA} .aq-nota-forte').length === 0`, 'sem nota');
+    // o só ASCII com um acento: a nota tem o botão que pergunta a codificação e salva
+    await e.abrir('docs/notas.txt');
+    await e.editar();
+    await inserir(j, 'é', 5);
+    await j.ate(`!!document.querySelector('${VISTA} .aq-nota-forte .aq-nota-btn')`, 'a nota com o botão');
+    assert.deepEqual([await e.notas(), await j.avisos(), await j.modal()],
+      [['Escolha a codificação para salvar notas.txt. O "Salvar sozinho" espera a escolha.'], [], null]);
+    assert.equal(await j.js(`document.querySelector('${VISTA} .aq-nota-btn').textContent`), 'Escolher e salvar');
+    await j.clicar(`${VISTA} .aq-nota-btn`);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
+    await e.clicarNoModal('UTF-8');
+    await j.ate(`document.querySelector('${VISTA} .aq-nota-forte') === null && /notas\\.txt, editando/.test(document.querySelector('${ABA_ARQ}[aria-selected="true"]').getAttribute('aria-label'))`, 'salvou');
+    assert.deepEqual((await j.pedidos()).gravar.at(-1)[4], { lida: 'ASCII', escolha: 'UTF-8' });
+  },
+
+  async 'edição: a pasta do projeto sumiu com arquivo não salvo: tirar dos recentes pergunta antes, com o nome do arquivo'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('z');
+    await j.js(`window.falso.sumir('C:\\\\projetos\\\\erp-vendas')`);
+    await j.clicar('[data-foco="projeto-1"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
+    assert.deepEqual([await j.modal(), await e.botoes()], ['A pasta do projeto não existe mais', ['Voltar', 'Remover e perder as alterações']]);
+    assert.match(await j.js(`document.getElementById('modal-corpo').textContent`), /^As alterações não salvas em uCliente\.pas serão perdidas/);
+    // Voltar: o projeto e o texto ficam, para copiar
+    await e.clicarNoModal('Voltar');
+    assert.deepEqual([await j.modal(), await e.abas(), await j.js(`!!document.querySelector('[data-foco="projeto-1"]')`), await j.avisos()],
+      [null, ['uCliente.pas, não salvo *'], true, []]);
+    await j.clicar('[data-foco="projeto-1"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta de novo');
+    await e.clicarNoModal('Remover e perder as alterações');
+    await j.ate(`!document.querySelector('[data-foco="projeto-1"]')`, 'saiu dos recentes');
+    assert.deepEqual(await j.avisos(), ['A pasta C:\\projetos\\erp-vendas não existe mais e foi removida dos recentes.']);
+    assert.deepEqual((await j.pedidos()).naoSalvos.at(-1), 0, 'o main sabe que não sobrou nada por salvar');
+  },
+});
+
+// Rodada de correção 2: o mesmo arquivo (os mesmos bytes) lido de outro jeito no meio da edição nunca some em silêncio.
+Object.assign(cenarios, {
+  async 'edição: o main passa a ler os mesmos bytes de outro jeito no meio da edição: Ctrl+S mostra as duas versões, e "Gravar a minha por cima" grava'(abre) {
+    const AMBIGUO = 'docs/parece.txt';
+    const V = 'ab'.repeat(32);
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await j.js(`window.falso.criarArquivos(1, { '${AMBIGUO}': { texto: 'AÃ©\\r\\n', codificacao: 'Windows-1252', versao: '${V}', lida: 'Windows-1252' } })`);
+    await e.abrir(AMBIGUO);
+    await e.editar();
+    assert.match(await j.rodape(), / · Windows-1252 · CRLF · salvo · /);
+    await e.digitar('x');
+    // a mesma versão, agora lida como UTF-8 ("Aé"): a aba avisa, e o texto da pessoa fica
+    await j.js(`window.falso.mudarArquivo(1, '${AMBIGUO}', { texto: 'Aé\\r\\n', codificacao: 'UTF-8', versao: '${V}', lida: 'UTF-8' })`);
+    await j.ate(`[...document.querySelectorAll('${VISTA} .aq-nota')].some((p) => p.textContent.startsWith('O arquivo mudou no disco'))`, 'aviso');
+    assert.equal(await e.valor(), 'xAÃ©\n');
+    // Ctrl+S: o main recusa (a pessoa leu de outro jeito), e a recusa vira a janela das duas versões, nunca silêncio
+    await j.tecla('S', ['control']);
+    await j.ate(`document.getElementById('modal-titulo')?.textContent === 'O arquivo mudou no disco' && !document.getElementById('modal-fundo').hidden`, 'as duas versões');
+    assert.equal(await j.js(`document.querySelector('#modal .confirmar-texto').textContent`),
+      'parece.txt não mudou no disco, mas o app agora o lê como UTF-8, e você editou o texto lido como Windows-1252. Nada foi gravado: escolha qual versão fica.');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('#modal .ed-versao-linhas')].map((p) => p.textContent)`), ['Aé', 'xAÃ©']);
+    assert.equal(await e.disco(AMBIGUO), 'Aé\r\n', 'nada gravado');
+    await e.clicarNoModal('Gravar a minha por cima');
+    await j.ate(`document.getElementById('modal-titulo').textContent === 'Gravar a sua versão por cima?'`, 'confirmação');
+    await e.clicarNoModal('Gravar por cima');
+    await j.ate(`document.getElementById('modal-fundo').hidden && document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'parece.txt, editando'`, 'gravou');
+    assert.equal(await e.disco(AMBIGUO), 'xAÃ©\r\n');
+    assert.deepEqual((await j.pedidos()).gravar.map((g) => g[4].lida), ['Windows-1252', 'UTF-8']);
+    assert.match(await j.rodape(), / · UTF-8 · CRLF · salvo · /);
+    assert.ok(!(await e.notas()).some((n) => n.startsWith('O arquivo mudou no disco')), 'sem aviso');
+  },
+});
+
+// Pedido do usuário: as teclas do editor como no VS Code. O desfazer é de cada arquivo (historico.ts) e passa por cima do
+// Ctrl+S, do que veio do disco, de "Ficar com a do disco" e de descartar e desligar "Editar"; só some quando a aba fecha.
+Object.assign(cenarios, {
+  async 'edição: Ctrl+Z, Ctrl+Y e Ctrl+Shift+Z como no VS Code: por palavra, por cima do Ctrl+S, do disco, de "Ficar com a do disco" e de desligar "Editar"; cada arquivo o seu'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const original = (await e.disco()).replace(/\r\n/g, '\n');
+    const rotulo = () => j.js(`document.querySelector('${ABA_ARQ}[aria-selected="true"]').getAttribute('aria-label')`);
+    const comeco = async () => (await e.valor()).slice(0, 16);
+    const linha3 = async () => (await e.valor()).split('\n')[3];
+    await e.abrir();
+    await e.editar();
+    // digitar, Ctrl+Z, Ctrl+Y e Ctrl+Shift+Z: o passo é a palavra (o espaço começa outra)
+    await e.digitar('ab cd');
+    assert.equal(await comeco(), 'ab cdunit uPedid');
+    await j.tecla('Z', ['control']);
+    assert.equal(await comeco(), 'abunit uPedido;\n');
+    await j.tecla('Z', ['control']);
+    assert.equal(await e.valor(), original);
+    assert.equal(await rotulo(), 'uPedido.pas, editando', 'tudo desfeito: nada por salvar');
+    await j.tecla('Y', ['control']);
+    assert.equal(await comeco(), 'abunit uPedido;\n');
+    await j.tecla('Z', ['control', 'shift']);
+    assert.equal(await comeco(), 'ab cdunit uPedid');
+    assert.equal(await rotulo(), 'uPedido.pas, não salvo');
+    // Ctrl+S e depois Ctrl+Z: volta para antes do salvar; a aba, o rodapé e a margem dizem que não está salvo
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 1 && document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uPedido.pas, editando'`, 'salvou');
+    await j.tecla('Z', ['control']);
+    assert.equal(await comeco(), 'abunit uPedido;\n');
+    assert.equal(await rotulo(), 'uPedido.pas, não salvo');
+    assert.match(await j.rodape(), / · não salvo · Ctrl\+S salva$/);
+    await j.ate(`document.querySelector('${VISTA} .ed-n').classList.contains('alterada')`, 'a margem marca a linha mudada');
+    await j.tecla('Y', ['control']);
+    assert.equal(await comeco(), 'ab cdunit uPedid');
+    assert.equal(await rotulo(), 'uPedido.pas, editando', 'refeito: de novo o que está salvo');
+    // o disco mudou sem nada por salvar: o texto novo entra no editor, e Ctrl+Z o desfaz
+    const daIa = (linha) => { const l = [...INICIO]; l[3] = linha; return pas({ texto: crlf(l) }); };
+    await j.js(`window.falso.mudarArquivo(1, '${PEDIDO_CAMINHO}', ${JSON.stringify(daIa('// mexido pela IA'))})`);
+    await j.ate(`document.querySelector('${TEXTO}').value.split('\\n')[3] === '// mexido pela IA'`, 'o disco entrou no editor');
+    await j.tecla('Z', ['control']);
+    assert.deepEqual([await comeco(), await linha3(), await rotulo()], ['ab cdunit uPedid', '', 'uPedido.pas, não salvo']);
+    // "Ficar com a do disco" também: Ctrl+Z traz de volta o texto da pessoa
+    await j.js(`window.falso.mudarArquivo(1, '${PEDIDO_CAMINHO}', ${JSON.stringify(daIa('// de novo'))})`);
+    await j.ate(`!!document.querySelector('${VISTA} .aq-nota-btn')`, 'aviso com botão');
+    await j.clicar(`${VISTA} .aq-nota-btn`);
+    await j.ate(`document.getElementById('modal-titulo')?.textContent === 'O arquivo mudou no disco' && !document.getElementById('modal-fundo').hidden`, 'as duas versões');
+    await e.clicarNoModal('Ficar com a do disco');
+    await j.ate(`document.getElementById('modal-fundo').hidden`, 'fechou');
+    assert.deepEqual([await comeco(), await linha3()], ['unit uPedido;\n\ni', '// de novo']);
+    await j.js(`document.querySelector('${TEXTO}').focus()`);
+    await j.tecla('Z', ['control']);
+    assert.deepEqual([await comeco(), await linha3(), await rotulo()], ['ab cdunit uPedid', '', 'uPedido.pas, não salvo']);
+    // descartar e desligar "Editar"; ligado de novo, abre com o disco, e Ctrl+Z traz de volta o que foi descartado
+    await j.clicar(EDITAR);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
+    await e.clicarNoModal('Descartar alterações');
+    await j.ate(`document.querySelector('${EDITAR}').getAttribute('aria-pressed') === 'false'`, 'Editar desligado');
+    await e.editar();
+    assert.equal(await linha3(), '// de novo', 'abre com o disco');
+    await j.tecla('Z', ['control']);
+    assert.deepEqual([await comeco(), await linha3(), await rotulo()], ['ab cdunit uPedid', '', 'uPedido.pas, não salvo']);
+    // cada arquivo tem o seu: Ctrl+Z num não mexe no outro (o desfazer do navegador é um só para a página toda)
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('Q');
+    assert.ok((await e.valor()).startsWith('Qunit uCliente;'));
+    await j.js(`[...document.querySelectorAll('${ABA_ARQ}')].find((a) => a.getAttribute('aria-label').startsWith('uPedido.pas')).setAttribute('data-teste', 'p')`);
+    await j.clicar('[data-teste="p"]');
+    await j.ate(`document.querySelector('${TEXTO}')?.getAttribute('aria-label') === 'Texto de uPedido.pas, editando'`, 'de volta ao uPedido.pas');
+    await j.js(`document.querySelector('${TEXTO}').focus()`);
+    await j.tecla('Z', ['control']);
+    assert.equal(await comeco(), 'abunit uPedido;\n');
+    assert.ok((await j.js(`document.querySelector('.aq-vista[hidden] .ed-texto').value`)).startsWith('Qunit uCliente;'), 'o uCliente.pas continua como estava');
+    await j.tecla('Y', ['control']);
+    assert.equal(await comeco(), 'ab cdunit uPedid');
+    // a aba fechada leva o histórico junto: aberto de novo, Ctrl+Z não tem o que desfazer
+    await j.js(`document.querySelector('[data-teste="p"]')?.removeAttribute('data-teste')`);
+    await j.mouse(`${ABA_ARQ}[aria-selected="true"]`);
+    await j.clicar('.ab-item-arquivo:has(.ab-aba[aria-selected="true"]) .ab-x');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta no X');
+    await e.clicarNoModal('Descartar alterações');
+    await j.ate(`document.querySelectorAll('${ABA_ARQ}').length === 1`, 'aba fechada');
+    await e.abrir();
+    await e.editar();
+    const disco = await e.valor();
+    await j.tecla('Z', ['control']);
+    assert.equal(await e.valor(), disco, 'nada a desfazer');
+  },
+
+  // Digitar, apagar e Enter são do navegador (rápidos: só a linha mexida se refaz, e não o arquivo todo a cada tecla); colar e
+  // recortar também, mas não são mandados aqui (a área de transferência é a do usuário). Ctrl+Backspace e Ctrl+Delete: o editor
+  // diz a faixa, como no VS Code, e o navegador apaga.
+  async 'edição: digitar, apagar e Enter são do navegador; Ctrl+Backspace e Ctrl+Delete como no VS Code; Ctrl+Z desfaz cada um'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const original = (await e.disco()).replace(/\r\n/g, '\n');
+    const comeco = async () => (await e.valor()).slice(0, 16);
+    await e.abrir();
+    await e.editar();
+    await j.js(`(() => { window.__entradas = []; document.addEventListener('beforeinput', (ev) => {
+      if (ev.target.matches('.ed-texto')) window.__entradas.push(ev.inputType + (ev.defaultPrevented ? ' (editor)' : '')); }); })()`);
+    await e.digitar('ab cd');
+    assert.equal(await comeco(), 'ab cdunit uPedid');
+    await j.tecla('Backspace', ['control']); assert.equal(await comeco(), 'ab unit uPedido;', 'Ctrl+Backspace: a palavra');
+    await j.tecla('Backspace'); assert.equal(await comeco(), 'abunit uPedido;\n');
+    await j.tecla('Delete'); assert.equal(await comeco(), 'abnit uPedido;\n\n');
+    await j.tecla('Delete', ['control']); assert.equal(await comeco(), 'ab uPedido;\n\nint', 'Ctrl+Delete: o resto da palavra');
+    await j.tecla('Delete', ['control']); assert.equal(await comeco(), 'abuPedido;\n\ninte', 'Ctrl+Delete com espaço depois do cursor: só o espaço');
+    await j.tecla('Enter'); assert.equal(await comeco(), 'ab\nuPedido;\n\nint');
+    assert.deepEqual(await j.js('window.__entradas'), ['insertText', 'insertText', 'insertText', 'insertText', 'insertText',
+      'deleteContentBackward', 'deleteContentForward', 'insertLineBreak'],
+    'o navegador faz o que se digita e apaga, sem o editor cancelar (Ctrl+Backspace e Ctrl+Delete: no keydown, o editor diz a faixa)');
+    assert.equal(await j.js(`document.queryCommandEnabled('undo')`), true, 'a edição foi do navegador (o setRangeText não deixa passo)');
+    // no fim da linha, Ctrl+Delete junta a de baixo e tira o recuo dela (como no VS Code)
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); const p = t.value.indexOf('uses') + 4; t.setSelectionRange(p, p); })()`);
+    await j.tecla('Delete', ['control']);
+    assert.match(await e.valor(), /\nusesSystem\.SysUtils, System\.Classes, uConexao;\n/);
+    // Ctrl+Z desfaz cada um, na ordem, até o texto do disco
+    await j.tecla('Z', ['control']); assert.match(await e.valor(), /\nuses\n {2}System\.SysUtils/);
+    await j.tecla('Z', ['control']); assert.equal(await comeco(), 'abuPedido;\n\ninte');
+    await j.tecla('Z', ['control']); assert.equal(await comeco(), 'ab uPedido;\n\nint');
+    for (let i = 0; i < 12 && (await e.valor()) !== original; i++) await j.tecla('Z', ['control']);
+    assert.equal(await e.valor(), original);
+  },
+
+  // Achado da revisão: com a busca aberta, cada tecla no texto refazia a busca e selecionava o achado, e a tecla seguinte o
+  // trocava (digitar "a", "b" no começo com "Pedido" na busca dava "aunit ub;"). Agora a busca se refaz sem mexer no cursor
+  // nem na seleção; só Enter, Shift+Enter e os botões vão ao achado.
+  async 'edição: com a busca aberta, o que se digita entra como foi digitado; a busca se refaz sem mexer no cursor, e só Enter e os botões vão ao achado'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    await e.editar();
+    const original = await e.valor();
+    const conta = () => j.js(`document.querySelector('${VISTA} .ed-busca-conta').textContent`);
+    const selecao = () => j.js(`(() => { const t = document.querySelector('${TEXTO}'); return [t.selectionStart, t.selectionEnd]; })()`);
+    await j.tecla('F', ['control']);
+    await j.ate(`document.activeElement?.matches('.ed-busca-campo')`, 'busca');
+    await e.digitar('Pedido');
+    const total = Number((await conta()).split(' de ')[1]);
+    assert.ok(total > 2, await conta());
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); t.focus(); t.setSelectionRange(0, 0); })()`);
+    await e.digitar('ab');
+    assert.equal(await e.valor(), 'ab' + original, 'o que se digitou, e nada mais');
+    assert.deepEqual(await selecao(), [2, 2], 'o cursor fica depois do que se digitou');
+    // um achado novo entra na conta, sem a busca pular para ele
+    await e.digitar('Pedido ');
+    assert.equal(await e.valor(), 'abPedido ' + original);
+    await j.ate(`document.querySelector('${VISTA} .ed-busca-conta').textContent.endsWith(' de ${total + 1}')`, 'a conta refeita');
+    assert.deepEqual(await selecao(), [9, 9]);
+    await esperar(500);
+    assert.deepEqual(await selecao(), [9, 9], 'nem depois da pausa');
+    // Enter na busca vai ao achado (o seleciona); o botão de próximo também
+    await j.focar('.ed-busca-campo');
+    await j.tecla('Enter');
+    const [a, b] = await selecao();
+    assert.equal((await e.valor()).slice(a, b).toLowerCase(), 'pedido', 'Enter seleciona o achado');
+    await j.clicar(`${VISTA} .ed-busca button:nth-of-type(2)`);
+    const [c, d] = await selecao();
+    assert.ok(c !== a && (await e.valor()).slice(c, d).toLowerCase() === 'pedido', 'o botão Próximo também');
+  },
+});
+
+Object.assign(cenarios, {
+  async 'edição: botões, avisos, busca e margem com textos de 12px ou mais e contraste AA nos 13 temas'(abre) {
+    let j = null;
+    for (const tema of TEMAS) {
+      j?.fechar(); // a última, quem roda fecha
+      j = await abre([term(1, 'claude')], base({ tema }));
+      const e = ed(j);
+      await e.abrir('src/Vendas/uTravado.pas');
+      assert.deepEqual(await ruins(j, `${VISTA} .aq-cab *, ${VISTA} .aq-nota`), [], `${tema}: "Editar" sem poder editar`);
+      await e.abrir();
+      await j.mouse(NA_VISTA(13));
+      await j.ate(`!document.querySelector('${BTN}').hidden`, 'botão do trecho');
+      await j.clicar(BTN);
+      await j.ate(`!!document.querySelector('${DESFEITO}:not([hidden])')`, 'aviso desfeito');
+      await j.mouse(NA_VISTA(26));
+      await j.ate(`!document.querySelector('${BTN}').hidden`, 'botão do trecho');
+      assert.deepEqual(await ruins(j, `${BTN}, ${DESFEITO}, ${DESFEITO} *, ${VISTA} .aq-cab *`), [], `${tema}: desfazer`);
+      await j.clicar(`${DESFEITO} .btn`);
+      await j.ate(`window.falso.pedidos().trazerDeVolta.length === 1`, 'de volta');
+      await e.editar();
+      await j.tecla('F', ['control']);
+      await e.digitar('xyz');
+      await j.assentar();
+      assert.deepEqual(await ruins(j, `${VISTA} .aq-cab *, ${VISTA} .ed-busca *, ${VISTA} .ed-margem *`), [], `${tema}: editando`);
+      assert.deepEqual(await ruins(j, `.tt-rodape p`), [], `${tema}: rodapé`);
+    }
+  },
+});
+
+// Fotos para conferir a olho (TELA_FOTOS=<pasta>, TELA_SO="edição, fotos"): em Grafite e em Claro.
+if (process.env.TELA_FOTOS) {
+  Object.assign(cenarios, {
+    async 'edição, fotos: desfazer, editando, a pergunta e "Salvar sozinho", em Grafite e em Claro'(abre) {
+      for (const tema of ['grafite', 'claro']) {
+        const j = await abre([term(1, 'codex'), term(2, 'claude', { nome: 'Desconto à vista' })], base({ tema }));
+        const e = ed(j);
+        await e.abrir();
+        await j.mouse(NA_VISTA(13));
+        await j.ate(`!document.querySelector('${BTN}').hidden`, 'botão do trecho');
+        await j.foto(`desfazer-trecho-${tema}`);
+        await j.js(`(() => { const a = document.querySelector('${NA_VISTA(28)} .aq-c'); const b = document.querySelector('${NA_VISTA(29)} .aq-c');
+          getSelection().setBaseAndExtent(a, 0, b, b.childNodes.length); })()`);
+        await j.ate(`!document.querySelector('${SELECAO}').hidden`, 'barra da seleção');
+        await j.foto(`desfazer-linhas-${tema}`);
+        await j.clicar(`${SELECAO} .aq-desfazer`);
+        await j.ate(`!!document.querySelector('${DESFEITO}:not([hidden])')`, 'aviso desfeito');
+        await j.foto(`trecho-desfeito-${tema}`);
+        await j.clicar(`${DESFEITO} .btn`);
+        await j.ate(`window.falso.pedidos().trazerDeVolta.length === 1`, 'de volta');
+        await e.editar();
+        await j.tecla('Down', ['control']); await j.tecla('Down', ['control']);
+        await j.tecla('End');
+        await e.digitar(';');
+        await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uPedido.pas, não salvo'`, 'não salvo');
+        await j.foto(`editando-${tema}`);
+        await j.tecla('F', ['control']);
+        await e.digitar('result');
+        await j.foto(`editando-busca-${tema}`);
+        await j.tecla('Escape');
+        await j.clicar(EDITAR);
+        await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
+        await j.foto(`pergunta-ao-fechar-${tema}`);
+        await j.tecla('Escape');
+        await j.configuracoes('parametros');
+        await j.js(`document.getElementById('cf-salvar-sozinho').scrollIntoView({ block: 'center' })`);
+        await j.foto(`parametros-salvar-sozinho-${tema}`);
+        j.fechar();
+      }
+    },
+  });
+}
+
+module.exports = cenarios;

@@ -284,15 +284,17 @@ class Elemento extends EventTarget {
   readonly tag: string;
   readonly atributos: string[];
   readonly noXterm: boolean;
+  readonly noEditor: boolean;
   readonly isContentEditable: boolean;
-  constructor(tag: string, { atributos = [], noXterm = false, editavel = false }: { atributos?: string[]; noXterm?: boolean; editavel?: boolean } = {}) {
+  constructor(tag: string, { atributos = [], noXterm = false, noEditor = false, editavel = false }: { atributos?: string[]; noXterm?: boolean; noEditor?: boolean; editavel?: boolean } = {}) {
     super();
     this.tag = tag;
     this.atributos = atributos;
     this.noXterm = noXterm;
+    this.noEditor = noEditor;
     this.isContentEditable = editavel;
   }
-  closest(seletor: string): Elemento | null { return seletor === '.xterm' && this.noXterm ? this : null; }
+  closest(seletor: string): Elemento | null { return (seletor === '.xterm' && this.noXterm) || (seletor === '.ed' && this.noEditor) ? this : null; }
   matches(seletor: string): boolean {
     return seletor.split(',').some((parte) => {
       const [, tag, atributo] = /^([a-z]*)(?:\[([^\]]+)\])?/.exec(parte.trim())!;
@@ -346,6 +348,24 @@ test('no app: o campo escondido do xterm é terminal, e não campo de texto', (t
     assert.deepEqual(onde('Tab', 'Tab'), ['xterm']);
     atalhos.definir(mapaEfetivo({ 'terminal.novo': 'F9' }));
     assert.deepEqual(onde('F9', 'F9'), Object.keys(lugares));
+  });
+});
+
+test('no app: no editor de arquivo (o texto e a busca), Ctrl+S e Ctrl+F são dele, mesmo que um atalho as use; fora dele, o atalho vale', (t) => {
+  naPagina(t, ({ aciona }) => {
+    const lugares = {
+      editor: new Elemento('textarea', { noEditor: true }),
+      busca: new Elemento('input', { noEditor: true }),
+      textarea: new Elemento('textarea'),
+      botao: new Elemento('button'),
+    };
+    const onde = (key: string, code: string): string[] => Object.entries(lugares).filter(([, alvo]) => aciona(alvo, key, code, 'c')).map(([nome]) => nome);
+    atalhos.definir(mapaEfetivo({ 'terminal.novo': 'Ctrl+S' }));
+    assert.deepEqual(onde('s', 'KeyS'), ['textarea', 'botao']);
+    atalhos.definir(mapaEfetivo({ 'terminal.novo': 'Ctrl+F' }));
+    assert.deepEqual(onde('f', 'KeyF'), ['textarea', 'botao']);
+    atalhos.definir(mapaEfetivo({ 'terminal.novo': 'Ctrl+Y' }));
+    assert.deepEqual(onde('y', 'KeyY'), ['botao']);
   });
 });
 

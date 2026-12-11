@@ -7,6 +7,8 @@ import type { EstadoRepo } from '../../shared/git.ts';
 import type { AbaArquivo } from '../componentes/barra-abas.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
 import { montarGit } from '../git/git-tela.ts';
+import { aoMudarEdicoes, edicaoDe, esquecerEdicao, esquecerEdicoesDoProjeto, esquecerEscolha, naoSalvo, podeFechar } from './edicoes.ts';
+import { esquecerHistorico, esquecerHistoricosDoProjeto } from './historico.ts';
 import { montarPainel } from './painel.ts';
 import { montarVistaArquivo, type VistaArquivo } from './vista-arquivo.ts';
 
@@ -38,6 +40,8 @@ function salvarComPainel(qual: QualPainel): void {
 /** O projeto saiu do app: as abas de arquivo dele e o painel lembrado vão junto. */
 export function esquecerArquivos(id: number): void {
   memorias.delete(id);
+  esquecerEdicoesDoProjeto(id); // quem tira o projeto já perguntou (podeFecharProjeto)
+  esquecerHistoricosDoProjeto(id);
   for (const qual of ['arquivos', 'commit'] as const) if (comPainel?.[qual].delete(id)) salvarComPainel(qual);
 }
 
@@ -48,6 +52,8 @@ export interface GanchosArquivos {
   colocar(el: HTMLElement): void;
   /** Mostra uma aba (de arquivo ou de terminal) como a barra faz: a tela chama mostrar() daqui e repinta a barra. */
   mostrar(id: string, levarFoco: boolean): void;
+  /** Uma aba de arquivo passou a editar, ficou não salva ou foi salva: a barra se repinta. */
+  aoMudarAbas(): void;
   /** Um terminal aberto pelo painel Commit ("Resolver com o Claude"): a tela o põe numa aba e o mostra. */
   abrirTerminal(reg: TerminalReg): void;
   /** A pasta é (true) ou não é um repositório do git: no rodapé, o ramo vira o botão do menu do ramo. */
@@ -72,6 +78,8 @@ export interface ArquivosDaTela {
   ehArquivo(id: string): boolean;
   mostrar(id: string): void;
   esconder(): void;
+  /** Antes de fechar a aba: se ela tem texto não salvo, pergunta (ou, com "Salvar sozinho", salva). false: não fechar. */
+  podeFechar(id: string): Promise<boolean>;
   fechar(id: string): void;
   focar(): void;
   /** O elemento está na aba de arquivo à vista. */
@@ -220,6 +228,19 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     if (abrir && e.detail === 0) git.painel.focar();
   });
 
+  /** O estado de cada aba de arquivo (lendo, editando, não salvo): a barra só se repinta quando algum muda. */
+  const estadoDe = (caminho: string): NonNullable<AbaArquivo['estado']> => {
+    const e = edicaoDe(g.projetoId, caminho);
+    return !e?.editando ? 'lendo' : naoSalvo(e) ? 'nao-salvo' : 'editando';
+  };
+  let estados = '';
+  const pararEdicoes = aoMudarEdicoes(() => {
+    const agora = [...vistas.values()].map((v) => estadoDe(v.caminho)).join();
+    if (agora === estados || !vivo) return;
+    estados = agora;
+    g.aoMudarAbas();
+  });
+
   const pararMudancas = api.arquivos.aoMudar((m) => {
     if (m.projetoId !== g.projetoId) return;
     if (m.vigia !== undefined) definirSemVigia(!m.vigia);
@@ -260,7 +281,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     rodape,
     pronto,
     vista: () => emVista,
-    abas: () => [...vistas].map(([id, v]) => ({ id, nome: v.caminho.split('/').at(-1)!, caminho: v.caminho })),
+    abas: () => [...vistas].map(([id, v]) => ({ id, nome: v.caminho.split('/').at(-1)!, caminho: v.caminho, estado: estadoDe(v.caminho) })),
     ehArquivo: (id) => vistas.has(id),
     mostrar(id) {
       if (!vistas.has(id)) return;
@@ -273,6 +294,15 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       emVista = null;
       sincronizar();
     },
+    async podeFechar(id) {
+      const v = vistas.get(id);
+      const e = v ? edicaoDe(g.projetoId, v.caminho) : undefined;
+      if (!e) return true;
+      v?.cancelarSalvar(); // quem salva agora é a pergunta (ou, com "Salvar sozinho", o salvar dela)
+      if (!(await podeFechar(e))) return false;
+      esquecerEdicao(e);
+      return true;
+    },
     fechar(id) {
       const v = vistas.get(id);
       if (!v) return;
@@ -280,6 +310,12 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       velhas.delete(id);
       v.destruir();
       v.el.remove();
+      // a última aba do arquivo: o main esquece que ele foi lido, e a codificação escolhida e o desfazer vão junto
+      if (idDe(v.caminho) === null) {
+        esquecerEscolha(g.projetoId, v.caminho);
+        esquecerHistorico(g.projetoId, v.caminho);
+        void api.arquivos.esquecer(g.projetoId, v.caminho).catch(() => {});
+      }
       if (emVista === id) emVista = null;
       sincronizar();
       vigiar();
@@ -296,6 +332,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       lembrar();
       vivo = false;
       pararMudancas();
+      pararEdicoes();
       painel.destruir();
       git.destruir();
       for (const v of vistas.values()) v.destruir();
