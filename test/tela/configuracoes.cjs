@@ -12,6 +12,11 @@ const atual = (j) => j.js(`document.querySelector('.cf-menu [aria-current="page"
 const menuInterno = (j) => j.js(`[...document.querySelector('.cf-menu').children].map((e) => e.tagName === 'HR' ? '|' : e.textContent + (e.getAttribute('aria-current') === 'page' ? '*' : ''))`);
 /** Títulos da seção aberta, com o nível. */
 const titulos = (j) => j.js(`[...document.querySelectorAll('.cf-conteudo :is(h2, h3)')].filter((h) => !h.closest('.ap-grade, .at-grupo')).map((h) => h.tagName + ' ' + h.textContent)`);
+/** Menu interno ao lado da seção: [largura do menu, espaço até a seção, os dois começam na mesma altura]. */
+const aoLado = async (j) => {
+  const [menu, conteudo] = [await j.caixa('.cf-menu'), await j.caixa('.cf-conteudo')];
+  return [Math.round(menu.largura), Math.round(conteudo.x - menu.direita), menu.y === conteudo.y];
+};
 const temasGravados = async (j) => (await j.pedidos()).salvar.filter(([chave]) => chave === 'temas.importados');
 
 /** Na página, o que não passa: texto com contraste abaixo de 4,5:1 ou menor que 12px. */
@@ -53,6 +58,11 @@ const testes = {
     // As linhas aparecem: uma borda de 1px na largura do menu (em cima da seção, numa janela estreita, ficam em pé).
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-menu hr')].map((h) => { const s = getComputedStyle(h); return [s.borderTopWidth, s.borderTopStyle, h.getBoundingClientRect().width >= h.parentElement.clientWidth / 2]; })`),
       [['1px', 'solid', true], ['1px', 'solid', true]]);
+    // Ao lado da seção, com a barra lateral aberta e recolhida: as medidas do menu não vêm do nav da barra lateral.
+    assert.deepEqual(await aoLado(j), [140, 28, true], 'barra aberta');
+    await j.clicar('.lateral-alternar'); await j.assentar();
+    assert.deepEqual(await aoLado(j), [140, 28, true], 'barra recolhida');
+    await j.clicar('.lateral-alternar'); await j.assentar();
     // Alvos de 32px ou mais e texto de 12px ou mais.
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-menu button')].map((b) => { const r = b.getBoundingClientRect(); return [r.width >= 32 && r.height >= 32, parseFloat(getComputedStyle(b).fontSize) >= 12]; })`),
       Array(4).fill([true, true]));
@@ -196,10 +206,9 @@ const testes = {
         [...document.querySelectorAll('.cf-menu hr')].map((h) => { const s = getComputedStyle(h); return [s.borderLeftWidth, s.borderLeftStyle, h.getBoundingClientRect().height >= 16]; })]; })()`),
       [true, [['1px', 'solid', true], ['1px', 'solid', true]]], secao);
     }
-    // Com a barra lateral recolhida há largura: o menu volta para o lado.
+    // Com a barra lateral recolhida há largura: o menu volta para o lado, com a mesma largura e o mesmo espaço.
     await j.clicar('.lateral-alternar'); await j.assentar();
-    const [menu, conteudo] = [await j.caixa('.cf-menu'), await j.caixa('.cf-conteudo')];
-    assert.ok(menu.direita <= conteudo.x && menu.y === conteudo.y, JSON.stringify([menu, conteudo]));
+    assert.deepEqual(await aoLado(j), [140, 28, true]);
   },
 };
 
