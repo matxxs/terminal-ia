@@ -233,7 +233,7 @@ module.exports = {
     await j.clicar(aba('t2')); await j.clicar(aba('t1')); assert.equal(await s.paineis(), 'b,c', 'aba');
     await j.clicar('[data-foco="projeto-2"]'); await j.ate(`document.querySelectorAll('.ab-aba').length === 1`, 'outro projeto');
     await j.clicar('[data-foco="projeto-1"]'); await voltar(); assert.equal(await s.paineis(), 'b,c', 'projeto');
-    await j.clicar('[data-foco="nav-aparencia"]'); await j.clicar('[data-foco="nav-terminais"]'); await voltar(); assert.equal(await s.paineis(), 'b,c', 'tela');
+    await j.configuracoes('tema'); await j.clicar('[data-foco="nav-terminais"]'); await voltar(); assert.equal(await s.paineis(), 'b,c', 'tela');
     await pedidos();
     await j.focar(XP('b')); await j.tecla('Enter');
     assert.deepEqual([await s.paineis(), await s.onde(), await pedidos()], ['c', 'terminal t1', []]);
@@ -250,7 +250,7 @@ module.exports = {
     const pedidos = await contador(j);
     await s.iniciar('a'); await s.iniciar('b'); await s.escrever('a', 'um\r\n');
     const [estreito] = await pedidos();
-    const sair = () => j.clicar('[data-foco="nav-aparencia"]');
+    const sair = () => j.configuracoes('tema');
     await sair();
     await s.escrever('a', 'dois\r\n'); await s.encerrar('b'); await s.iniciar('c');
     await j.clicar('[data-foco="nav-terminais"]');
@@ -418,7 +418,7 @@ module.exports = {
     const j = await abre([term(1, 'claude')]);
     const marcada = () => j.js(`document.querySelector('${CAIXA}').checked`);
     const gravadas = async () => (await j.pedidos()).salvar.filter(([c]) => c === 'subagentes.paineis').map(([, v]) => v);
-    const abrirConfig = async () => { await j.clicar('[data-foco="nav-configuracoes"]'); await j.assentar(); };
+    const abrirConfig = async () => { await j.configuracoes('parametros'); await j.assentar(); };
     await abrirConfig();
     assert.deepEqual(await j.js(`(() => { const c = document.querySelector('${CAIXA}');
       return [c.checked, c.labels[0].textContent, document.getElementById(c.getAttribute('aria-describedby')).textContent]; })()`),
@@ -432,7 +432,7 @@ module.exports = {
     await j.falhar('salvar'); await j.focar(CAIXA); await j.tecla('Space');
     assert.deepEqual([await marcada(), await j.avisos()], [false, ['Não foi possível salvar a opção dos painéis de subagente.']]);
     const k = await abre([term(1, 'claude')], { config: { 'subagentes.paineis': false } });
-    await k.clicar('[data-foco="nav-configuracoes"]'); await k.assentar();
+    await k.configuracoes('parametros'); await k.assentar();
     assert.equal(await k.js(`document.querySelector('${CAIXA}').checked`), false, 'a opção gravada, ao abrir o app');
   },
 
@@ -584,7 +584,7 @@ module.exports = {
     await criar(1);
     const pedidos = await contador(j);
     assert.deepEqual([await nota(), await nota('t1'), await nota('t2'), await nota('p1n4')], [aviso, null, null, aviso]);
-    await j.clicar('[data-foco="nav-aparencia"]'); await j.clicar('[data-foco="nav-terminais"]');
+    await j.configuracoes('tema'); await j.clicar('[data-foco="nav-terminais"]');
     await j.ate(`document.querySelectorAll('.xterm-screen').length === 4`, 'de volta');
     assert.deepEqual([await nota('p1n4'), await nota('t1')], [aviso, null], 'continua depois de sair da tela');
     await pedidos();

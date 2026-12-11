@@ -10,7 +10,8 @@ const OPCAO = '.cf-opcao:has(#cf-cpu)';
 /** A caixa das pastas do menu: com ela marcada, mexer só na de cima não recomeça a medição (que segue para o menu). */
 const PASTAS = '.cf-opcao:has(#cf-cpu-pastas)';
 const COMPLETA = '.tt-cpu-completa';
-const ir = (j, tela) => j.clicar(`[data-foco="nav-${tela}"]`);
+// As caixas estão em Configurações > Parâmetros.
+const ir = (j, tela) => (tela === 'configuracoes' ? j.configuracoes('parametros') : j.clicar(`[data-foco="nav-${tela}"]`));
 /** O texto à vista no rodapé, sem o 0 oculto que guarda o lugar de um algarismo; null se não há. */
 const visto = (j) => j.js(`(() => {
   const raiz = document.querySelector('.tt-cpu');

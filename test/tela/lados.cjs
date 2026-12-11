@@ -15,7 +15,8 @@ const TELA = (id) => `#ct-${id}-corpo .xterm-screen`;
 const DIV = '.ld-divisoria';
 // Com três projetos e o Chat, "Configurações" fica abaixo do que a lista mostra: rola até ele, como a pessoa faria.
 const clicarRolando = async (j, s) => { await j.js(`document.querySelector(${JSON.stringify(s)}).scrollIntoView({ block: 'center' })`); await j.clicar(s); };
-const ir = (j, tela) => clicarRolando(j, `[data-foco="nav-${tela}"]`);
+// A caixa "Mostrar dois projetos lado a lado" está em Configurações > Parâmetros.
+const ir = (j, tela) => (tela === 'configuracoes' ? j.configuracoes('parametros') : clicarRolando(j, `[data-foco="nav-${tela}"]`));
 const projetoNoMenu = (j, id) => clicarRolando(j, `[data-foco="projeto-${id}"]`);
 /** Clica, com o mouse, no item do menu aberto do lado i que começa com o texto. */
 async function noMenuDoLado(j, i, texto) {
