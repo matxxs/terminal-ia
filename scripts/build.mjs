@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { cpSync, mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const raiz = fileURLToPath(new URL('..', import.meta.url));
@@ -7,7 +7,14 @@ const r = (p) => raiz + p;
 
 const comum = { bundle: true, sourcemap: true, logLevel: 'warning' };
 
-export async function construir() {
+/** Apaga a pasta e tudo dentro dela; se ela não existe, nada a fazer. */
+export function esvaziar(pasta) {
+  rmSync(pasta, { recursive: true, force: true });
+}
+
+/** `limpo` (npm run dist): começa de dist/ vazia, para nada de um build antigo entrar no instalador. */
+export async function construir({ limpo = false } = {}) {
+  if (limpo) esvaziar(r('dist'));
   await construirMain(r('dist'));
   await construirRenderer(r('dist/renderer'));
 }
@@ -38,4 +45,4 @@ export async function construirRenderer(destino) {
   cpSync(r('node_modules/@fontsource/inter/LICENSE'), d('fontes/LICENSE-inter.txt'));
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await construir();
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await construir({ limpo: process.argv.includes('--limpo') });

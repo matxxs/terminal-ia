@@ -353,6 +353,7 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
 ## 20. Versão para distribuir: instalar no lugar do Terminal IA atual
 
 Faça esta seção num computador de teste que já tenha o Terminal IA atual (0.1.x) instalado, nunca no computador de quem desenvolve: o instalador novo substitui o atual.
+Nunca rode o instalador nem o desinstalador com `--delete-app-data`: essa opção apaga a pasta de dados do app.
 
 - [ ] No computador de desenvolvimento, em `C:\GitHub\terminal_ia_v2`, rode `npm run dist` e leve `pacote\TerminalIA-0.2.0-x64.exe` (o instalador) e `pacote\TerminalIA-0.2.0-portable.exe` (o portátil) para o computador de teste. Não rode nenhum dos dois no computador de desenvolvimento.
   Esperado: no Explorer os dois arquivos têm o ícone ">_" azul sobre um quadrado escuro.
@@ -362,17 +363,17 @@ Faça esta seção num computador de teste que já tenha o Terminal IA atual (0.
 - [ ] Volte a "Aplicativos".
   Esperado: há um só "Terminal IA", agora na versão 0.2.0, de Altis Sistemas: o novo tomou o lugar do atual, não ficaram dois.
 - [ ] Abra o app pelo atalho da área de trabalho.
-  Esperado: abre a tela de boas-vindas, já no tema Clássico, com as cores do Terminal IA de antes (fundo quase preto, destaque azul). O ícone ">_" aparece na barra de título, num só botão na barra de tarefas e na bandeja, perto do relógio. Os projetos do app de antes não aparecem: o novo guarda os dados à parte e começa vazio.
+  Esperado: abre a tela de boas-vindas, já no tema Clássico, com as cores do Terminal IA de antes (fundo quase preto, destaque azul). O ícone ">_" aparece na barra de título, num só botão na barra de tarefas e na bandeja, perto do relógio; em 16 px ele continua legível. O título da janela e a dica da bandeja dizem "Terminal IA" (sem "v2", que fica só no `npm start`). Os projetos do app de antes não aparecem: o novo guarda os dados à parte e começa vazio.
 - [ ] Em "Configurações" > "Tema".
   Esperado: "Clássico" é o primeiro da biblioteca e está "Em uso"; "Instalados (3)" mostra Clássico, Grafite e Claro, nenhum com "Remover".
 - [ ] Abra uma pasta de projeto, crie um terminal comum e rode `echo ok`, `dir` e `git status`. Depois crie um terminal do Claude Code (ou do Codex).
   Esperado: o terminal mostra o prompt, roda os comandos e mostra a saída, com as cores legíveis; o Claude Code abre dentro da aba e responde.
 - [ ] Saia pelo ícone da bandeja ("Sair") e olhe `%APPDATA%` no Explorer.
-  Esperado: a pasta `Terminal IA` (dados do app de antes) continua lá; os dados do novo ficam em `terminal-ia-v2`.
+  Esperado: a pasta `terminal-ia` (dados do app de antes) continua lá; os dados do novo ficam em `terminal-ia-v2`.
 - [ ] Abra o portátil, `TerminalIA-0.2.0-portable.exe`, de qualquer pasta.
   Esperado: abre o mesmo app, com o ícone ">_", sem instalar nada; ele usa a mesma pasta de dados `terminal-ia-v2`.
 - [ ] (Opcional, no fim) Desinstale o Terminal IA por "Aplicativos".
-  Esperado: o desinstalador tem o ícone ">_" e tira o app e os atalhos; as pastas de dados `Terminal IA` e `terminal-ia-v2` ficam.
+  Esperado: o desinstalador tem o ícone ">_" e tira o app e os atalhos; as pastas de dados `terminal-ia` e `terminal-ia-v2` ficam.
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 

@@ -1,8 +1,8 @@
 // npm run icone: gera o ícone do app sem dependências. O desenho é o do Terminal IA 0.1: o sinal ">_" em #6ea8fe sobre
 // um quadrado escuro de cantos arredondados, com borda discreta. Arquivos:
-//   build/icon.ico    16, 24, 32, 48, 64, 128 e 256 px (exe, instalador, desinstalador, atalhos e portátil);
+//   build/icon.ico    16, 24, 32, 48, 64, 128 e 256 px (exe, instalador, desinstalador, atalhos e portátil, e a janela:
+//                     no app instalado ela usa o do exe; no npm start, este);
 //   build/icon.png    512 px;
-//   assets/icone.png  256 px, o da janela e da barra de tarefas;
 //   assets/tray.png   32 px, o da bandeja (que o Windows mostra com 16 px).
 // Nos tamanhos pequenos o traço engrossa em vez de só diminuir, para o ">_" se ler em 16 px.
 import { deflateSync } from 'node:zlib';
@@ -153,7 +153,6 @@ export function gerarArquivos() {
   return {
     'build/icon.ico': ico(TAMANHOS_ICO),
     'build/icon.png': png(512, desenhar(512)),
-    'assets/icone.png': png(256, desenhar(256)),
     // A bandeja mostra este com 16 px: o traço é o do ícone de 16, em dobro.
     'assets/tray.png': png(32, desenhar(32, 2 * traco(16), 1)),
   };

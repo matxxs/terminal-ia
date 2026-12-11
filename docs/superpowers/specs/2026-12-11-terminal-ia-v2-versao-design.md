@@ -11,8 +11,10 @@ tema padrão é o Clássico. Objetivo: o usuário gera uma versão e distribui.
   que o usuário usa. Nunca abrir o `.exe` portátil nem o de `win-unpacked` com a pasta de dados real. Um teste rápido do
   `win-unpacked` só vale com a mesma pasta de dados isolada que o `test:tela` usa; se essa troca de pasta não funcionar no
   app empacotado, não abra e diga isso no relatório.
-- Nada em `%APPDATA%\Terminal IA` (dados do app atual), `%APPDATA%\terminal-ia-v2` (dados reais do usuário no novo),
-  `~/.claude`, `~/.codex`, `~/.gemini`. O app novo nunca abre o banco do atual.
+- Nada em `%APPDATA%\terminal-ia` (dados do app atual: o Electron nomeia a pasta pelo `name` do `package.json` empacotado
+  do 0.1.9, "terminal-ia", que não tem productName), `%APPDATA%\terminal-ia-v2` (dados reais do usuário no novo),
+  `~/.claude`, `~/.codex`, `~/.gemini`. O app novo nunca abre o banco do atual. Nunca rodar o instalador nem o
+  desinstalador com `--delete-app-data`.
 - Nada de publicar: sem `--publish`, sem configuração de envio, sem atualização automática nesta versão.
 
 ## 1. Tema "Clássico"
@@ -39,10 +41,12 @@ tema padrão é o Clássico. Objetivo: o usuário gera uma versão e distribui.
   com borda discreta. Referência visual: `C:\GitHub\terminal_ia\build\icon.png` (olhe a imagem; não copie código do app
   atual).
 - Gerado pelo próprio `scripts/gerar-icone.mjs` do novo, sem dependência nova: `build/icon.ico` com 16, 24, 32, 48, 64, 128 e
-  256 px, `build/icon.png` em 512 px, o PNG da janela e o `assets/tray.png` da bandeja. Legível em 16 px (traço mais grosso
+  256 px, `build/icon.png` em 512 px e o `assets/tray.png` da bandeja. Legível em 16 px (traço mais grosso
   nos tamanhos pequenos, não só reduzido).
-- Usado na janela e na barra de tarefas (`icon` da BrowserWindow, também no `npm start`), na bandeja, no `.exe`, no
-  instalador, no desinstalador, nos atalhos e no portátil. `npm run icone` refaz todos.
+- Usado na janela e na barra de tarefas, na bandeja, no `.exe`, no instalador, no desinstalador, nos atalhos e no portátil.
+  Na janela, sempre o `.ico` de vários tamanhos (para o de 16 px feito à mão valer na barra de título): no app empacotado,
+  sem `icon` na BrowserWindow, o Electron usa o do exe; no `npm start`, o `icon` é o `build/icon.ico`. `npm run icone`
+  refaz todos.
 
 ## 3. Instalador e versão portátil
 
@@ -56,13 +60,18 @@ tema padrão é o Clássico. Objetivo: o usuário gera uma versão e distribui.
   - portátil x64;
   - nomes dos arquivos: `TerminalIA-${version}-${arch}.${ext}` e `TerminalIA-${version}-portable.exe`.
 - Ao instalar num computador com o Terminal IA atual, o instalador reconhece o app (mesmo appId) e o substitui. A pasta de
-  dados do atual (`%APPDATA%\Terminal IA`) fica intocada.
+  dados do atual (`%APPDATA%\terminal-ia`) fica intocada.
 - Dados do novo: continuam em `%APPDATA%\terminal-ia-v2` (a linha que fixa essa pasta em `src/main/main.ts` fica), também no
   app empacotado.
 - No app empacotado, o AppUserModelID é o appId (`com.altis.terminalia`), para a barra de tarefas e os atalhos baterem. No
   `npm start` fica como está.
-- `@lydell/node-pty` fica fora do asar, com os binários nativos; o app empacotado leva `dist/`, `assets/`, o
-  `package.json` e as dependências de produção.
+- Nome fora da página (título da janela, dica e menu da bandeja, notificação, caixa de erro ao iniciar): no app empacotado,
+  "Terminal IA", o que o Windows mostra; no `npm start`, "Terminal IA v2", para distinguir o de desenvolvimento do
+  instalado. Uma só troca por `app.isPackaged` decide o AppUserModelID, o nome e o ícone da janela
+  (`src/main/identidade.ts`). Os temas Grafite e Claro têm autor "Feito para o Terminal IA" (o padrão é o Clássico).
+- `@lydell/node-pty` fica fora do asar, com os binários nativos; o app empacotado leva `dist/` (sem os `.map`), `assets/`, o
+  `package.json` e as dependências de produção. `npm run dist` esvazia `dist/` antes de montar, para nada de um build
+  antigo entrar no instalador.
 - Saída numa pasta própria, ignorada pelo git, diferente de `dist/` (que já é a saída do build do app). Use o Electron que já
   está em `node_modules/electron/dist` para não baixar outro.
 - Scripts: `npm run dist` (instalador e portátil), `npm run dist:portable` (só o portátil), `npm run icone`.

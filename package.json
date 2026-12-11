@@ -17,8 +17,8 @@
     "test:tela": "node test/tela/rodar.mjs",
     "typecheck": "tsc --noEmit",
     "icone": "node scripts/gerar-icone.mjs",
-    "dist": "node scripts/build.mjs && electron-builder --win",
-    "dist:portable": "node scripts/build.mjs && electron-builder --win portable"
+    "dist": "node scripts/build.mjs --limpo && electron-builder --win",
+    "dist:portable": "node scripts/build.mjs --limpo && electron-builder --win portable"
   },
   "dependencies": {
     "@lydell/node-pty": "1.2.0-beta.18"
@@ -47,7 +47,8 @@
     "files": [
       "dist/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.map"
     ],
     "asarUnpack": [
       "**/node_modules/@lydell/**"

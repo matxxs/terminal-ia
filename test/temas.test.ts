@@ -13,7 +13,7 @@ test('razaoContraste conhecida', () => {
 test('os 13 temas: o Clássico primeiro e depois os 12 do desenho, na ordem dele, com autor e modo', () => {
   assert.deepEqual(TEMAS.map((t) => `${t.nome} | ${t.escuro ? 'Escuro' : 'Claro'} | ${t.autor}`), [
     'Clássico | Escuro | Cores do Terminal IA 0.1',
-    'Grafite | Escuro | Padrão do app', 'Claro | Claro | Padrão do app', 'Dracula | Escuro | Zeno Rocha',
+    'Grafite | Escuro | Feito para o Terminal IA', 'Claro | Claro | Feito para o Terminal IA', 'Dracula | Escuro | Zeno Rocha',
     'Nord | Escuro | Arctic Ice Studio', 'Tokyo Night | Escuro | enkia', 'Catppuccin Mocha | Escuro | Catppuccin',
     'One Dark | Escuro | Atom', 'Gruvbox Dark | Escuro | Pavel Pertsev', 'Solarized Dark | Escuro | Ethan Schoonover',
     'Solarized Light | Claro | Ethan Schoonover', 'GitHub Light | Claro | GitHub Primer', 'Catppuccin Latte | Claro | Catppuccin',

@@ -86,8 +86,8 @@ type Linha = [string, string, boolean, string, ...string[]];
 // 1,46:1 sobre o principal; esta é a mesma matiz e saturação, só mais clara, até 3:1.
 const LINHAS: Linha[] = [
   ['classico', 'Clássico', true, 'Cores do Terminal IA 0.1', '#0e1015', '#151821', '#1c202b', '#262b38', '#5d6a8a', '#dfe3ec', '#8b93a7', '#6ea8fe', '#6ea8fe', '#08121f', '#4ade80', '#fbbf24', '#f87171'],
-  ['grafite', 'Grafite', true, 'Padrão do app', '#1e1f23', '#2c2d31', '#323338', '#414247', '#7d818c', '#e4e5ea', '#c6c7cc', '#5865f2', '#a5adff', '#ffffff', '#4ed08a', '#efb233', '#f39397'],
-  ['claro', 'Claro', false, 'Padrão do app', '#f2f3f5', '#ffffff', '#f7f8fa', '#d5d8dc', '#8a8f98', '#1f2328', '#3f4348', '#4752c4', '#4752c4', '#ffffff', '#1b7035', '#825909', '#be222d'],
+  ['grafite', 'Grafite', true, 'Feito para o Terminal IA', '#1e1f23', '#2c2d31', '#323338', '#414247', '#7d818c', '#e4e5ea', '#c6c7cc', '#5865f2', '#a5adff', '#ffffff', '#4ed08a', '#efb233', '#f39397'],
+  ['claro', 'Claro', false, 'Feito para o Terminal IA', '#f2f3f5', '#ffffff', '#f7f8fa', '#d5d8dc', '#8a8f98', '#1f2328', '#3f4348', '#4752c4', '#4752c4', '#ffffff', '#1b7035', '#825909', '#be222d'],
   ['dracula', 'Dracula', true, 'Zeno Rocha', '#191a21', '#21222c', '#282a36', '#3c3f4e', '#7b88b8', '#f8f8f2', '#d7d7d3', '#bd93f9', '#bd93f9', '#1b1330', '#50fa7b', '#ffb86c', '#fc9e9c'],
   ['nord', 'Nord', true, 'Arctic Ice Studio', '#252933', '#2a2e39', '#2e3440', '#434c5e', '#8794b0', '#d8dee9', '#bdc3ce', '#88c0d0', '#88c0d0', '#10202a', '#aac39b', '#ebcb8b', '#d0b9c3'],
   ['tokyo-night', 'Tokyo Night', true, 'enkia', '#12121a', '#16161e', '#1a1b26', '#2f334d', '#6f79a8', '#c0caf5', '#a6aed4', '#7aa2f7', '#7aa2f7', '#0d1330', '#9ece6a', '#e0af68', '#ef839d'],
