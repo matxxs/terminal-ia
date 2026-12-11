@@ -509,6 +509,19 @@ Use um repositório de teste com servidor de verdade (um repositório novo no Gi
 - [ ] Use só o teclado e o leitor de tela (NVDA ou Narrador): `Tab` até o botão Commit; setas e `Espaço` na árvore; `Enter` num arquivo; `F6` entre o painel e o terminal. Faça o mesmo na janela mínima e em dois temas (um escuro e o Claro).
   Esperado: o foco aparece sempre. O leitor fala "Commit, 5 arquivos mudados", o estado da caixa em cada linha (marcado, não marcado ou parcialmente marcado), e "alterado"/"novo"/"apagado". Na janela mínima só a parte de dentro do painel rola; a janela do app nunca rola. Tudo se lê bem nos dois temas.
 
+## 26. Sugestão da mensagem: botão só com ícone e texto em português
+
+- [ ] No painel Commit, passe o mouse sobre o botão da faísca (abaixo da mensagem), depois chegue nele com Tab.
+  Esperado: nos dois casos aparece a dica "Sugerir a mensagem com a IA"; Esc fecha a dica sem tirar o foco; o botão tem o anel de foco visível e não é menor que 32 px.
+- [ ] Com um leitor de tela (ou o Narrador), pare no botão. Clique nele e pare de novo.
+  Esperado: lê "Sugerir a mensagem com a IA" e, enquanto a IA escreve, "Parar a sugestão"; o desenho muda de faísca para quadrado (não só a cor).
+- [ ] Olhe o botão em alguns temas (claro, Classico, Dracula, Solarized).
+  Esperado: o ícone e a dica se leem bem em todos.
+- [ ] Com o Chat em Claude, marque mudanças cujo diff e cujos commits recentes estejam em inglês e peça a sugestão (uma vez, de verdade).
+  Esperado: o assunto e o corpo vêm em português do Brasil; o jeito (por exemplo o prefixo "feat:") segue o do projeto.
+- [ ] Repita com o Chat em Codex.
+  Esperado: igual, em português do Brasil.
+
 ## Varredura antes da 0.2.0
 
 Só o que uma pessoa confere, no app instalado.

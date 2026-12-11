@@ -1018,10 +1018,12 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .gc-campo-pe { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 8px; padding: 0 4px 4px 10px; }
 .gc-sugerida { flex: 1 1 100%; margin: 0; color: var(--suave); font-size: var(--fs-xs); }
 .gc-sugerida:empty { display: none; }
-.gc-sugerir { display: inline-flex; align-items: center; gap: 6px; min-height: var(--alvo-min); padding: 0 8px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--acento-texto); font: inherit; font-size: var(--fs-sm); font-weight: 500; text-align: left; cursor: pointer; }
+.gc-sugerir { position: relative; display: inline-flex; align-items: center; justify-content: center; width: var(--alvo-min); min-height: var(--alvo-min); padding: 0; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--acento-texto); cursor: pointer; }
 .gc-sugerir:hover { background: var(--principal); }
 .gc-sugerir:focus-visible { outline-offset: -2px; }
-.gc-sugerir .icone { flex: none; width: 16px; height: 16px; }
+/* A dica (mouse e foco): o mesmo texto do nome acessível, acima do botão e encostada na borda direita. Esc a fecha (data-oculta). */
+.gc-sugerir:not([data-oculta]):is(:hover, :focus-visible)::after { content: attr(data-dica); position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 40; padding: 4px 8px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); font-weight: 400; line-height: 18px; white-space: nowrap; pointer-events: none; }
+.gc-sugerir .icone { flex: none; width: 18px; height: 18px; }
 .gc-sugerir[aria-busy="true"] { cursor: progress; }
 .gc-dividido { display: flex; margin-top: 8px; }
 .gc-fazer { flex: 1; min-width: 0; min-height: 36px; border-radius: var(--raio-btn) 0 0 var(--raio-btn); }

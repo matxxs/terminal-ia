@@ -857,7 +857,9 @@ export function montarPedidoDeMensagem(escolhidas: readonly Mudanca[], recentes:
   return [
     'Escreva a mensagem de um commit git para as mudanças abaixo. Responda só com a mensagem, sem comentários, sem aspas e sem',
     'bloco de código: uma primeira linha curta (até 72 caracteres) dizendo o que muda e, se ajudar, uma linha em branco e um',
-    'parágrafo curto com o porquê. Siga o idioma e o jeito dos commits recentes do projeto.',
+    'parágrafo curto com o porquê. Escreva a mensagem inteira, o assunto e o corpo, em português do Brasil, mesmo que o diff, os',
+    'nomes dos arquivos ou os commits recentes estejam em outro idioma. Dos commits recentes siga só o jeito (por exemplo o',
+    'prefixo, se o projeto usa um), nunca o idioma.',
     '',
     ...(titulos.length ? ['Commits recentes do projeto:', ...titulos.map((t) => `- ${t}`), ''] : []),
     'Arquivos do commit (M alterado, A novo, D apagado):',
