@@ -110,7 +110,7 @@ export class ServicoChat {
   private tempos: Tempos;
   private ativas = new Map<string, Ativa>();
   private vivos = new Set<ProcessoDoChat>();
-  /** Os das perguntas sem conversa (perguntarAvulso): fora da conta das vagas das conversas. */
+  /** Os processos das perguntas sem conversa (perguntarAvulso), até saírem: fora da conta das vagas das conversas. */
   private avulsos = new Set<ProcessoDoChat>();
   /** Para a pergunta avulsa em andamento (há no máximo uma); null: nenhuma. */
   private pararAvulso: (() => void) | null = null;
@@ -307,7 +307,10 @@ export class ServicoChat {
    * (Motor.argumentosAvulsos). cancelarAvulso() para a pergunta: a resposta vem com `codigo: 'cancelado'`.
    */
   async perguntarAvulso(texto: string, prazoMs = 180_000): Promise<Resp<{ ia: IaChat; texto: string }>> {
-    if (this.avulsos.size > 0 || this.pararAvulso) return falha('Já há uma pergunta à IA em andamento. Espere ela terminar.');
+    // Em andamento é a pergunta que ainda não respondeu (pararAvulso). O processo de uma que já respondeu, ou que foi parada,
+    // pode levar um instante para sair: fica em `avulsos` (a saída do app espera por ele), mas não segura a próxima, e o que
+    // ele ainda escrever não chega a ninguém (acabar() já rodou).
+    if (this.pararAvulso) return falha('Já há uma pergunta à IA em andamento. Espere ela terminar.');
     let cancelada = false;
     let parar = (): void => { cancelada = true; };
     const esta = (): void => parar();

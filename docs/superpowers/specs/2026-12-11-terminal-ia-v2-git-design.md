@@ -38,11 +38,16 @@ painel Arquivos (`2026-12-11-terminal-ia-v2-arquivos-design.md`).
   Marcas M (alterado), A (novo), D (apagado). Clicar no nome abre a aba de leitura com as mudanças marcadas.
 - O commit leva só os arquivos marcados, com a mensagem como está.
 - Com a mensagem já escrita (ou mudada) pela pessoa, a sugestão não a troca: aparece ao lado, com "Usar a sugestão".
-  Enquanto a IA escreve, o mesmo botão vira "Parar a sugestão". A IA recebe só o texto (sem ferramentas, sem busca na web,
-  uma resposta só); arquivo que costuma guardar senha (.env, chaves, .pem, altis.ini, .ini com senha) vai só pelo nome.
+  Enquanto a IA escreve, o mesmo botão vira "Parar a sugestão"; parada, uma sugestão nova já pode ser pedida. A IA recebe só
+  o texto (sem ferramentas: `--tools ""` no Claude; sem busca na web; uma resposta só); arquivo que costuma guardar senha (.env, chaves, .pem, altis.ini, .ini com senha) vai só pelo nome.
 - O que não vai pelo painel aparece na árvore sem caixinha de marcar, com o porquê embaixo do nome: "repositório dentro da
-  pasta" (um repositório git dentro do projeto) e "tirado do git — faça o commit pelo terminal" (`git rm --cached`). Nome de
-  arquivo que o Windows não aceita fica fora da lista, com uma nota dizendo quantos.
+  pasta" (um repositório git dentro do projeto) e "tirado do git — faça o commit pelo terminal" (`git rm --cached`).
+- Nome de arquivo que o Windows não aceita (nome reservado como `aux.txt`, caractere de controle): fica fora da lista e, se
+  houver um no repositório (no HEAD, pelo `git ls-tree`, ou no índice), o commit pelo painel é recusado. O commit com caminhos
+  refaz o índice a partir do HEAD, e o git do Windows grava esses arquivos como apagados. O painel diz antes do botão "Há N
+  arquivo(s) com nome que o Windows não aceita neste repositório; um commit pelo painel o(s) apagaria. Faça este commit pelo
+  terminal (git add e git commit, sem nomes de arquivo)."; o botão diz "Commit só pelo terminal", parado, com o aviso na
+  descrição; o main recusa com o mesmo texto.
 - Arquivo com uma parte já no índice (preparada pelo terminal): marcado, entra inteiro, como está na pasta; a nota "Arquivos
   marcados entram inteiros, como estão na pasta." aparece só quando um desses está marcado.
 - Fora de um ramo (HEAD solta), o commit é recusado: "Você não está em nenhum ramo. Crie um ramo antes (Criar ramo…)."
@@ -69,8 +74,11 @@ painel Arquivos (`2026-12-11-terminal-ia-v2-arquivos-design.md`).
   <outro ramo>" e "Usar o arquivo como está na pasta". Apagado de um lado ("apagado de um lado"): "Manter o arquivo" e
   "Apagar o arquivo". Submódulo ("submódulo — resolva pelo terminal"): sem escolha no app, e não abre na aba de leitura.
   Cada escolha roda um comando conferido (`checkout --ours|--theirs -- <arquivo>`, `add -- <arquivo>`, `rm -- <arquivo>`).
-- "Concluir a junção" só funciona quando nenhum arquivo tem "C", e ainda confere o índice (`git diff --cached --check`): se
-  sobrou marca de conflito num arquivo adicionado pelo terminal, recusa e diz qual.
+- "Concluir a junção" só funciona quando nenhum arquivo tem "C", e ainda confere o índice do repositório inteiro (`git diff
+  --cached --check --no-relative`): se sobrou marca de conflito num arquivo adicionado pelo terminal, recusa e diz o arquivo e
+  as linhas. O git aponta também uma linha que é só "=======" de verdade (um título sublinhado em Markdown); a recusa diz
+  então: "Se essa linha faz parte do arquivo (por exemplo, um título sublinhado com =======), conclua pelo terminal com git
+  commit."
 - O pedido à IA lista os arquivos de texto com conflito, diz quais ela não deve mexer (binário, apagado, submódulo) e proíbe
   commit, `merge --abort`, `reset`, `checkout --ours/--theirs` e `stash`.
 - Na aba de leitura, as partes de cada lado do conflito aparecem marcadas e nomeadas ("o seu: main", "o que chega:

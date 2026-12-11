@@ -2,8 +2,8 @@
 // conferidos pelo serviço. Caminhos vão depois de "--" ou num arquivo (--pathspec-from-file), sempre literais
 // (--literal-pathspecs: "[x].ts" é o arquivo, nunca um padrão); nomes de ramo, depois de --end-of-options. Nada aqui força,
 // pula as checagens do projeto, desfaz à força, limpa a pasta, apaga ramo ou reescreve o histórico: permitido() recusa, e
-// test/git-comandos.test.ts confere cada lista. As duas exceções (checkout e rm) servem só para escolher o lado de um
-// conflito, num formato só: um arquivo, depois de "--".
+// test/git-comandos.test.ts confere cada lista. As exceções vão num formato só: checkout e rm, para escolher o lado de um
+// conflito (um arquivo, depois de "--"), e ls-tree, para ler os nomes do HEAD.
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 
 /** Antes de qualquer comando: o git não grava o índice por conta própria nem roda programa da configuração do repositório
@@ -38,6 +38,7 @@ export function permitido(args: readonly string[]): boolean {
   let i = 0;
   while (i < args.length && args[i] !== '--' && (args[i]!.startsWith('-') || args[i - 1] === '-c')) i++;
   const comando = args[i];
+  if (comando === 'ls-tree') return arvoreDoCommit(args.slice(i));
   const exato = FORMATOS_EXATOS[comando ?? ''];
   if (exato) return formatoExato(args.slice(i), exato);
   if (comando === undefined || !PERMITIDOS.includes(comando) || COMANDOS_PROIBIDOS.includes(comando)) return false;
@@ -53,6 +54,15 @@ export function permitido(args: readonly string[]): boolean {
  * `rm --quiet -- <arquivo>` (apaga o arquivo do conflito). Um arquivo só, um caminho relativo de verdade (nada de "." ou "..").
  */
 const FORMATOS_EXATOS: Readonly<Record<string, readonly string[]>> = { checkout: ['--ours', '--theirs'], rm: ['--quiet'] };
+/**
+ * ls-tree só nesta lista, com um commit pelo hash: os nomes de todos os arquivos dele. O -r do ls-tree é recursivo (no pull, -r
+ * seria rebase, e continua proibido).
+ */
+const ARVORE: readonly string[] = ['ls-tree', '-r', '-z', '--name-only', '--full-tree'];
+const HASH = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+function arvoreDoCommit(resto: readonly string[]): boolean {
+  return resto.length === ARVORE.length + 1 && ARVORE.every((a, k) => resto[k] === a) && HASH.test(resto[ARVORE.length] ?? '');
+}
 function formatoExato(resto: readonly string[], opcoes: readonly string[]): boolean {
   const [, opcao, separador, caminho] = resto;
   return resto.length === 4 && opcoes.includes(opcao ?? '') && separador === '--' && Boolean(partesDoCaminho(caminho)?.length);
@@ -102,8 +112,13 @@ export const GIT = {
   desfazerJuncao: (): string[] => ['merge', '--abort'],
   /** O commit da junção, com a mensagem que o git preparou. */
   concluirJuncao: (): string[] => ['commit', '--no-edit'],
-  /** O que vai no commit da junção, conferido: sai "arquivo:linha: leftover conflict marker" para cada marca que sobrou. */
-  conferirIndice: (): string[] => ['diff', '--cached', '--check', '--no-color', '--no-ext-diff'],
+  /**
+   * O que vai no commit da junção, conferido: sai "arquivo:linha: leftover conflict marker" para cada marca que sobrou, com o
+   * caminho a partir da raiz. --no-relative: com diff.relative=true na configuração da pessoa, só a pasta do projeto seria vista.
+   */
+  conferirIndice: (): string[] => ['diff', '--cached', '--check', '--no-relative', '--no-color', '--no-ext-diff'],
+  /** Os nomes de todos os arquivos do commit (o HEAD, pelo hash), do repositório inteiro (de qualquer subpasta), separados por NUL. */
+  arvore: (commit: string): string[] => [...ARVORE, commit],
   /** Conflito sem marcas (binário): fica com a versão de um lado. Depois, marcarResolvido. */
   ficarCom: (lado: 'ours' | 'theirs', caminho: string): string[] => ['checkout', `--${lado}`, '--', caminho],
   /** O arquivo do conflito, como está na pasta, passa a ser o resolvido. */

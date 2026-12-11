@@ -294,8 +294,8 @@ const cenarios = {
     assert.deepEqual(await pedidosGit(j, 'commit'), []);
   },
 
-  async 'git: repositório dentro da pasta e arquivo tirado do git aparecem sem marcação e não vão no commit; nota da parte no índice; nomes recusados'(abre) {
-    const j = await abre([term(1, 'claude')], base({}, { mudancas: COM_FIXOS, recusados: 2 }));
+  async 'git: repositório dentro da pasta e arquivo tirado do git aparecem sem marcação e não vão no commit; nota da parte no índice'(abre) {
+    const j = await abre([term(1, 'claude')], base({}, { mudancas: COM_FIXOS }));
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
     await abrirPainel(j);
     assert.equal(await texto(j, '.gc-fazer'), 'Commit de 5 arquivos');
@@ -318,14 +318,38 @@ const cenarios = {
     await marcar(j, 'src/Vendas/uCliente.pas');
     assert.equal(await visivel(j, '.gc-parcial'), false);
     await marcar(j, 'src/Vendas/uCliente.pas');
-    // os nomes que o app não aceita: fora da lista, com o aviso
-    assert.equal(await texto(j, '.gc-recusados'), '2 arquivos com nomes que o Windows não aceita ficaram fora da lista. Cuide deles pelo terminal.');
+    assert.equal(await visivel(j, '.gc-recusados'), false, 'sem nome que o Windows não aceita, nenhum aviso');
     // o commit leva só o que se marca
     await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'tudo'; m.dispatchEvent(new Event('input')); })()`);
     await j.clicar('.gc-fazer');
     await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'commit')`, 'commit');
     const [[, , , caminhos]] = await pedidosGit(j, 'commit');
     assert.deepEqual([...caminhos].sort(), MUDANCAS.map((m) => m.caminho).sort());
+  },
+
+  async 'git: com nome que o Windows não aceita no repositório, o aviso vem antes e o commit fica só pelo terminal (o painel o apagaria)'(abre) {
+    const j = await abre([term(1, 'claude')], base({}, { recusados: 2 }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    const AVISO = 'Há 2 arquivos com nome que o Windows não aceita neste repositório; um commit pelo painel os apagaria. '
+      + 'Faça este commit pelo terminal (git add e git commit, sem nomes de arquivo).';
+    // o aviso fica no bloco do commit, antes do botão, e o botão diz o porquê de não fazer nada
+    assert.deepEqual(await j.js(`(() => { const a = document.querySelector('.gc-recusados'), b = document.querySelector('.gc-fazer');
+      return [a.textContent, a.closest('.gc-commit') !== null, !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), b.textContent,
+        b.getAttribute('aria-disabled'), b.getAttribute('aria-describedby').split(' ').includes(a.id),
+        document.querySelector('.gc-mais').getAttribute('aria-disabled')]; })()`),
+    [AVISO, true, true, 'Commit só pelo terminal', 'true', true, 'true']);
+    await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'tudo'; m.dispatchEvent(new Event('input')); })()`);
+    await j.clicar('.gc-fazer');
+    assert.equal(await texto(j, '.gc-aviso'), 'Faça este commit pelo terminal.');
+    assert.deepEqual(await pedidosGit(j, 'commit'), []);
+    // a sugestão da mensagem continua valendo
+    assert.equal(await j.js(`document.querySelector('.gc-sugerir').getAttribute('aria-disabled')`), null);
+    // tirado o nome pelo terminal, o botão volta
+    await j.js(`window.falso.git.mudar(1, { recusados: 0 })`);
+    await j.ate(`document.querySelector('.gc-fazer').textContent === 'Commit de 5 arquivos'`, 'botão de volta');
+    assert.deepEqual([await visivel(j, '.gc-recusados'), await j.js(`document.querySelector('.gc-fazer').getAttribute('aria-disabled')`),
+      await j.js(`document.querySelector('.gc-fazer').getAttribute('aria-describedby').split(' ').length`)], [false, 'false', 1]);
   },
 
   async 'git: puxar, enviar e publicar perguntam antes, com as contas; ramos que mudaram dos dois lados perguntam se juntam'(abre) {
@@ -749,8 +773,12 @@ if (process.env.TELA_FOTOS) {
     async 'git, fotos: linhas sem marcação, notas, a outra sugestão, tipos de conflito e a escolha do lado, em Grafite e em Claro'(abre) {
       for (const tema of ['grafite', 'claro']) {
         const j = await abre([term(1, 'claude')], base({ tema }, { mudancas: COM_FIXOS, recusados: 2 }));
+        // o aviso dos nomes que o Windows não aceita, antes do botão parado
         await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
         await abrirPainel(j);
+        await j.foto(`commit-bloqueado-${tema}`);
+        await j.js(`window.falso.git.mudar(1, { recusados: 0 })`);
+        await j.ate(`document.querySelector('.gc-recusados').hidden`, 'sem o aviso');
         await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'ajusta o pedido'; m.dispatchEvent(new Event('input')); })()`);
         await j.clicar('.gc-sugerir');
         await j.ate(`document.querySelector('.gc-outra')?.checkVisibility()`, 'a outra sugestão');

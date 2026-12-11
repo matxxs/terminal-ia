@@ -29,12 +29,13 @@ const INSTRUCAO_AVULSA = 'Você escreve a mensagem de um commit git a partir das
 
 /**
  * A pergunta avulsa (a mensagem do commit): o mesmo isolamento do Chat, sem nenhuma ferramenta (nem a pesquisa: as mudanças do
- * projeto não saem numa busca) e uma volta só. `--tools=` é a forma colada do valor vazio: o .cmd do npm não recebe argumento vazio.
+ * projeto não saem numa busca) e uma volta só. `--tools ""` (dois argumentos, o segundo vazio) é a forma documentada de "nenhuma
+ * ferramenta"; montarComando o leva pelo .cmd do npm como "".
  */
 export const ARGUMENTOS_AVULSOS: readonly string[] = [
   '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
   '--no-session-persistence', '--safe-mode', '--strict-mcp-config', '--disable-slash-commands',
-  '--tools=', '--permission-mode', 'dontAsk', '--max-turns', '1',
+  '--tools', '', '--permission-mode', 'dontAsk', '--max-turns', '1',
   '--system-prompt', INSTRUCAO_AVULSA,
 ];
 
@@ -57,12 +58,14 @@ export const acharClaude = (env: Ambiente = process.env): string | null => achar
 
 /**
  * O Node não abre .cmd direto, e o cmd.exe interpretaria caracteres do caminho (%, &, ^). Por isso o caminho vai numa
- * variável, que ele troca uma vez só, entre aspas; os argumentos são do app e recusam o que ele interpretaria.
+ * variável, que ele troca uma vez só, entre aspas; os argumentos são do app e recusam o que ele interpretaria. O argumento vazio
+ * vai como "" (o %* do .cmd o repassa assim, e o node o lê como vazio); direto (.exe), o Node já o põe entre aspas.
  */
 export function montarComando(caminho: string, args: readonly string[], env: Ambiente, nomeVariavel: string = 'TERMINAL_IA_CLAUDE'): Comando {
   if (!/\.(cmd|bat)$/i.test(caminho)) return { arquivo: caminho, args: [...args], literal: false, env };
   const escritos = args.map((a) => {
-    if (/["%^&|<>!\r\n]|^$|\\$/.test(a)) throw new Error('Argumento que o cmd.exe interpretaria.');
+    if (a === '') return '""';
+    if (/["%^&|<>!\r\n]|\\$/.test(a)) throw new Error('Argumento que o cmd.exe interpretaria.');
     return /^[\w.,:-]+$/.test(a) ? a : `"${a}"`;
   });
   return {

@@ -156,6 +156,46 @@ test('concluir confere no índice: marca de conflito que já foi com git add rec
   assert.ok(existsSync(path.join(c.pasta, '.git', 'MERGE_HEAD')), 'a junção continua');
 });
 
+test('concluir recusa uma linha "=======" de verdade (título sublinhado num arquivo que só o outro ramo tem): diz o arquivo, a linha e como concluir pelo terminal', SEM_GIT, async (t) => {
+  const c = montar(t);
+  c.git(c.pasta, 'switch', '-qc', 'outro');
+  c.escrever(c.pasta, 'src/a.ts', 'outro\n');
+  c.escrever(c.pasta, 'docs/leia.md', 'Intro\n\nTítulo\n=======\n\nTexto.\n\nOutro\n=======\n');
+  c.git(c.pasta, 'add', '-A');
+  c.git(c.pasta, 'commit', '-qm', 'Outro');
+  c.git(c.pasta, 'switch', '-q', 'main');
+  c.escrever(c.pasta, 'src/a.ts', 'main\n');
+  c.git(c.pasta, 'commit', '-qam', 'Main');
+  dados(await c.s.juntar(1, 'outro'));
+  c.escrever(c.pasta, 'src/a.ts', 'resolvido\n'); // as marcas do conflito de verdade saíram
+  assert.deepEqual(await c.s.concluirJuncao(1), {
+    ok: false,
+    erro: 'Ainda há marcas de conflito em docs/leia.md (linhas 4 e 9). Tire as marcas e conclua de novo. Se essa linha faz parte do arquivo '
+      + '(por exemplo, um título sublinhado com =======), conclua pelo terminal com git commit.',
+  });
+  assert.ok(existsSync(path.join(c.pasta, '.git', 'MERGE_HEAD')), 'a junção continua');
+  c.git(c.pasta, 'commit', '-q', '--no-edit'); // pelo terminal, como o aviso diz
+  assert.equal(c.ler(c.pasta, 'docs/leia.md'), 'Intro\n\nTítulo\n=======\n\nTexto.\n\nOutro\n=======\n');
+});
+
+test('concluir confere o índice do repositório inteiro, mesmo com diff.relative=true e o projeto numa subpasta', SEM_GIT, async (t) => {
+  const c = montar(t);
+  c.git(c.pasta, 'config', 'diff.relative', 'true');
+  c.pastas.set(2, path.join(c.pasta, 'src'));
+  c.git(c.pasta, 'switch', '-qc', 'outro');
+  c.escrever(c.pasta, 'leia-me.txt', 'outro\n');
+  c.git(c.pasta, 'commit', '-qam', 'Outro');
+  c.git(c.pasta, 'switch', '-q', 'main');
+  c.escrever(c.pasta, 'leia-me.txt', 'main\n');
+  c.git(c.pasta, 'commit', '-qam', 'Main');
+  dados(await c.s.juntar(2, 'outro'));
+  c.git(c.pasta, 'add', 'leia-me.txt'); // fora da pasta do projeto, com as marcas, pelo terminal
+  const r = await c.s.concluirJuncao(2);
+  assert.equal(r.ok, false);
+  assert.ok(!r.ok && r.erro.startsWith('Ainda há marcas de conflito em leia-me.txt (linha'), !r.ok ? r.erro : '');
+  assert.ok(existsSync(path.join(c.pasta, '.git', 'MERGE_HEAD')), 'a junção continua');
+});
+
 test('linhas estranhas no status: repositório dentro da pasta, arquivo tirado do git e nome que o app não aceita; o resto vai no commit', SEM_GIT, async (t) => {
   const c = montar(t);
   // Um repositório dentro da pasta (como uma worktree em .claude/worktrees/x) e outro só criado com git init.
@@ -186,16 +226,51 @@ test('linhas estranhas no status: repositório dentro da pasta, arquivo tirado d
   for (const caminho of ['src/a.ts', '.claude/worktrees/x', 'vendor/lib']) assert.equal((await c.s.commit(1, 'x', [caminho])).ok, false, caminho);
 });
 
-test('nome que o app não aceita (de um commit feito fora do Windows) fica de fora da lista e é contado', SEM_GIT, async (t) => {
+/** Sem a proteção do Windows: só assim um nome que ele não aceita entra no índice (como num commit feito no Linux). */
+const SEM_PROTECAO = ['-c', 'core.protectNTFS=false'];
+const RECUSA_NOME_INVALIDO = 'Há 1 arquivo com nome que o Windows não aceita neste repositório; um commit pelo painel o apagaria. '
+  + 'Faça este commit pelo terminal (git add e git commit, sem nomes de arquivo).';
+/** Põe no HEAD um arquivo com `nome` (o conteúdo do leia-me), pelo índice: na pasta ele não pode existir. */
+function nomeInvalidoNoHead(c: ReturnType<typeof montar>, nome: string, foraDoStatus: boolean): void {
+  c.git(c.pasta, ...SEM_PROTECAO, 'update-index', '--add', '--cacheinfo', `100644,${c.git(c.pasta, 'rev-parse', 'HEAD:leia-me.txt').trim()},${nome}`);
+  c.git(c.pasta, ...SEM_PROTECAO, 'commit', '-qm', 'nome que o Windows não aceita');
+  // skip-worktree: o status não mostra a falta dele na pasta; só o HEAD sabe que ele existe.
+  if (foraDoStatus) c.git(c.pasta, ...SEM_PROTECAO, 'update-index', '--skip-worktree', '--', nome);
+}
+
+for (const nome of ['aux.txt', 'tab\tnome.txt']) {
+  for (const foraDoStatus of [false, true]) {
+    test(`nome que o Windows não aceita no repositório (${JSON.stringify(nome)}${foraDoStatus ? ', só no HEAD' : ''}): o commit pelo painel é recusado, porque o apagaria; nada muda`, SEM_GIT, async (t) => {
+      const c = montar(t);
+      nomeInvalidoNoHead(c, nome, foraDoStatus);
+      c.escrever(c.pasta, 'src/b.ts', 'b mudou\n');
+      c.pastas.set(2, path.join(c.pasta, 'src')); // o projeto numa subpasta: o arquivo está fora dela, e o commit o apagaria do mesmo jeito
+      const antes = c.git(c.pasta, 'rev-parse', 'HEAD').trim();
+      for (const [id, b] of [[1, 'src/b.ts'], [2, 'b.ts']] as const) {
+        const e = repo(dados(await c.s.estado(id)));
+        assert.deepEqual([e.mudancas, e.recusados], [[{ caminho: b, marca: 'M' }], 1], `projeto ${id}`);
+        assert.deepEqual(await c.s.commit(id, 'Só o b', [b]), { ok: false, erro: RECUSA_NOME_INVALIDO }, `projeto ${id}`);
+      }
+      assert.equal(c.git(c.pasta, 'rev-parse', 'HEAD').trim(), antes, 'nenhum commit novo');
+      assert.ok(c.git(c.pasta, 'ls-tree', '-z', '--name-only', 'HEAD').split('\0').includes(nome), 'o arquivo continua no HEAD');
+      assert.match(c.git(c.pasta, 'status', '--porcelain'), /src\/b\.ts/, 'a mudança continua na pasta');
+    });
+  }
+}
+
+test('sem nome que o Windows não aceita, o commit pelo painel vai: tirado o nome pelo terminal, volta a valer', SEM_GIT, async (t) => {
   const c = montar(t);
-  // Com tabulação no nome: só entra com a proteção do Windows desligada, e na pasta ele não existe (aparece como apagado).
-  const sem = ['-c', 'core.protectNTFS=false'];
-  c.git(c.pasta, ...sem, 'update-index', '--add', '--cacheinfo', `100644,${c.git(c.pasta, 'rev-parse', 'HEAD:leia-me.txt').trim()},tab\tnome.txt`);
-  c.git(c.pasta, ...sem, 'commit', '-qm', 'nome com tabulação');
+  nomeInvalidoNoHead(c, 'aux.txt', true);
   c.escrever(c.pasta, 'src/b.ts', 'b mudou\n');
-  const e = repo(dados(await c.s.estado(1)));
-  assert.deepEqual(e.mudancas, [{ caminho: 'src/b.ts', marca: 'M' }]);
-  assert.equal(e.recusados, 1);
+  assert.deepEqual(await c.s.commit(1, 'Só o b', ['src/b.ts']), { ok: false, erro: RECUSA_NOME_INVALIDO });
+  // pelo terminal: tira o skip-worktree (senão o rm recusa, como fora do sparse-checkout) e o nome do índice
+  c.git(c.pasta, ...SEM_PROTECAO, 'update-index', '--no-skip-worktree', '--', 'aux.txt');
+  c.git(c.pasta, ...SEM_PROTECAO, 'rm', '-q', '--cached', '--', 'aux.txt');
+  c.git(c.pasta, ...SEM_PROTECAO, 'commit', '-qm', 'Sem o aux');
+  assert.equal(repo(dados(await c.s.estado(1))).recusados, 0);
+  dados(await c.s.commit(1, 'Só o b', ['src/b.ts']));
+  assert.equal(c.cabeca(), 'Só o b');
+  assert.equal(c.git(c.pasta, 'show', '--name-only', '--format=', 'HEAD').trim(), 'src/b.ts');
 });
 
 test('arquivo com parte já no índice: marcado como parcial (o commit leva o arquivo inteiro, como está na pasta)', SEM_GIT, async (t) => {

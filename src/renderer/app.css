@@ -1018,6 +1018,8 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .gc-dividido > .btn[aria-disabled="true"], .gc-dividido > .btn[aria-disabled="true"]:hover { border-color: var(--btn-borda); background: var(--btn-fundo); color: var(--suave); box-shadow: none; cursor: default; }
 .gc-dividido > .gc-mais[aria-disabled="true"] { border-left-color: var(--borda); }
 .gc-aviso { margin: 6px 2px 0; color: var(--texto); font-size: var(--fs-xs); }
+/* Nome que o Windows não aceita: o aviso antes do botão parado (borda como a da junção parada; o texto diz tudo, não a cor). */
+.gc-recusados { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--amarelo); border-left-width: 4px; border-radius: var(--raio-btn); background: var(--principal); color: var(--texto); font-size: var(--fs-xs); line-height: 1.4; }
 .gc-situacao { margin: 8px 6px; color: var(--texto); font-size: var(--fs-xs); line-height: 1.4; }
 .gc-situacao:empty { margin: 0; }
 

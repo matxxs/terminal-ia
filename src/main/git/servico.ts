@@ -9,7 +9,7 @@ import type { Resp } from '../../shared/api.ts';
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 import type { IaChat } from '../../shared/chat.ts';
 import {
-  ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, textoArquivos, textoCommits,
+  ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, textoArquivos, textoCommits, textoNomesInvalidos,
   type ArquivoConflito, type EscolhaConflito, type EstadoGit, type EstadoRepo, type Feito, type ListaRamos, type MarcaMudanca, type Mudanca,
   type MudancaFixa, type Puxado, type Sugestao, type TipoConflito,
 } from '../../shared/git.ts';
@@ -93,13 +93,16 @@ interface Contexto {
 interface MudancaInterna extends Mudanca { naoAcompanhado: boolean }
 interface Status {
   ramo: string | null;
+  /** O commit do HEAD (branch.oid); null: sem commit ainda, ou status sem --branch. */
+  cabeca: string | null;
   servidor: string | null;
   temCommit: boolean;
   puxar: number;
   enviar: number;
   mudancas: MudancaInterna[];
   cortado: boolean;
-  recusados: number;
+  /** Os caminhos (da raiz) que o Windows não aceita, de todo o status, dentro ou fora da pasta do projeto. */
+  invalidos: string[];
 }
 /** Uma linha "u" do status: o arquivo em conflito, a partir da raiz do repositório. */
 export interface LinhaConflito { caminho: string; xy: string; submodulo: boolean }
@@ -123,23 +126,27 @@ function campos(linha: string, n: number): string[] | null {
 /**
  * `git status --porcelain=v2 --branch -z`: caminhos a partir da raiz do repositório; ficam os da pasta do projeto, a partir dela.
  * Um caminho aparece uma vez só. Com "/" no fim, é outro repositório dentro da pasta; apagado no índice e novo na pasta, foi
- * tirado do git (git rm --cached): os dois ficam fixos, fora do commit. Nome que o app não aceita fica de fora e é contado.
+ * tirado do git (git rm --cached): os dois ficam fixos, fora do commit. Nome que o Windows não aceita (de qualquer pasta) fica de
+ * fora, em `invalidos`.
  */
 export function interpretarStatus(texto: string, prefixo: string): Status & { conflitos: LinhaConflito[] } {
   const s: Status & { conflitos: LinhaConflito[] } = {
-    ramo: null, servidor: null, temCommit: true, puxar: 0, enviar: 0, mudancas: [], cortado: false, recusados: 0, conflitos: [],
+    ramo: null, cabeca: null, servidor: null, temCommit: true, puxar: 0, enviar: 0, mudancas: [], cortado: false, invalidos: [], conflitos: [],
   };
   const vistos = new Map<string, MudancaInterna>();
+  const invalidos = new Set<string>();
   const daPasta = (c: string): string | null => (c.startsWith(prefixo) && c.length > prefixo.length ? c.slice(prefixo.length) : null);
   const por = (bruto: string | undefined, marca: MarcaMudanca, o: { naoAcompanhado?: boolean; parcial?: boolean } = {}): void => {
-    let c = bruto === undefined ? null : daPasta(bruto);
+    if (bruto === undefined) return;
+    const deRaiz = bruto.endsWith('/') ? bruto.slice(0, -1) : bruto;
+    if (partesDoCaminho(deRaiz) === null) { invalidos.add(deRaiz); return; }
+    let c = daPasta(bruto);
     if (c === null) return;
     let fixo: MudancaFixa | undefined;
     if (c.endsWith('/')) {
       c = c.slice(0, -1);
       fixo = 'repositorio';
     }
-    if (partesDoCaminho(c) === null) { s.recusados++; return; }
     const antes = vistos.get(c);
     if (antes) {
       if ((antes.marca === 'D' && !antes.naoAcompanhado && o.naoAcompanhado) || (marca === 'D' && !o.naoAcompanhado && antes.naoAcompanhado)) {
@@ -163,7 +170,7 @@ export function interpretarStatus(texto: string, prefixo: string): Status & { co
     if (r.startsWith('# ')) {
       const [chave, ...resto] = r.slice(2).split(' ');
       const valor = resto.join(' ');
-      if (chave === 'branch.oid') s.temCommit = valor !== '(initial)';
+      if (chave === 'branch.oid') { s.temCommit = valor !== '(initial)'; s.cabeca = s.temCommit && /^[0-9a-f]{40,64}$/.test(valor) ? valor : null; }
       else if (chave === 'branch.head') s.ramo = valor === '(detached)' ? null : valor;
       else if (chave === 'branch.upstream') s.servidor = valor;
       else if (chave === 'branch.ab') {
@@ -176,7 +183,10 @@ export function interpretarStatus(texto: string, prefixo: string): Status & { co
       const f = campos(r, 8);
       if (!f) continue;
       const [x, y] = [f[1]![0], f[1]![1]];
-      if (x === 'A' && y === 'D') continue; // novo no índice e apagado da pasta: nada em relação ao commit
+      if (x === 'A' && y === 'D') { // novo no índice e apagado da pasta: nada em relação ao commit (mas o nome conta)
+        if (partesDoCaminho(f[8]) === null) invalidos.add(f[8]!);
+        continue;
+      }
       por(f[8], x === 'D' || y === 'D' ? 'D' : x === 'A' ? 'A' : 'M', { parcial: x !== '.' && y !== '.' });
     } else if (r.startsWith('2 ')) {
       const f = campos(r, 9);
@@ -186,10 +196,18 @@ export function interpretarStatus(texto: string, prefixo: string): Status & { co
       if (f[1]![0] === 'R') por(origem, 'D'); // renomeado: o nome antigo sai
     } else if (r.startsWith('u ')) {
       const f = campos(r, 10);
-      if (f) s.conflitos.push({ caminho: f[10]!, xy: f[1]!, submodulo: f[2]!.startsWith('S') });
+      if (!f) continue;
+      if (partesDoCaminho(f[10]) === null) invalidos.add(f[10]!);
+      s.conflitos.push({ caminho: f[10]!, xy: f[1]!, submodulo: f[2]!.startsWith('S') });
     }
   }
+  s.invalidos = [...invalidos];
   return s;
+}
+
+/** Os nomes que o Windows não aceita na saída de `git ls-tree -r -z --name-only` (GIT.arvoreHead). */
+export function nomesInvalidos(saida: string): string[] {
+  return saida.split('\0').filter((c) => c !== '' && partesDoCaminho(c) === null);
 }
 
 /** O ramo da primeira linha da mensagem que o git preparou para a junção. */
@@ -247,6 +265,8 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
    * (continuam na lista depois do git add), com o tipo de cada um.
    */
   const lembrados = new Map<string, { cabeca: string; arquivos: Map<string, Classe> }>();
+  /** Por repositório: os nomes que o Windows não aceita no commit do HEAD (um commit não muda; a lista dele também não). */
+  const invalidosDoHead = new Map<string, { cabeca: string; nomes: string[] }>();
   const sugerindo = new Set<number>();
   /** Os projetos cuja pergunta já foi à IA, e os que pediram para parar. */
   const perguntando = new Set<number>();
@@ -379,16 +399,30 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     return { chega: chega ?? 'o outro ramo', conflitos };
   }
 
+  /** Os nomes que o Windows não aceita no commit `cabeca` (git ls-tree uma vez por commit e por repositório). */
+  async function invalidosNoCommit(c: Contexto, cabeca: string | null): Promise<string[]> {
+    if (!cabeca) return [];
+    const guardado = invalidosDoHead.get(c.topo);
+    if (guardado?.cabeca === cabeca) return guardado.nomes;
+    const r = await git(GIT.arvore(cabeca), c);
+    if (!r.ok) falhou('estado', r);
+    const nomes = nomesInvalidos(r.saida);
+    invalidosDoHead.set(c.topo, { cabeca, nomes });
+    return nomes;
+  }
+
   async function lerEstado(c: Contexto): Promise<{ estado: EstadoGit; status: Status }> {
     const status = await lerStatus(c);
     const remotos = await lerRemotos(c);
     const cabeca = await juntando(c);
     if (cabeca === null) lembrados.delete(c.topo);
     const juncao = cabeca === null ? null : await lerJuncao(c, cabeca, status.servidor);
+    // Os do HEAD (do repositório inteiro) e os mudados na pasta do projeto. Os mudados fora dela, só o commit confere (statusRepo).
+    const invalidos = new Set([...status.invalidos, ...await invalidosNoCommit(c, status.cabeca)]);
     const estado: EstadoGit = {
       repositorio: true, ramo: status.ramo, servidor: status.servidor, temRemoto: remotos.length > 0, remotos,
       puxar: status.puxar, enviar: status.enviar, mudancas: status.mudancas.map(({ naoAcompanhado: _, ...m }) => m),
-      cortado: status.cortado, recusados: status.recusados, juncao,
+      cortado: status.cortado, recusados: invalidos.size, juncao,
     };
     return { estado, status };
   }
@@ -531,6 +565,12 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     const { estado: e, status } = await lerEstado(c);
     if (e.juncao) recusar('No meio de uma junção, o commit é o de concluir a junção.');
     if (!e.ramo) recusar(FORA_DE_RAMO);
+    // O commit com caminhos refaz o índice a partir do HEAD; o git do Windows não aceita esses nomes e os grava como apagados.
+    // Por isso conta o repositório inteiro: o status de tudo (o índice) e os nomes do HEAD.
+    const doRepo = await git(GIT.statusRepo(), c);
+    if (!doRepo.ok) falhou('estado', doRepo);
+    const invalidos = new Set([...interpretarStatus(doRepo.saida, '').invalidos, ...await invalidosNoCommit(c, status.cabeca)]);
+    if (invalidos.size > 0) recusar(textoNomesInvalidos(invalidos.size));
     const escolhidas = conferirCaminhos(caminhos, status.mudancas);
     await comTemporaria(async (tmp) => {
       const arquivoMensagem = path.join(tmp, 'mensagem.txt');
@@ -626,14 +666,33 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     return feito(c, 'A junção foi desfeita. Tudo voltou a como estava antes dela.');
   });
 
-  /** Os arquivos com marca de conflito no que vai para o commit (git diff --cached --check), a partir da raiz do repositório. */
-  async function marcasNoIndice(c: Contexto): Promise<string[]> {
+  /**
+   * Os arquivos com marca de conflito no que vai para o commit (git diff --cached --check), a partir da raiz do repositório, com
+   * as linhas que o git apontou. O git aponta toda linha que é só 7 sinais iguais (<, =, >) seguidos de espaço ou do fim da linha,
+   * em qualquer arquivo do commit: também um título sublinhado com "=======" num arquivo que só o outro ramo tem.
+   */
+  async function marcasNoIndice(c: Contexto): Promise<Map<string, number[]>> {
     const r = await git(GIT.conferirIndice(), c, { tempoMs: TEMPO_ESCRITA_MS });
-    const arquivos = new Set<string>();
-    for (const m of r.saida.matchAll(/^(.+):\d+: leftover conflict marker\r?$/gm)) arquivos.add(m[1]!);
+    const arquivos = new Map<string, number[]>();
+    for (const m of r.saida.matchAll(/^(.+):(\d+): leftover conflict marker\r?$/gm)) {
+      const linhas = arquivos.get(m[1]!) ?? [];
+      linhas.push(Number(m[2]));
+      arquivos.set(m[1]!, linhas);
+    }
     // Código 2 com só espaços sobrando no fim da linha não impede; outro erro do git, sim.
     if (!r.ok && r.codigo !== 2) falhou('concluir', r);
-    return [...arquivos].sort();
+    return new Map([...arquivos].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  }
+  /** "a.md (linha 4), b.ts (linhas 2 e 9)": até 10 arquivos e 5 linhas de cada. */
+  function ondeEstaoAsMarcas(c: Contexto, marcas: Map<string, number[]>): string {
+    const lista = (ns: number[]): string => {
+      const ate = ns.slice(0, 5).map(String);
+      const mais = ns.length > 5 ? [`mais ${ns.length - 5}`] : [];
+      const todos = [...ate, ...mais];
+      return todos.length === 1 ? todos[0]! : `${todos.slice(0, -1).join(', ')} e ${todos.at(-1)!}`;
+    };
+    const partes = [...marcas].map(([x, ns]) => `${x.startsWith(c.prefixo) ? x.slice(c.prefixo.length) : x} (${ns.length === 1 ? 'linha' : 'linhas'} ${lista(ns)})`);
+    return partes.length > 10 ? `${partes.slice(0, 10).join(', ')} e mais ${partes.length - 10} arquivos` : partes.join(', ');
   }
 
   const concluirJuncao = (id: number): Promise<Resp<Feito>> => naFila(id, async () => {
@@ -652,13 +711,12 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
         if (!a.ok) falhou('concluir', a);
       }
       const comMarcas = await marcasNoIndice(c);
-      if (comMarcas.length > 0) {
+      if (comMarcas.size > 0) {
         const guardados = lembrados.get(c.topo);
-        for (const x of comMarcas) if (guardados && !guardados.arquivos.has(x)) guardados.arquivos.set(x, {});
+        for (const x of comMarcas.keys()) if (guardados && !guardados.arquivos.has(x)) guardados.arquivos.set(x, {});
         mudou(id);
-        const nomes = comMarcas.map((x) => (x.startsWith(c.prefixo) ? x.slice(c.prefixo.length) : x));
-        const quais = nomes.length > 10 ? `${nomes.slice(0, 10).join(', ')} e mais ${nomes.length - 10}` : nomes.join(', ');
-        recusar(`Ainda há marcas de conflito em ${quais}. Tire as marcas e conclua de novo.`);
+        recusar(`Ainda há marcas de conflito em ${ondeEstaoAsMarcas(c, comMarcas)}. Tire as marcas e conclua de novo. Se essa linha faz parte `
+          + 'do arquivo (por exemplo, um título sublinhado com =======), conclua pelo terminal com git commit.');
       }
       const r = await git(GIT.concluirJuncao(), c, { tempoMs: TEMPO_ESCRITA_MS });
       if (!r.ok) { mudou(id); falhou('concluir', r); }

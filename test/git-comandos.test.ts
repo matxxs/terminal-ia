@@ -18,6 +18,7 @@ const VALORES: Record<NomeComando, unknown[]> = {
   enviar: ['origin', 'main', 'refs/heads/main'], publicar: ['origin', 'feature/desconto'], adicionar: ['C:/tmp/lista'], commit: ['C:/tmp/msg', 'C:/tmp/lista'],
   trocar: ['main'], trocarParaRemoto: ['origin/x'], criar: ['feature/x'], juntar: ['refs/heads/feature/desconto', "Merge branch 'feature/desconto'"],
   desfazerJuncao: [], concluirJuncao: [], conferirIndice: [], ficarCom: ['theirs', 'img.bin'], marcarResolvido: ['src/a.ts'], apagar: ['src/a.ts'],
+  arvore: ['0123456789abcdef0123456789abcdef01234567'],
 };
 /** As duas exceções da guarda, cada uma num formato só (ver o teste delas). */
 const FORMATO_EXATO: readonly string[] = ['ficarCom', 'apagar'];
@@ -85,7 +86,21 @@ test('nomes de ramo depois de --end-of-options; juntar pelo nome completo; envia
   assert.deepEqual(GIT.criar('feature/x'), ['switch', '--create=feature/x']);
   assert.deepEqual(GIT.juntar('refs/heads/feat', "Merge branch 'feat'"), ['merge', '--no-edit', '-m', "Merge branch 'feat'", '--end-of-options', 'refs/heads/feat']);
   assert.deepEqual(GIT.enviar('origin', 'feat', 'refs/heads/feat'), ['push', '--', 'origin', 'refs/heads/feat:refs/heads/feat']);
-  assert.deepEqual(GIT.conferirIndice(), ['diff', '--cached', '--check', '--no-color', '--no-ext-diff']);
+  // --no-relative: com diff.relative=true na configuração da pessoa, o git conferiria só a pasta do projeto.
+  assert.deepEqual(GIT.conferirIndice(), ['diff', '--cached', '--check', '--no-relative', '--no-color', '--no-ext-diff']);
+});
+
+test('ls-tree só num formato: todos os nomes de um commit, pelo hash, do repositório inteiro (-r é proibido em qualquer outro comando)', () => {
+  const h = '0123456789abcdef0123456789abcdef01234567';
+  const h256 = `${h}${'a'.repeat(24)}`;
+  assert.deepEqual(GIT.arvore(h), ['ls-tree', '-r', '-z', '--name-only', '--full-tree', h]);
+  for (const a of [GIT.arvore(h), GIT.arvore(h256), [...ARGS_GLOBAIS, ...GIT.arvore(h)]]) assert.equal(permitido(a), true, a.join(' '));
+  const base = ['ls-tree', '-r', '-z', '--name-only', '--full-tree'];
+  const recusadas = [
+    [...base, 'HEAD'], [...base, 'main'], [...base, h, 'x'], [...base, '--', h], [...base, h.slice(1)], [...base, `${h}0`], [...base, h.toUpperCase()],
+    ['ls-tree', '-r', h], ['ls-tree', '-z', '--name-only', '--full-tree', h], ['ls-tree', '-r', '-z', '--name-only', '--full-tree', '-d', h], ['pull', '-r'],
+  ];
+  for (const r of recusadas) assert.equal(permitido(r), false, r.join(' '));
 });
 
 test('o ambiente do git: sem as variáveis que apontam para outro repositório, sem editor nem pergunta, mensagens em inglês', () => {

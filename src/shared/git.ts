@@ -58,7 +58,11 @@ export interface EstadoGit {
   mudancas: Mudanca[];
   /** Mais mudanças do que as mostradas (MAX_MUDANCAS). */
   cortado: boolean;
-  /** Mudanças com um nome que o app não aceita (caractere de controle, nome reservado do Windows): ficam de fora da lista. */
+  /**
+   * Arquivos com nome que o Windows não aceita (caractere de controle, nome reservado), no repositório inteiro: os do HEAD e os
+   * mudados na pasta do projeto. Ficam de fora da lista, e o commit pelo painel é recusado (textoNomesInvalidos): o commit com
+   * caminhos refaz o índice a partir do HEAD, e o git do Windows grava esses arquivos como apagados.
+   */
   recusados: number;
   juncao: Juncao | null;
 }
@@ -98,6 +102,9 @@ export function nomeDeRamoAceito(v: unknown): v is string {
 const plural = (n: number, um: string, varios: string): string => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
 export const textoCommits = (n: number): string => plural(n, 'commit', 'commits');
 export const textoArquivos = (n: number): string => plural(n, 'arquivo', 'arquivos');
+/** A recusa do commit pelo painel (no main) e o aviso dela no painel: o mesmo texto. */
+export const textoNomesInvalidos = (n: number): string => `Há ${textoArquivos(n)} com nome que o Windows não aceita neste repositório; `
+  + `um commit pelo painel ${n === 1 ? 'o' : 'os'} apagaria. Faça este commit pelo terminal (git add e git commit, sem nomes de arquivo).`;
 
 /** O que a tela usa do git. Todas as respostas de erro trazem o resumo em `erro` e o texto do git em `detalhe`. */
 export interface ApiGit {

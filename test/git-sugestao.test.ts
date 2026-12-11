@@ -12,8 +12,8 @@ import { criarServicoGit } from '../src/main/git/servico.ts';
 import type { Resp } from '../src/shared/api.ts';
 import { LIMITE_SUGESTAO } from '../src/shared/git.ts';
 import type { IaChat } from '../src/shared/chat.ts';
-import { espera, montarCena } from './apoio/chat.ts';
-import type { Programa } from './apoio/chat.ts';
+import { JEITOS, espera, montarCena } from './apoio/chat.ts';
+import type { Jeito, Programa } from './apoio/chat.ts';
 import { GIT, montarRepos } from './apoio/git-real.ts';
 
 function dados<T>(r: Resp<T>): T {
@@ -24,9 +24,9 @@ function dados<T>(r: Resp<T>): T {
 const SEM_GIT = { skip: GIT ? false : 'sem git no PATH', timeout: 120_000 };
 const TEMPOS = { ocioso: 60_000, parar: 400, gravar: 50, fechar: 400, silencio: 10_000, pesquisa: 10_000, semStream: 10_000, saida: 10_000 };
 
-function montar(t: TestContext, programa: Programa) {
+function montar(t: TestContext, programa: Programa, jeito: Jeito = 'exe') {
   const r = montarRepos(t);
-  const cena = montarCena(t, 'exe', {}, programa);
+  const cena = montarCena(t, jeito, {}, programa);
   const banco = new Banco(path.join(cena.base, 'teste.db'));
   const ia: IaChat = programa;
   const chat = new ServicoChat({
@@ -87,7 +87,9 @@ for (const programa of ['claude', 'codex'] as const) {
     const args = (c.cena.chamada() as { args: string[] }).args;
     assert.ok(!args.some((a) => /WebSearch|web_search=live/.test(a)), args.join(' '));
     if (programa === 'claude') {
-      assert.ok(args.includes('--tools='), 'nenhuma ferramenta');
+      // Nenhuma ferramenta: a forma documentada, `--tools ""` (dois argumentos, o segundo vazio).
+      assert.deepEqual(args.slice(args.indexOf('--tools'), args.indexOf('--tools') + 2), ['--tools', '']);
+      assert.ok(!args.some((a) => a.startsWith('--tools=')), args.join(' '));
       assert.ok(!args.includes('--allowedTools'));
       assert.deepEqual(args.slice(args.indexOf('--max-turns'), args.indexOf('--max-turns') + 2), ['--max-turns', '1']);
       assert.deepEqual(args.slice(args.indexOf('--permission-mode'), args.indexOf('--permission-mode') + 2), ['--permission-mode', 'dontAsk']);
@@ -137,6 +139,30 @@ test('cancelar a sugestão: a pergunta para, o processo da IA sai e a resposta d
   assert.equal(c.cena.vivos(), 0);
   assert.equal(c.chat.cancelarAvulso().ok, false, 'nada em andamento');
 });
+
+test('parar e pedir de novo: a pergunta seguinte vai na hora (o processo parado não a segura)', SEM_GIT, async (t) => {
+  const c = montar(t, 'claude');
+  const primeira = c.chat.perguntarAvulso('LENTO oi');
+  while (c.cena.vivos() === 0) await espera(20);
+  assert.deepEqual(c.chat.cancelarAvulso(), { ok: true, dados: null });
+  assert.deepEqual(await primeira, { ok: false, erro: 'Pergunta cancelada.', codigo: 'cancelado' });
+  // Logo depois do parar, como o botão do painel volta: sem esperar o processo antigo sair.
+  const segunda = dados(await c.chat.perguntarAvulso('de novo'));
+  assert.match(segunda.texto, /^Você disse: de novo/);
+  for (let i = 0; i < 200 && c.cena.vivos() > 0; i++) await espera(20);
+  assert.equal(c.cena.vivos(), 0, 'os dois processos saíram');
+});
+
+for (const jeito of JEITOS) {
+  test(`claude por ${jeito === 'cmd' ? 'claude.cmd (npm)' : 'claude.exe'}: o valor vazio de --tools chega ao programa como um argumento vazio`, SEM_GIT, async (t) => {
+    const c = montar(t, 'claude', jeito);
+    // O simulado recusa `--tools=` e `--tools` sem valor, como um erro de opção da CLI.
+    dados(await c.chat.perguntarAvulso('oi'));
+    const args = (c.cena.chamada() as { args: string[] }).args;
+    const i = args.indexOf('--tools');
+    assert.deepEqual(args.slice(i, i + 3), ['--tools', '', '--permission-mode'], args.join(' | '));
+  });
+}
 
 test('cancelar a sugestão pelo painel: sugerir responde cancelado, e a próxima pergunta já pode ir', async () => {
   let soltar: (r: Resp<{ ia: IaChat; texto: string }>) => void = () => {};

@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   alternar, arvoreDasMudancas, contasDoRamo, escolhaDoConflito, linhasDasMudancas, marcacaoDe, NOME_CONFLITO, NOME_FIXO, NOME_MUDANCA, NOTA_PARCIAL,
-  PERGUNTA_JUNTAR, perguntaEnviar, perguntaPublicar, remotoPadrao, rotuloDoBotao, rotuloDoRamo, temParcialMarcado, textoConcluir, textoDoCommit,
-  textoDoRamo, textoParou, textoRecusados, vaoNoCommit,
+  PERGUNTA_JUNTAR, perguntaEnviar, perguntaPublicar, remotoPadrao, rotuloDoBotao, rotuloDoRamo, temParcialMarcado, TEXTO_COMMIT_BLOQUEADO, textoConcluir,
+  textoDoCommit, textoDoRamo, textoParou, textoRecusados, vaoNoCommit,
 } from '../src/renderer/git/commit-logica.ts';
 import { faixasDoConflito, marcarConflitos, textoDosConflitos } from '../src/renderer/git/conflito-logica.ts';
+import { textoNomesInvalidos } from '../src/shared/git.ts';
 import type { EstadoGit, Mudanca } from '../src/shared/git.ts';
 
 const MUDANCAS: Mudanca[] = [
@@ -80,8 +81,13 @@ test('mudanças fixas (repositório dentro da pasta, tirado do git): aparecem, n
   assert.equal(temParcialMarcado(ms, fora), true);
   assert.equal(NOTA_PARCIAL, 'Arquivos marcados entram inteiros, como estão na pasta.');
   assert.deepEqual(NOME_FIXO, { repositorio: 'repositório dentro da pasta', tirado: 'tirado do git — faça o commit pelo terminal' });
-  assert.equal(textoRecusados(1), '1 arquivo com um nome que o Windows não aceita ficou fora da lista. Cuide dele pelo terminal.');
-  assert.match(textoRecusados(3), /^3 arquivos com nomes/);
+  // Nome que o Windows não aceita: o commit pelo painel o apagaria (o mesmo texto da recusa do main).
+  assert.equal(textoRecusados(1), 'Há 1 arquivo com nome que o Windows não aceita neste repositório; um commit pelo painel o apagaria. '
+    + 'Faça este commit pelo terminal (git add e git commit, sem nomes de arquivo).');
+  assert.equal(textoRecusados(1), textoNomesInvalidos(1));
+  assert.equal(textoRecusados(1_200), 'Há 1.200 arquivos com nome que o Windows não aceita neste repositório; um commit pelo painel os apagaria. '
+    + 'Faça este commit pelo terminal (git add e git commit, sem nomes de arquivo).');
+  assert.equal(TEXTO_COMMIT_BLOQUEADO, 'Commit só pelo terminal');
 });
 
 test('conflito que não é de texto: o rótulo da linha e as escolhas, com o nome de cada ramo', () => {

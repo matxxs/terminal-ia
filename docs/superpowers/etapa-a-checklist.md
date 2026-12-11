@@ -442,13 +442,19 @@ Use um repositório de teste com servidor de verdade (um repositório novo no Gi
 - [ ] Junção com conflito de uma imagem (mude o mesmo `.png` nos dois ramos) e de um arquivo apagado num ramo e mudado no outro.
   Esperado: os dois ficam com "C" (nunca "✓ pronto" sozinhos), com "binário — escolha um lado" e "apagado de um lado" embaixo do nome. "Escolher…" mostra "Ficar com a versão de main" e "Ficar com a de <ramo>" (na imagem) e "Manter o arquivo" e "Apagar o arquivo" (no apagado). Depois de escolher, a linha fica "✓ pronto"; "Concluir a junção" só funciona com os dois escolhidos. Confira com `git show --stat HEAD` que a imagem é a escolhida.
 - [ ] Na junção com conflito de texto, tire as marcas de um arquivo só em parte e rode `git add` nele por um terminal; clique em "Concluir a junção".
-  Esperado: o app recusa e diz qual arquivo ainda tem marcas de conflito; a junção continua parada.
+  Esperado: o app recusa e diz qual arquivo e qual linha ainda têm marcas de conflito; a junção continua parada.
+- [ ] Junte um ramo que traz um `.md` com um título sublinhado por `=======` (uma linha só com sete "=") e um conflito em outro arquivo; resolva o conflito e clique em "Concluir a junção".
+  Esperado: o app recusa, diz o `.md` e a linha do título, e explica que, se a linha faz parte do arquivo, a junção se conclui pelo terminal com `git commit`. Pelo terminal, o commit da junção funciona.
 - [ ] Rode `git rm --cached` num arquivo e `git init` numa subpasta com um arquivo dentro; abra o painel Commit.
   Esperado: as duas linhas aparecem sem caixinha de marcar, com "tirado do git — faça o commit pelo terminal" e "repositório dentro da pasta" embaixo do nome; clicar nelas não marca nada, e o commit do resto funciona.
 - [ ] Mude um arquivo, rode `git add` nele, mude de novo e abra o painel Commit.
   Esperado: com ele marcado aparece "Arquivos marcados entram inteiros, como estão na pasta."; desmarcado, a nota some.
 - [ ] Escreva uma mensagem e clique em "Sugerir a mensagem com a IA"; depois, clique de novo enquanto a IA escreve.
-  Esperado: a sua mensagem fica no campo e a sugestão aparece ao lado, com "Usar a sugestão". Enquanto a IA escreve, o botão diz "Parar a sugestão"; clicar para a IA e mostra "Sugestão parada.".
+  Esperado: a sua mensagem fica no campo e a sugestão aparece ao lado, com "Usar a sugestão". Enquanto a IA escreve, o botão diz "Parar a sugestão"; clicar para a IA e mostra "Sugestão parada.". Logo depois, "Sugerir a mensagem com a IA" funciona de novo, sem dizer que já há uma pergunta em andamento.
+- [ ] Antes de liberar: uma sugestão de commit real com o Claude e com o Codex, conferindo que a resposta vem e nenhuma ferramenta roda.
+  Esperado: com cada uma das duas IAs no Chat, a mensagem sugerida aparece; no histórico da IA (ou na saída dela), nenhuma ferramenta foi usada (nada de ler arquivo, rodar comando ou pesquisar na internet).
+- [ ] Num repositório de teste, ponha no commit um arquivo chamado `aux.txt` por um terminal (`git -c core.protectNTFS=false update-index --add --cacheinfo 100644,<hash de um blob>,aux.txt` e `git commit`), mude outro arquivo e abra o painel Commit.
+  Esperado: antes do botão aparece "Há 1 arquivo com nome que o Windows não aceita neste repositório; um commit pelo painel o apagaria. Faça este commit pelo terminal (git add e git commit, sem nomes de arquivo)."; o botão diz "Commit só pelo terminal" e não faz nada (o leitor de tela lê o aviso junto com o botão). `git ls-tree HEAD` continua com `aux.txt`. Tirado o arquivo pelo terminal (`git rm --cached aux.txt` e um commit), o botão volta.
 - [ ] Rode `git checkout --detach` num terminal, faça um commit por ele e volte ao painel: tente um commit pelo app; depois troque para main pelo menu do ramo.
   Esperado: o app recusa o commit e pede para criar um ramo antes. Ao trocar para main, uma janela avisa que 1 commit ficou para trás, com o hash e o comando `git branch nome-do-ramo <hash>` para guardá-lo.
 - [ ] Num repositório sem "origin" e com dois servidores (`git remote rename origin servidor` e `git remote add backup <url>`), crie um ramo e envie.

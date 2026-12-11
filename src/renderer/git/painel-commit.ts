@@ -3,8 +3,9 @@
 // fica "−"). Numa junção parada, o painel mostra os arquivos com conflito e as saídas: resolver com a IA, desfazer ou
 // concluir. A árvore é a do painel Arquivos (arvore-logica.ts): treeview do APG, com aria-checked em cada linha. O que não vai
 // pelo painel (repositório dentro da pasta, arquivo tirado do git) aparece sem marcação, com o porquê. Conflito que não é de
-// texto mostra o tipo e, quando o app pode resolver, o botão "Escolher…". Nada aqui fala com o git: as ações são de quem
-// monta (git-tela.ts).
+// texto mostra o tipo e, quando o app pode resolver, o botão "Escolher…". Com nome que o Windows não aceita no repositório, o
+// commit fica só pelo terminal: o aviso vem antes do botão, parado. Nada aqui fala com o git: as ações são de quem monta
+// (git-tela.ts).
 import { ESCOLHAS_DO_TIPO, type ArquivoConflito, type EstadoGit, type MarcaMudanca } from '../../shared/git.ts';
 import { el, icone } from '../componentes/dom.ts';
 import { montarMenu } from '../componentes/menu.ts';
@@ -12,7 +13,7 @@ import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { acaoDaTecla, indiceDoCaminho } from '../arquivos/arvore-logica.ts';
 import {
   alternar, arvoreDasMudancas, linhasDasMudancas, NOME_CONFLITO, NOME_FIXO, NOME_MUDANCA, NOTA_PARCIAL, temParcialMarcado, textoConcluir,
-  textoDoCommit, textoParou, textoRecusados, vaoNoCommit, type ArvoreMudancas, type LinhaMudanca,
+  TEXTO_COMMIT_BLOQUEADO, textoDoCommit, textoParou, textoRecusados, vaoNoCommit, type ArvoreMudancas, type LinhaMudanca,
 } from './commit-logica.ts';
 
 export const ICONE_RAMO = 'M6 3v12M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9c0 5-6 5-12 8';
@@ -25,6 +26,7 @@ const ICONE_ABERTA = 'M6 9l6 6 6-6';
 const ICONE_FECHADA = 'M9 6l6 6-6 6';
 const ICONE_PARAR = 'M7 7h10v10H7z';
 const CAIXA: Readonly<Record<LinhaMudanca['marcacao'], string>> = { sim: '✓', nao: '', misto: '−', fixo: '' };
+const BLOQUEADO = 'Faça este commit pelo terminal.';
 
 export interface AcoesPainelCommit {
   abrirArquivo(caminho: string, teclado: boolean): void;
@@ -165,7 +167,11 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   aviso.id = `${o.prefixo}-commit-aviso`;
   aviso.setAttribute('aria-live', 'polite');
   btnCommit.setAttribute('aria-describedby', aviso.id);
-  blocoCommit.append(campo, dividido, aviso);
+  // Nome que o Windows não aceita no repositório: o aviso vem antes do botão, que fica parado (o commit pelo painel os apagaria).
+  const recusados = el('p', 'gc-recusados');
+  recusados.id = `${o.prefixo}-commit-recusados`;
+  recusados.hidden = true;
+  blocoCommit.append(campo, recusados, dividido, aviso);
 
   // As mudanças.
   const blocoMudancas = el('section', 'gc-mudancas');
@@ -178,10 +184,9 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   arv.setAttribute('aria-labelledby', idMudancas);
   const vazio = el('p', 'gc-nota', 'Nada mudou desde o último commit.');
   const cortado = el('p', 'gc-nota');
-  const recusados = el('p', 'gc-nota gc-recusados');
   const parcial = el('p', 'gc-nota gc-parcial', NOTA_PARCIAL);
   const nota = el('p', 'gc-nota', 'Marcar uma pasta põe no commit tudo o que mudou dentro dela. Espaço marca e desmarca.');
-  blocoMudancas.append(h3, arv, vazio, cortado, recusados, parcial, nota);
+  blocoMudancas.append(h3, arv, vazio, cortado, parcial, nota);
 
   // A junção parada.
   const blocoJuncao = el('section', 'gc-juncao');
@@ -275,13 +280,16 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   }
   function pintarBotao(): void {
     const n = estado ? vaoNoCommit(estado.mudancas, fora).length : 0;
+    const bloqueado = (estado?.recusados ?? 0) > 0;
     parcial.hidden = !estado || !temParcialMarcado(estado.mudancas, fora);
-    btnCommit.textContent = textoDoCommit(n);
-    const parado = n === 0 || emAndamento;
+    btnCommit.textContent = bloqueado ? TEXTO_COMMIT_BLOQUEADO : textoDoCommit(n);
+    btnCommit.setAttribute('aria-describedby', bloqueado ? `${aviso.id} ${recusados.id}` : aviso.id);
+    const parado = bloqueado || n === 0 || emAndamento;
     btnCommit.setAttribute('aria-disabled', String(parado));
     btnMais.setAttribute('aria-disabled', String(parado));
     itemEnviar.setAttribute('aria-disabled', String(parado));
     if (n > 0 && aviso.textContent === 'Marque o que vai no commit.') aviso.textContent = '';
+    if (!bloqueado && aviso.textContent === BLOQUEADO) aviso.textContent = '';
   }
 
   function pintarConflitos(e: EstadoGit): void {
@@ -423,6 +431,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
 
   async function fazerCommit(enviarDepois: boolean): Promise<void> {
     if (!estado || emAndamento) return;
+    if (estado.recusados > 0) { aviso.textContent = BLOQUEADO; return; }
     const caminhos = vaoNoCommit(estado.mudancas, fora);
     if (caminhos.length === 0) { aviso.textContent = 'Marque o que vai no commit.'; return; }
     if (mensagem.value.trim() === '') {

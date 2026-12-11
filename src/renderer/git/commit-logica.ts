@@ -3,7 +3,7 @@
 // do ramo e da junção. Testado em test/git-commit-logica.test.ts.
 import { ordenarEntradas, type EntradaPasta, type ListaPasta } from '../../shared/arquivos.ts';
 import {
-  textoArquivos, textoCommits, type ArquivoConflito, type EscolhaConflito, type EstadoGit, type MarcaMudanca, type Mudanca, type MudancaFixa,
+  textoArquivos, textoCommits, textoNomesInvalidos, type ArquivoConflito, type EscolhaConflito, type EstadoGit, type MarcaMudanca, type Mudanca, type MudancaFixa,
   type TipoConflito,
 } from '../../shared/git.ts';
 import { juntarCaminho, linhasVisiveis, type LinhaArvore } from '../arquivos/arvore-logica.ts';
@@ -103,10 +103,10 @@ export function vaoNoCommit(mudancas: readonly Mudanca[], fora: ReadonlySet<stri
 export const temParcialMarcado = (mudancas: readonly Mudanca[], fora: ReadonlySet<string>): boolean =>
   mudancas.some((m) => m.parcial && !m.fixo && !fora.has(m.caminho));
 
-/** As mudanças com nome que o app não aceita, fora da lista. */
-export const textoRecusados = (n: number): string => (n === 1
-  ? '1 arquivo com um nome que o Windows não aceita ficou fora da lista. Cuide dele pelo terminal.'
-  : `${n.toLocaleString('pt-BR')} arquivos com nomes que o Windows não aceita ficaram fora da lista. Cuide deles pelo terminal.`);
+/** O aviso, antes do botão, de que o commit pelo painel apagaria os arquivos com nome que o Windows não aceita (o texto da recusa do main). */
+export const textoRecusados = (n: number): string => textoNomesInvalidos(n);
+/** O botão do commit, parado, quando há nome que o Windows não aceita no repositório. */
+export const TEXTO_COMMIT_BLOQUEADO = 'Commit só pelo terminal';
 
 /** O que a linha de um conflito que não é de texto diz. */
 export const NOME_CONFLITO: Readonly<Record<TipoConflito, string>> = {
