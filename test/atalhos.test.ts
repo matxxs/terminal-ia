@@ -36,9 +36,12 @@ test('padrões: a tabela do desenho, uma tecla por ação e nenhum padrão que p
     'Nova conversa no Chat': 'Ctrl+Shift+L',
     'Recolher ou expandir o menu lateral': 'Ctrl+Shift+B',
     'Abrir Configurações': 'Ctrl+vírgula',
+    'Próxima mudança no arquivo': 'Ctrl+Seta para baixo',
+    'Mudança anterior no arquivo': 'Ctrl+Seta para cima',
   });
-  assert.deepEqual([...new Set(ACOES.map((a) => a.grupo))], ['Terminais', 'Abas', 'Dentro do terminal', 'Aplicativo']);
-  assert.deepEqual(ACOES.filter((a) => a.repete).map((a) => a.id), ['aba.proxima', 'aba.anterior']); // segurada, só trocar de aba repete
+  assert.deepEqual([...new Set(ACOES.map((a) => a.grupo))], ['Terminais', 'Abas', 'Dentro do terminal', 'Aplicativo', 'Aba de arquivo']);
+  // segurada, só trocar de aba e andar pelas mudanças repetem
+  assert.deepEqual(ACOES.filter((a) => a.repete).map((a) => a.id), ['aba.proxima', 'aba.anterior', 'arquivo.proximaMudanca', 'arquivo.mudancaAnterior']);
   assert.equal(new Set(ACOES.map((a) => a.padrao)).size, ACOES.length);
   assert.equal(new Set(ACOES.map((a) => a.id)).size, ACOES.length);
   for (const a of ACOES) {

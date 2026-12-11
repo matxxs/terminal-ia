@@ -27,6 +27,11 @@ function ilegiveis(t: Tema): string[] {
   conferir('marca +', c['--dif-marca-novo'], c['--dif-novo']);
   conferir('marca ~', c['--dif-marca-alterado'], c['--dif-alterado']);
   conferir('marca −', c['--dif-marca-apagado'], c['--dif-apagado']);
+  // a régua à direita do texto (no fundo do arquivo): as marcas e a borda do polegar, peças de interface, com 3:1
+  for (const [nome, cor] of [['régua +', c['--dif-marca-novo']], ['régua ~', c['--dif-marca-alterado']], ['régua −', c['--dif-marca-apagado']], ['polegar', t.suave]] as const) {
+    const v = razaoContraste(cor, t.fundo);
+    if (v < 3) r.push(`${nome}: ${cor} sobre ${t.fundo} = ${v.toFixed(2)}`);
+  }
   return r;
 }
 
@@ -38,6 +43,39 @@ test('nos 13 temas do app, todo texto da aba de leitura tem 4,5:1, e os três fu
     const fundos = [t.fundo, c['--dif-novo'], c['--dif-alterado'], c['--dif-apagado']];
     assert.equal(new Set(fundos).size, 4, `${t.id}: ${fundos.join()}`);
   }
+});
+
+test('régua: as marcas por cima do polegar têm 3:1 parado, com o mouse em cima e arrastando, nos 13 temas; arrastando, o contorno muda', () => {
+  const css = readFileSync(new URL('../src/renderer/app.css', import.meta.url), 'utf8');
+  const corpo = (seletor: string): string => {
+    const m = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((r) => r[1]!.trim() === seletor);
+    assert.ok(m, seletor);
+    return m[2]!;
+  };
+  const estados = { parado: '.aq-polegar', 'mouse em cima': '.aq-regua:hover .aq-polegar', arrastando: '.aq-polegar.arrastando' };
+  const pesos = Object.entries(estados).map(([nome, s]) => {
+    const p = /background: color-mix\(in srgb, var\(--suave\) (\d+)%, transparent\)/.exec(corpo(s))?.[1];
+    assert.ok(p, `enchimento ${nome}`);
+    assert.ok(Number(p) <= 30, `${nome}: ${p}%`); // mais que isso e alguma marca some sobre ele em algum tema
+    return [nome, Number(p) / 100] as const;
+  });
+  const contorno = (s: string): string => /box-shadow: inset 0 0 0 (\d+px var\(--[a-z-]+\))/.exec(corpo(s))?.[1] ?? '';
+  assert.equal(contorno('.aq-polegar'), '1px var(--suave)');
+  assert.equal(contorno('.aq-polegar.arrastando'), '2px var(--texto)', 'arrastando: o contorno diz, não só o enchimento');
+  const baixos: string[] = [];
+  for (const t of TEMAS) {
+    const c = codigo(t);
+    for (const [estado, peso] of pesos) {
+      const polegar = misturar(t.fundo, t.suave, peso);
+      for (const [nome, cor] of [['+', c['--dif-marca-novo']], ['~', c['--dif-marca-alterado']], ['−', c['--dif-marca-apagado']]] as const) {
+        const v = razaoContraste(cor, polegar);
+        if (v < 3) baixos.push(`${t.id} ${estado} ${nome}: ${cor} sobre ${polegar} = ${v.toFixed(2)}`);
+      }
+    }
+    for (const cor of [t.suave, t.texto]) if (razaoContraste(cor, t.fundo) < 3) baixos.push(`${t.id} contorno ${cor} sobre ${t.fundo}`);
+  }
+  assert.equal(TEMAS.length, 13);
+  assert.deepEqual(baixos, []);
 });
 
 test('o Grafite usa as cores do desenho', () => {

@@ -1,5 +1,6 @@
 // O que a aba de leitura mostra, sem DOM: as linhas com as mudanças desde o último commit (como o TortoiseGit), os
-// trechos para "Mudança anterior/Próxima mudança", a régua ao lado e os textos. Testado em test/arquivos-linhas.test.ts.
+// trechos para "Mudança anterior/Próxima mudança", a régua ao lado (que é a barra de rolagem do texto: as marcas e o
+// polegar) e os textos. Testado em test/arquivos-linhas.test.ts.
 import type { Codificacao, LeituraArquivo, Trecho } from '../../shared/arquivos.ts';
 
 export type TipoLinha = '' | 'nova' | 'alterada' | 'apagada';
@@ -35,11 +36,11 @@ const igual = (atual: number): LinhaVista => ({ tipo: '', atual, antiga: null, a
  * As linhas do arquivo com os trechos encaixados. Linha alterada: a versão anterior logo acima, como apagada e sem número.
  * Num trecho com mais linhas de um lado, as que sobram são novas (ou apagadas, no lugar onde estavam).
  */
-export function montarVista(total: number, trechos: readonly Trecho[] | null, mostrar: boolean): Vista {
+export function montarVista(total: number, trechos: readonly Trecho[] | null): Vista {
   const linhas: LinhaVista[] = [];
   const inicios: number[] = [];
   let i = 0;
-  for (const t of mostrar && trechos ? trechos : []) {
+  for (const t of trechos ?? []) {
     if (t.linha < i || t.linha + t.novas > total) break; // trechos que não batem com o arquivo: mostra o arquivo como está
     while (i < t.linha) linhas.push(igual(i++));
     inicios.push(linhas.length);
@@ -55,29 +56,66 @@ export function montarVista(total: number, trechos: readonly Trecho[] | null, mo
   return { linhas, inicios };
 }
 
-/** Faixas da régua: cada sequência de linhas do mesmo tipo de mudança, em fração da altura (0 a 1). */
-export function faixasDaRegua(linhas: readonly LinhaVista[]): { tipo: Exclude<TipoLinha, ''>; inicio: number; tamanho: number }[] {
+/**
+ * Faixas da régua: cada sequência de linhas do mesmo tipo de mudança, em fração da altura do texto rolado (0 a 1), que
+ * tem `margem` px de respiro em cima e embaixo e `altura` px por linha. Assim cada marca fica onde a linha está, na mesma
+ * escala do polegar.
+ */
+export function faixasDaRegua(linhas: readonly LinhaVista[], g: { altura: number; margem: number }): { tipo: Exclude<TipoLinha, ''>; inicio: number; tamanho: number }[] {
   const r: { tipo: Exclude<TipoLinha, ''>; inicio: number; tamanho: number }[] = [];
-  const n = Math.max(1, linhas.length);
+  const total = 2 * g.margem + linhas.length * g.altura;
   for (let i = 0; i < linhas.length;) {
     const tipo = linhas[i]!.tipo;
     let j = i + 1;
     while (j < linhas.length && linhas[j]!.tipo === tipo) j++;
-    if (tipo) r.push({ tipo, inicio: i / n, tamanho: (j - i) / n });
+    if (tipo) r.push({ tipo, inicio: (g.margem + i * g.altura) / total, tamanho: ((j - i) * g.altura) / total });
     i = j;
   }
   return r;
 }
 
-/** O trecho para onde ir a partir da linha `atual` (-1: antes do começo); volta ao outro extremo no fim. */
+/** Medidas da rolagem do texto (px): onde ela está, o texto inteiro, a parte à vista e a altura do trilho da régua. */
+export interface MedidasRolagem { topo: number; total: number; visivel: number; trilho: number }
+/** Menor polegar: dá para pegar com o mouse num arquivo de milhares de linhas. */
+export const POLEGAR_MINIMO = 24;
+
+/** O polegar da régua: começo e tamanho (px no trilho), na proporção da parte à vista; null quando tudo cabe. */
+export function polegarDaRegua(m: MedidasRolagem): { inicio: number; tamanho: number } | null {
+  const curso = m.total - m.visivel;
+  if (curso <= 0 || m.trilho <= 0) return null;
+  const tamanho = Math.min(m.trilho, Math.max(POLEGAR_MINIMO, (m.visivel / m.total) * m.trilho));
+  return { inicio: (m.trilho - tamanho) * Math.min(1, Math.max(0, m.topo / curso)), tamanho };
+}
+
+/**
+ * Clique no trilho em `y` (px do alto do trilho): a rolagem que põe o meio do polegar ali. Polegar sem para onde andar
+ * (trilho de 24 px ou menos): a rolagem fica onde está.
+ */
+export function topoPeloTrilho(y: number, m: MedidasRolagem): number {
+  const p = polegarDaRegua(m);
+  if (!p || p.tamanho >= m.trilho) return m.topo;
+  return (m.total - m.visivel) * Math.min(1, Math.max(0, (y - p.tamanho / 2) / (m.trilho - p.tamanho)));
+}
+
+/**
+ * Arrastar o polegar `dy` px a partir da rolagem `topo`: o texto anda na mesma proporção do curso do polegar. Polegar sem
+ * para onde andar: fica em `topo`.
+ */
+export function topoPeloArraste(topo: number, dy: number, m: MedidasRolagem): number {
+  const p = polegarDaRegua(m);
+  if (!p || p.tamanho >= m.trilho) return topo;
+  const curso = m.total - m.visivel;
+  return Math.min(curso, Math.max(0, topo + (dy * curso) / (m.trilho - p.tamanho)));
+}
+
+/** O trecho para onde ir a partir da linha `atual` (-1: antes do começo); null depois do último ou antes do primeiro. */
 export function trechoVizinho(inicios: readonly number[], atual: number, passo: 1 | -1): number | null {
-  if (inicios.length === 0) return null;
   if (passo > 0) {
     const i = inicios.findIndex((x) => x > atual);
-    return i < 0 ? 0 : i;
+    return i < 0 ? null : i;
   }
   for (let i = inicios.length - 1; i >= 0; i--) if (inicios[i]! < atual) return i;
-  return inicios.length - 1;
+  return null;
 }
 
 const numero = (n: number): string => n.toLocaleString('pt-BR');

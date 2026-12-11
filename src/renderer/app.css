@@ -5,6 +5,8 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; }
 h1 { font-size: var(--fs-lg); }
 h2 { font-size: var(--fs-base); }
 
+/* Toda rolagem (overflow auto ou scroll) tem position: senão estes textos, position: absolute, ficam presos a um ancestral de
+   fora dela, na altura em que estariam, e dão rolagem à página ou a #principal (test/css-tokens.test.ts confere). */
 .so-leitor,
 .lateral-recolhida #lateral :is(.marca-nome, .nav-rotulo, .nav-breve, .nav-secao-texto, .perfil) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .pular { position: absolute; left: 8px; top: -100px; z-index: 100; padding: 8px 12px; border-radius: var(--raio-btn); background: var(--acento); color: var(--sobre-acento); }
@@ -20,7 +22,7 @@ h2 { font-size: var(--fs-base); }
   #app.lateral-animando { transition: none; }
 }
 #lateral { display: flex; flex-direction: column; background: var(--lateral); border-right: 1px solid var(--borda); padding: 16px 12px 10px; min-height: 0; overflow: hidden; }
-#principal { background: var(--principal); padding: 24px 28px; overflow: auto; scrollbar-color: var(--borda-campo) transparent; }
+#principal { position: relative; background: var(--principal); padding: 24px 28px; overflow: auto; scrollbar-color: var(--borda-campo) transparent; }
 #principal:focus { outline: none; }
 
 .marca { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; }
@@ -31,7 +33,7 @@ h2 { font-size: var(--fs-base); }
 .lateral-alternar:hover:not(:disabled) { background: var(--lateral-hover); }
 
 /* A barra de rolagem fica na folga à direita dos itens: com ou sem ela, eles têm a mesma largura. A folga de 2px é do anel de foco. */
-nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 4px 2px 4px 4px; margin: -4px -12px -4px -4px; }
+nav { position: relative; display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 4px 2px 4px 4px; margin: -4px -12px -4px -4px; }
 /* Discreta: 4px à vista no meio da folga de 10px, sem setas (scrollbar-width e scrollbar-color, aqui, as trariam de volta). */
 nav::-webkit-scrollbar { width: 10px; }
 nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--borda-campo); background-clip: padding-box; }
@@ -228,7 +230,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* Abas: todas da mesma largura, de 360px a 128px; daí em diante a barra rola de lado, e a seta em cada ponta avisa que há
    mais. A da vista tem a faixa em cima, não só outra cor. */
 .ab { position: relative; flex: 0 1 auto; min-width: 0; height: 100%; }
-.ab-trilho { display: flex; height: 100%; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-inline: 24px; }
+.ab-trilho { position: relative; display: flex; height: 100%; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-inline: 24px; }
 .ab-item { position: relative; flex: 0 1 auto; width: 360px; min-width: 128px; container: ab-item / inline-size; }
 .ab-aba { display: flex; align-items: center; width: 100%; height: 100%; padding: 0 10px; border: 0; border-right: 1px solid var(--borda); background: transparent; color: var(--suave); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .ab-item:hover > .ab-aba { background: var(--principal); color: var(--texto); }
@@ -267,7 +269,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ab-status[data-estado="pergunta"]::before { content: "!" / ""; --forma: none; width: 14px; height: 14px; border-radius: 50%; background: var(--amarelo); color: var(--fundo); font-size: var(--fs-xs); font-weight: 600; line-height: 14px; text-align: center; }
 
 /* Menus "+" e "⋯": presos abaixo do botão; sem espaço à direita, abrem para a esquerda. */
-.menu { position-area: bottom span-right; position-try-fallbacks: flip-inline; inset: auto; margin: 4px 0; min-width: 240px; max-width: 360px; max-height: calc(100vh - 56px); overflow: auto; padding: 4px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
+.menu { position: fixed; position-area: bottom span-right; position-try-fallbacks: flip-inline; inset: auto; margin: 4px 0; min-width: 240px; max-width: 360px; max-height: calc(100vh - 56px); overflow: auto; padding: 4px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
 .menu-texto { margin: 0 0 4px; padding: 6px 11px 8px; border-bottom: 1px solid var(--borda); font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); overflow-wrap: anywhere; }
 .menu-nota { margin: 0 0 4px; padding: 2px 11px 8px; border-bottom: 1px solid var(--borda); font-size: var(--fs-xs); color: var(--texto); overflow-wrap: anywhere; }
 .menu-nota:empty { display: none; }
@@ -285,7 +287,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 
 /* Área dos terminais: a pilha ocupa tudo. */
 .tt-area { flex: 1; min-height: 0; display: flex; }
-.tt-vazio-area { flex: 1; min-width: 0; overflow: auto; display: grid; place-items: center; padding: 20px; }
+.tt-vazio-area { position: relative; flex: 1; min-width: 0; overflow: auto; display: grid; place-items: center; padding: 20px; }
 .tt-vazio { width: min(360px, 100%); display: flex; flex-direction: column; gap: 8px; }
 .tt-vazio .op { min-height: 44px; border-color: var(--borda); border-radius: var(--raio-btn); background: var(--painel); }
 .tt-vazio .op[aria-disabled="true"] { border-style: dashed; background: transparent; }
@@ -331,7 +333,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* Subagentes do Claude: uma coluna à direita do terminal dele, na mesma aba. O tamanho dela só depende da área, nunca do que
    há dentro: o PTY muda de tamanho quando ela abre e quando fecha, e mais nada. */
 .sa { flex: none; display: flex; flex-direction: column; width: max(40%, 320px); border-left: 1px solid var(--borda); background: var(--painel); contain: size; }
-.sa-lista { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
+.sa-lista { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
 .sa-painel { flex: 1 0 120px; min-width: 0; display: flex; flex-direction: column; container: sa-painel / inline-size; }
 .sa-painel:not(:nth-child(1 of :not([hidden]))) { border-top: 1px solid var(--borda); }
 .sa-cab { flex: none; display: flex; align-items: center; gap: 8px; height: 33px; padding-left: 10px; border-bottom: 1px solid var(--borda); }
@@ -483,7 +485,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ed-lado { position: sticky; top: 0; display: flex; flex-direction: column; gap: 16px; min-width: 0; max-height: calc(100vh - 128px); }
 .ed-previa { flex: none; container: previa / inline-size; }
 .ed-legenda .ap-meta { margin-bottom: 0; }
-.ed-contraste { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 76px; overflow: auto; }
+.ed-contraste { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 76px; overflow: auto; }
 .ed-resumo { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
 .ed-resumo-ok { color: var(--verde); }
 .ed-falhas { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -677,7 +679,7 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 /* O X de limpar, com área de clique de 32px. */
 .ch-busca::-webkit-search-cancel-button { appearance: none; width: 32px; height: 32px; margin: 0 -8px 0 0; cursor: pointer; background: linear-gradient(45deg, transparent 45%, var(--suave) 45% 55%, transparent 55%) center / 11px 11px no-repeat, linear-gradient(-45deg, transparent 45%, var(--suave) 45% 55%, transparent 55%) center / 11px 11px no-repeat; }
 .ch-busca::placeholder, .ch-campo::placeholder { color: var(--suave); opacity: 1; }
-.ch-lista { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--borda-campo) transparent; padding: 0 2px 16px 12px; }
+.ch-lista { position: relative; flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--borda-campo) transparent; padding: 0 2px 16px 12px; }
 .ch-lista:empty { display: none; }
 .ch-lista ul { list-style: none; margin: 0; padding: 0; }
 .ch-grupo-nome { padding: 14px 10px 4px; font-size: var(--fs-xs); color: var(--suave); }
@@ -719,7 +721,7 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 
 .ch-painel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* O espaço da barra de rolagem é reservado dos dois lados, aqui e no rodapé: as mensagens e o campo ficam alinhados. */
-.ch-rolagem { flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable both-edges; scrollbar-color: var(--borda-campo) transparent; overflow-anchor: none; }
+.ch-rolagem { position: relative; flex: 1; min-height: 0; overflow: hidden auto; scrollbar-gutter: stable both-edges; scrollbar-color: var(--borda-campo) transparent; overflow-anchor: none; }
 .ch-rolagem:focus-visible { outline-offset: -2px; }
 .ch-coluna { width: 100%; max-width: 768px; margin: 0 auto; padding: 0 24px; } /* 720px de texto */
 .ch-rolagem > .ch-coluna { display: flex; flex-direction: column; min-height: 100%; padding-block: 32px 16px; }
@@ -807,11 +809,11 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .md-codigo-topo > .copiar { flex: none; font-size: var(--fs-xs); }
 .md-codigo-topo > .copiar:focus-visible { outline-offset: -2px; }
 .md-codigo-topo > .copiar:disabled { visibility: hidden; }
-.md-codigo pre { margin: 0; padding: 12px 14px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--borda-campo) transparent; font-family: var(--fonte-mono); font-size: var(--fs-sm); line-height: 1.6; overflow-wrap: normal; tab-size: 4; }
+.md-codigo pre { position: relative; margin: 0; padding: 12px 14px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--borda-campo) transparent; font-family: var(--fonte-mono); font-size: var(--fs-sm); line-height: 1.6; overflow-wrap: normal; tab-size: 4; }
 .md-codigo pre:focus-visible, .md-tabela:focus-visible { outline-offset: -2px; }
 .md-codigo code { font: inherit; }
 /* A tabela larga rola dentro dela mesma, com colunas que dão para ler. */
-.md-tabela { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--borda-campo) transparent; border: 1px solid var(--borda); border-radius: var(--raio-btn); font-size: var(--fs-md); line-height: 1.5; }
+.md-tabela { position: relative; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--borda-campo) transparent; border: 1px solid var(--borda); border-radius: var(--raio-btn); font-size: var(--fs-md); line-height: 1.5; }
 .md-tabela table { width: 100%; border-collapse: collapse; }
 .md-tabela :is(th, td) { min-width: 96px; max-width: 360px; padding: 8px 12px; text-align: start; vertical-align: top; overflow-wrap: break-word; }
 .md-tabela th { background: var(--painel); font-weight: 600; }
@@ -886,17 +888,20 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .aq-filtro input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--texto); font-size: var(--fs-sm); }
 .aq-filtro input:focus-visible { outline: none; }
 .aq-filtro input::placeholder { color: var(--tenue); opacity: 1; }
-.aq-arvore-rolagem { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 10px; }
+/* Só a árvore rola, na vertical: os textos só para o leitor de tela (.so-leitor, position: absolute) ficam presos à linha
+   deles. Sem uma linha posicionada, eles iam para a página na altura da linha, e a janela inteira ganhava rolagem. */
+.aq-arvore-rolagem { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 0 6px 10px; }
 .aq-arvore { --nivel: 0; } /* cada linha traz o próprio nível (style) */
-.aq-item { display: flex; align-items: center; gap: 6px; min-height: var(--alvo-min); padding: 0 12px 0 calc(8px + var(--nivel) * 16px); border-radius: 6px; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
-.aq-item:not(.aq-item-pasta) { padding-left: calc(30px + var(--nivel) * 16px); }
+/* O recuo para em metade da largura: numa pasta muito funda o nome continua à vista, cortado com reticências (inteiro na dica). */
+.aq-item { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--alvo-min); padding: 0 12px 0 min(calc(8px + var(--nivel) * 16px), calc(50% - 22px)); overflow: hidden; border-radius: 6px; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
+.aq-item:not(.aq-item-pasta) { padding-left: min(calc(30px + var(--nivel) * 16px), 50%); }
 .aq-item:hover { background: var(--principal); }
 .aq-item[aria-current="true"] { background: var(--principal); box-shadow: inset 3px 0 var(--acento-texto); }
 .aq-item:focus-visible { outline: var(--foco-anel); outline-offset: -2px; }
-.aq-item .icone { width: 16px; height: 16px; stroke-width: 2; color: var(--suave); }
+.aq-item .icone { flex: none; width: 16px; height: 16px; stroke-width: 2; color: var(--suave); }
 .aq-nome, .aq-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .aq-sub { flex: 1; color: var(--suave); font-size: var(--fs-xs); }
-.aq-marca { margin-left: auto; padding-left: 8px; font-family: var(--fonte-ui); font-size: var(--fs-xs); font-weight: 600; }
+.aq-marca { flex: none; margin-left: auto; padding-left: 8px; font-family: var(--fonte-ui); font-size: var(--fs-xs); font-weight: 600; }
 .aq-marca-M { color: var(--amarelo); }
 .aq-marca-A { color: var(--verde); }
 .aq-painel-nota, .aq-escondidas { margin: 10px 8px 0; color: var(--suave); font-size: var(--fs-xs); }
@@ -914,19 +919,19 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .aq-caminho { flex: 1 1 160px; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--fonte-mono); }
 .aq-caminho strong { color: var(--texto); font-weight: 500; }
 .aq-acoes { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; }
-.aq-alternar { display: inline-flex; align-items: center; gap: 8px; height: var(--alvo-min); padding: 0 12px; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; cursor: pointer; }
-.aq-alternar .icone { width: 14px; height: 14px; stroke-width: 2.4; visibility: hidden; }
-.aq-alternar:hover { background: var(--principal); color: var(--texto); }
-.aq-alternar[aria-pressed="true"] { background: var(--lateral-ativo); box-shadow: inset 0 0 0 1px var(--btn-borda); color: var(--texto); }
-.aq-alternar[aria-pressed="true"] .icone { visibility: visible; }
 .aq-conta { margin: 0; padding: 0 8px; white-space: nowrap; }
 .aq-avisos:empty { display: none; }
 .aq-nota { margin: 0; padding: 4px 16px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); line-height: 1.35; }
 .aq-corpo { flex: 1; min-height: 0; display: flex; }
-.aq-texto { flex: 1; min-width: 0; overflow: auto; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); line-height: 21px; tab-size: 4; }
+/* O texto rola nas duas direções, mas a barra vertical é a régua ao lado (.aq-regua); a do sistema fica só na horizontal.
+   scrollbar-color volta a auto porque #principal o define (e ele passa aos filhos), e com ele as regras abaixo não valeriam. */
+.aq-texto { position: relative; flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: auto; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); line-height: 21px; tab-size: 4; }
+.aq-texto::-webkit-scrollbar { width: 0; height: 12px; }
+.aq-texto::-webkit-scrollbar-track, .aq-texto::-webkit-scrollbar-corner { background: var(--fundo); }
+.aq-texto::-webkit-scrollbar-thumb { border: 3px solid var(--fundo); border-radius: 6px; background: var(--borda-campo); }
 .aq-texto:focus-visible { outline: var(--foco-anel); outline-offset: -2px; }
 .aq-linhas { width: max-content; min-width: 100%; padding: 10px 0; }
-.aq-l { display: flex; height: 21px; white-space: pre; }
+.aq-l { position: relative; display: flex; height: 21px; white-space: pre; }
 .aq-n { position: relative; flex: none; width: 52px; padding-right: 16px; color: var(--linha-num); text-align: right; user-select: none; }
 .aq-c { padding-right: 24px; }
 .aq-l .so-leitor { user-select: none; }
@@ -945,10 +950,20 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .sx-c { color: var(--sx-comentario); font-style: italic; }
 .sx-n { color: var(--sx-numero); }
 .sx-t { color: var(--sx-tipo); }
-.aq-regua { position: relative; flex: none; width: 8px; margin: 10px 6px; border-radius: 4px; background: var(--painel); }
-.aq-regua > span { position: absolute; left: 0; right: 0; min-height: 3px; }
-.aq-regua > .nova { background: var(--dif-marca-novo); }
-.aq-regua > .alterada { background: var(--dif-marca-alterado); }
-.aq-regua > .apagada { background: var(--dif-marca-apagado); }
+/* A régua: a barra de rolagem do texto e o mapa das mudanças num trilho só (como a do VS Code). O polegar (contorno na
+   cor suave, 3:1 ou mais sobre o fundo em todo tema) mostra a parte à vista; as marcas ficam por cima dele, com folga dos
+   lados para o contorno aparecer, e não pegam o mouse. O enchimento fica em 30% ou menos, senão alguma marca perde o 3:1
+   sobre ele (test/tema-codigo.test.ts); arrastando, quem muda é o contorno. Sem animação: clicar no trilho pula direto.
+   14px de largura, abaixo dos 32px de alvo: é um atalho do mouse a mais, escondido do leitor de tela, e o mesmo se faz pela
+   roda, pelo teclado e pelos botões de mudança (exceção do WCAG 2.5.8 para quando há outro controle que faz o mesmo). */
+.aq-regua { position: relative; flex: none; width: 14px; overflow: clip; border-left: 1px solid var(--borda); background: var(--fundo); touch-action: none; }
+.aq-polegar { position: absolute; top: 0; right: 1px; left: 1px; border-radius: 3px; background: color-mix(in srgb, var(--suave) 22%, transparent); box-shadow: inset 0 0 0 1px var(--suave); }
+.aq-regua:hover .aq-polegar { background: color-mix(in srgb, var(--suave) 30%, transparent); }
+.aq-polegar.arrastando { background: color-mix(in srgb, var(--suave) 30%, transparent); box-shadow: inset 0 0 0 2px var(--texto); }
+.aq-regua-marcas { position: absolute; inset: 0; pointer-events: none; }
+.aq-regua-marcas > span { position: absolute; right: 3px; left: 3px; min-height: 3px; border-radius: 1px; }
+.aq-regua-marcas > .nova { background: var(--dif-marca-novo); }
+.aq-regua-marcas > .alterada { background: var(--dif-marca-alterado); }
+.aq-regua-marcas > .apagada { background: var(--dif-marca-apagado); }
 .aq-mensagem { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; color: var(--suave); text-align: center; }
 .aq-mensagem p { max-width: 46ch; margin: 0; }

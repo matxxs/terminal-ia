@@ -351,6 +351,8 @@ contextBridge.exposeInMainWorld('falso', {
   demorar: (qual, ms) => { esperas[qual] = ms; },
   chat: {
     ouvintes: () => ouvintes.chat.size,
+    /** Põe (ou troca) uma conversa guardada, pela página: uma conversa grande não cabe na linha de comando da janela. */
+    conversa: (c) => { conversas.set(c.id, structuredClone(c)); },
     texto: textoChat,
     atividade: (id, atividade) => eventoChat({ tipo: 'atividade', conversaId: id, mensagemId: respondendo(id).id, atividade }),
     fim: fimChat,
@@ -402,6 +404,11 @@ contextBridge.exposeInMainWorld('falso', {
   apagarPasta: (projetoId, pasta) => {
     for (const c of Object.keys(arquivos[projetoId]?.arquivos ?? {})) if (c.startsWith(`${pasta}/`)) delete arquivos[projetoId].arquivos[c];
     for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [pasta], git: false });
+  },
+  /** Muitos arquivos de uma vez, sem aviso da vigia (antes de abrir o painel): { caminho: dados }. Não passam pela linha de comando. */
+  criarArquivos: (projetoId, mapa) => {
+    arquivos[projetoId] ??= { git: false, escondidas: {}, arquivos: {} };
+    Object.assign(arquivos[projetoId].arquivos, mapa);
   },
   /** Um aviso qualquer da vigia (ex.: { caminhos: null, git: false, vigia: true }). */
   avisoArquivos: (projetoId, m) => { for (const cb of ouvintes.arquivos) cb({ projetoId, ...m }); },
