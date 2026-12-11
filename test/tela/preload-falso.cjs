@@ -320,6 +320,8 @@ contextBridge.exposeInMainWorld('falso', {
   demorar: (qual, ms) => { esperas[qual] = ms; },
   chat: {
     ouvintes: () => ouvintes.chat.size,
+    /** Põe (ou troca) uma conversa guardada, pela página: uma conversa grande não cabe na linha de comando da janela. */
+    conversa: (c) => { conversas.set(c.id, structuredClone(c)); },
     texto: textoChat,
     atividade: (id, atividade) => eventoChat({ tipo: 'atividade', conversaId: id, mensagemId: respondendo(id).id, atividade }),
     fim: fimChat,

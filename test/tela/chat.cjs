@@ -884,4 +884,34 @@ module.exports = {
     assert.ok(depois.ouvintes <= antes.ouvintes + 10 && depois.nos <= antes.nos + 100, JSON.stringify([antes, depois]));
     assert.deepEqual([(await c.mensagens()).length, await j.js('falso.chat.ouvintes()')], [24, 1]);
   },
+
+  async 'Chat: 40 respostas longas com blocos de código: só a conversa rola; a página, #principal e os ancestrais nunca, nem indo ao botão Copiar'(abre) {
+    // Cada botão Copiar traz um texto só para o leitor de tela (position: absolute). Preso fora da rolagem da conversa, ele
+    // daria rolagem a #principal, que não tem barra: a tela subia e não voltava.
+    const resposta = (i) => `Resposta ${i + 1}, comprida.\n\n${paragrafos(8, i * 8 + 1)}\`\`\`pascal\n${Array.from({ length: 10 }, (_v, k) => `Total := Total + Valor[${k}]; // linha ${k + 1} do bloco ${i + 1}`).join('\n')}\n\`\`\`\n\nFim da resposta ${i + 1}.`;
+    const longa = conversa('m', 'Muitas', 40);
+    longa.mensagens = longa.mensagens.map((m, k) => (m.papel === 'claude' ? { ...m, texto: resposta((k - 1) / 2) } : m));
+    const j = await abre([term(1, 'claude')], { projetos, chat: { conversas: [conversa('m', 'Muitas', 1)] } });
+    await j.js(`falso.chat.conversa(${JSON.stringify(longa)})`); // grande demais para a linha de comando da janela
+    await j.clicar(CHAT);
+    await j.ate(`document.querySelectorAll('.ch-item').length === 1`, 'histórico carregado');
+    await j.clicar(item('m'));
+    await j.ate(`document.querySelectorAll('.ch-msg').length === 80 && document.querySelectorAll('.md-codigo .copiar').length === 40`, 'as 40 respostas');
+    await j.assentar();
+    const fora = () => j.js(`(() => {
+      const r = [];
+      for (let e = document.querySelector('.ch-rolagem').parentElement; e; e = e.parentElement) r.push(e);
+      if (!r.includes(document.scrollingElement)) r.push(document.scrollingElement);
+      return r.map((e) => ({ n: e.id ? '#' + e.id : e.localName + '.' + [...e.classList].join('.'), sh: e.scrollHeight, ch: e.clientHeight, sw: e.scrollWidth, cw: e.clientWidth, st: e.scrollTop, sl: e.scrollLeft }))
+        .filter((x) => x.sh > x.ch || x.sw > x.cw || x.st !== 0 || x.sl !== 0);
+    })()`);
+    const conversaRola = () => j.js(`(() => { const r = document.querySelector('.ch-rolagem'); return r.scrollHeight > r.clientHeight * 5; })()`);
+    assert.equal(await conversaRola(), true, 'a conversa é bem maior que a tela');
+    assert.deepEqual(await fora(), [], 'aberta');
+    for (const qual of ['at(-1)', 'at(0)', 'at(-1)']) {
+      await j.js(`[...document.querySelectorAll('.copiar .so-leitor')].${qual}.scrollIntoView()`);
+      await j.assentar();
+      assert.deepEqual(await fora(), [], `indo ao texto do botão Copiar (${qual})`);
+    }
+  },
 };

@@ -61,6 +61,16 @@ test('régua: clicar no trilho põe o meio do polegar ali; arrastar o polegar ro
   assert.equal(topoPeloArraste(0, 50, { ...m, total: 400 }), 0);
 });
 
+test('régua: trilho do tamanho do polegar (24 px ou menos) com texto para rolar: clicar e arrastar não mexem na rolagem', () => {
+  const m = { topo: 3000, total: 10_000, visivel: 500, trilho: 20 }; // o polegar ocupa o trilho inteiro: não tem para onde andar
+  assert.deepEqual(polegarDaRegua(m), { inicio: 0, tamanho: 20 });
+  assert.equal(topoPeloTrilho(15, m), 3000, 'fica onde está, não volta ao começo');
+  assert.equal(topoPeloTrilho(2, { ...m, trilho: 24 }), 3000);
+  assert.equal(topoPeloArraste(3000, 10, m), 3000);
+  assert.equal(topoPeloArraste(3000, -10, { ...m, trilho: 24 }), 3000);
+  assert.equal(topoPeloArraste(1200, 30, m), 1200, 'do lugar onde o arraste começou');
+});
+
 test('arquivo novo: todas as linhas novas, um trecho; sem mudanças: só o arquivo como está', () => {
   const a = montarVista(3, trechosDeArquivoNovo(3));
   assert.deepEqual([a.linhas.map((l) => l.tipo), a.inicios], [['nova', 'nova', 'nova'], [0]]);

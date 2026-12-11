@@ -110,14 +110,25 @@ test('ir para o outro projeto: só com dois à vista na tela de terminais, de qu
 
 test('ligarAcoes: toda ação é registrada, a condição segue a situação da hora, e só o efeito dela roda', () => {
   let s: Situacao = naTela();
-  const registradas = new Map<IdAcao, { agir: () => void; quando: () => boolean }>();
+  const registradas = new Map<IdAcao, { agir: (e: KeyboardEvent) => void; quando: () => boolean }>();
   const feitos: Efeito[] = [];
   ligarAcoes((id, agir, quando) => { registradas.set(id, { agir, quando: quando! }); return () => {}; }, () => s, (e) => { feitos.push(e); });
   assert.deepEqual([...registradas.keys()], ACOES.map((a) => a.id));
   const copiar = registradas.get('terminal.copiar')!;
   assert.equal(copiar.quando(), true);
-  copiar.agir();
+  copiar.agir({ repeat: false } as KeyboardEvent);
   s = naTela({ selecao: false });
   assert.equal(copiar.quando(), false);
   assert.deepEqual(feitos, ['copiar']);
+});
+
+test('ligarAcoes: o efeito sabe se veio da tecla segurada (repetição) ou de um aperto novo', () => {
+  const s = naTela({ mudancas: true });
+  const registradas = new Map<IdAcao, (e: KeyboardEvent) => void>();
+  const feitos: [Efeito, boolean][] = [];
+  ligarAcoes((id, agir) => { registradas.set(id, agir); return () => {}; }, () => s, (e, repetida) => { feitos.push([e, repetida]); });
+  const proxima = registradas.get('arquivo.proximaMudanca')!;
+  proxima({ repeat: false } as KeyboardEvent);
+  proxima({ repeat: true } as KeyboardEvent);
+  assert.deepEqual(feitos, [['proximaMudanca', false], ['proximaMudanca', true]]);
 });

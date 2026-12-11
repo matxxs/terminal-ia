@@ -87,17 +87,23 @@ export function polegarDaRegua(m: MedidasRolagem): { inicio: number; tamanho: nu
   return { inicio: (m.trilho - tamanho) * Math.min(1, Math.max(0, m.topo / curso)), tamanho };
 }
 
-/** Clique no trilho em `y` (px do alto do trilho): a rolagem que põe o meio do polegar ali. */
+/**
+ * Clique no trilho em `y` (px do alto do trilho): a rolagem que põe o meio do polegar ali. Polegar sem para onde andar
+ * (trilho de 24 px ou menos): a rolagem fica onde está.
+ */
 export function topoPeloTrilho(y: number, m: MedidasRolagem): number {
   const p = polegarDaRegua(m);
-  if (!p || p.tamanho >= m.trilho) return 0;
+  if (!p || p.tamanho >= m.trilho) return m.topo;
   return (m.total - m.visivel) * Math.min(1, Math.max(0, (y - p.tamanho / 2) / (m.trilho - p.tamanho)));
 }
 
-/** Arrastar o polegar `dy` px a partir da rolagem `topo`: o texto anda na mesma proporção do curso do polegar. */
+/**
+ * Arrastar o polegar `dy` px a partir da rolagem `topo`: o texto anda na mesma proporção do curso do polegar. Polegar sem
+ * para onde andar: fica em `topo`.
+ */
 export function topoPeloArraste(topo: number, dy: number, m: MedidasRolagem): number {
   const p = polegarDaRegua(m);
-  if (!p || p.tamanho >= m.trilho) return 0;
+  if (!p || p.tamanho >= m.trilho) return topo;
   const curso = m.total - m.visivel;
   return Math.min(curso, Math.max(0, topo + (dy * curso) / (m.trilho - p.tamanho)));
 }
