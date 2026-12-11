@@ -39,8 +39,11 @@ const linhas = (j) => j.js(`[...document.querySelectorAll('.nav-projeto')].map((
 /** Quanto da faixa está cheio, pelo que está na tela (o que o clique acha no meio dela), e se enche de baixo para cima, sem buraco. */
 const cheioNaTela = (j, id) => j.js(`(() => {
   const f = document.querySelector('${LINHA(id)} .faixa'), b = f.getBoundingClientRect();
+  const nums = [...f.querySelectorAll('.faixa-num')];
+  for (const n of nums) n.style.visibility = 'hidden'; // o número, no apoio dele, fica por cima do meio
   const cheias = [];
   for (let y = Math.ceil(b.top) + 0.5; y < b.bottom - 0.5; y++) cheias.push(!!document.elementFromPoint(b.left + b.width / 2, y)?.closest('.faixa-cheia'));
+  for (const n of nums) n.style.visibility = '';
   const n = cheias.filter(Boolean).length;
   return [n / cheias.length, cheias.every((c, i) => c === (i >= cheias.length - n))];
 })()`);
@@ -48,15 +51,46 @@ const cheioNaTela = (j, id) => j.js(`(() => {
 const cortados = (j) => j.js(`[...document.querySelectorAll('.faixa > .faixa-num')].filter((n) => n.getClientRects().length > 0).flatMap((n) => {
   const f = n.parentElement.getBoundingClientRect(), r = document.createRange();
   r.selectNodeContents(n);
-  const t = r.getBoundingClientRect();
-  return t.left < f.left + 0.5 || t.right > f.right - 0.5 || t.top < f.top || t.bottom > f.bottom ? [n.textContent + ' ' + t.width.toFixed(1) + ' em ' + f.width.toFixed(1)] : [];
+  const t = r.getBoundingClientRect(), a = n.getBoundingClientRect(); // o texto, e o apoio dele (no menu aberto)
+  const fora = (x, folga) => x.left < f.left + folga || x.right > f.right - folga || x.top < f.top - 0.01 || x.bottom > f.bottom + 0.01;
+  return fora(t, 0.5) || fora(a, -0.01) ? [n.textContent + ' ' + t.width.toFixed(1) + ' (apoio ' + a.width.toFixed(1) + ') em ' + f.width.toFixed(1)] : [];
 })`);
-/** A cópia do número dentro da parte cheia fica exatamente sobre o número da parte vazia. */
+/**
+ * O número fora do lugar. Menu aberto: uma cópia só, no meio da faixa, num apoio quase opaco e por cima do enchimento (a cor dele
+ * não troca no meio dos algarismos). Recolhido: a cópia de dentro da parte cheia exatamente sobre a de fora.
+ */
 const desalinhados = (j) => j.js(`[...document.querySelectorAll('.faixa')].filter((f) => f.getClientRects().length > 0).flatMap((f) => {
   const caixa = (n) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
-  const a = caixa(f.querySelector(':scope > .faixa-num')), b = caixa(f.querySelector('.faixa-cheia > .faixa-num'));
-  return Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width)) < 0.5 ? [] : [f.dataset.numero];
+  const fora = f.querySelector(':scope > .faixa-num'), dentro = f.querySelector('.faixa-cheia > .faixa-num');
+  if (document.getElementById('app').classList.contains('lateral-recolhida')) {
+    const a = caixa(fora), b = caixa(dentro);
+    return Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width)) < 0.5 ? [] : [f.dataset.numero + ' com as cópias separadas'];
+  }
+  const r = [], ff = f.getBoundingClientRect(), n = fora.getBoundingClientRect(), t = caixa(fora);
+  const meio = (a, b) => Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2) <= 0.5 && Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) <= 0.5;
+  if (dentro.getClientRects().length > 0) r.push(f.dataset.numero + ' com duas cópias');
+  if (!meio(n, ff)) r.push(f.dataset.numero + ' fora do meio da faixa');
+  if (Math.abs((t.left + t.right) / 2 - (n.left + n.right) / 2) > 0.5) r.push(f.dataset.numero + ' fora do meio do apoio');
+  const fundo = getComputedStyle(fora).backgroundColor.match(/[0-9.]+/g).map(Number);
+  if ((fundo[3] ?? 1) < 0.5) r.push(f.dataset.numero + ' sem apoio');
+  const acima = document.elementFromPoint((t.left + t.right) / 2, (t.top + t.bottom) / 2);
+  if (!fora.contains(acima)) r.push(f.dataset.numero + ' embaixo de ' + acima?.className);
+  return r;
 })`);
+/** Do número (com o apoio) e da faixa até o nome, e do ícone até o nome nas pastas sem faixa: a faixa não chega mais perto. */
+const folgas = (j) => j.js(`(() => {
+  const r = { icone: [], faixa: [] };
+  for (const b of document.querySelectorAll('.nav-projeto')) {
+    const nome = b.querySelector('.nav-rotulo').getBoundingClientRect().left, f = b.querySelector(':scope > .faixa'), i = b.querySelector(':scope > .icone');
+    if (f) r.faixa.push(Math.round((nome - Math.max(f.getBoundingClientRect().right, f.querySelector(':scope > .faixa-num').getBoundingClientRect().right)) * 10) / 10);
+    else if (i && i.getClientRects().length > 0) r.icone.push(Math.round((nome - i.getBoundingClientRect().right) * 10) / 10);
+  }
+  return r;
+})()`);
+const folgaBoa = async (j, quando) => {
+  const { icone, faixa } = await folgas(j);
+  assert.ok(icone.length > 0 && faixa.length > 0 && Math.min(...faixa) >= Math.min(...icone) - 0.05, `${quando}: da faixa ao nome ${faixa}, do ícone ao nome ${icone}`);
+};
 /** Linhas do menu uma sobre a outra, ou algo de uma pasta saindo da linha dela; nome em mais de uma linha. */
 const sobrepostos = (j) => j.js(`(() => {
   const r = [];
@@ -134,12 +168,15 @@ const CONTRASTES = `(() => {
     return camadas.reverse().reduce((b, c) => [0, 1, 2].map((i) => c[i] * c[3] + b[i] * (1 - c[3])).concat(1), [255, 255, 255, 1]);
   };
   const r = [];
+  const sobre = (c, base) => [0, 1, 2].map((i) => c[i] * c[3] + base[i] * (1 - c[3])).concat(1);
   for (const f of document.querySelectorAll('.faixa')) {
     const b = f.closest('.nav-projeto'), nome = b.querySelector('.nav-rotulo').textContent;
     const onde = b.matches(':hover') ? 'com o mouse' : b.getAttribute('aria-current') ? 'aberta' : 'parada';
-    const vazia = f.querySelector(':scope > .faixa-num'), cheia = f.querySelector('.faixa-cheia > .faixa-num');
-    r.push([nome + ' (' + onde + '): número na parte vazia', razao(cor(getComputedStyle(vazia).color), fundo(vazia)), 4.5]);
-    r.push([nome + ': número na parte cheia (' + f.dataset.nivel + ')', razao(cor(getComputedStyle(cheia).color), fundo(cheia)), 4.5]);
+    // O número fica no apoio dele, por cima do trilho ou da parte cheia, conforme a altura do enchimento: valem os dois.
+    const num = f.querySelector(':scope > .faixa-num'), c = cor(getComputedStyle(num).color), apoio = cor(getComputedStyle(num).backgroundColor);
+    const trilho = fundo(f), cheia = sobre(cor(getComputedStyle(f.querySelector('.faixa-cheia')).backgroundColor), trilho);
+    r.push([nome + ' (' + onde + '): número sobre o trilho', razao(c, sobre(apoio, trilho)), 4.5]);
+    r.push([nome + ': número sobre a parte cheia (' + f.dataset.nivel + ')', razao(c, sobre(apoio, cheia)), 4.5]);
   }
   const k = document.querySelector('.tt-cpu-completa');
   if (k) r.push(['Computador na barra de baixo', razao(cor(getComputedStyle(k).color), fundo(k)), 4.5]);
@@ -173,6 +210,7 @@ module.exports = {
       assert.ok(deBaixo, `pasta ${id}: a parte cheia não sai de baixo`);
     }
     assert.deepEqual([await cortados(j), await desalinhados(j), await sobrepostos(j)], [[], [], []]);
+    await folgaBoa(j, 'três pastas');
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.faixa-num')].map((e) => parseFloat(getComputedStyle(e).fontSize)).filter((t) => t < 12)`), []);
     assert.equal(await j.js(`getComputedStyle(document.querySelector('.faixa')).borderStyle`), 'none', 'sem moldura');
     // Barra de baixo: o computador inteiro; a CPU por IA do projeto vai para a dica, com o total igual ao da faixa da pasta aberta.
@@ -268,6 +306,7 @@ module.exports = {
     const marcada = await conferir(j, 'marcada, 1280x800');
     assert.deepEqual((await linhas(j)).map((l) => l.numero), ['100%', '64%', '10%', '0%', null]);
     assert.deepEqual(await cortados(j), []);
+    await folgaBoa(j, 'nomes compridos');
     await j.foto('medidor-nomes-reais-1280x800');
     j.janela.setContentSize(884, 561);
     await j.assentar();
@@ -291,6 +330,7 @@ module.exports = {
     }
     assert.deepEqual((await linhas(j)).map((l) => l.numero), ['100%', '56%', null, '100%'], 'a soma passa de 100: fica em 100%');
     assert.deepEqual([await cortados(j), await desalinhados(j)], [[], []], '100% cabe');
+    await folgaBoa(j, '100%');
     assert.deepEqual(await cheioNaTela(j, 1), [1, true]);
     // Medida sem a RAM e sem o computador: nada inventado; a barra de baixo volta à CPU por IA.
     await j.consumo({ porTerminal: MEDIDA.porTerminal, projetoPorTerminal: MEDIDA.projetoPorTerminal });
@@ -541,6 +581,7 @@ module.exports = {
     assert.deepEqual(agora.map((l) => [l.altura, l.xNome]), hoje[0].map((l) => [l.altura, l.xNome]), 'a mesma altura, e o nome no mesmo lugar, também com a marca fina do outro lado');
     assert.deepEqual(await marcas(), hoje[1], 'a marca de cada lado continua');
     assert.deepEqual([await cortados(j), await desalinhados(j), await sobrepostos(j)], [[], [], []]);
+    await folgaBoa(j, 'lado a lado');
     // Barra de baixo: a do lado em uso. O Computador é o mesmo; a CPU por IA é a do projeto daquele lado.
     const computador = 'Computador inteiro: CPU 71% · memória em uso 13,4 GB de 16,0 GB';
     assert.equal(await visto(j), 'Computador: CPU 71% · RAM 84%');
@@ -563,6 +604,34 @@ module.exports = {
     // A próxima medida pinta as duas barras; a de cada lado continua com o seu projeto.
     await j.consumo(comCpu(10));
     assert.match(await dicaDoConsumo(j), /^CPU neste projeto: 20% \(Codex 10% · Terminal 10%\)$/m);
+  },
+
+  async 'faixa: 8%, 37%, 48%, 62% e 100% se leem de relance: o número num apoio, no meio da faixa, longe do nome, em Grafite e em Claro'(abre) {
+    const projetos = [projeto(1, 'aurora-studio'), projeto(2, 'api-pedidos'), projeto(3, 'site-novo'), projeto(4, 'relatorios'),
+      projeto(5, 'loja-online'), projeto(6, 'backup-noturno')];
+    const terminais = [term(1, 'claude', { nome: 'Login' }), term(2, 'codex'), term(3, 'claude', { projetoId: 2 }), term(4, 'codex', { projetoId: 4 }),
+      term(5, 'claude', { projetoId: 5 }), term(6, 'comum', { projetoId: 6 })];
+    const medida = {
+      porTerminal: { t1: 50.2, t2: 11.6, t3: 7.8, t4: 37.1, t5: 48.2, t6: 100 },
+      ramPorTerminal: { t1: 2.1 * GB, t2: 0.9 * GB, t3: 620 * MB, t4: 6.2 * GB, t5: 1.4 * GB, t6: 300 * MB },
+      projetoPorTerminal: { t1: 1, t2: 1, t3: 2, t4: 4, t5: 5, t6: 6 }, computador: MEDIDA.computador,
+    };
+    let j = null;
+    for (const tema of ['grafite', 'claro']) {
+      j?.fechar(); // a última, quem roda fecha
+      j = await abre(terminais, { projetos, config: LIGADA, tema });
+      await j.consumo(medida);
+      await j.assentar();
+      assert.deepEqual((await linhas(j)).map((l) => [l.numero, l.nivel]),
+        [['62%', 'alto'], ['8%', 'normal'], [null, null], ['37%', 'atencao'], ['48%', 'atencao'], ['100%', 'alto']], tema);
+      // O 48% é o caso do revisor: a linha do enchimento passa no meio da faixa, onde fica o número, que não troca de cor ali.
+      assert.deepEqual([await cortados(j), await desalinhados(j), await sobrepostos(j)], [[], [], []], tema);
+      await folgaBoa(j, tema);
+      const ruins = (await j.js(CONTRASTES)).filter(([, r, minimo]) => !(r >= minimo));
+      assert.deepEqual(ruins, [], tema);
+      await j.js(`document.activeElement.blur()`);
+      await j.foto(`medidor-valores-${tema}-1280x800`);
+    }
   },
 
   async 'faixa: o número sobre a parte cheia e sobre a vazia e o Computador da barra de baixo têm contraste AA nos 12 temas'(abre) {

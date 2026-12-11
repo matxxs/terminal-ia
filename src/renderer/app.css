@@ -93,24 +93,27 @@ nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px
 .perfil-sub { font-size: var(--fs-xs); line-height: 16px; color: var(--suave); }
 
 /* Faixa de consumo de cada pasta (componentes/medidor.ts): no lugar do ícone da pasta, só na pasta com terminal vivo e a caixa
-   das pastas marcada. Sem moldura: um trilho discreto, cheio de baixo para cima com a CPU e o número no meio. A parte cheia leva
-   uma cópia do número cortada nela, com a cor do fundo; a vazia, o número em --texto sobre o trilho. O enchimento é sempre opaco:
-   cinza (--suave), ou amarelo e vermelho puxados para o cinza; o número --fundo sobre ele e --texto sobre o trilho passam de
-   4,5:1 nos 12 temas (test/tela/medidor.cjs). A linha não muda de altura e o nome começa onde começava com o ícone. */
-.nav-projeto[data-consumo] { gap: 3px; padding-left: 4px; }
+   das pastas marcada. Sem moldura: um trilho discreto, cheio de baixo para cima com a CPU (cinza, ou amarelo e vermelho puxados
+   para o cinza), e o número no meio, num apoio quase opaco da cor do fundo: a linha do enchimento passa atrás dele, nunca no
+   meio dos algarismos. A faixa termina onde terminava o ícone, com a mesma folga até o nome, que começa no mesmo lugar; a linha
+   não muda de altura. Contraste do número, sobre o trilho e sobre o enchimento, AA nos 12 temas (test/tela/medidor.cjs). */
+.nav-projeto[data-consumo] { padding-left: 4px; }
 .nav-projeto[data-consumo][aria-current="true"] { padding-left: 2px; } /* com a borda de 3px da pasta aberta, a faixa fica no mesmo lugar */
 .nav-projeto.nav-na-tela[data-consumo]:not([aria-current]) { padding-left: 3px; } /* idem com a borda de 2px do outro lado */
 .nav-projeto[data-consumo] > .icone { display: none; }
-.faixa { --cheio: 0; --alto-faixa: 34px; position: relative; flex: none; width: 29px; height: var(--alto-faixa); border-radius: 5px; background: color-mix(in srgb, var(--texto) 7%, transparent); color: var(--texto); overflow: hidden; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; letter-spacing: -.03em; white-space: nowrap; }
+.faixa { --cheio: 0; --alto-faixa: 34px; position: relative; flex: none; width: 22px; height: var(--alto-faixa); border-radius: 5px; background: color-mix(in srgb, var(--texto) 7%, transparent); color: var(--texto); overflow: hidden; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; letter-spacing: -.03em; white-space: nowrap; }
 .faixa-cheia { position: absolute; inset: auto 0 0; height: calc(var(--cheio) * 100%); overflow: hidden; background: var(--suave); color: var(--fundo); transition: height .6s ease; }
-/* As duas cópias do número no mesmo lugar: presas embaixo, da altura da faixa, centradas pela linha. Monoespaçada: "100%" cabe. */
+/* Recolhida, duas cópias do número no mesmo lugar (presas embaixo, centradas pela linha): a da parte cheia, cortada nela, em
+   --fundo. Aberta, só a de fora, no apoio. Monoespaçada. */
 .faixa-num { position: absolute; inset: auto 0 0; height: var(--alto-faixa); line-height: var(--alto-faixa); text-align: center; }
+#app:not(.lateral-recolhida) .faixa-cheia > .faixa-num { display: none; }
+#app:not(.lateral-recolhida) .faixa > .faixa-num { z-index: 1; inset: auto; top: 50%; left: 50%; width: max-content; height: 15px; padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--fundo) 80%, transparent); letter-spacing: -.05em; line-height: 15px; transform: translate(-50%, -50%); }
 .faixa[data-nivel="atencao"] .faixa-cheia { background: color-mix(in srgb, var(--amarelo) 60%, var(--suave)); }
 .faixa[data-nivel="alto"] .faixa-cheia { background: color-mix(in srgb, var(--vermelho) 60%, var(--suave)); }
+.faixa[data-numero="100%"] .faixa-pct { display: none; } /* só "100%" não cabe: a dica e o nome acessível dizem tudo */
 /* Recolhida: a faixa no lugar das iniciais, embaixo do número de terminais, que nunca fica sobre ela. */
 .lateral-recolhida .nav-projeto[data-consumo] > .nav-iniciais { display: none; }
 .lateral-recolhida .faixa { --alto-faixa: 20px; position: absolute; right: 2px; bottom: 0; left: 2px; width: auto; }
-.lateral-recolhida .faixa[data-numero="100%"] .faixa-pct { display: none; } /* só "100%" não cabe: a dica e o nome acessível dizem tudo */
 .lateral-dica { white-space: pre; } /* o detalhe da faixa tem uma linha por terminal */
 @media (prefers-reduced-motion: reduce) {
   .faixa-cheia { transition: none; }
