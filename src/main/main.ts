@@ -179,9 +179,10 @@ if (!app.requestSingleInstanceLock()) {
       enviar: (e) => { const w = win; if (w && !w.isDestroyed()) w.webContents.send('atualizacao:evento', e); },
       log: criarLogEmArquivo(path.join(app.getPath('userData'), 'logs', 'atualizacao.log')),
     });
-    // As guardas da saída entram aqui, no 5º argumento (ex.: arquivos não salvos): o instalador fecha o app à força. O 6º
-    // encerra o Chat (com o limite de tempo dele) depois das guardas e antes do instalador, para o taskkill não o cortar.
-    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), undefined, () => c.encerrar());
+    // O 5º argumento são as guardas da saída: com arquivo editado e não salvo, a página pergunta antes ("Salvar as alterações
+    // em…?"), e só depois de liberar o instalador abre (ele fecha o app à força). O 6º encerra o Chat (com o limite de tempo
+    // dele) depois das guardas e antes do instalador, para o taskkill não o cortar.
+    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar) => naoSalvos.segurar(continuar), () => c.encerrar());
     bandeja = criarBandeja(marca.nome, abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
     atualizador.iniciar();

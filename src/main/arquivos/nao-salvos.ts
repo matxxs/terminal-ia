@@ -2,8 +2,9 @@
 // Windows desligar ou sair da conta espera a pessoa decidir, arquivo por arquivo, entre "Salvar", "Descartar alterações" e
 // "Voltar". Quem pergunta é a página; aqui só se segura o pedido e, quando a página libera, ele é feito de novo.
 //
-// Atualizar o app: o instalador (NSIS) fecha o app à força, e o before-quit não protege nada. Quem instalar uma atualização
-// chama instalarQuandoPuder(guarda, () => autoUpdater.quitAndInstall()), nunca quitAndInstall direto.
+// Atualizar o app: o instalador (NSIS) fecha o app à força, e o before-quit não protege nada. "Reiniciar agora" passa por
+// segurar antes do quitAndInstall (main.ts: o 5º argumento de registrarIpcAtualizacao); quem mais instalar chama
+// instalarQuandoPuder(guarda, () => autoUpdater.quitAndInstall()), nunca quitAndInstall direto.
 
 /** Main → página: pergunte sobre os arquivos não salvos e, resolvidos todos, chame arquivos.podeSair(). */
 export const CANAL_ANTES_DE_SAIR = 'arquivos:antesDeSair';
