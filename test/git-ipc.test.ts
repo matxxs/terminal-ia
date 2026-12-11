@@ -28,8 +28,8 @@ function montar(ia: 'claude' | 'codex' = 'claude') {
 
 test('todos os canais existem e recusam outra página', async () => {
   const c = montar();
-  const nomes = ['estado', 'buscar', 'puxar', 'enviar', 'publicar', 'commit', 'sugerir', 'ramos', 'trocar', 'criarRamo', 'juntar',
-    'desfazerJuncao', 'concluirJuncao', 'resolverComIa'];
+  const nomes = ['estado', 'buscar', 'puxar', 'enviar', 'publicar', 'commit', 'sugerir', 'cancelarSugestao', 'ramos', 'trocar', 'criarRamo', 'juntar',
+    'desfazerJuncao', 'concluirJuncao', 'escolher', 'resolverComIa'];
   assert.deepEqual([...c.canais.keys()].sort(), nomes.map((n) => `git:${n}`).sort());
   for (const n of nomes) {
     const r = await c.canais.get(`git:${n}`)!({ sender: {} }, 1) as Resp<unknown>;
@@ -42,7 +42,9 @@ test('o que vem da tela é conferido antes de chegar ao serviço', async () => {
   const c = montar();
   const recusados: [string, ...unknown[]][] = [
     ['estado', 0], ['estado', 1.5], ['estado', '1'], ['estado', 1, 'extra'], ['buscar', -1],
-    ['puxar', 1], ['puxar', 1, 'sim'], ['enviar', null], ['publicar', 1, 2],
+    ['puxar', 1], ['puxar', 1, 'sim'], ['enviar', null], ['publicar', 1, 2], ['publicar', 1], ['publicar', 1, '-x'], ['publicar', 1, 'a b'],
+    ['escolher', 1, 'img.bin'], ['escolher', 1, '../x', 'seu'], ['escolher', 1, 'img.bin', 'tudo'], ['escolher', 1, 3, 'seu'], ['escolher', 1, 'a\\b', 'seu'],
+    ['cancelarSugestao', 1, 2],
     ['commit', 1, 7, ['a.ts']], ['commit', 1, 'x'.repeat(20_001), ['a.ts']], ['commit', 1, 'msg', 'a.ts'], ['commit', 1, 'msg', ['../fora']],
     ['commit', 1, 'msg', ['C:/x']], ['commit', 1, 'msg', [3]], ['commit', 1, 'msg', new Array(5001).fill('a.ts')],
     ['sugerir', 1, ['a\\b']], ['sugerir', 1, 'a.ts'],
@@ -58,7 +60,11 @@ test('o que vem da tela é conferido antes de chegar ao serviço', async () => {
   assert.equal((await c.pedir('commit', 1, 'Mensagem', ['src/a.ts', '[x].ts'])).ok, true);
   assert.equal((await c.pedir('puxar', 1, true)).ok, true);
   assert.equal((await c.pedir('trocar', 1, 'feature/desconto')).ok, true);
-  assert.deepEqual(c.chamadas, [['commit', 1, 'Mensagem', ['src/a.ts', '[x].ts']], ['puxar', 1, true], ['trocar', 1, 'feature/desconto']]);
+  assert.equal((await c.pedir('publicar', 1, 'backup')).ok, true);
+  assert.equal((await c.pedir('escolher', 1, 'img/logo.bin', 'chega')).ok, true);
+  assert.equal((await c.pedir('cancelarSugestao', 1)).ok, true);
+  assert.deepEqual(c.chamadas, [['commit', 1, 'Mensagem', ['src/a.ts', '[x].ts']], ['puxar', 1, true], ['trocar', 1, 'feature/desconto'],
+    ['publicar', 1, 'backup'], ['escolher', 1, 'img/logo.bin', 'chega'], ['cancelarSugestao', 1]]);
 });
 
 for (const ia of ['claude', 'codex'] as const) {

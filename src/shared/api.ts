@@ -4,7 +4,10 @@ import type { ApiChat, ApiIasChat } from './chat.ts';
 import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } from './arquivos.ts';
 import type { ApiGit } from './git.ts';
 
-/** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'cancelado': a pessoa recusou a confirmação do Windows). */
+/**
+ * Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'cancelado': a pessoa recusou a
+ * confirmação do Windows, ou parou a sugestão da mensagem do commit).
+ */
 export type CodigoErro = 'inexistente' | 'cancelado';
 /** `detalhe`: o texto original de quem falhou (o git), para mostrar abaixo do resumo em `erro`. */
 export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro; detalhe?: string };

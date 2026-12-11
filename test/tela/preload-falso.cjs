@@ -216,9 +216,10 @@ const doGit = (id) => gits[id] ?? null;
 const estadoGit = (id) => {
   const g = doGit(id);
   if (!g) return { repositorio: false };
-  const { diverge, conflitos, ramos, id: _id, ...e } = g;
+  const { diverge, conflitos, ramos, paraTras, id: _id, ...e } = g;
   return structuredClone(e);
 };
+let pararSugestao = null;
 const avisarGit = (projetoId) => { for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: null, git: true }); };
 /** Cada ação: o pedido é contado; uma resposta combinada (window.falso.git.responder) vale uma vez; senão, `fazer`. */
 const acaoGit = (nome, fazer) => async (id, ...args) => {
@@ -246,7 +247,7 @@ const apiGit = {
     return juntar ? 'Junção feita com o servidor.' : 'Ramo em dia com o servidor.';
   }),
   enviar: acaoGit('enviar', (g) => { const n = g.enviar; g.enviar = 0; return `Enviado: ${n} commit${n === 1 ? '' : 's'}.`; }),
-  publicar: acaoGit('publicar', (g) => { g.servidor = `origin/${g.ramo}`; return `Ramo ${g.ramo} publicado.`; }),
+  publicar: acaoGit('publicar', (g, remoto) => { g.servidor = `${remoto}/${g.ramo}`; return `Ramo ${g.ramo} publicado em ${remoto}.`; }),
   commit: acaoGit('commit', (g, _mensagem, caminhos) => {
     g.mudancas = g.mudancas.filter((m) => !caminhos.includes(m.caminho));
     g.enviar += 1;
@@ -254,10 +255,23 @@ const apiGit = {
   }),
   sugerir: async (id, caminhos) => {
     pedidos.git.push(['sugerir', id, caminhos]);
-    await new Promise((f) => { setTimeout(f, esperas['git.sugerir'] ?? 0); });
+    // Parar a sugestão (cancelarSugestao) responde já, como o main: cancelada.
+    const parou = await new Promise((f) => {
+      const t = setTimeout(() => { f(false); }, esperas['git.sugerir'] ?? 0);
+      pararSugestao = () => { clearTimeout(t); f(true); };
+    });
+    pararSugestao = null;
+    if (parou) return { ok: false, erro: 'Sugestão cancelada.', codigo: 'cancelado' };
     if (respostasGit.sugerir) { const r = respostasGit.sugerir; delete respostasGit.sugerir; return r; }
     return ok({ ia: 'claude', mensagem: `feat: ${caminhos.length} arquivo(s) com desconto à vista` });
   },
+  cancelarSugestao: async (id) => { pedidos.git.push(['cancelarSugestao', id]); pararSugestao?.(); return ok(null); },
+  escolher: acaoGit('escolher', (g, caminho, escolha) => {
+    const c = g.juncao?.conflitos.find((x) => x.caminho === caminho);
+    if (!c || c.pronto) return { ok: false, erro: 'Esse arquivo não está em conflito.' };
+    c.pronto = true;
+    return escolha === 'apagar' ? `${caminho} foi apagado.` : `${caminho}: escolhido (${escolha}).`;
+  }),
   ramos: async (id) => {
     pedidos.git.push(['ramos', id]);
     const g = doGit(id);
@@ -267,6 +281,14 @@ const apiGit = {
     g.ramo = ramo.replace(/^origin\//, '');
     g.servidor = `origin/${g.ramo}`;
     if (g.ramos) g.ramos.atual = g.ramo;
+    // `paraTras`: saiu de fora de um ramo deixando um commit (o hash) que nenhum ramo guarda.
+    if (g.paraTras) {
+      const hash = g.paraTras;
+      delete g.paraTras;
+      avisarGit(g.id);
+      return ok({ estado: estadoGit(g.id), atencao: true,
+        aviso: `Agora no ramo ${g.ramo}. Atenção: 1 commit feito fora de um ramo ficou para trás (${hash}). Para não perdê-lo, crie um ramo nele pelo terminal: git branch nome-do-ramo ${hash}.` });
+    }
     return null;
   }),
   criarRamo: acaoGit('criarRamo', (g, ramo) => {

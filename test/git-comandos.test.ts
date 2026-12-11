@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ARGS_GLOBAIS, GIT, PROIBIDOS, permitido } from '../src/main/git/comandos.ts';
 import type { NomeComando } from '../src/main/git/comandos.ts';
+import { ambienteGit } from '../src/main/git/executor.ts';
 
 const NAO_PODEM = ['--force', '-f', '--force-with-lease', '--force-if-includes', '--no-verify', '-n', '--hard', 'clean', 'reset', 'rebase', '--rebase',
   '-D', '--delete', '-d', '--amend', 'filter-branch', 'checkout', 'restore', 'stash', 'branch', 'update-ref'];
@@ -14,9 +15,12 @@ const NAO_PODEM = ['--force', '-f', '--force-with-lease', '--force-if-includes',
 const VALORES: Record<NomeComando, unknown[]> = {
   raiz: [], temCommit: [], juntando: [], mensagemDaJuncao: [], status: [], statusRepo: [], remotos: [], ramos: [], recentes: [],
   validarRamo: ['feature/desconto'], diferenca: [['src/a.ts', '[x].ts']], buscar: [], puxar: [], puxarJuntando: [],
-  enviar: ['origin', 'refs/heads/main'], publicar: ['origin', 'feature/desconto'], adicionar: ['C:/tmp/lista'], commit: ['C:/tmp/msg', 'C:/tmp/lista'],
-  trocar: ['main'], trocarParaRemoto: ['origin/x'], criar: ['feature/x'], juntar: ['feature/desconto'], desfazerJuncao: [], concluirJuncao: [],
+  enviar: ['origin', 'main', 'refs/heads/main'], publicar: ['origin', 'feature/desconto'], adicionar: ['C:/tmp/lista'], commit: ['C:/tmp/msg', 'C:/tmp/lista'],
+  trocar: ['main'], trocarParaRemoto: ['origin/x'], criar: ['feature/x'], juntar: ['refs/heads/feature/desconto', "Merge branch 'feature/desconto'"],
+  desfazerJuncao: [], concluirJuncao: [], conferirIndice: [], ficarCom: ['theirs', 'img.bin'], marcarResolvido: ['src/a.ts'], apagar: ['src/a.ts'],
 };
+/** As duas exceções da guarda, cada uma num formato só (ver o teste delas). */
+const FORMATO_EXATO: readonly string[] = ['ficarCom', 'apagar'];
 
 /** Cada comando de GIT, chamado com os valores que ele pede. */
 function todas(): [string, string[]][] {
@@ -29,7 +33,7 @@ test('nenhuma lista que o app monta tem opção ou comando proibido, e todas pas
   for (const [nome, args] of listas) {
     const comCaminhos = [...ARGS_GLOBAIS, ...args];
     const ate = comCaminhos.includes('--') ? comCaminhos.indexOf('--') : comCaminhos.length;
-    for (const a of comCaminhos.slice(0, ate)) {
+    for (const a of comCaminhos.slice(FORMATO_EXATO.includes(nome) ? ARGS_GLOBAIS.length + 1 : 0, ate)) {
       assert.ok(!NAO_PODEM.includes(a), `${nome}: ${a}`);
       assert.doesNotMatch(a, /^--(force|no-verify|hard|delete|mirror|amend)|^--rebase(=|$)/, `${nome}: ${a}`);
     }
@@ -52,6 +56,48 @@ test('a guarda recusa o proibido, mesmo que alguém o monte à mão', () => {
   assert.equal(permitido(['-c', 'reset', 'status']), true);
   // Depois de "--" vêm caminhos: um arquivo chamado "--force" ou "reset" pode ir para o commit.
   assert.equal(permitido(['add', '--all', '--', '--force', 'reset']), true);
+});
+
+test('checkout e rm só para escolher o lado de um conflito: um arquivo, depois de "--", e nada mais', () => {
+  const aceitas = [
+    ['checkout', '--ours', '--', 'img.bin'], ['checkout', '--theirs', '--', 'pasta/a b.bin'], ['checkout', '--theirs', '--', '--force'],
+    ['rm', '--quiet', '--', 'src/a.ts'], [...ARGS_GLOBAIS, 'checkout', '--ours', '--', 'x'], [...ARGS_GLOBAIS, 'rm', '--quiet', '--', 'x'],
+  ];
+  for (const a of aceitas) assert.equal(permitido(a), true, a.join(' '));
+  const recusadas = [
+    ['checkout', '--', '.'], ['checkout', 'main'], ['checkout', '-b', 'x'], ['checkout', '--ours', 'img.bin'], ['checkout', '--ours', '--'],
+    ['checkout', '--ours', '--', 'a', 'b'], ['checkout', '--theirs', '--', '.'], ['checkout', '--theirs', '--', ''], ['checkout', '-f', '--ours', '--', 'x'],
+    ['checkout', '--ours', '--theirs', '--', 'x'], ['checkout', '--ours', '-f', '--', 'x'], ['checkout', '--merge', '--', 'x'], ['checkout', '.'],
+    ['rm', '--', 'x'], ['rm', '-r', '--quiet', '--', 'x'], ['rm', '--cached', '--', 'x'], ['rm', '-rf', '--', 'x'], ['rm', '--quiet', 'x'],
+    ['rm', '--quiet', '--', 'x', 'y'], ['rm', '--quiet', '--', '.'], ['rm', '--quiet', '-r', '--', 'x'], ['rm', '--quiet', '--', 'a/..'],
+    ['-c', 'x=y', 'checkout', '--', 'x'],
+  ];
+  for (const r of recusadas) assert.equal(permitido(r), false, r.join(' '));
+  assert.deepEqual(GIT.ficarCom('ours', 'a.bin'), ['checkout', '--ours', '--', 'a.bin']);
+  assert.deepEqual(GIT.ficarCom('theirs', 'a.bin'), ['checkout', '--theirs', '--', 'a.bin']);
+  assert.deepEqual(GIT.apagar('a.ts'), ['rm', '--quiet', '--', 'a.ts']);
+  assert.deepEqual(GIT.marcarResolvido('a.ts'), ['add', '--', 'a.ts']);
+});
+
+test('nomes de ramo depois de --end-of-options; juntar pelo nome completo; enviar o ramo daqui pelo nome', () => {
+  assert.deepEqual(GIT.trocar('main'), ['switch', '--no-guess', '--end-of-options', 'main']);
+  assert.deepEqual(GIT.trocarParaRemoto('origin/x'), ['switch', '--track', '--end-of-options', 'origin/x']);
+  assert.deepEqual(GIT.criar('feature/x'), ['switch', '--create=feature/x']);
+  assert.deepEqual(GIT.juntar('refs/heads/feat', "Merge branch 'feat'"), ['merge', '--no-edit', '-m', "Merge branch 'feat'", '--end-of-options', 'refs/heads/feat']);
+  assert.deepEqual(GIT.enviar('origin', 'feat', 'refs/heads/feat'), ['push', '--', 'origin', 'refs/heads/feat:refs/heads/feat']);
+  assert.deepEqual(GIT.conferirIndice(), ['diff', '--cached', '--check', '--no-color', '--no-ext-diff']);
+});
+
+test('o ambiente do git: sem as variáveis que apontam para outro repositório, sem editor nem pergunta, mensagens em inglês', () => {
+  const de = {
+    PATH: 'C:/bin', GIT_DIR: 'C:/outro/.git', git_work_tree: 'C:/outro', GIT_INDEX_FILE: 'x', GIT_COMMON_DIR: 'y', GIT_OBJECT_DIRECTORY: 'z',
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: 'w', GIT_NAMESPACE: 'n', GIT_PREFIX: 'p', LC_ALL: 'pt_BR.UTF-8', GIT_EDITOR: 'code --wait', GIT_TERMINAL_PROMPT: '1',
+    GIT_CONFIG_GLOBAL: 'C:/cfg', GIT_CEILING_DIRECTORIES: 'C:/tmp',
+  };
+  assert.deepEqual(ambienteGit(de), {
+    PATH: 'C:/bin', GIT_CONFIG_GLOBAL: 'C:/cfg', GIT_CEILING_DIRECTORIES: 'C:/tmp',
+    GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LANGUAGE: 'C', GIT_EDITOR: 'true',
+  });
 });
 
 test('o código do git do app só monta comandos por GIT e não escreve opção proibida', () => {

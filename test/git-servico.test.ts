@@ -155,10 +155,10 @@ test('enviar: manda os commits ao servidor; ramo novo é publicado', SEM_GIT, as
   let e = repo(dados(await c.s.estado(1)));
   assert.deepEqual([e.ramo, e.servidor], ['feature/desconto', null]);
   assert.equal((await c.s.enviar(1)).ok, false);
-  e = repo(dados(await c.s.publicar(1)).estado);
+  e = repo(dados(await c.s.publicar(1, 'origin')).estado);
   assert.equal(e.servidor, 'origin/feature/desconto');
   assert.ok(c.git(c.servidor, 'branch', '--list', 'feature/desconto').includes('feature/desconto'));
-  assert.equal((await c.s.publicar(1)).ok, false, 'já publicado');
+  assert.equal((await c.s.publicar(1, 'origin')).ok, false, 'já publicado');
 });
 
 test('enviar recusado pelo servidor: resumo em português e o texto do git abaixo', SEM_GIT, async (t) => {

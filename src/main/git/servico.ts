@@ -9,8 +9,9 @@ import type { Resp } from '../../shared/api.ts';
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 import type { IaChat } from '../../shared/chat.ts';
 import {
-  LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, textoArquivos, textoCommits,
-  type ArquivoConflito, type EstadoGit, type EstadoRepo, type Feito, type ListaRamos, type MarcaMudanca, type Mudanca, type Puxado, type Sugestao,
+  ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, textoArquivos, textoCommits,
+  type ArquivoConflito, type EscolhaConflito, type EstadoGit, type EstadoRepo, type Feito, type ListaRamos, type MarcaMudanca, type Mudanca,
+  type MudancaFixa, type Puxado, type Sugestao, type TipoConflito,
 } from '../../shared/git.ts';
 import { raizReal, resolverNoProjeto } from '../arquivos/confinar.ts';
 import { GIT } from './comandos.ts';
@@ -25,6 +26,8 @@ export interface DepsServicoGit {
   aoMudar?: (id: number) => void;
   /** Uma pergunta à IA escolhida para o Chat, pelo mesmo caminho do Chat (ServicoChat.perguntarAvulso). */
   perguntarIa?: (texto: string) => Promise<Resp<{ ia: IaChat; texto: string }>>;
+  /** Para a pergunta em andamento (ServicoChat.cancelarAvulso). */
+  cancelarIa?: () => void;
 }
 
 export interface ServicoGit {
@@ -32,15 +35,17 @@ export interface ServicoGit {
   buscar(id: number): Promise<Resp<EstadoRepo>>;
   puxar(id: number, juntar: boolean): Promise<Resp<Puxado>>;
   enviar(id: number): Promise<Resp<Feito>>;
-  publicar(id: number): Promise<Resp<Feito>>;
+  publicar(id: number, remoto: unknown): Promise<Resp<Feito>>;
   commit(id: number, mensagem: unknown, caminhos: unknown): Promise<Resp<Feito>>;
   sugerir(id: number, caminhos: unknown): Promise<Resp<Sugestao>>;
+  cancelarSugestao(id: number): Promise<Resp<null>>;
   ramos(id: number): Promise<Resp<ListaRamos>>;
   trocar(id: number, ramo: unknown): Promise<Resp<Feito>>;
   criarRamo(id: number, ramo: unknown): Promise<Resp<Feito>>;
   juntar(id: number, ramo: unknown): Promise<Resp<Feito>>;
   desfazerJuncao(id: number): Promise<Resp<Feito>>;
   concluirJuncao(id: number): Promise<Resp<Feito>>;
+  escolher(id: number, caminho: unknown, escolha: unknown): Promise<Resp<Feito>>;
   /** O pedido para a IA resolver os conflitos (vai como argumento da CLI: sem aspas, %, ! ou quebra de linha). */
   pedidoDeResolucao(id: number): Promise<Resp<string>>;
 }
@@ -60,9 +65,20 @@ const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const SEM_GIT = 'O git não foi encontrado neste computador. Instale o git para usar o painel Commit.';
 const SUJO = 'Há mudanças sem commit. Faça o commit delas antes de';
 const EM_JUNCAO = 'Conclua ou desfaça a junção antes.';
+const FORA_DE_RAMO = 'Você não está em nenhum ramo. Crie um ramo antes (Criar ramo…).';
+const CANCELADA = { ok: false, erro: 'Sugestão cancelada.', codigo: 'cancelado' } as const;
 /** Marca de conflito no começo da linha: <<<<<<< ou >>>>>>> (com o nome do lado, ou sozinha). */
 const MARCA_CONFLITO = /^(?:<{7}|>{7})(?:[ \t]|\r?$)/m;
 const LIMITE_LEITURA_CONFLITO = 16 * 1024 * 1024;
+/** Como o git decide que um arquivo é binário: um byte zero no começo. */
+const INICIO_BINARIO = 8000;
+/** Ramos em que o git não escreve "into <ramo>" na mensagem da junção (merge.suppressDest). */
+const SEM_DESTINO = ['main', 'master'];
+
+/** Nomes de arquivo que costumam guardar senha ou chave: vão para a IA só pelo nome. */
+const NOME_SECRETO = /^(\.env|id_(rsa|dsa|ecdsa|ed25519)|credentials|secrets)|\.(pem|key|pfx|p12)$|^altis\.ini$/i;
+/** Num .ini, estas palavras (no conteúdo ou na diferença) fazem o arquivo ir só pelo nome. */
+const PALAVRA_SECRETA = /senha|password|passwd|token|secret/i;
 
 interface Contexto {
   id: number;
@@ -83,7 +99,12 @@ interface Status {
   enviar: number;
   mudancas: MudancaInterna[];
   cortado: boolean;
+  recusados: number;
 }
+/** Uma linha "u" do status: o arquivo em conflito, a partir da raiz do repositório. */
+export interface LinhaConflito { caminho: string; xy: string; submodulo: boolean }
+/** O que o app sabe de um arquivo em conflito desde que o viu pela primeira vez nesta junção. */
+interface Classe { tipo?: TipoConflito; apagou?: 'seu' | 'chega' }
 
 /** `n` campos separados por espaço e o resto (o caminho, que pode ter espaços). */
 function campos(linha: string, n: number): string[] | null {
@@ -99,15 +120,42 @@ function campos(linha: string, n: number): string[] | null {
   return partes;
 }
 
-/** `git status --porcelain=v2 --branch -z`: caminhos a partir da raiz do repositório; ficam os da pasta do projeto, a partir dela. */
-export function interpretarStatus(texto: string, prefixo: string): Status & { conflitos: string[] } {
-  const s: Status & { conflitos: string[] } = { ramo: null, servidor: null, temCommit: true, puxar: 0, enviar: 0, mudancas: [], cortado: false, conflitos: [] };
+/**
+ * `git status --porcelain=v2 --branch -z`: caminhos a partir da raiz do repositório; ficam os da pasta do projeto, a partir dela.
+ * Um caminho aparece uma vez só. Com "/" no fim, é outro repositório dentro da pasta; apagado no índice e novo na pasta, foi
+ * tirado do git (git rm --cached): os dois ficam fixos, fora do commit. Nome que o app não aceita fica de fora e é contado.
+ */
+export function interpretarStatus(texto: string, prefixo: string): Status & { conflitos: LinhaConflito[] } {
+  const s: Status & { conflitos: LinhaConflito[] } = {
+    ramo: null, servidor: null, temCommit: true, puxar: 0, enviar: 0, mudancas: [], cortado: false, recusados: 0, conflitos: [],
+  };
+  const vistos = new Map<string, MudancaInterna>();
   const daPasta = (c: string): string | null => (c.startsWith(prefixo) && c.length > prefixo.length ? c.slice(prefixo.length) : null);
-  const por = (caminho: string | undefined, marca: MarcaMudanca, naoAcompanhado = false): void => {
-    const c = caminho === undefined ? null : daPasta(caminho);
+  const por = (bruto: string | undefined, marca: MarcaMudanca, o: { naoAcompanhado?: boolean; parcial?: boolean } = {}): void => {
+    let c = bruto === undefined ? null : daPasta(bruto);
     if (c === null) return;
+    let fixo: MudancaFixa | undefined;
+    if (c.endsWith('/')) {
+      c = c.slice(0, -1);
+      fixo = 'repositorio';
+    }
+    if (partesDoCaminho(c) === null) { s.recusados++; return; }
+    const antes = vistos.get(c);
+    if (antes) {
+      if ((antes.marca === 'D' && !antes.naoAcompanhado && o.naoAcompanhado) || (marca === 'D' && !o.naoAcompanhado && antes.naoAcompanhado)) {
+        antes.marca = 'D';
+        antes.naoAcompanhado = false;
+        antes.fixo = 'tirado';
+        delete antes.parcial;
+      }
+      return;
+    }
     if (s.mudancas.length >= MAX_MUDANCAS) { s.cortado = true; return; }
-    s.mudancas.push({ caminho: c, marca, naoAcompanhado });
+    const m: MudancaInterna = { caminho: c, marca, naoAcompanhado: Boolean(o.naoAcompanhado) };
+    if (o.parcial) m.parcial = true;
+    if (fixo) m.fixo = fixo;
+    s.mudancas.push(m);
+    vistos.set(c, m);
   };
   const registros = texto.split('\0');
   for (let i = 0; i < registros.length; i++) {
@@ -123,22 +171,22 @@ export function interpretarStatus(texto: string, prefixo: string): Status & { co
         if (m) { s.enviar = Number(m[1]); s.puxar = Number(m[2]); }
       }
     } else if (r.startsWith('? ')) {
-      por(r.slice(2), 'A', true);
+      por(r.slice(2), 'A', { naoAcompanhado: true });
     } else if (r.startsWith('1 ')) {
       const f = campos(r, 8);
       if (!f) continue;
       const [x, y] = [f[1]![0], f[1]![1]];
       if (x === 'A' && y === 'D') continue; // novo no índice e apagado da pasta: nada em relação ao commit
-      por(f[8], x === 'D' || y === 'D' ? 'D' : x === 'A' ? 'A' : 'M');
+      por(f[8], x === 'D' || y === 'D' ? 'D' : x === 'A' ? 'A' : 'M', { parcial: x !== '.' && y !== '.' });
     } else if (r.startsWith('2 ')) {
       const f = campos(r, 9);
       const origem = registros[++i];
       if (!f) continue;
-      if (f[1]![1] !== 'D') por(f[9], 'A');
+      if (f[1]![1] !== 'D') por(f[9], 'A', { parcial: f[1]![1] !== '.' });
       if (f[1]![0] === 'R') por(origem, 'D'); // renomeado: o nome antigo sai
     } else if (r.startsWith('u ')) {
       const f = campos(r, 10);
-      if (f) s.conflitos.push(f[10]!);
+      if (f) s.conflitos.push({ caminho: f[10]!, xy: f[1]!, submodulo: f[2]!.startsWith('S') });
     }
   }
   return s;
@@ -149,6 +197,13 @@ export function ramoQueChega(mensagem: string, servidor: string | null): string 
   const m = /^Merge (?:remote-tracking )?(?:branch|tag|commit) '([^']+)'( of )?/.exec(mensagem.split(/\r?\n/)[0] ?? '');
   if (!m) return null;
   return m[2] && servidor ? servidor : m[1]!;
+}
+
+/** Os commits que ficaram para trás ao sair de fora de um ramo (o aviso do git switch): quantos e o mais recente. */
+export function commitsParaTras(aviso: string): { quantos: number; commit: string | null } | null {
+  const m = /you are leaving (\d+) commits? behind/i.exec(aviso);
+  if (!m) return null;
+  return { quantos: Number(m[1]), commit: /^\s+([0-9a-f]{7,64}) /m.exec(aviso.slice(m.index))?.[1] ?? null };
 }
 
 /** Texto seguro como argumento de uma CLI aberta por .cmd (prepararArgumentos, pty-manager.ts). */
@@ -163,11 +218,39 @@ export function limparSugestao(texto: string): string {
   return t.slice(0, MAX_MENSAGEM);
 }
 
+/** O começo do arquivo (até `limite` bytes); null: não existe, saiu da pasta ou não deu para ler. */
+async function lerInicio(raiz: string, relativo: string, limite: number): Promise<Buffer | null> {
+  try {
+    const r = await resolverNoProjeto(raiz, relativo);
+    if (!r.ok) return null;
+    const f = await open(r.caminho, 'r');
+    try {
+      const buffer = Buffer.alloc(Math.min((await f.stat()).size, limite));
+      const { bytesRead } = await f.read(buffer, 0, buffer.length, 0);
+      return buffer.subarray(0, bytesRead);
+    } finally {
+      await f.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+const nomeDoArquivo = (caminho: string): string => caminho.slice(caminho.lastIndexOf('/') + 1);
+const ehIni = (caminho: string): boolean => /\.ini$/i.test(caminho);
+const omitido = (caminho: string): string => `Arquivo ${caminho}: conteúdo omitido (pode ter senha).\n`;
+
 export function criarServicoGit(d: DepsServicoGit): ServicoGit {
   const filas = new Map<number, Promise<unknown>>();
-  /** Os arquivos que tiveram conflito na junção em andamento: continuam na lista depois do git add. */
-  const lembrados = new Map<number, { cabeca: string; caminhos: Set<string> }>();
+  /**
+   * Por repositório (pela raiz: dois projetos podem ser pastas do mesmo), os arquivos que tiveram conflito na junção em andamento
+   * (continuam na lista depois do git add), com o tipo de cada um.
+   */
+  const lembrados = new Map<string, { cabeca: string; arquivos: Map<string, Classe> }>();
   const sugerindo = new Set<number>();
+  /** Os projetos cuja pergunta já foi à IA, e os que pediram para parar. */
+  const perguntando = new Set<number>();
+  const canceladas = new Set<number>();
 
   /** Uma operação por vez em cada projeto: a próxima espera a anterior terminar, dê certo ou não. */
   function naFila<T>(id: number, f: () => Promise<Resp<T>>): Promise<Resp<T>> {
@@ -206,7 +289,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     return c!;
   }
 
-  async function lerStatus(c: Contexto): Promise<Status & { conflitos: string[] }> {
+  async function lerStatus(c: Contexto): Promise<Status> {
     const r = await git(GIT.status(), c);
     if (!r.ok) falhou('estado', r);
     return interpretarStatus(r.saida, c.prefixo);
@@ -215,6 +298,11 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
   async function juntando(c: Contexto): Promise<string | null> {
     const r = await git(GIT.juntando(), c);
     return r.ok ? r.saida.trim() : null;
+  }
+
+  async function lerRemotos(c: Contexto): Promise<string[]> {
+    const r = await git(GIT.remotos(), c);
+    return r.ok ? r.saida.split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('-')).sort() : [];
   }
 
   /** Com marca de conflito no começo de alguma linha. Arquivo que sumiu não tem marca. */
@@ -241,24 +329,44 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     }
   }
 
+  /**
+   * O tipo do conflito, decidido na primeira vez que o app o vê e guardado até o fim da junção. Texto com marcas é o de sempre;
+   * sem marcas (binário, ou alguém já as tirou sem git add), só fica pronto quando sai do conflito: o app nunca escolhe um lado
+   * por conta própria.
+   */
+  async function classificar(raiz: string | null, l: LinhaConflito): Promise<Classe> {
+    if (l.submodulo) return { tipo: 'submodulo' };
+    if (l.xy === 'UD') return { tipo: 'apagado', apagou: 'chega' };
+    if (l.xy === 'DU') return { tipo: 'apagado', apagou: 'seu' };
+    if (l.xy !== 'UU' && l.xy !== 'AA') return { tipo: 'outro' };
+    const inicio = raiz ? await lerInicio(raiz, l.caminho, LIMITE_LEITURA_CONFLITO) : null;
+    if (inicio && MARCA_CONFLITO.test(inicio.toString('latin1'))) return {};
+    return { tipo: inicio && inicio.subarray(0, INICIO_BINARIO).includes(0) ? 'binario' : 'semMarcas' };
+  }
+
   async function lerJuncao(c: Contexto, cabeca: string, servidor: string | null): Promise<EstadoGit['juncao']> {
     const r = await git(GIT.statusRepo(), c);
     if (!r.ok) falhou('estado', r);
     const agora = interpretarStatus(r.saida, '').conflitos;
-    let guardados = lembrados.get(c.id);
+    const emConflito = new Set(agora.map((x) => x.caminho));
+    let guardados = lembrados.get(c.topo);
     if (guardados?.cabeca !== cabeca) {
-      guardados = { cabeca, caminhos: new Set() };
-      lembrados.set(c.id, guardados);
+      guardados = { cabeca, arquivos: new Map() };
+      lembrados.set(c.topo, guardados);
     }
-    for (const x of agora) guardados.caminhos.add(x);
+    const novos = agora.filter((x) => !guardados!.arquivos.has(x.caminho));
+    const raiz = novos.length > 0 ? await raizReal(c.topo) : null;
+    for (const x of novos) guardados.arquivos.set(x.caminho, await classificar(raiz, x));
     const conflitos: ArquivoConflito[] = [];
-    for (const raiz of [...guardados.caminhos].sort()) {
-      if (raiz.startsWith(c.prefixo)) {
-        const caminho = raiz.slice(c.prefixo.length);
-        conflitos.push({ caminho, pronto: !(await temMarcas(c, caminho)) });
-      } else {
-        conflitos.push({ caminho: raiz, pronto: !agora.includes(raiz), fora: true });
-      }
+    for (const [deRaiz, classe] of [...guardados.arquivos].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      const dentro = deRaiz.startsWith(c.prefixo);
+      const caminho = dentro ? deRaiz.slice(c.prefixo.length) : deRaiz;
+      const pronto = !classe.tipo && dentro ? !(await temMarcas(c, caminho)) : !emConflito.has(deRaiz);
+      const a: ArquivoConflito = { caminho, pronto };
+      if (classe.tipo) a.tipo = classe.tipo;
+      if (classe.apagou) a.apagou = classe.apagou;
+      if (!dentro) a.fora = true;
+      conflitos.push(a);
     }
     let chega: string | null = null;
     const m = await git(GIT.mensagemDaJuncao(), c);
@@ -273,14 +381,14 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
 
   async function lerEstado(c: Contexto): Promise<{ estado: EstadoGit; status: Status }> {
     const status = await lerStatus(c);
-    const remotos = await git(GIT.remotos(), c);
+    const remotos = await lerRemotos(c);
     const cabeca = await juntando(c);
-    if (cabeca === null) lembrados.delete(c.id);
+    if (cabeca === null) lembrados.delete(c.topo);
     const juncao = cabeca === null ? null : await lerJuncao(c, cabeca, status.servidor);
     const estado: EstadoGit = {
-      repositorio: true, ramo: status.ramo, servidor: status.servidor, temRemoto: remotos.ok && remotos.saida.trim() !== '',
-      puxar: status.puxar, enviar: status.enviar, mudancas: status.mudancas.map(({ caminho, marca }) => ({ caminho, marca })),
-      cortado: status.cortado, juncao,
+      repositorio: true, ramo: status.ramo, servidor: status.servidor, temRemoto: remotos.length > 0, remotos,
+      puxar: status.puxar, enviar: status.enviar, mudancas: status.mudancas.map(({ naoAcompanhado: _, ...m }) => m),
+      cortado: status.cortado, recusados: status.recusados, juncao,
     };
     return { estado, status };
   }
@@ -322,7 +430,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     return ok({ estado: (await lerEstado(c)).estado, aviso });
   }
 
-  /** Caminhos da tela: válidos, sem repetir e todos na lista de mudanças de agora. */
+  /** Caminhos da tela: válidos, sem repetir, todos na lista de mudanças de agora e nenhum fixo (esses vão pelo terminal). */
   function conferirCaminhos(bruto: unknown, mudancas: readonly MudancaInterna[]): MudancaInterna[] {
     if (!Array.isArray(bruto) || bruto.length === 0) recusar('Marque o que vai no commit.');
     const lista = bruto as unknown[];
@@ -334,6 +442,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
       if (typeof c !== 'string' || partesDoCaminho(c) === null || vistos.has(c)) recusar('Caminho inválido.');
       const m = porCaminho.get(c as string);
       if (!m) recusar('A lista de mudanças mudou. Confira e tente de novo.');
+      if (m!.fixo) recusar(`${m!.caminho} não vai pelo painel Commit. Faça este pelo terminal.`);
       vistos.add(c as string);
       escolhidas.push(m!);
     }
@@ -396,24 +505,23 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     if (!par || par.remoto === '.' || par.remoto.startsWith('-') || !par.ref.startsWith('refs/heads/')) {
       recusar('O par deste ramo não é um ramo do servidor. Envie pelo git.');
     }
-    const r = await git(GIT.enviar(par!.remoto, par!.ref), c, { tempoMs: TEMPO_REDE_MS });
+    const r = await git(GIT.enviar(par!.remoto, e.ramo!, par!.ref), c, { tempoMs: TEMPO_REDE_MS });
     if (!r.ok) falhou('enviar', r);
     return feito(c, `${textoCommits(e.enviar)} para ${e.servidor}.`);
   });
 
-  const publicar = (id: number): Promise<Resp<Feito>> => naFila(id, async () => {
+  const publicar = (id: number, remoto: unknown): Promise<Resp<Feito>> => naFila(id, async () => {
+    if (!nomeDeRamoAceito(remoto)) recusar('Servidor inválido.');
     const c = await abrirRepo(id);
     const { estado: e } = await lerEstado(c);
     if (e.juncao) recusar(EM_JUNCAO);
     if (!e.ramo) recusar('Fora de um ramo não há o que publicar.');
     if (e.servidor) recusar('Este ramo já está no servidor.');
-    const r = await git(GIT.remotos(), c);
-    const remotos = r.ok ? r.saida.split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('-')) : [];
-    const remoto = remotos.includes('origin') ? 'origin' : remotos[0];
-    if (!remoto) recusar('O projeto não tem servidor configurado.');
-    const p = await git(GIT.publicar(remoto!, e.ramo!), c, { tempoMs: TEMPO_REDE_MS });
+    if (e.remotos.length === 0) recusar('O projeto não tem servidor configurado.');
+    if (!e.remotos.includes(remoto as string)) recusar(`O projeto não tem um servidor chamado ${remoto as string}.`);
+    const p = await git(GIT.publicar(remoto as string, e.ramo!), c, { tempoMs: TEMPO_REDE_MS });
     if (!p.ok) falhou('publicar', p);
-    return feito(c, `Ramo ${e.ramo} publicado em ${remoto}.`);
+    return feito(c, `Ramo ${e.ramo} publicado em ${remoto as string}.`);
   });
 
   const commit = (id: number, mensagem: unknown, caminhos: unknown): Promise<Resp<Feito>> => naFila(id, async () => {
@@ -422,6 +530,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     const c = await abrirRepo(id);
     const { estado: e, status } = await lerEstado(c);
     if (e.juncao) recusar('No meio de uma junção, o commit é o de concluir a junção.');
+    if (!e.ramo) recusar(FORA_DE_RAMO);
     const escolhidas = conferirCaminhos(caminhos, status.mudancas);
     await comTemporaria(async (tmp) => {
       const arquivoMensagem = path.join(tmp, 'mensagem.txt');
@@ -460,7 +569,18 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     const r = await git(args!, c, { tempoMs: TEMPO_ESCRITA_MS });
     if (!r.ok) falhou('trocar', r);
     const e = await feito(c, null);
-    if (e.ok && e.dados.estado.repositorio) e.dados.aviso = `Agora no ramo ${e.dados.estado.ramo ?? nome}.`;
+    if (!e.ok || !e.dados.estado.repositorio) return e;
+    e.dados.aviso = `Agora no ramo ${e.dados.estado.ramo ?? nome}.`;
+    // Saiu de fora de um ramo deixando commits que nenhum ramo guarda: o git avisa uma vez só, e o app repete o aviso.
+    const atras = commitsParaTras(r.erro);
+    if (atras) {
+      const quais = atras.quantos === 1 ? '1 commit feito fora de um ramo ficou' : `${atras.quantos} commits feitos fora de um ramo ficaram`;
+      const como = atras.commit
+        ? ` (${atras.commit}). Para não perdê-lo, crie um ramo nele pelo terminal: git branch nome-do-ramo ${atras.commit}`
+        : '. Para não perdê-lo, crie um ramo nele pelo terminal (git branch)';
+      e.dados.aviso += ` Atenção: ${quais} para trás${como}.`;
+      e.dados.atencao = true;
+    }
     return e;
   });
 
@@ -481,11 +601,15 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     const c = await abrirRepo(id);
     const l = await lerRamos(c);
     const nome = ramo as string;
-    if (nome === l.atual || (!l.locais.includes(nome) && !l.remotos.includes(nome))) recusar('Ramo não encontrado.');
+    const local = l.locais.includes(nome);
+    if (nome === l.atual || (!local && !l.remotos.includes(nome))) recusar('Ramo não encontrado.');
     if (!l.atual) recusar('Fora de um ramo não há onde juntar.');
     if (await juntando(c) !== null) recusar('Já há uma junção em andamento.');
     if (await temMudancas(c)) recusar(`${SUJO} juntar outro ramo.`);
-    const r = await git(GIT.juntar(nome), c, { tempoMs: TEMPO_ESCRITA_MS });
+    // Pelo nome completo (uma etiqueta com o mesmo nome não entra no lugar), com a mensagem que o git escreveria pelo nome curto.
+    const ref = local ? `refs/heads/${nome}` : `refs/remotes/${nome}`;
+    const mensagem = `Merge ${local ? 'branch' : 'remote-tracking branch'} '${nome}'${SEM_DESTINO.includes(l.atual!) ? '' : ` into ${l.atual!}`}`;
+    const r = await git(GIT.juntar(ref, mensagem), c, { tempoMs: TEMPO_ESCRITA_MS });
     if (!r.ok) {
       if (await juntando(c) !== null) return feito(c, null); // parou com conflito: o painel mostra
       falhou('juntar', r);
@@ -498,9 +622,19 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     if (await juntando(c) === null) recusar('Não há junção em andamento.');
     const r = await git(GIT.desfazerJuncao(), c, { tempoMs: TEMPO_ESCRITA_MS });
     if (!r.ok) falhou('desfazer', r);
-    lembrados.delete(id);
+    lembrados.delete(c.topo);
     return feito(c, 'A junção foi desfeita. Tudo voltou a como estava antes dela.');
   });
+
+  /** Os arquivos com marca de conflito no que vai para o commit (git diff --cached --check), a partir da raiz do repositório. */
+  async function marcasNoIndice(c: Contexto): Promise<string[]> {
+    const r = await git(GIT.conferirIndice(), c, { tempoMs: TEMPO_ESCRITA_MS });
+    const arquivos = new Set<string>();
+    for (const m of r.saida.matchAll(/^(.+):\d+: leftover conflict marker\r?$/gm)) arquivos.add(m[1]!);
+    // Código 2 com só espaços sobrando no fim da linha não impede; outro erro do git, sim.
+    if (!r.ok && r.codigo !== 2) falhou('concluir', r);
+    return [...arquivos].sort();
+  }
 
   const concluirJuncao = (id: number): Promise<Resp<Feito>> => naFila(id, async () => {
     const c = await abrirRepo(id);
@@ -509,21 +643,56 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     const faltam = e.juncao!.conflitos.filter((x) => !x.pronto).length;
     if (faltam > 0) recusar(`Ainda ${faltam === 1 ? 'há 1 arquivo' : `há ${faltam} arquivos`} com conflito (C). Resolva antes de concluir.`);
     await comTemporaria(async (tmp) => {
+      // Só os de texto da pasta do projeto: os outros já saíram do conflito pela escolha (ou pelo terminal).
       const lista = path.join(tmp, 'caminhos.txt');
-      const daRaiz = e.juncao!.conflitos.map((x) => (x.fora ? x.caminho : c.prefixo + x.caminho));
+      const daRaiz = e.juncao!.conflitos.filter((x) => !x.tipo && !x.fora).map((x) => c.prefixo + x.caminho);
       if (daRaiz.length > 0) {
         await writeFile(lista, `${daRaiz.join('\0')}\0`, 'utf8');
         const a = await git(GIT.adicionar(lista), c, { tempoMs: TEMPO_ESCRITA_MS }, c.topo);
         if (!a.ok) falhou('concluir', a);
       }
+      const comMarcas = await marcasNoIndice(c);
+      if (comMarcas.length > 0) {
+        const guardados = lembrados.get(c.topo);
+        for (const x of comMarcas) if (guardados && !guardados.arquivos.has(x)) guardados.arquivos.set(x, {});
+        mudou(id);
+        const nomes = comMarcas.map((x) => (x.startsWith(c.prefixo) ? x.slice(c.prefixo.length) : x));
+        const quais = nomes.length > 10 ? `${nomes.slice(0, 10).join(', ')} e mais ${nomes.length - 10}` : nomes.join(', ');
+        recusar(`Ainda há marcas de conflito em ${quais}. Tire as marcas e conclua de novo.`);
+      }
       const r = await git(GIT.concluirJuncao(), c, { tempoMs: TEMPO_ESCRITA_MS });
       if (!r.ok) { mudou(id); falhou('concluir', r); }
     });
-    lembrados.delete(id);
+    lembrados.delete(c.topo);
     return feito(c, `Junção concluída: ${e.juncao!.chega} está em ${e.ramo ?? 'seu ramo'}.`);
   });
 
-  /** O texto das mudanças marcadas para a IA, até LIMITE_SUGESTAO. */
+  const escolher = (id: number, caminho: unknown, escolha: unknown): Promise<Resp<Feito>> => naFila(id, async () => {
+    if (typeof caminho !== 'string' || partesDoCaminho(caminho) === null) recusar('Caminho inválido.');
+    if (!ESCOLHAS_CONFLITO.includes(escolha as EscolhaConflito)) recusar('Escolha inválida.');
+    const c = await abrirRepo(id);
+    const { estado: e } = await lerEstado(c);
+    if (!e.juncao) recusar('Não há junção em andamento.');
+    const a = e.juncao!.conflitos.find((x) => x.caminho === caminho && !x.fora);
+    if (!a) recusar('Esse arquivo não está em conflito.');
+    if (a!.pronto) recusar('Esse arquivo já foi resolvido.');
+    if (a!.tipo === 'submodulo' || a!.tipo === 'outro') recusar('Este conflito se resolve pelo terminal.');
+    if (!a!.tipo || !ESCOLHAS_DO_TIPO[a!.tipo].includes(escolha as EscolhaConflito)) recusar('Essa escolha não vale para este arquivo.');
+    const nome = caminho as string;
+    const passos = escolha === 'apagar' ? [GIT.apagar(nome)]
+      : escolha === 'manter' ? [GIT.marcarResolvido(nome)]
+        : [GIT.ficarCom(escolha === 'seu' ? 'ours' : 'theirs', nome), GIT.marcarResolvido(nome)];
+    for (const args of passos) {
+      const r = await git(args, c, { tempoMs: TEMPO_ESCRITA_MS });
+      if (!r.ok) { mudou(id); falhou('escolher', r); }
+    }
+    const aviso = escolha === 'apagar' ? `${nome} foi apagado.`
+      : escolha === 'manter' ? `${nome} fica como está na pasta.`
+        : `${nome}: ficou a versão de ${escolha === 'seu' ? e.ramo ?? 'seu ramo' : e.juncao!.chega}.`;
+    return feito(c, aviso);
+  });
+
+  /** O texto das mudanças marcadas para a IA, até LIMITE_SUGESTAO. Arquivo que parece guardar senha vai só pelo nome. */
   async function textoDasMudancas(c: Contexto, escolhidas: MudancaInterna[], temCommit: boolean): Promise<string> {
     let texto = '';
     let cortou = false;
@@ -537,29 +706,28 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
         texto += t;
       }
     };
-    const doCommit = temCommit ? escolhidas.filter((m) => !m.naoAcompanhado) : [];
-    for (let i = 0; i < doCommit.length && !cortou; i += 50) {
-      const r = await git(GIT.diferenca(doCommit.slice(i, i + 50).map((m) => m.caminho)), c, { maxBytes: 8 * 1024 * 1024 });
+    const secretos = escolhidas.filter((m) => NOME_SECRETO.test(nomeDoArquivo(m.caminho)));
+    for (const m of secretos) por(omitido(m.caminho));
+    const resto = escolhidas.filter((m) => !secretos.includes(m));
+    const doCommit = temCommit ? resto.filter((m) => !m.naoAcompanhado) : [];
+    const diferenca = async (ms: MudancaInterna[]): Promise<string> => {
+      const r = await git(GIT.diferenca(ms.map((m) => m.caminho)), c, { maxBytes: 8 * 1024 * 1024 });
       if (!r.ok && r.codigo !== null) falhou('sugerir', r);
-      por(r.ok ? r.saida : '[mudanças grandes demais para mostrar]\n');
-    }
-    for (const m of escolhidas.filter((x) => x.naoAcompanhado || !temCommit)) {
+      return r.ok ? r.saida : '[mudanças grandes demais para mostrar]\n';
+    };
+    const comuns = doCommit.filter((m) => !ehIni(m.caminho));
+    for (let i = 0; i < comuns.length && !cortou; i += 50) por(await diferenca(comuns.slice(i, i + 50)));
+    // Um .ini vai sozinho: com senha na versão de antes ou na de agora, só o nome.
+    for (const m of doCommit.filter((x) => ehIni(x.caminho))) {
       if (cortou) break;
-      let conteudo = '[não deu para ler]';
-      try {
-        const res = await resolverNoProjeto(c.pasta, m.caminho);
-        if (res.ok) {
-          const f = await open(res.caminho, 'r');
-          try {
-            const b = Buffer.alloc(Math.min((await f.stat()).size, LIMITE_SUGESTAO));
-            const { bytesRead } = await f.read(b, 0, b.length, 0);
-            const parte = b.subarray(0, bytesRead);
-            conteudo = parte.includes(0) ? '[arquivo binário]' : parte.toString('utf8');
-          } finally {
-            await f.close();
-          }
-        }
-      } catch { /* fica o aviso */ }
+      const t = await diferenca([m]);
+      por(PALAVRA_SECRETA.test(t) ? omitido(m.caminho) : t);
+    }
+    for (const m of resto.filter((x) => x.naoAcompanhado || !temCommit)) {
+      if (cortou) break;
+      const parte = await lerInicio(c.pasta, m.caminho, LIMITE_SUGESTAO);
+      if (ehIni(m.caminho) && (!parte || PALAVRA_SECRETA.test(parte.toString('utf8')))) { por(omitido(m.caminho)); continue; }
+      const conteudo = !parte ? '[não deu para ler]' : parte.includes(0) ? '[arquivo binário]' : parte.toString('utf8');
       por(`Arquivo novo: ${m.caminho}\n${conteudo}\n`);
     }
     return texto;
@@ -569,6 +737,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     if (!d.perguntarIa) return { ok: false, erro: 'A sugestão pela IA não está disponível.' };
     if (sugerindo.has(id)) return { ok: false, erro: 'Já há uma sugestão em andamento.' };
     sugerindo.add(id);
+    canceladas.delete(id);
     try {
       const pedido = await naFila(id, async () => {
         const c = await abrirRepo(id);
@@ -579,15 +748,29 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
         const mudancas = await textoDasMudancas(c, escolhidas, status.temCommit);
         return ok(montarPedidoDeMensagem(escolhidas, recentes?.ok ? recentes.saida : '', mudancas));
       });
+      if (canceladas.has(id)) return CANCELADA;
       if (!pedido.ok) return pedido;
+      perguntando.add(id);
       const r = await d.perguntarIa(pedido.dados);
+      if (canceladas.has(id)) return CANCELADA;
       if (!r.ok) return r;
       const mensagem = limparSugestao(r.dados.texto);
       if (!mensagem) return { ok: false, erro: 'A IA não sugeriu nenhuma mensagem. Tente de novo ou escreva a sua.' };
       return ok({ ia: r.dados.ia, mensagem });
     } finally {
       sugerindo.delete(id);
+      perguntando.delete(id);
+      canceladas.delete(id);
     }
+  };
+
+  /** Só a sugestão deste projeto: a pergunta à IA é uma de cada vez no app inteiro, e a de outro projeto continua. */
+  const cancelarSugestao = async (id: number): Promise<Resp<null>> => {
+    if (sugerindo.has(id)) {
+      canceladas.add(id);
+      if (perguntando.has(id)) d.cancelarIa?.();
+    }
+    return ok(null);
   };
 
   const pedidoDeResolucao = (id: number): Promise<Resp<string>> => naFila(id, async () => {
@@ -597,7 +780,10 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     return ok(montarPedidoDeResolucao(e.juncao!.chega, e.ramo, e.juncao!.conflitos));
   });
 
-  return { estado, buscar, puxar, enviar, publicar, commit, sugerir, ramos, trocar, criarRamo, juntar, desfazerJuncao, concluirJuncao, pedidoDeResolucao };
+  return {
+    estado, buscar, puxar, enviar, publicar, commit, sugerir, cancelarSugestao, ramos, trocar, criarRamo, juntar, desfazerJuncao, concluirJuncao,
+    escolher, pedidoDeResolucao,
+  };
 }
 
 /** O pedido da mensagem do commit: os arquivos marcados, o jeito dos últimos commits e as mudanças (já limitadas). */
@@ -617,14 +803,30 @@ export function montarPedidoDeMensagem(escolhidas: readonly Mudanca[], recentes:
   ].join('\n');
 }
 
-/** O pedido para a IA resolver os conflitos: uma linha só, sem aspas, %, ! ou quebra (vai como argumento da CLI). */
+/** Como o pedido à IA chama cada tipo de conflito que fica para a pessoa. */
+const TIPO_NO_PEDIDO: Record<TipoConflito, string> = {
+  binario: 'binário', semMarcas: 'sem marcas de conflito', apagado: 'apagado de um lado', submodulo: 'submódulo', outro: 'conflito de nomes',
+};
+
+/**
+ * O pedido para a IA resolver os conflitos: uma linha só, sem aspas, %, ! ou quebra (vai como argumento da CLI). A IA cuida dos
+ * de texto; os outros (binário, apagado de um lado, submódulo) vão com o tipo, para ela deixar com a pessoa. Nada que desfaz a
+ * junção, escolhe um lado à força ou faz commit.
+ */
 export function montarPedidoDeResolucao(chega: string, ramo: string | null, conflitos: readonly ArquivoConflito[]): string {
   const nome = (r: string | null, outro: string): string => (r && seguroNoComando(r) ? r : outro);
-  const comConflito = conflitos.filter((x) => !x.pronto).map((x) => x.caminho);
-  const todos = comConflito.length > 0 ? comConflito : conflitos.map((x) => x.caminho);
-  const seguros = todos.every(seguroNoComando) ? todos : [];
-  const lista = seguros.length === 0 ? 'os que o git status mostra como não juntados'
-    : seguros.length > 20 ? `${seguros.slice(0, 20).join(', ')} e mais ${seguros.length - 20}` : seguros.join(', ');
-  return `Resolva os conflitos da junção de ${nome(chega, 'outro ramo')} em ${nome(ramo, 'o ramo atual')}. Arquivos com conflito: ${lista}. `
-    + 'Em cada um, mantenha a intenção dos dois lados e tire as marcas de conflito. Não faça commit: a pessoa conclui a junção pelo painel Commit.';
+  const lista = (cs: readonly string[]): string => (cs.length > 20 ? `${cs.slice(0, 20).join(', ')} e mais ${cs.length - 20}` : cs.join(', '));
+  const pendentes = conflitos.filter((x) => !x.pronto);
+  const especiais = pendentes.filter((x) => x.tipo);
+  const deTexto = pendentes.length > 0 ? pendentes.filter((x) => !x.tipo).map((x) => x.caminho) : conflitos.filter((x) => !x.tipo).map((x) => x.caminho);
+  const seguros = [...deTexto, ...especiais.map((x) => x.caminho)].every(seguroNoComando);
+  let t = `Resolva os conflitos da junção de ${nome(chega, 'outro ramo')} em ${nome(ramo, 'o ramo atual')}. `;
+  if (!seguros) t += 'Arquivos com conflito: os que o git status mostra como não juntados. ';
+  else if (deTexto.length > 0) t += `Arquivos com conflito: ${lista(deTexto)}. `;
+  else t += 'Não há arquivo de texto com conflito. ';
+  t += 'Em cada um, mantenha a intenção dos dois lados e tire as marcas de conflito. ';
+  if (seguros && especiais.length > 0) {
+    t += `Não mexa nestes, que a pessoa decide pelo painel Commit ou pelo terminal: ${lista(especiais.map((x) => `${x.caminho} (${TIPO_NO_PEDIDO[x.tipo!]})`))}. `;
+  }
+  return `${t}Não faça commit e não rode git merge --abort, git reset, git checkout --ours ou --theirs nem git stash: a pessoa confere e conclui a junção pelo painel Commit.`;
 }

@@ -428,7 +428,7 @@ Use um repositório de teste com servidor de verdade (um repositório novo no Gi
 - [ ] Clique no nome de um arquivo mudado e no de um apagado.
   Esperado: abre a aba de leitura com as mudanças marcadas, como no painel Arquivos; o apagado diz que o arquivo não existe mais.
 - [ ] Clique em "Enviar" (a seta para cima). Crie um ramo pelo menu do ramo ("main ▾" ou o ramo da barra de baixo) e envie de novo.
-  Esperado: antes de enviar o app pergunta "Enviar N commits para origin/main?"; no ramo novo pergunta "Publicar o ramo <nome> no servidor?". O commit aparece no servidor. Se o git pedir login, pode aparecer a janela de login do próprio git (Git Credential Manager); sem ela, o app mostra a mensagem do git e diz para fazer o login uma vez pelo git (por exemplo, `git push` num terminal). O app nunca pede nem guarda senha.
+  Esperado: antes de enviar o app pergunta "Enviar N commits para origin/main?"; no ramo novo pergunta "Publicar o ramo <nome> em origin?". O commit aparece no servidor. Se o git pedir login, pode aparecer a janela de login do próprio git (Git Credential Manager); sem ela, o app mostra a mensagem do git e diz para fazer o login uma vez pelo git (por exemplo, `git push` num terminal). O app nunca pede nem guarda senha.
 - [ ] No servidor (pela página do GitHub, por exemplo), faça um commit no ramo; no app, faça outro commit local no mesmo ramo e clique em "Puxar".
   Esperado: "Seu ramo e o do servidor mudaram. Juntar agora?". "Agora não" não muda nada; "Juntar" faz uma junção normal (confira com `git log --graph --oneline -5`): nada de rebase, nada de histórico reescrito. Sem commit local, "Puxar" só avança o ramo.
 - [ ] Com um arquivo mudado e sem commit, peça "Trocar de ramo…" no menu do ramo.
@@ -439,6 +439,20 @@ Use um repositório de teste com servidor de verdade (um repositório novo no Gi
   Esperado: abre um terminal novo dessa IA no projeto, com o pedido já escrito, explicando a junção e pedindo para não fazer commit. Quando ela termina (o arquivo fica sem as marcas `<<<<<<<`, `=======`, `>>>>>>>`), o arquivo passa a "✓ pronto" sozinho em um ou dois segundos, e "Concluir a junção" faz o commit da junção. Confira com `git log -1` que ela não fez commit por conta própria.
 - [ ] Repita o conflito e use "Desfazer a junção".
   Esperado: o app pergunta antes; ao confirmar, os arquivos voltam a como estavam antes da junção (`git status` limpo).
+- [ ] Junção com conflito de uma imagem (mude o mesmo `.png` nos dois ramos) e de um arquivo apagado num ramo e mudado no outro.
+  Esperado: os dois ficam com "C" (nunca "✓ pronto" sozinhos), com "binário — escolha um lado" e "apagado de um lado" embaixo do nome. "Escolher…" mostra "Ficar com a versão de main" e "Ficar com a de <ramo>" (na imagem) e "Manter o arquivo" e "Apagar o arquivo" (no apagado). Depois de escolher, a linha fica "✓ pronto"; "Concluir a junção" só funciona com os dois escolhidos. Confira com `git show --stat HEAD` que a imagem é a escolhida.
+- [ ] Na junção com conflito de texto, tire as marcas de um arquivo só em parte e rode `git add` nele por um terminal; clique em "Concluir a junção".
+  Esperado: o app recusa e diz qual arquivo ainda tem marcas de conflito; a junção continua parada.
+- [ ] Rode `git rm --cached` num arquivo e `git init` numa subpasta com um arquivo dentro; abra o painel Commit.
+  Esperado: as duas linhas aparecem sem caixinha de marcar, com "tirado do git — faça o commit pelo terminal" e "repositório dentro da pasta" embaixo do nome; clicar nelas não marca nada, e o commit do resto funciona.
+- [ ] Mude um arquivo, rode `git add` nele, mude de novo e abra o painel Commit.
+  Esperado: com ele marcado aparece "Arquivos marcados entram inteiros, como estão na pasta."; desmarcado, a nota some.
+- [ ] Escreva uma mensagem e clique em "Sugerir a mensagem com a IA"; depois, clique de novo enquanto a IA escreve.
+  Esperado: a sua mensagem fica no campo e a sugestão aparece ao lado, com "Usar a sugestão". Enquanto a IA escreve, o botão diz "Parar a sugestão"; clicar para a IA e mostra "Sugestão parada.".
+- [ ] Rode `git checkout --detach` num terminal, faça um commit por ele e volte ao painel: tente um commit pelo app; depois troque para main pelo menu do ramo.
+  Esperado: o app recusa o commit e pede para criar um ramo antes. Ao trocar para main, uma janela avisa que 1 commit ficou para trás, com o hash e o comando `git branch nome-do-ramo <hash>` para guardá-lo.
+- [ ] Num repositório sem "origin" e com dois servidores (`git remote rename origin servidor` e `git remote add backup <url>`), crie um ramo e envie.
+  Esperado: o app pergunta em qual servidor publicar e publica só nele.
 - [ ] Use só o teclado e o leitor de tela (NVDA ou Narrador): `Tab` até o botão Commit; setas e `Espaço` na árvore; `Enter` num arquivo; `F6` entre o painel e o terminal. Faça o mesmo na janela mínima e em dois temas (um escuro e o Claro).
   Esperado: o foco aparece sempre. O leitor fala "Commit, 5 arquivos mudados", o estado da caixa em cada linha (marcado, não marcado ou parcialmente marcado), e "alterado"/"novo"/"apagado". Na janela mínima só a parte de dentro do painel rola; a janela do app nunca rola. Tudo se lê bem nos dois temas.
 

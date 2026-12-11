@@ -144,6 +144,28 @@ export async function pedirNomeRamo(atual: string | null): Promise<string | null
   return nome;
 }
 
+/**
+ * O que fica num conflito que não é de texto: um botão por escolha, cada um com o nome do que faz, e Cancelar (o primeiro, que
+ * recebe o foco). null: desistiu.
+ */
+export async function escolherLado<T extends string>(p: { titulo: string; texto: string[]; opcoes: { valor: T; rotulo: string }[] }): Promise<T | null> {
+  const corpo = el('div', 'gm-escolha');
+  for (const t of p.texto) corpo.append(el('p', 'confirmar-texto', t));
+  let escolhido: T | null = null;
+  await abrirModal({
+    titulo: p.titulo, corpo,
+    acoes: [{ rotulo: 'Cancelar', aoClicar: () => {} }, ...p.opcoes.map((o) => ({ rotulo: o.rotulo, aoClicar: () => { escolhido = o.valor; } }))],
+  });
+  return escolhido;
+}
+
+/** Um aviso que pede leitura (um commit ficou para trás): numa janela, e não só na linha de situação. */
+export function mostrarAtencao(titulo: string, texto: string): void {
+  const corpo = el('div', 'gm-erro');
+  corpo.append(el('p', 'confirmar-texto gm-atencao', texto));
+  void abrirModal({ titulo: `${titulo}: atenção`, corpo, acoes: [{ rotulo: 'Entendi', primaria: true, aoClicar: () => {} }] });
+}
+
 /** O erro do git: o resumo em português e, logo abaixo, o texto original. */
 export function mostrarErroGit(titulo: string, erro: string, detalhe?: string): void {
   const corpo = el('div', 'gm-erro');

@@ -37,13 +37,23 @@ painel Arquivos (`2026-12-11-terminal-ia-v2-arquivos-design.md`).
   dentro dela; pasta com só uma parte marcada mostra "−" (estado misto, também para leitor de tela). Começa com tudo marcado.
   Marcas M (alterado), A (novo), D (apagado). Clicar no nome abre a aba de leitura com as mudanças marcadas.
 - O commit leva só os arquivos marcados, com a mensagem como está.
+- Com a mensagem já escrita (ou mudada) pela pessoa, a sugestão não a troca: aparece ao lado, com "Usar a sugestão".
+  Enquanto a IA escreve, o mesmo botão vira "Parar a sugestão". A IA recebe só o texto (sem ferramentas, sem busca na web,
+  uma resposta só); arquivo que costuma guardar senha (.env, chaves, .pem, altis.ini, .ini com senha) vai só pelo nome.
+- O que não vai pelo painel aparece na árvore sem caixinha de marcar, com o porquê embaixo do nome: "repositório dentro da
+  pasta" (um repositório git dentro do projeto) e "tirado do git — faça o commit pelo terminal" (`git rm --cached`). Nome de
+  arquivo que o Windows não aceita fica fora da lista, com uma nota dizendo quantos.
+- Arquivo com uma parte já no índice (preparada pelo terminal): marcado, entra inteiro, como está na pasta; a nota "Arquivos
+  marcados entram inteiros, como estão na pasta." aparece só quando um desses está marcado.
+- Fora de um ramo (HEAD solta), o commit é recusado: "Você não está em nenhum ramo. Crie um ramo antes (Criar ramo…)."
 
 ## 3. Puxar, enviar e ramos
 
 - Puxar: só avança se não precisar juntar. Se o ramo local e o do servidor mudaram, pergunta "Seu ramo e o do servidor
   mudaram. Juntar agora?" antes de juntar.
-- Enviar: pergunta antes, "Enviar N commits para origin/<ramo>?". Ramo sem par no servidor: "Publicar o ramo <ramo> no
-  servidor?".
+- Enviar: pergunta antes, "Enviar N commits para origin/<ramo>?". Ramo sem par no servidor: "Publicar o ramo <ramo> em
+  <servidor>?" (origin, ou o único servidor). Sem origin e com mais de um servidor, pergunta em qual publicar.
+- Trocar de ramo saindo de uma HEAD solta que deixa commits sem ramo avisa numa janela, com o hash e o comando para guardá-los.
 - Menu do ramo, aberto pelo "main ▾" do painel e pelo ramo na barra de baixo (que vira botão com ↓n ↑n): cabeçalho com o ramo
   e as contagens; Puxar; Enviar N commits; Trocar de ramo… (com mudanças sem commit, avisa e não troca); Criar ramo… (a partir
   do atual); Juntar outro ramo em <atual>….
@@ -54,7 +64,15 @@ painel Arquivos (`2026-12-11-terminal-ia-v2-arquivos-design.md`).
   novo dessa IA no projeto, com o pedido já escrito: resolver os conflitos mantendo a intenção dos dois lados, sem commit) e
   "Desfazer a junção" (pede confirmação).
 - Lista "Com conflito": "C" enquanto o arquivo tiver marcas de conflito, "✓ pronto" quando não tiver mais.
-- "Concluir a junção" só funciona quando nenhum arquivo tem "C".
+- Conflito sem marcas não começa "pronto": fica "C" até sair do estado de conflito no git, com o tipo embaixo do nome.
+  Binário ("binário — escolha um lado") e sem marcas: "Escolher…" abre "Ficar com a versão de <ramo atual>", "Ficar com a de
+  <outro ramo>" e "Usar o arquivo como está na pasta". Apagado de um lado ("apagado de um lado"): "Manter o arquivo" e
+  "Apagar o arquivo". Submódulo ("submódulo — resolva pelo terminal"): sem escolha no app, e não abre na aba de leitura.
+  Cada escolha roda um comando conferido (`checkout --ours|--theirs -- <arquivo>`, `add -- <arquivo>`, `rm -- <arquivo>`).
+- "Concluir a junção" só funciona quando nenhum arquivo tem "C", e ainda confere o índice (`git diff --cached --check`): se
+  sobrou marca de conflito num arquivo adicionado pelo terminal, recusa e diz qual.
+- O pedido à IA lista os arquivos de texto com conflito, diz quais ela não deve mexer (binário, apagado, submódulo) e proíbe
+  commit, `merge --abort`, `reset`, `checkout --ours/--theirs` e `stash`.
 - Na aba de leitura, as partes de cada lado do conflito aparecem marcadas e nomeadas ("o seu: main", "o que chega:
   feature/desconto").
 
@@ -64,7 +82,9 @@ painel Arquivos (`2026-12-11-terminal-ia-v2-arquivos-design.md`).
    conflito (resolver com a IA, desfazer, concluir) funcionam como acima.
 2. Testes com repositórios temporários e um repositório local fazendo o papel de servidor; nada toca os repositórios reais da
    pessoa nem a rede. Um teste prova que nenhum comando usa `--force` ou `--no-verify`.
-3. Valem as regras do app: cor por `var(--…)`, texto de 12px ou mais, alvos de 32px ou mais, foco visível, AA nos 12 temas,
+3. Valem as regras do app: cor por `var(--…)`, texto de 12px ou mais, alvos de 32px ou mais, foco visível, AA nos 13 temas,
    estado nunca só pela cor, `textContent`, textos em PT-BR, `prefers-reduced-motion`, sem dependência nova, IPC
-   `{ok, dados|erro}` validado no main com conferência da janela.
+   `{ok, dados|erro}` validado no main com conferência da janela. Uma exceção aos 32px: o botão do ramo na barra de baixo tem
+   27px de altura, porque a barra tem 28px. Passa no mínimo do WCAG 2.5.8 (AA, 24px), e o mesmo menu abre pelo "main ▾" do
+   painel Commit, que tem 32px.
 4. `npm test`, `npm run typecheck`, `npm run build` e `npm run test:tela` passam.

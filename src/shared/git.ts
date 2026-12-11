@@ -6,13 +6,35 @@ import type { IaChat } from './chat.ts';
 
 /** M alterado, A novo, D apagado: em relação ao último commit. */
 export type MarcaMudanca = 'M' | 'A' | 'D';
-export interface Mudanca { caminho: string; marca: MarcaMudanca }
+/**
+ * Mudança que o painel mostra mas não manda no commit (resolve-se pelo terminal): `repositorio`, outro repositório dentro da
+ * pasta (uma worktree, um clone); `tirado`, arquivo tirado do git (git rm --cached), que continua na pasta.
+ */
+export type MudancaFixa = 'repositorio' | 'tirado';
+/** `parcial`: parte dele já está no índice (git add de um pedaço); o commit leva o arquivo inteiro, como está na pasta. */
+export interface Mudanca { caminho: string; marca: MarcaMudanca; parcial?: true; fixo?: MudancaFixa }
 
 /**
- * Arquivo da junção: `pronto` quando não tem mais marcas de conflito (ainda pode estar sem `git add`; concluir faz isso).
+ * Conflito que não é de texto com marcas. `binario` (o git não junta) e `semMarcas` (sem marcas e sem `git add`; o app foi
+ * aberto depois que alguém as tirou): escolha um lado, ou o arquivo como está. `apagado`: mudado de um lado e apagado do outro;
+ * manter ou apagar. `submodulo` e `outro` (os dois apagaram, ou um só criou: renomeações): pelo terminal.
+ */
+export type TipoConflito = 'binario' | 'semMarcas' | 'apagado' | 'submodulo' | 'outro';
+/** `seu`/`chega`: a versão do ramo atual ou a do que chega (binário); `manter`: o arquivo como está na pasta; `apagar`. */
+export type EscolhaConflito = 'seu' | 'chega' | 'manter' | 'apagar';
+export const ESCOLHAS_CONFLITO: readonly EscolhaConflito[] = ['seu', 'chega', 'manter', 'apagar'];
+/** O que cada tipo aceita (submódulo e outro: nada pelo app). */
+export const ESCOLHAS_DO_TIPO: Readonly<Record<TipoConflito, readonly EscolhaConflito[]>> = {
+  binario: ['seu', 'chega', 'manter'], semMarcas: ['seu', 'chega', 'manter'], apagado: ['manter', 'apagar'], submodulo: [], outro: [],
+};
+
+/**
+ * Arquivo da junção. De texto (sem `tipo`): `pronto` quando não tem mais marcas de conflito (ainda pode estar sem `git add`;
+ * concluir faz isso). Com `tipo`: `pronto` só quando o git já não o tem como em conflito (a escolha foi feita).
+ * `apagou`: no tipo apagado, que lado apagou (`seu`, o ramo atual; `chega`, o que chega).
  * `fora`: está no repositório, fora da pasta do projeto; `caminho` é então a partir da raiz do repositório.
  */
-export interface ArquivoConflito { caminho: string; pronto: boolean; fora?: true }
+export interface ArquivoConflito { caminho: string; pronto: boolean; tipo?: TipoConflito; apagou?: 'seu' | 'chega'; fora?: true }
 
 export interface Juncao {
   /** O ramo que chega ("feature/desconto"), como o git anotou ao começar a junção. */
@@ -28,18 +50,25 @@ export interface EstadoGit {
   servidor: string | null;
   /** O projeto tem algum servidor (remote). */
   temRemoto: boolean;
+  /** Os nomes dos servidores (git remote), em ordem. */
+  remotos: string[];
   /** Commits do servidor que faltam aqui e daqui que faltam lá (desde a última busca). */
   puxar: number;
   enviar: number;
   mudancas: Mudanca[];
   /** Mais mudanças do que as mostradas (MAX_MUDANCAS). */
   cortado: boolean;
+  /** Mudanças com um nome que o app não aceita (caractere de controle, nome reservado do Windows): ficam de fora da lista. */
+  recusados: number;
   juncao: Juncao | null;
 }
 export type EstadoRepo = EstadoGit | { repositorio: false };
 
-/** Resultado de uma ação: o estado depois dela e, às vezes, um aviso ("Já estava em dia."). */
-export interface Feito { estado: EstadoRepo; aviso: string | null }
+/**
+ * Resultado de uma ação: o estado depois dela e, às vezes, um aviso ("Já estava em dia."). `atencao`: o aviso pede leitura
+ * (um commit ficou para trás), e a tela o mostra numa janela, não só na linha de situação.
+ */
+export interface Feito { estado: EstadoRepo; aviso: string | null; atencao?: true }
 /** `divergiu`: os dois lados mudaram e nada foi feito; a tela pergunta e, com o sim, chama puxar(id, true). */
 export interface Puxado extends Feito { divergiu: boolean }
 
@@ -78,10 +107,15 @@ export interface ApiGit {
   /** Só avança; com `juntar`, junta os dois lados (a pessoa respondeu que sim). */
   puxar(projetoId: number, juntar: boolean): Promise<Resp<Puxado>>;
   enviar(projetoId: number): Promise<Resp<Feito>>;
-  publicar(projetoId: number): Promise<Resp<Feito>>;
+  /** Publica o ramo atual no servidor `remoto` (um de EstadoGit.remotos). */
+  publicar(projetoId: number, remoto: string): Promise<Resp<Feito>>;
   commit(projetoId: number, mensagem: string, caminhos: string[]): Promise<Resp<Feito>>;
   /** A mensagem sugerida pela IA do Chat, a partir só das mudanças marcadas. Nada vai para o commit. */
   sugerir(projetoId: number, caminhos: string[]): Promise<Resp<Sugestao>>;
+  /** Para a sugestão em andamento: sugerir responde com `codigo: 'cancelado'`. */
+  cancelarSugestao(projetoId: number): Promise<Resp<null>>;
+  /** No conflito que não é de texto: fica com um lado, com o arquivo como está, ou o apaga (ESCOLHAS_DO_TIPO). */
+  escolher(projetoId: number, caminho: string, escolha: EscolhaConflito): Promise<Resp<Feito>>;
   ramos(projetoId: number): Promise<Resp<ListaRamos>>;
   trocar(projetoId: number, ramo: string): Promise<Resp<Feito>>;
   criarRamo(projetoId: number, ramo: string): Promise<Resp<Feito>>;

@@ -3,7 +3,7 @@
 import type { Resp } from '../../shared/api.ts';
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 import type { IaChat } from '../../shared/chat.ts';
-import { MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito } from '../../shared/git.ts';
+import { ESCOLHAS_CONFLITO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, type EscolhaConflito } from '../../shared/git.ts';
 import type { TerminalReg } from '../db.ts';
 import type { ServicoGit } from './servico.ts';
 
@@ -18,8 +18,9 @@ export interface DepsIpcGit {
 
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 const ehId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
-const ehCaminhos = (v: unknown): v is string[] => Array.isArray(v) && v.length <= MAX_MUDANCAS
-  && v.every((c) => typeof c === 'string' && c !== '' && partesDoCaminho(c) !== null);
+const ehCaminho = (c: unknown): c is string => typeof c === 'string' && c !== '' && partesDoCaminho(c) !== null;
+const ehCaminhos = (v: unknown): v is string[] => Array.isArray(v) && v.length <= MAX_MUDANCAS && v.every(ehCaminho);
+const ehEscolha = (v: unknown): v is EscolhaConflito => ESCOLHAS_CONFLITO.includes(v as EscolhaConflito);
 
 export function registrarIpcGit(ipc: ReceptorIpc, servico: ServicoGit, janela: () => JanelaGit | null, deps: DepsIpcGit): void {
   /** `n`: quantos argumentos depois do projeto; `conferir`: cada um deles vale. */
@@ -43,9 +44,11 @@ export function registrarIpcGit(ipc: ReceptorIpc, servico: ServicoGit, janela: (
   canal('buscar', [], (id) => servico.buscar(id));
   canal('puxar', [ehBooleano], (id, juntar: boolean) => servico.puxar(id, juntar));
   canal('enviar', [], (id) => servico.enviar(id));
-  canal('publicar', [], (id) => servico.publicar(id));
+  canal('publicar', [nomeDeRamoAceito], (id, remoto: string) => servico.publicar(id, remoto));
   canal('commit', [ehMensagem, ehCaminhos], (id, mensagem: string, caminhos: string[]) => servico.commit(id, mensagem, caminhos));
   canal('sugerir', [ehCaminhos], (id, caminhos: string[]) => servico.sugerir(id, caminhos));
+  canal('cancelarSugestao', [], (id) => servico.cancelarSugestao(id));
+  canal('escolher', [ehCaminho, ehEscolha], (id, caminho: string, escolha: EscolhaConflito) => servico.escolher(id, caminho, escolha));
   canal('ramos', [], (id) => servico.ramos(id));
   canal('trocar', [nomeDeRamoAceito], (id, ramo: string) => servico.trocar(id, ramo));
   canal('criarRamo', [nomeDeRamoAceito], (id, ramo: string) => servico.criarRamo(id, ramo));

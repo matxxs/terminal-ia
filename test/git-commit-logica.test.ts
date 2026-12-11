@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  alternar, arvoreDasMudancas, contasDoRamo, linhasDasMudancas, marcacaoDe, NOME_MUDANCA, PERGUNTA_JUNTAR, perguntaEnviar, perguntaPublicar,
-  rotuloDoBotao, rotuloDoRamo, textoConcluir, textoDoCommit, textoDoRamo, textoParou, vaoNoCommit,
+  alternar, arvoreDasMudancas, contasDoRamo, escolhaDoConflito, linhasDasMudancas, marcacaoDe, NOME_CONFLITO, NOME_FIXO, NOME_MUDANCA, NOTA_PARCIAL,
+  PERGUNTA_JUNTAR, perguntaEnviar, perguntaPublicar, remotoPadrao, rotuloDoBotao, rotuloDoRamo, temParcialMarcado, textoConcluir, textoDoCommit,
+  textoDoRamo, textoParou, textoRecusados, vaoNoCommit,
 } from '../src/renderer/git/commit-logica.ts';
 import { faixasDoConflito, marcarConflitos, textoDosConflitos } from '../src/renderer/git/conflito-logica.ts';
 import type { EstadoGit, Mudanca } from '../src/shared/git.ts';
@@ -51,6 +52,55 @@ test('marcar: começa tudo marcado; uma parte de uma pasta é "misto"; marcar a 
   assert.deepEqual(vaoNoCommit([...MUDANCAS.slice(3), { caminho: 'novo.txt', marca: 'A' }], fora), ['leia-me.md', 'docs/x.md', 'novo.txt']);
 });
 
+test('mudanças fixas (repositório dentro da pasta, tirado do git): aparecem, não se marcam e não vão no commit', () => {
+  const ms: Mudanca[] = [
+    { caminho: 'src/a.ts', marca: 'M', parcial: true },
+    { caminho: 'src/b.ts', marca: 'D', fixo: 'tirado' },
+    { caminho: 'vendor/lib', marca: 'A', fixo: 'repositorio' },
+    { caminho: 'novo.txt', marca: 'A' },
+  ];
+  const a = arvoreDasMudancas(ms);
+  const fora = new Set<string>();
+  const linhas = linhasDasMudancas(a, new Set(), fora);
+  assert.deepEqual(linhas.map((l) => [l.caminho, l.marcacao, l.fixo]), [
+    ['src', 'sim', null], ['src/a.ts', 'sim', null], ['src/b.ts', 'fixo', 'tirado'], ['vendor', 'fixo', null], ['vendor/lib', 'fixo', 'repositorio'],
+    ['novo.txt', 'sim', null],
+  ]);
+  assert.deepEqual(vaoNoCommit(ms, fora), ['src/a.ts', 'novo.txt']);
+  // Marcar o fixo, ou a pasta só dele, não faz nada; a pasta com parte fixa marca só o resto.
+  alternar(a, 'src/b.ts', false, fora);
+  alternar(a, 'vendor', true, fora);
+  assert.deepEqual([...fora], []);
+  alternar(a, 'src', true, fora);
+  assert.deepEqual([...fora], ['src/a.ts']);
+  assert.equal(marcacaoDe(a, 'src', true, fora), 'nao');
+  // A nota da parte no índice: só com um arquivo parcial marcado.
+  assert.equal(temParcialMarcado(ms, fora), false);
+  fora.clear();
+  assert.equal(temParcialMarcado(ms, fora), true);
+  assert.equal(NOTA_PARCIAL, 'Arquivos marcados entram inteiros, como estão na pasta.');
+  assert.deepEqual(NOME_FIXO, { repositorio: 'repositório dentro da pasta', tirado: 'tirado do git — faça o commit pelo terminal' });
+  assert.equal(textoRecusados(1), '1 arquivo com um nome que o Windows não aceita ficou fora da lista. Cuide dele pelo terminal.');
+  assert.match(textoRecusados(3), /^3 arquivos com nomes/);
+});
+
+test('conflito que não é de texto: o rótulo da linha e as escolhas, com o nome de cada ramo', () => {
+  assert.equal(NOME_CONFLITO.binario, 'binário — escolha um lado');
+  assert.equal(NOME_CONFLITO.apagado, 'apagado de um lado');
+  assert.equal(NOME_CONFLITO.submodulo, 'submódulo — resolva pelo terminal');
+  const bin = escolhaDoConflito({ caminho: 'img.bin', pronto: false, tipo: 'binario' }, 'main', 'feature/x')!;
+  assert.deepEqual(bin.opcoes, [
+    { valor: 'seu', rotulo: 'Ficar com a versão de main' }, { valor: 'chega', rotulo: 'Ficar com a de feature/x' },
+    { valor: 'manter', rotulo: 'Usar o arquivo como está na pasta' },
+  ]);
+  const ap = escolhaDoConflito({ caminho: 'a.ts', pronto: false, tipo: 'apagado', apagou: 'chega' }, 'main', 'feature/x')!;
+  assert.equal(ap.texto[0], 'feature/x apagou este arquivo e main o mudou.');
+  assert.deepEqual(ap.opcoes.map((o) => [o.valor, o.rotulo]), [['manter', 'Manter o arquivo'], ['apagar', 'Apagar o arquivo']]);
+  assert.equal(escolhaDoConflito({ caminho: 'b.ts', pronto: false, tipo: 'apagado', apagou: 'seu' }, 'main', 'x')!.texto[0], 'main apagou este arquivo e x o mudou.');
+  assert.equal(escolhaDoConflito({ caminho: 'mod', pronto: false, tipo: 'submodulo' }, 'main', 'x'), null);
+  assert.equal(escolhaDoConflito({ caminho: 'a.ts', pronto: false }, 'main', 'x'), null);
+});
+
 test('textos do commit e do ramo', () => {
   assert.equal(textoDoCommit(0), 'Marque o que vai no commit');
   assert.equal(textoDoCommit(1), 'Commit de 1 arquivo');
@@ -59,7 +109,10 @@ test('textos do commit e do ramo', () => {
   assert.equal(rotuloDoBotao(1), 'Commit, 1 arquivo mudado');
   assert.equal(rotuloDoBotao(0), 'Commit');
   assert.deepEqual(NOME_MUDANCA, { M: 'alterado', A: 'novo', D: 'apagado' });
-  const e: EstadoGit = { repositorio: true, ramo: 'main', servidor: 'origin/main', temRemoto: true, puxar: 2, enviar: 1, mudancas: [], cortado: false, juncao: null };
+  const e: EstadoGit = {
+    repositorio: true, ramo: 'main', servidor: 'origin/main', temRemoto: true, remotos: ['origin'], puxar: 2, enviar: 1, mudancas: [], cortado: false,
+    recusados: 0, juncao: null,
+  };
   assert.equal(textoDoRamo(e), 'main ↓2 ↑1');
   assert.equal(textoDoRamo({ ...e, puxar: 0, enviar: 0 }), 'main');
   assert.equal(textoDoRamo({ ...e, ramo: null }), 'fora de um ramo');
@@ -70,7 +123,11 @@ test('textos do commit e do ramo', () => {
   assert.equal(contasDoRamo({ ...e, servidor: null }), 'Ainda não está no servidor');
   assert.equal(contasDoRamo({ ...e, servidor: null, temRemoto: false }), 'O projeto não tem servidor');
   assert.equal(perguntaEnviar(3, 'origin/main'), 'Enviar 3 commits para origin/main?');
-  assert.equal(perguntaPublicar('feature/x'), 'Publicar o ramo feature/x no servidor?');
+  assert.equal(perguntaPublicar('feature/x', 'origin'), 'Publicar o ramo feature/x em origin?');
+  assert.equal(remotoPadrao(['backup', 'origin']), 'origin');
+  assert.equal(remotoPadrao(['servidor']), 'servidor');
+  assert.equal(remotoPadrao(['backup', 'servidor']), null, 'a pessoa escolhe');
+  assert.equal(remotoPadrao([]), null);
   assert.equal(PERGUNTA_JUNTAR, 'Seu ramo e o do servidor mudaram. Juntar agora?');
   assert.equal(textoParou(2), 'A junção parou: 2 arquivos com conflito');
   assert.equal(textoConcluir(0), 'Concluir a junção');

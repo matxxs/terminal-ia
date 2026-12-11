@@ -151,6 +151,7 @@ if (!app.requestSingleInstanceLock()) {
       pastaDoProjeto: (id) => b.listarProjetos().find((p) => p.id === id)?.caminho ?? null,
       aoMudar: (id) => { arq.gitMudou(id); },
       perguntarIa: (texto) => (chat ? chat.perguntarAvulso(texto) : Promise.resolve({ ok: false, erro: 'O Chat ainda não está pronto.' })),
+      cancelarIa: () => { chat?.cancelarAvulso(); },
     });
     registrarIpcGit(ipcMain, servicoGit, () => win, {
       iaDoChat: () => iaDoChat(b.obterConfig<unknown>(CHAVE_IA_CHAT, 'claude')),

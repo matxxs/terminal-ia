@@ -1,7 +1,10 @@
 // Toda linha de comando do git que o app monta para o painel Commit e o menu do ramo está aqui: listas fixas e valores já
 // conferidos pelo serviço. Caminhos vão depois de "--" ou num arquivo (--pathspec-from-file), sempre literais
-// (--literal-pathspecs: "[x].ts" é o arquivo, nunca um padrão). Nada aqui força, pula as checagens do projeto, desfaz à força,
-// limpa a pasta, apaga ramo ou reescreve o histórico: permitido() recusa, e test/git-comandos.test.ts confere cada lista.
+// (--literal-pathspecs: "[x].ts" é o arquivo, nunca um padrão); nomes de ramo, depois de --end-of-options. Nada aqui força,
+// pula as checagens do projeto, desfaz à força, limpa a pasta, apaga ramo ou reescreve o histórico: permitido() recusa, e
+// test/git-comandos.test.ts confere cada lista. As duas exceções (checkout e rm) servem só para escolher o lado de um
+// conflito, num formato só: um arquivo, depois de "--".
+import { partesDoCaminho } from '../../shared/arquivos.ts';
 
 /** Antes de qualquer comando: o git não grava o índice por conta própria nem roda programa da configuração do repositório
  * (fsmonitor), e os caminhos saem como estão. */
@@ -35,12 +38,24 @@ export function permitido(args: readonly string[]): boolean {
   let i = 0;
   while (i < args.length && args[i] !== '--' && (args[i]!.startsWith('-') || args[i - 1] === '-c')) i++;
   const comando = args[i];
+  const exato = FORMATOS_EXATOS[comando ?? ''];
+  if (exato) return formatoExato(args.slice(i), exato);
   if (comando === undefined || !PERMITIDOS.includes(comando) || COMANDOS_PROIBIDOS.includes(comando)) return false;
   const fim = args.indexOf('--');
   const opcoes = fim < 0 ? args : args.slice(0, fim);
   if (opcoes.some((a) => a.startsWith('-') && (OPCOES_PROIBIDAS.includes(a) || PROIBIDA_POR_PREFIXO.test(a)))) return false;
   if (comando === 'push' && fim >= 0 && args.slice(fim + 1).some((a) => a.startsWith('+') || a.startsWith(':'))) return false;
   return true;
+}
+
+/**
+ * checkout e rm, proibidos em qualquer outro formato: `checkout --ours|--theirs -- <arquivo>` (fica com um lado do conflito) e
+ * `rm --quiet -- <arquivo>` (apaga o arquivo do conflito). Um arquivo só, um caminho relativo de verdade (nada de "." ou "..").
+ */
+const FORMATOS_EXATOS: Readonly<Record<string, readonly string[]>> = { checkout: ['--ours', '--theirs'], rm: ['--quiet'] };
+function formatoExato(resto: readonly string[], opcoes: readonly string[]): boolean {
+  const [, opcao, separador, caminho] = resto;
+  return resto.length === 4 && opcoes.includes(opcao ?? '') && separador === '--' && Boolean(partesDoCaminho(caminho)?.length);
 }
 
 const ramoLocal = (ramo: string): string => `refs/heads/${ramo}`;
@@ -67,21 +82,34 @@ export const GIT = {
   puxar: (): string[] => ['pull', '--ff-only', '--no-rebase'],
   /** Depois da pergunta: junta os dois lados num commit de junção, nunca rebase. --ff desfaz um pull.ff=only da pessoa. */
   puxarJuntando: (): string[] => ['pull', '--no-rebase', '--ff', '--no-edit'],
-  enviar: (remoto: string, refRemota: string): string[] => ['push', '--', remoto, `HEAD:${refRemota}`],
+  /** O ramo daqui pelo nome (não o HEAD, que pode ter mudado desde a leitura do estado). */
+  enviar: (remoto: string, ramo: string, refRemota: string): string[] => ['push', '--', remoto, `${ramoLocal(ramo)}:${refRemota}`],
   publicar: (remoto: string, ramo: string): string[] => ['push', '--set-upstream', '--', remoto, `${ramoLocal(ramo)}:${ramoLocal(ramo)}`],
   /** Os caminhos vêm num arquivo, separados por NUL: nenhuma lista estoura a linha de comando. */
   adicionar: (arquivoCaminhos: string): string[] => ['add', '--all', ...lista(arquivoCaminhos)],
   /** Só os caminhos da lista entram, com a mensagem do arquivo como está. */
   commit: (arquivoMensagem: string, arquivoCaminhos: string): string[] =>
     ['commit', '--cleanup=verbatim', `--file=${arquivoMensagem}`, ...lista(arquivoCaminhos)],
-  trocar: (ramo: string): string[] => ['switch', '--no-guess', ramo],
+  trocar: (ramo: string): string[] => ['switch', '--no-guess', '--end-of-options', ramo],
   /** Ramo que só existe no servidor ("origin/x"): cria o daqui, com o mesmo nome, ligado a ele. */
-  trocarParaRemoto: (remoto: string): string[] => ['switch', '--track', remoto],
-  criar: (ramo: string): string[] => ['switch', '--create', ramo],
-  juntar: (ramo: string): string[] => ['merge', '--no-edit', ramo],
+  trocarParaRemoto: (remoto: string): string[] => ['switch', '--track', '--end-of-options', remoto],
+  criar: (ramo: string): string[] => ['switch', `--create=${ramo}`],
+  /**
+   * `ref` completo (refs/heads/x ou refs/remotes/origin/x): uma etiqueta com o mesmo nome nunca entra no lugar do ramo. Com o
+   * nome completo, a mensagem do git sairia "Merge branch 'refs/heads/x'"; por isso vai a mensagem de sempre (`mensagem`).
+   */
+  juntar: (ref: string, mensagem: string): string[] => ['merge', '--no-edit', '-m', mensagem, '--end-of-options', ref],
   desfazerJuncao: (): string[] => ['merge', '--abort'],
   /** O commit da junção, com a mensagem que o git preparou. */
   concluirJuncao: (): string[] => ['commit', '--no-edit'],
+  /** O que vai no commit da junção, conferido: sai "arquivo:linha: leftover conflict marker" para cada marca que sobrou. */
+  conferirIndice: (): string[] => ['diff', '--cached', '--check', '--no-color', '--no-ext-diff'],
+  /** Conflito sem marcas (binário): fica com a versão de um lado. Depois, marcarResolvido. */
+  ficarCom: (lado: 'ours' | 'theirs', caminho: string): string[] => ['checkout', `--${lado}`, '--', caminho],
+  /** O arquivo do conflito, como está na pasta, passa a ser o resolvido. */
+  marcarResolvido: (caminho: string): string[] => ['add', '--', caminho],
+  /** Conflito de apagado de um lado: apagar o arquivo (da pasta e do índice). */
+  apagar: (caminho: string): string[] => ['rm', '--quiet', '--', caminho],
 } as const;
 
 export type NomeComando = keyof typeof GIT;

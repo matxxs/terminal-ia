@@ -2,7 +2,8 @@
 // vêm em inglês (LC_ALL=C, executor.ts); o que não se reconhece ganha o resumo da operação.
 import type { RespostaGit } from './executor.ts';
 
-export type OperacaoGit = 'estado' | 'buscar' | 'puxar' | 'enviar' | 'publicar' | 'commit' | 'ramos' | 'trocar' | 'criar' | 'juntar' | 'desfazer' | 'concluir' | 'sugerir';
+export type OperacaoGit = 'estado' | 'buscar' | 'puxar' | 'enviar' | 'publicar' | 'commit' | 'ramos' | 'trocar' | 'criar' | 'juntar' | 'desfazer' | 'concluir' | 'sugerir'
+  | 'escolher';
 export interface ErroGit { ok: false; erro: string; detalhe?: string }
 
 const MAX_DETALHE = 8000;
@@ -49,6 +50,7 @@ const DA_OPERACAO: Record<OperacaoGit, string> = {
   desfazer: 'Não deu para desfazer a junção.',
   concluir: 'A junção não foi concluída. O git ou as checagens do projeto recusaram; veja a mensagem do git abaixo.',
   sugerir: 'Não deu para ler as mudanças marcadas.',
+  escolher: 'A escolha não foi aplicada. Veja a mensagem do git abaixo.',
 };
 
 /** O texto do git como veio (stderr, ou a saída se o stderr veio vazio), cortado se for enorme. */

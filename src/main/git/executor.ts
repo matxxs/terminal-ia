@@ -27,9 +27,17 @@ const MAX_BYTES = 64 * 1024 * 1024;
 
 type Env = Record<string, string | undefined>;
 
-/** O ambiente do git: o da pessoa, sem prompt de terminal nem editor, com as mensagens em inglês. */
+/** Apontam o git para outro repositório, índice ou pasta: com elas (de um terminal de onde o app foi aberto), o app mexeria
+ * num repositório que não é o do projeto. */
+const OUTRO_REPOSITORIO = /^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|NAMESPACE|PREFIX)$/i;
+
+/**
+ * O ambiente do git: o da pessoa, sem prompt de terminal nem editor, com as mensagens em inglês e sempre no repositório da
+ * pasta do projeto. Os ganchos do projeto (pre-commit e companhia) herdam este ambiente: rodam com LC_ALL=C e GIT_EDITOR=true.
+ */
 export function ambienteGit(env: Env): Env {
-  const limpo = Object.fromEntries(Object.entries(env).filter(([k]) => !/^(LC_ALL|LANGUAGE|GIT_EDITOR|GIT_TERMINAL_PROMPT|GIT_OPTIONAL_LOCKS)$/i.test(k)));
+  const limpo = Object.fromEntries(Object.entries(env).filter(([k]) => !/^(LC_ALL|LANGUAGE|GIT_EDITOR|GIT_TERMINAL_PROMPT|GIT_OPTIONAL_LOCKS)$/i.test(k)
+    && !OUTRO_REPOSITORIO.test(k)));
   return { ...limpo, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LANGUAGE: 'C', GIT_EDITOR: 'true' };
 }
 

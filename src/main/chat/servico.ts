@@ -92,6 +92,7 @@ const NAO_ENCONTRADA = falha('Conversa não encontrada.');
 const SAINDO = falha('O aplicativo está fechando.');
 const RESPONDENDO = falha('Espere a resposta terminar ou clique em Parar.');
 const LOTADO = falha('Três conversas já estão respondendo. Espere uma terminar ou pare uma delas e envie de novo.');
+const CANCELADA = { ok: false, erro: 'Pergunta cancelada.', codigo: 'cancelado' } as const;
 
 const limpar = (r: NodeJS.Timeout | null): null => { if (r) clearTimeout(r); return null; };
 /** As respostas do Claude não levam `ia`, como as de antes da escolha. */
@@ -111,6 +112,8 @@ export class ServicoChat {
   private vivos = new Set<ProcessoDoChat>();
   /** Os das perguntas sem conversa (perguntarAvulso): fora da conta das vagas das conversas. */
   private avulsos = new Set<ProcessoDoChat>();
+  /** Para a pergunta avulsa em andamento (há no máximo uma); null: nenhuma. */
+  private pararAvulso: (() => void) | null = null;
   private saindoProcessos = new Set<ProcessoDoChat>();
   private esperandoVaga = 0;
   /** Respostas prontas que o banco recusou: valem no lugar do que está gravado até a gravação dar certo. */
@@ -300,17 +303,40 @@ export class ServicoChat {
   /**
    * Uma pergunta sem conversa (a mensagem do commit, no painel Commit): a IA escolhida para o Chat, pelo mesmo caminho das
    * conversas (mesma conferência do programa e da versão, mesmo processo, mesma leitura da resposta), sem histórico, sem eventos
-   * para a tela e num processo só dela, encerrado ao fim. Uma de cada vez.
+   * para a tela e num processo só dela, encerrado ao fim. Uma de cada vez. Sem ferramentas e sem pesquisa na internet
+   * (Motor.argumentosAvulsos). cancelarAvulso() para a pergunta: a resposta vem com `codigo: 'cancelado'`.
    */
   async perguntarAvulso(texto: string, prazoMs = 180_000): Promise<Resp<{ ia: IaChat; texto: string }>> {
-    if (this.avulsos.size > 0) return falha('Já há uma pergunta à IA em andamento. Espere ela terminar.');
-    const motor = this.escolhido();
-    const v = await this.verificar(motor);
-    if (this.saindo) return SAINDO;
-    if ('motivo' in v) return falha(v.motivo);
-    if (this.avulsos.size > 0) return falha('Já há uma pergunta à IA em andamento. Espere ela terminar.');
-    mkdirSync(this.o.pasta, { recursive: true });
-    for (const d of motor.pastas) mkdirSync(d, { recursive: true });
+    if (this.avulsos.size > 0 || this.pararAvulso) return falha('Já há uma pergunta à IA em andamento. Espere ela terminar.');
+    let cancelada = false;
+    let parar = (): void => { cancelada = true; };
+    const esta = (): void => parar();
+    this.pararAvulso = esta;
+    try {
+      const motor = this.escolhido();
+      const v = await this.verificar(motor);
+      if (cancelada) return CANCELADA;
+      if (this.saindo) return SAINDO;
+      if ('motivo' in v) return falha(v.motivo);
+      mkdirSync(this.o.pasta, { recursive: true });
+      for (const d of motor.pastas) mkdirSync(d, { recursive: true });
+      return await this.perguntarNoProcesso(motor, v.caminho, texto, prazoMs, (f) => { parar = f; });
+    } finally {
+      if (this.pararAvulso === esta) this.pararAvulso = null;
+    }
+  }
+
+  /** Para a pergunta avulsa em andamento: o processo é encerrado e ela responde que foi cancelada. */
+  cancelarAvulso(): Resp<null> {
+    const parar = this.pararAvulso;
+    if (!parar) return falha('Não há pergunta à IA em andamento.');
+    parar();
+    return ok(null);
+  }
+
+  /** `aoParar` recebe a função que encerra esta pergunta (cancelarAvulso). */
+  private perguntarNoProcesso(motor: Motor, caminho: string, texto: string, prazoMs: number, aoParar: (f: () => void) => void)
+    : Promise<Resp<{ ia: IaChat; texto: string }>> {
     const montador = motor.novoMontador();
     return new Promise((resolver) => {
       let p: ProcessoDoChat | null = null;
@@ -323,8 +349,9 @@ export class ServicoChat {
         void p?.encerrar();
         resolver(r);
       };
+      aoParar(() => acabar(CANCELADA));
       p = motor.criarProcesso({
-        comando: motor.comando(v.caminho, motor.argumentos, motor.env), pasta: this.o.pasta, prazoFechar: this.tempos.fechar,
+        comando: motor.comando(caminho, motor.argumentosAvulsos, motor.env), pasta: this.o.pasta, prazoFechar: this.tempos.fechar,
         aoItem: (i) => {
           montador.receber(i);
           const fim = montador.fim;

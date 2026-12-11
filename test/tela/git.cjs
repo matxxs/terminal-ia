@@ -20,7 +20,17 @@ const MUDANCAS = [
   { caminho: 'scripts/pedidos.sql', marca: 'A' },
   { caminho: 'README.md', marca: 'M' },
 ];
-const estado = (o = {}) => ({ repositorio: true, ramo: 'main', servidor: 'origin/main', temRemoto: true, puxar: 2, enviar: 1, mudancas: MUDANCAS, cortado: false, juncao: null, ...o });
+const estado = (o = {}) => ({
+  repositorio: true, ramo: 'main', servidor: 'origin/main', temRemoto: true, remotos: ['origin'], puxar: 2, enviar: 1, mudancas: MUDANCAS, cortado: false,
+  recusados: 0, juncao: null, ...o,
+});
+/** Mudanças que não vão pelo painel, e um arquivo com parte já no índice. */
+const FIXOS = [{ caminho: 'vendor/lib', marca: 'A', fixo: 'repositorio' }, { caminho: 'src/Banco/uAntigo.pas', marca: 'D', fixo: 'tirado' }];
+const COM_FIXOS = [...MUDANCAS.map((m) => (m.caminho === 'src/Vendas/uCliente.pas' ? { ...m, parcial: true } : m)), ...FIXOS];
+/** Conflitos que não são de texto. */
+const BINARIO = { caminho: 'img/logo.png', pronto: false, tipo: 'binario' };
+const APAGADO = { caminho: 'src/Banco/uConexao.pas', pronto: false, tipo: 'apagado', apagou: 'chega' };
+const SUBMODULO = { caminho: 'libs/comum', pronto: false, tipo: 'submodulo' };
 const CONFLITO = ['unit uPedido;', '', 'function TPedido.Total: Currency;', 'begin', '<<<<<<< HEAD', '  Result := Soma * 0.95; // desconto à vista',
   '=======', '  Result := SomaValidada; // só itens válidos', '>>>>>>> feature/desconto', 'end;', ''].join('\r\n');
 const JUNCAO = { chega: 'feature/desconto', conflitos: [{ caminho: 'src/Vendas/uPedido.pas', pronto: false }, { caminho: 'scripts/pedidos.sql', pronto: true }] };
@@ -93,7 +103,7 @@ const ruins = (j, raiz) => j.js(`(() => {
   }
   return ruins;
 })()`);
-/** Alvos de clique menores que 32px (o ramo do rodapé fica de fora: o rodapé tem 28px; ver o relatório). */
+/** Alvos de clique menores que 32px (o ramo do rodapé fica de fora: o rodapé tem 28px; a exceção está na spec do git). */
 const pequenos = (j, raiz) => j.js(`[...document.querySelectorAll(${JSON.stringify(raiz)})].filter((e) => e.checkVisibility())
   .map((e) => { const b = e.getBoundingClientRect(); return [e.className || e.tagName, Math.round(b.width), Math.round(b.height)]; }).filter(([, l, a]) => l < 32 || a < 32)`);
 
@@ -249,8 +259,10 @@ const cenarios = {
     assert.equal(await texto(j, '.gc-sugerir'), 'Sugerir a mensagem com a IA');
     await marcar(j, ('src/Banco'));
     await j.clicar('.gc-sugerir');
-    assert.deepEqual([await j.js(`document.querySelector('.gc-sugerir').getAttribute('aria-busy')`), await texto(j, '.gc-sugerida')], ['true', 'A IA está escrevendo a mensagem…']);
+    // enquanto a IA escreve, o mesmo botão para a sugestão
+    assert.deepEqual([await texto(j, '.gc-sugerir'), await texto(j, '.gc-sugerida')], ['Parar a sugestão', 'A IA está escrevendo a mensagem…']);
     await j.ate(`document.querySelector('.gc-mensagem').value !== ''`, 'mensagem sugerida');
+    assert.equal(await texto(j, '.gc-sugerir'), 'Sugerir a mensagem com a IA');
     assert.deepEqual(await pedidosGit(j, 'sugerir'), [['sugerir', 1, ['src/Vendas/uPedido.pas', 'src/Vendas/uCliente.pas', 'scripts/pedidos.sql', 'README.md']]]);
     assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await texto(j, '.gc-sugerida'), await j.foco()],
       ['feat: 4 arquivo(s) com desconto à vista', 'Sugerida pelo Claude. Revise antes do commit.', 'Mensagem do commit']);
@@ -262,6 +274,58 @@ const cenarios = {
     assert.deepEqual([await texto(j, '.gc-erro-resumo'), await texto(j, '.gc-erro-texto')], ['O Claude não respondeu.', 'claude: exit 1']);
     assert.equal(await j.js(`document.querySelector('.gc-mensagem').value`), 'feat: 4 arquivo(s) com desconto à vista', 'a mensagem fica');
     assert.deepEqual(await pedidosGit(j, 'commit'), []);
+    // a mensagem escrita pela pessoa não é trocada: a sugestão fica ao lado, com "Usar a sugestão"
+    await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'minha mensagem'; m.dispatchEvent(new Event('input')); })()`);
+    await j.clicar('.gc-sugerir');
+    await j.ate(`document.querySelector('.gc-outra')?.checkVisibility()`, 'a outra sugestão');
+    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await texto(j, '.gc-outra-titulo'), await texto(j, '.gc-outra-texto'), await j.foco()],
+      ['minha mensagem', 'O Claude sugeriu outra mensagem. A sua continua no campo.', 'feat: 4 arquivo(s) com desconto à vista', 'Usar a sugestão']);
+    await j.tecla('Enter');
+    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await visivel(j, '.gc-outra'), await j.foco()],
+      ['feat: 4 arquivo(s) com desconto à vista', false, 'Mensagem do commit']);
+    // parar a sugestão: o pedido de parar vai, a mensagem fica e o botão volta
+    await j.clicar('.gc-sugerir');
+    assert.equal(await texto(j, '.gc-sugerir'), 'Parar a sugestão');
+    await j.clicar('.gc-sugerir');
+    await j.ate(`document.querySelector('.gc-situacao').textContent === 'Sugestão parada.'`, 'parada');
+    assert.deepEqual([await pedidosGit(j, 'cancelarSugestao'), await texto(j, '.gc-sugerir'), await j.js(`document.querySelector('.gc-mensagem').value`)],
+      [[['cancelarSugestao', 1]], 'Sugerir a mensagem com a IA', 'feat: 4 arquivo(s) com desconto à vista']);
+    assert.ok(!(await j.js(`document.querySelector('.gc-erro').checkVisibility()`)), 'parar não é erro');
+    assert.deepEqual(await pedidosGit(j, 'commit'), []);
+  },
+
+  async 'git: repositório dentro da pasta e arquivo tirado do git aparecem sem marcação e não vão no commit; nota da parte no índice; nomes recusados'(abre) {
+    const j = await abre([term(1, 'claude')], base({}, { mudancas: COM_FIXOS, recusados: 2 }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    assert.equal(await texto(j, '.gc-fazer'), 'Commit de 5 arquivos');
+    const fixos = () => j.js(`[...document.querySelectorAll('.gc-item-fixo')].map((i) => [i.dataset.caminho, i.getAttribute('aria-checked'), i.getAttribute('aria-disabled'),
+      i.querySelector('.gc-fixo')?.textContent ?? null, i.querySelector('.aq-marca') === null, i.querySelector('.gc-caixa > span').textContent])`);
+    assert.deepEqual(await fixos(), [
+      ['src/Banco/uAntigo.pas', 'false', 'true', 'tirado do git — faça o commit pelo terminal', true, ''],
+      ['vendor', 'false', 'true', null, true, ''],
+      ['vendor/lib', 'false', 'true', 'repositório dentro da pasta', true, ''],
+    ]);
+    // a pasta com o fixo dentro continua marcada pelo resto
+    assert.equal(await j.js(`document.querySelector('${LINHA('src/Banco')}').getAttribute('aria-checked')`), 'true');
+    // marcar o fixo não faz nada (diz por quê); a pasta que só tem ele também não
+    await marcar(j, 'vendor/lib');
+    assert.equal(await texto(j, '.gc-situacao'), 'vendor/lib não vai pelo painel Commit. Faça este pelo terminal.');
+    await j.focar(LINHA('vendor')); await j.tecla('Space');
+    assert.equal(await texto(j, '.gc-fazer'), 'Commit de 5 arquivos');
+    // a nota da parte no índice: só com o arquivo parcial marcado
+    assert.deepEqual([await visivel(j, '.gc-parcial'), await texto(j, '.gc-parcial')], [true, 'Arquivos marcados entram inteiros, como estão na pasta.']);
+    await marcar(j, 'src/Vendas/uCliente.pas');
+    assert.equal(await visivel(j, '.gc-parcial'), false);
+    await marcar(j, 'src/Vendas/uCliente.pas');
+    // os nomes que o app não aceita: fora da lista, com o aviso
+    assert.equal(await texto(j, '.gc-recusados'), '2 arquivos com nomes que o Windows não aceita ficaram fora da lista. Cuide deles pelo terminal.');
+    // o commit leva só o que se marca
+    await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'tudo'; m.dispatchEvent(new Event('input')); })()`);
+    await j.clicar('.gc-fazer');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'commit')`, 'commit');
+    const [[, , , caminhos]] = await pedidosGit(j, 'commit');
+    assert.deepEqual([...caminhos].sort(), MUDANCAS.map((m) => m.caminho).sort());
   },
 
   async 'git: puxar, enviar e publicar perguntam antes, com as contas; ramos que mudaram dos dois lados perguntam se juntam'(abre) {
@@ -299,9 +363,10 @@ const cenarios = {
     await j.ate(`!!document.querySelector('[aria-label="Publicar o ramo"]')`, 'publicar');
     await j.clicar('[aria-label="Publicar o ramo"]');
     await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta de publicar');
-    assert.equal((await corpoModal(j))[0], 'Publicar o ramo feature/desconto no servidor?');
+    assert.equal((await corpoModal(j))[0], 'Publicar o ramo feature/desconto em origin?');
     await noModal(j, 'Publicar');
     await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'publicar')`, 'publicou');
+    assert.deepEqual(await pedidosGit(j, 'publicar'), [['publicar', 1, 'origin']]);
     // erro do envio: resumido em português, com o texto do git logo abaixo
     await j.js(`window.falso.git.mudar(1, { enviar: 1 })`);
     await j.js(`window.falso.git.responder('enviar', { ok: false, erro: 'O servidor tem commits que você ainda não tem. Puxe antes de enviar.', detalhe: ' ! [rejected]        HEAD -> feature/desconto (fetch first)' })`);
@@ -313,6 +378,110 @@ const cenarios = {
     assert.deepEqual([await texto(j, '.gc-erro-resumo'), await texto(j, '.gc-erro-git-titulo'), await texto(j, '.gc-erro-texto')],
       ['O servidor tem commits que você ainda não tem. Puxe antes de enviar.', 'O git disse:', ' ! [rejected]        HEAD -> feature/desconto (fetch first)']);
     assert.equal(await j.js(`document.querySelector('.gc-erro').getAttribute('role')`), 'alert');
+  },
+
+  async 'git: sem origin e com dois servidores, publicar pergunta em qual; com um só, a pergunta diz o nome dele'(abre) {
+    const j = await abre([term(1, 'claude')], base({}, { ramo: 'feature/desconto', servidor: null, puxar: 0, enviar: 0, remotos: ['backup', 'servidor'] }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    await j.clicar('[aria-label="Publicar o ramo"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'escolher o servidor');
+    assert.deepEqual([await j.modal(), (await corpoModal(j))[0], await j.js(`[...document.querySelectorAll('#modal-corpo .gm-opcao')].map((l) => l.textContent)`)],
+      ['Publicar o ramo', 'O projeto tem 2 servidores e nenhum se chama origin. Em qual publicar o ramo feature/desconto?', ['backup', 'servidor']]);
+    await noModal(j, 'Cancelar');
+    assert.deepEqual(await pedidosGit(j, 'publicar'), []);
+    await j.clicar('[aria-label="Publicar o ramo"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'escolher o servidor');
+    await j.clicar('#modal-corpo .gm-opcao:nth-of-type(2)');
+    await noModal(j, 'Publicar');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'publicar')`, 'publicou');
+    assert.deepEqual(await pedidosGit(j, 'publicar'), [['publicar', 1, 'servidor']]);
+    await j.ate(`document.querySelector('.gc-situacao').textContent === 'Ramo feature/desconto publicado em servidor.'`, 'aviso');
+    // um servidor só, sem nome origin: a confirmação diz o nome
+    await j.js(`window.falso.git.mudar(1, { servidor: null, remotos: ['backup'] })`);
+    await j.ate(`!!document.querySelector('[aria-label="Publicar o ramo"]')`, 'publicar de novo');
+    await j.clicar('[aria-label="Publicar o ramo"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
+    assert.equal((await corpoModal(j))[0], 'Publicar o ramo feature/desconto em backup?');
+    await noModal(j, 'Publicar');
+    await j.ate(`window.falso.pedidos().git.filter(([n]) => n === 'publicar').length === 2`, 'publicou em backup');
+    assert.deepEqual((await pedidosGit(j, 'publicar'))[1], ['publicar', 1, 'backup']);
+  },
+
+  async 'git: fora de um ramo, trocar que deixa um commit para trás avisa numa janela, com o hash'(abre) {
+    const ramos = { atual: null, locais: ['main'], remotos: [], soNoServidor: [] };
+    const j = await abre([term(1, 'claude')], base({}, { ramo: null, servidor: null, puxar: 0, enviar: 0, mudancas: [], ramos, paraTras: 'a1b2c3d' }));
+    await j.ate(`!document.querySelector('.tt-ramo-lugar').hidden`, 'ramo no rodapé');
+    assert.equal(await j.js(`document.querySelector('.tt-ramo').textContent`), 'fora de um ramo');
+    await j.clicar('.tt-ramo');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu');
+    await noMenu(j, 'Trocar de ramo');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'lista');
+    await noModal(j, 'Trocar');
+    await j.ate(`document.getElementById('modal-titulo')?.textContent === 'Trocar de ramo: atenção'`, 'janela de atenção');
+    assert.deepEqual(await corpoModal(j), ['Agora no ramo main. Atenção: 1 commit feito fora de um ramo ficou para trás (a1b2c3d). Para não perdê-lo, crie um ramo nele pelo terminal: git branch nome-do-ramo a1b2c3d.']);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('#modal-acoes button')].map((b) => b.textContent)`), ['Entendi']);
+    await noModal(j, 'Entendi');
+    await j.ate(`document.getElementById('modal-fundo').hidden`, 'fechou');
+  },
+
+  async 'git: conflito binário, apagado de um lado e submódulo: o tipo na linha, "Escolher…" com o nome de cada ramo, e Concluir só depois'(abre) {
+    const juncao = { chega: 'feature/desconto', conflitos: [BINARIO, APAGADO, SUBMODULO] };
+    const j = await abre([term(1, 'claude')], base({}, { juncao, mudancas: [] }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await j.clicar(BOTAO);
+    await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção parada');
+    const linhas = () => j.js(`[...document.querySelectorAll('.gc-conflito-linha')].map((li) => { const b = li.querySelector('.gc-conflito');
+      return [b.dataset.caminho, b.querySelector('.gc-conflito-tipo')?.textContent ?? null, b.querySelector('.gc-pronto, .gc-marca-C').textContent,
+        b.getAttribute('aria-disabled'), li.querySelector('.gc-escolher')?.getAttribute('aria-label') ?? null]; })`);
+    assert.deepEqual(await linhas(), [
+      ['img/logo.png', 'binário — escolha um lado', 'C', null, 'Escolher o que fica em img/logo.png'],
+      ['src/Banco/uConexao.pas', 'apagado de um lado', 'C', null, 'Escolher o que fica em src/Banco/uConexao.pas'],
+      ['libs/comum', 'submódulo — resolva pelo terminal', 'C', 'true', null],
+    ]);
+    assert.equal(await texto(j, '.gc-concluir'), 'Concluir a junção (faltam 3 arquivos)');
+    // o submódulo não abre (não há texto para ler)
+    const lidos = (await j.pedidos()).ler.length;
+    await j.clicar('.gc-conflito[data-caminho="libs/comum"]');
+    await esperar(150);
+    assert.equal((await j.pedidos()).ler.length, lidos);
+    // binário: os dois lados com o nome de cada ramo, e Cancelar não faz nada
+    await j.clicar('.gc-escolher[data-caminho="img/logo.png"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'escolha do binário');
+    assert.deepEqual([await j.modal(), await corpoModal(j), await j.js(`[...document.querySelectorAll('#modal-acoes button')].map((b) => b.textContent)`)], [
+      'Conflito em img/logo.png',
+      ['O git não junta este arquivo: ele é binário, e cada ramo tem uma versão.', 'A versão escolhida fica na pasta e vai no commit da junção.'],
+      ['Cancelar', 'Ficar com a versão de main', 'Ficar com a de feature/desconto', 'Usar o arquivo como está na pasta'],
+    ]);
+    await noModal(j, 'Cancelar');
+    assert.deepEqual(await pedidosGit(j, 'escolher'), []);
+    await j.clicar('.gc-escolher[data-caminho="img/logo.png"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'escolha do binário');
+    await noModal(j, 'Ficar com a de feature/desconto');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'escolher')`, 'escolheu');
+    assert.deepEqual(await pedidosGit(j, 'escolher'), [['escolher', 1, 'img/logo.png', 'chega']]);
+    await j.ate(`document.querySelector('.gc-conflito[data-caminho="img/logo.png"] .gc-pronto') !== null`, 'binário pronto');
+    assert.equal(await j.js(`document.querySelector('.gc-escolher[data-caminho="img/logo.png"]')`), null, 'pronto não tem mais "Escolher…"');
+    // apagado de um lado: quem apagou e quem mudou; Manter e Apagar
+    await j.clicar('.gc-escolher[data-caminho="src/Banco/uConexao.pas"]');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'escolha do apagado');
+    assert.deepEqual([await corpoModal(j), await j.js(`[...document.querySelectorAll('#modal-acoes button')].map((b) => b.textContent)`)], [
+      ['feature/desconto apagou este arquivo e main o mudou.', 'Manter: fica o arquivo como está na pasta. Apagar: ele sai do projeto.'],
+      ['Cancelar', 'Manter o arquivo', 'Apagar o arquivo'],
+    ]);
+    await noModal(j, 'Apagar o arquivo');
+    await j.ate(`window.falso.pedidos().git.filter(([n]) => n === 'escolher').length === 2`, 'apagou');
+    assert.deepEqual((await pedidosGit(j, 'escolher'))[1], ['escolher', 1, 'src/Banco/uConexao.pas', 'apagar']);
+    // o submódulo ainda segura o Concluir, que diz como resolver
+    await j.ate(`document.querySelector('.gc-concluir').textContent === 'Concluir a junção (falta 1 arquivo)'`, 'falta o submódulo');
+    await j.clicar('.gc-concluir');
+    assert.deepEqual(await pedidosGit(j, 'concluirJuncao'), []);
+    assert.equal(await texto(j, '.gc-situacao'), 'Ainda há 1 arquivo com conflito (C). Resolva cada um (tire as marcas, ou use Escolher…) antes de concluir.');
+    // resolvido pelo terminal: concluir funciona
+    await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify({ ...juncao, conflitos: juncao.conflitos.map((c) => ({ ...c, pronto: true })) })} })`);
+    await j.ate(`document.querySelector('.gc-concluir').getAttribute('aria-disabled') === 'false'`, 'concluir livre');
+    await j.clicar('.gc-concluir');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'concluirJuncao')`, 'concluiu');
   },
 
   async 'git: menu do ramo pelo "main ▾" e pelo rodapé; trocar com mudanças avisa e não troca; criar ramo; juntar outro ramo; erro com o texto do git'(abre) {
@@ -498,10 +667,15 @@ const cenarios = {
 
   async 'git: textos de 12px ou mais, alvos de 32px e contraste AA nos 13 temas (painel, junção, menu e rodapé)'(abre) {
     for (const tema of TEMAS) {
-      const j = await abre([term(1, 'claude')], base({ tema }));
+      const j = await abre([term(1, 'claude')], base({ tema }, { mudancas: COM_FIXOS, recusados: 2 }));
       await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
       await abrirPainel(j);
       await marcar(j, ('src/Vendas/uPedido.pas'));
+      // a sugestão ao lado da mensagem escrita, as linhas sem marcação e as notas
+      await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'minha'; m.dispatchEvent(new Event('input')); })()`);
+      await j.clicar('.gc-sugerir');
+      await j.ate(`document.querySelector('.gc-outra')?.checkVisibility()`, 'a outra sugestão');
+      assert.deepEqual(await j.js(`['.gc-item-fixo .gc-fixo', '.gc-recusados', '.gc-parcial', '.gc-outra-texto'].map((s) => document.querySelector(s)?.checkVisibility() ?? false)`), [true, true, true, true]);
       const tudo = `${PAINEL} *, ${BOTAO} *, .tt-ramo *, .tt-ramo`;
       assert.deepEqual(await ruins(j, tudo), [], `${tema}: painel Commit`);
       assert.deepEqual(await pequenos(j, `${PAINEL} button, ${PAINEL} [role="treeitem"], ${BOTAO}`), [], `${tema}: alvos`);
@@ -520,12 +694,18 @@ const cenarios = {
       await j.tecla('Escape');
       // junção parada e o arquivo com conflito
       await j.js(`window.falso.criarArquivos(1, { 'src/Vendas/uPedido.pas': { texto: ${JSON.stringify(CONFLITO)}, marca: 'M', trechos: [] } })`);
-      await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify(JUNCAO)} })`);
+      await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify({ ...JUNCAO, conflitos: [...JUNCAO.conflitos, BINARIO, APAGADO, SUBMODULO] })} })`);
       await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção');
       await j.clicar('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');
       await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito');
       assert.deepEqual(await ruins(j, `${PAINEL} *, ${VISTA} .aq-l *`), [], `${tema}: junção`);
       assert.deepEqual(await pequenos(j, `${PAINEL} button`), [], `${tema}: alvos da junção`);
+      // a janela de escolher o lado e a de atenção
+      await j.clicar('.gc-escolher[data-caminho="img/logo.png"]');
+      await j.ate(`!document.getElementById('modal-fundo').hidden`, 'escolher');
+      assert.deepEqual(await ruins(j, '#modal *'), [], `${tema}: escolher o lado`);
+      assert.deepEqual(await pequenos(j, '#modal-acoes button'), [], `${tema}: botões de escolher`);
+      await noModal(j, 'Cancelar');
       j.fechar();
     }
   },
@@ -563,6 +743,27 @@ if (process.env.TELA_FOTOS) {
         await j.clicar('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');
         await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito');
         await j.foto(`conflito-arquivo-${tema}`);
+        j.fechar();
+      }
+    },
+    async 'git, fotos: linhas sem marcação, notas, a outra sugestão, tipos de conflito e a escolha do lado, em Grafite e em Claro'(abre) {
+      for (const tema of ['grafite', 'claro']) {
+        const j = await abre([term(1, 'claude')], base({ tema }, { mudancas: COM_FIXOS, recusados: 2 }));
+        await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+        await abrirPainel(j);
+        await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'ajusta o pedido'; m.dispatchEvent(new Event('input')); })()`);
+        await j.clicar('.gc-sugerir');
+        await j.ate(`document.querySelector('.gc-outra')?.checkVisibility()`, 'a outra sugestão');
+        await j.js(`document.activeElement.blur()`);
+        await j.foto(`commit-fixos-${tema}`);
+        await j.js(`document.querySelector('.gc-rolagem').scrollTop = 1e6`);
+        await j.foto(`commit-fixos-fim-${tema}`);
+        await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify({ ...JUNCAO, conflitos: [...JUNCAO.conflitos, BINARIO, APAGADO, SUBMODULO] })}, mudancas: [] })`);
+        await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção');
+        await j.foto(`conflito-tipos-${tema}`);
+        await j.clicar('.gc-escolher[data-caminho="img/logo.png"]');
+        await j.ate(`!document.getElementById('modal-fundo').hidden`, 'escolher');
+        await j.foto(`conflito-escolher-${tema}`);
         j.fechar();
       }
     },

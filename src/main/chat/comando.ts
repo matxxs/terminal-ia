@@ -24,6 +24,20 @@ export const ARGUMENTOS: readonly string[] = [
   '--system-prompt', INSTRUCAO,
 ];
 
+const INSTRUCAO_AVULSA = 'Você escreve a mensagem de um commit git a partir das mudanças que recebe. Responda só com a mensagem. Você '
+  + 'não usa ferramentas: não lê nem altera arquivos, não executa comandos e não pesquisa na internet.';
+
+/**
+ * A pergunta avulsa (a mensagem do commit): o mesmo isolamento do Chat, sem nenhuma ferramenta (nem a pesquisa: as mudanças do
+ * projeto não saem numa busca) e uma volta só. `--tools=` é a forma colada do valor vazio: o .cmd do npm não recebe argumento vazio.
+ */
+export const ARGUMENTOS_AVULSOS: readonly string[] = [
+  '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
+  '--no-session-persistence', '--safe-mode', '--strict-mcp-config', '--disable-slash-commands',
+  '--tools=', '--permission-mode', 'dontAsk', '--max-turns', '1',
+  '--system-prompt', INSTRUCAO_AVULSA,
+];
+
 /** Primeira com `client_composed` (ver protocolo.ts): antes dela, um "@arquivo" na pergunta iria para o Claude com o conteúdo. */
 export const VERSAO_MINIMA = '2.1.280';
 

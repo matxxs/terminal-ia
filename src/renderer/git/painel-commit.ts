@@ -1,16 +1,18 @@
 // Painel Commit, no lugar do painel Arquivos (um ou outro): o ramo e as contas com o servidor no alto, a mensagem (com a
 // sugestão da IA dentro do campo), o botão do commit e a árvore das mudanças com uma marcação por linha (a pasta em parte
 // fica "−"). Numa junção parada, o painel mostra os arquivos com conflito e as saídas: resolver com a IA, desfazer ou
-// concluir. A árvore é a do painel Arquivos (arvore-logica.ts): treeview do APG, com aria-checked em cada linha. Nada aqui
-// fala com o git: as ações são de quem monta (git-tela.ts).
-import type { EstadoGit, MarcaMudanca } from '../../shared/git.ts';
+// concluir. A árvore é a do painel Arquivos (arvore-logica.ts): treeview do APG, com aria-checked em cada linha. O que não vai
+// pelo painel (repositório dentro da pasta, arquivo tirado do git) aparece sem marcação, com o porquê. Conflito que não é de
+// texto mostra o tipo e, quando o app pode resolver, o botão "Escolher…". Nada aqui fala com o git: as ações são de quem
+// monta (git-tela.ts).
+import { ESCOLHAS_DO_TIPO, type ArquivoConflito, type EstadoGit, type MarcaMudanca } from '../../shared/git.ts';
 import { el, icone } from '../componentes/dom.ts';
 import { montarMenu } from '../componentes/menu.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { acaoDaTecla, indiceDoCaminho } from '../arquivos/arvore-logica.ts';
 import {
-  alternar, arvoreDasMudancas, linhasDasMudancas, NOME_MUDANCA, textoConcluir, textoDoCommit, textoParou, vaoNoCommit, type ArvoreMudancas,
-  type LinhaMudanca,
+  alternar, arvoreDasMudancas, linhasDasMudancas, NOME_CONFLITO, NOME_FIXO, NOME_MUDANCA, NOTA_PARCIAL, temParcialMarcado, textoConcluir,
+  textoDoCommit, textoParou, textoRecusados, vaoNoCommit, type ArvoreMudancas, type LinhaMudanca,
 } from './commit-logica.ts';
 
 export const ICONE_RAMO = 'M6 3v12M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9c0 5-6 5-12 8';
@@ -21,7 +23,8 @@ const ICONE_SETA = 'M6 9l6 6 6-6';
 const ICONE_SUGERIR = 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2';
 const ICONE_ABERTA = 'M6 9l6 6 6-6';
 const ICONE_FECHADA = 'M9 6l6 6-6 6';
-const CAIXA: Readonly<Record<LinhaMudanca['marcacao'], string>> = { sim: '✓', nao: '', misto: '−' };
+const ICONE_PARAR = 'M7 7h10v10H7z';
+const CAIXA: Readonly<Record<LinhaMudanca['marcacao'], string>> = { sim: '✓', nao: '', misto: '−', fixo: '' };
 
 export interface AcoesPainelCommit {
   abrirArquivo(caminho: string, teclado: boolean): void;
@@ -31,11 +34,15 @@ export interface AcoesPainelCommit {
   enviar(): void;
   /** true: o commit foi feito (a mensagem e as marcações recomeçam). */
   commit(mensagem: string, caminhos: string[], enviarDepois: boolean): Promise<boolean>;
-  /** A mensagem sugerida e quem sugeriu; null: não deu (o erro já foi mostrado). */
+  /** A mensagem sugerida e quem sugeriu; null: não deu (o erro já foi mostrado) ou a pessoa parou. */
   sugerir(caminhos: string[]): Promise<{ mensagem: string; ia: string } | null>;
+  /** Para a sugestão em andamento (sugerir responde null). */
+  cancelarSugestao(): void;
   resolver(): void;
   desfazer(): void;
   concluir(): void;
+  /** Conflito que não é de texto: a janela de escolher o que fica. */
+  escolher(c: ArquivoConflito): void;
 }
 
 export interface PainelCommit {
@@ -134,9 +141,19 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   mensagem.spellcheck = true;
   const rodapeCampo = el('div', 'gc-campo-pe');
   const sugerida = el('p', 'gc-sugerida');
-  const btnSugerir = botao('gc-sugerir', 'Sugerir a mensagem com a IA', ICONE_SUGERIR);
+  const btnSugerir = botao('gc-sugerir', '', ICONE_SUGERIR);
+  const textoSugerir = el('span', '', 'Sugerir a mensagem com a IA');
+  btnSugerir.append(textoSugerir);
   rodapeCampo.append(sugerida, btnSugerir);
-  campo.append(mensagem, rodapeCampo);
+  // A sugestão que chegou com a mensagem já escrita pela pessoa: fica ao lado, até ela escolher usar.
+  const outra = el('div', 'gc-outra');
+  const outraTitulo = el('p', 'gc-outra-titulo');
+  const outraTexto = el('p', 'gc-outra-texto');
+  outraTexto.dir = 'auto';
+  const btnUsar = botao('btn gc-usar', 'Usar a sugestão');
+  outra.append(outraTitulo, outraTexto, btnUsar);
+  outra.hidden = true;
+  campo.append(mensagem, rodapeCampo, outra);
   const dividido = el('div', 'gc-dividido');
   const btnCommit = botao('btn btn-primario gc-fazer', '');
   const btnMais = botao('btn btn-primario gc-mais', '', ICONE_SETA);
@@ -161,8 +178,10 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   arv.setAttribute('aria-labelledby', idMudancas);
   const vazio = el('p', 'gc-nota', 'Nada mudou desde o último commit.');
   const cortado = el('p', 'gc-nota');
+  const recusados = el('p', 'gc-nota gc-recusados');
+  const parcial = el('p', 'gc-nota gc-parcial', NOTA_PARCIAL);
   const nota = el('p', 'gc-nota', 'Marcar uma pasta põe no commit tudo o que mudou dentro dela. Espaço marca e desmarca.');
-  blocoMudancas.append(h3, arv, vazio, cortado, nota);
+  blocoMudancas.append(h3, arv, vazio, cortado, recusados, parcial, nota);
 
   // A junção parada.
   const blocoJuncao = el('section', 'gc-juncao');
@@ -212,12 +231,15 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     d.setAttribute('aria-level', String(l.nivel));
     d.setAttribute('aria-setsize', String(l.irmaos));
     d.setAttribute('aria-posinset', String(l.posicao));
-    d.setAttribute('aria-checked', l.marcacao === 'sim' ? 'true' : l.marcacao === 'nao' ? 'false' : 'mixed');
+    // O fixo não se marca: fica fora do commit, com o porquê escrito na linha.
+    d.setAttribute('aria-checked', l.marcacao === 'sim' ? 'true' : l.marcacao === 'misto' ? 'mixed' : 'false');
+    if (l.marcacao === 'fixo') { d.setAttribute('aria-disabled', 'true'); d.classList.add('gc-item-fixo'); }
     d.style.setProperty('--nivel', String(l.nivel - 1));
     const caixa = el('span', `gc-caixa gc-caixa-${l.marcacao}`);
     caixa.append(el('span', '', CAIXA[l.marcacao]));
     caixa.setAttribute('aria-hidden', 'true');
-    caixa.title = l.marcacao === 'sim' ? 'No commit: clique para tirar' : 'Fora do commit: clique para pôr';
+    caixa.title = l.marcacao === 'fixo' ? 'Não vai pelo painel Commit: faça pelo terminal'
+      : l.marcacao === 'sim' ? 'No commit: clique para tirar' : 'Fora do commit: clique para pôr';
     if (l.pasta) {
       d.setAttribute('aria-expanded', String(l.aberta));
       d.append(icone(l.aberta ? ICONE_ABERTA : ICONE_FECHADA), caixa);
@@ -226,8 +248,10 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     const nome = el('span', 'aq-nome', l.nome);
     nome.dir = 'auto';
     d.append(nome);
-    if (l.mudanca) d.append(...marcaDom(l.mudanca));
-    d.title = l.caminho;
+    if (l.fixo) {
+      d.append(el('span', 'so-leitor', ', '), el('span', 'gc-fixo', NOME_FIXO[l.fixo]));
+    } else if (l.mudanca) d.append(...marcaDom(l.mudanca));
+    d.title = l.fixo ? `${l.caminho}: ${NOME_FIXO[l.fixo]}` : l.caminho;
     return d;
   }
   function darTab(alvo: HTMLElement | null): void {
@@ -251,6 +275,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   }
   function pintarBotao(): void {
     const n = estado ? vaoNoCommit(estado.mudancas, fora).length : 0;
+    parcial.hidden = !estado || !temParcialMarcado(estado.mudancas, fora);
     btnCommit.textContent = textoDoCommit(n);
     const parado = n === 0 || emAndamento;
     btnCommit.setAttribute('aria-disabled', String(parado));
@@ -265,22 +290,32 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     parouTitulo.textContent = textoParou(j.conflitos.length);
     btnResolver.textContent = `Resolver com o ${nomeIa}`;
     listaConflito.replaceChildren(...j.conflitos.map((c) => {
-      const li = el('li');
+      const li = el('li', 'gc-conflito-linha');
+      // Submódulo e "outro" não abrem na aba de leitura: não há arquivo de texto para ler.
+      const naoAbre = c.fora || c.tipo === 'submodulo' || c.tipo === 'outro';
       const b = botao(c.fora ? 'gc-conflito gc-fora' : 'gc-conflito', '');
       b.dataset.caminho = c.caminho;
       const nome = el('span', 'gc-conflito-nome', c.caminho);
       nome.dir = 'auto';
       b.append(nome);
+      if (c.tipo) { b.classList.add('gc-com-tipo'); b.append(el('span', 'gc-conflito-tipo', NOME_CONFLITO[c.tipo])); }
       const marca = c.pronto ? el('span', 'gc-pronto', '✓ pronto') : el('span', 'aq-marca gc-marca-C', 'C');
       marca.setAttribute('aria-hidden', 'true');
       b.append(marca, el('span', 'so-leitor', c.pronto ? ', pronto' : ', com conflito'));
       if (c.fora) {
-        b.setAttribute('aria-disabled', 'true');
         b.append(el('span', 'so-leitor', ', fora da pasta do projeto'));
         b.title = `${c.caminho} (fora da pasta do projeto: abra pelo editor)`;
-      } else b.title = c.caminho;
+      } else b.title = c.tipo ? `${c.caminho}: ${NOME_CONFLITO[c.tipo]}` : c.caminho;
+      if (naoAbre) b.setAttribute('aria-disabled', 'true');
       if (!c.fora && c.caminho === atual) b.setAttribute('aria-current', 'true');
       li.append(b);
+      if (!c.fora && !c.pronto && c.tipo && ESCOLHAS_DO_TIPO[c.tipo].length > 0) {
+        const escolher = botao('btn gc-escolher', 'Escolher…');
+        escolher.dataset.caminho = c.caminho;
+        escolher.setAttribute('aria-label', `Escolher o que fica em ${c.caminho}`);
+        if (emAndamento) escolher.setAttribute('aria-disabled', 'true');
+        li.append(escolher);
+      }
       return li;
     }));
     btnConcluir.textContent = textoConcluir(faltam);
@@ -322,6 +357,8 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     nota.hidden = e.mudancas.length === 0;
     cortado.hidden = !e.cortado;
     cortado.textContent = e.cortado ? `Mostrando as primeiras ${e.mudancas.length.toLocaleString('pt-BR')} mudanças.` : '';
+    recusados.hidden = e.recusados === 0;
+    recusados.textContent = e.recusados > 0 ? textoRecusados(e.recusados) : '';
     arvore = arvoreDasMudancas(e.mudancas);
     for (const c of [...fora]) if (!arvore.marcas.has(c)) fora.delete(c); // o que saiu das mudanças não fica lembrado
     pintarArvore();
@@ -338,6 +375,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   }
   function trocarMarcacao(l: LinhaMudanca): void {
     focado = l.caminho;
+    if (l.marcacao === 'fixo') { situacao(`${l.caminho} não vai pelo painel Commit. Faça este pelo terminal.`); return; }
     alternar(arvore, l.caminho, l.pasta, fora);
     pintarArvore();
   }
@@ -356,7 +394,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     if (l.pasta) { abrirOuFechar(l); return; }
     focado = l.caminho;
     moverPara(Number(item.dataset.indice));
-    a.abrirArquivo(l.caminho, false);
+    if (l.fixo !== 'repositorio') a.abrirArquivo(l.caminho, false); // o repositório de dentro é uma pasta
   });
   arv.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
@@ -373,7 +411,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     const alvo = linhas[acao.indice];
     if (!alvo) return;
     if (acao.tipo === 'abrir' || acao.tipo === 'fechar') abrirOuFechar(alvo);
-    else if (acao.tipo === 'ativar') a.abrirArquivo(alvo.caminho, true);
+    else if (acao.tipo === 'ativar') { if (alvo.fixo !== 'repositorio') a.abrirArquivo(alvo.caminho, true); }
     else moverPara(acao.indice);
   });
   arv.addEventListener('focusin', (e) => {
@@ -395,7 +433,9 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     aviso.textContent = '';
     if (await a.commit(mensagem.value, caminhos, enviarDepois)) {
       mensagem.value = '';
+      escrita = false;
       sugerida.textContent = '';
+      outra.hidden = true;
       fora.clear(); // o que sobrou começa marcado de novo
       pintarArvore();
     }
@@ -403,28 +443,54 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   btnCommit.addEventListener('click', () => { void fazerCommit(false); });
   itemEnviar.addEventListener('click', () => { void fazerCommit(true); });
   btnMais.addEventListener('click', (e) => { if (btnMais.getAttribute('aria-disabled') === 'true') e.preventDefault(); });
+  // A mensagem que a pessoa escreveu (ou mudou) não é trocada pela sugestão sem ela pedir.
+  let escrita = false;
   mensagem.addEventListener('input', () => {
+    escrita = mensagem.value.trim() !== '';
     sugerida.textContent = '';
     if (aviso.textContent === 'Escreva a mensagem do commit.') aviso.textContent = '';
   });
+  function usarSugestao(texto: string, ia: string): void {
+    mensagem.value = texto;
+    escrita = false;
+    outra.hidden = true;
+    sugerida.textContent = `Sugerida pelo ${ia}. Revise antes do commit.`;
+    mensagem.focus();
+  }
+  let pendente: { mensagem: string; ia: string } | null = null;
+  btnUsar.addEventListener('click', () => { if (pendente) usarSugestao(pendente.mensagem, pendente.ia); });
+  function mostrarSugerindo(sim: boolean): void {
+    sugerindo = sim;
+    btnSugerir.classList.toggle('gc-parar', sim);
+    btnSugerir.replaceChildren(icone(sim ? ICONE_PARAR : ICONE_SUGERIR), textoSugerir);
+    textoSugerir.textContent = sim ? 'Parar a sugestão' : 'Sugerir a mensagem com a IA';
+    if (sim) btnSugerir.setAttribute('aria-describedby', sugerida.id); else btnSugerir.removeAttribute('aria-describedby');
+  }
+  sugerida.id = `${o.prefixo}-sugerida`;
   btnSugerir.addEventListener('click', async () => {
-    if (!estado || sugerindo) return;
+    if (sugerindo) { a.cancelarSugestao(); return; }
+    if (!estado) return;
     const caminhos = vaoNoCommit(estado.mudancas, fora);
     if (caminhos.length === 0) { aviso.textContent = 'Marque o que vai no commit.'; return; }
-    sugerindo = true;
-    btnSugerir.setAttribute('aria-disabled', 'true');
-    btnSugerir.setAttribute('aria-busy', 'true');
+    mostrarSugerindo(true);
+    outra.hidden = true;
     sugerida.textContent = 'A IA está escrevendo a mensagem…';
-    const r = await a.sugerir(caminhos).finally(() => {
-      sugerindo = false;
-      btnSugerir.removeAttribute('aria-disabled');
-      btnSugerir.removeAttribute('aria-busy');
-    });
+    const r = await a.sugerir(caminhos).finally(() => { mostrarSugerindo(false); });
     sugerida.textContent = '';
     if (!r) return;
-    mensagem.value = r.mensagem;
-    sugerida.textContent = `Sugerida pelo ${r.ia}. Revise antes do commit.`;
-    mensagem.focus();
+    if (!escrita) { usarSugestao(r.mensagem, r.ia); return; }
+    pendente = r;
+    outraTitulo.textContent = `O ${r.ia} sugeriu outra mensagem. A sua continua no campo.`;
+    outraTexto.textContent = r.mensagem;
+    outra.hidden = false;
+    btnUsar.focus();
+  });
+  listaConflito.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest<HTMLElement>('.gc-escolher') : null;
+    if (!b || b.getAttribute('aria-disabled') === 'true') return;
+    e.stopPropagation();
+    const c = estado?.juncao?.conflitos.find((x) => !x.fora && x.caminho === b.dataset.caminho);
+    if (c) a.escolher(c);
   });
   btnBuscar.addEventListener('click', () => { a.buscar(); });
   btnPuxar.addEventListener('click', () => { a.puxar(); });
@@ -433,8 +499,10 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   btnDesfazer.addEventListener('click', () => { a.desfazer(); });
   btnConcluir.addEventListener('click', () => {
     if (btnConcluir.getAttribute('aria-disabled') !== 'true') { a.concluir(); return; }
-    const faltam = estado?.juncao?.conflitos.filter((c) => !c.pronto).length ?? 0;
-    if (faltam > 0) situacao(`Ainda ${faltam === 1 ? 'há 1 arquivo' : `há ${faltam} arquivos`} com conflito (C). Tire as marcas de conflito dele${faltam === 1 ? '' : 's'} antes de concluir.`);
+    const pendentes = estado?.juncao?.conflitos.filter((c) => !c.pronto) ?? [];
+    const faltam = pendentes.length;
+    const como = pendentes.every((c) => !c.tipo) ? `Tire as marcas de conflito dele${faltam === 1 ? '' : 's'}` : 'Resolva cada um (tire as marcas, ou use Escolher…)';
+    if (faltam > 0) situacao(`Ainda ${faltam === 1 ? 'há 1 arquivo' : `há ${faltam} arquivos`} com conflito (C). ${como} antes de concluir.`);
   });
   listaConflito.addEventListener('click', (e) => {
     const b = e.target instanceof Element ? e.target.closest<HTMLElement>('.gc-conflito') : null;

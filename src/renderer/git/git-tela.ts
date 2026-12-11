@@ -5,14 +5,16 @@
 import type { TerminalReg } from '../../main/db.ts';
 import type { Resp } from '../../shared/api.ts';
 import { NOME_IA } from '../../shared/chat.ts';
-import { nomeDeRamoAceito, type EstadoGit, type EstadoRepo, type Feito } from '../../shared/git.ts';
+import { nomeDeRamoAceito, type ArquivoConflito, type EstadoGit, type EstadoRepo, type Feito } from '../../shared/git.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
 import { el } from '../componentes/dom.ts';
 import { botao } from '../componentes/pecas.ts';
-import { contasDoRamo, PERGUNTA_JUNTAR, perguntaEnviar, perguntaPublicar, rotuloDoBotao, rotuloDoRamo, textoDoRamo } from './commit-logica.ts';
+import {
+  contasDoRamo, escolhaDoConflito, PERGUNTA_JUNTAR, perguntaEnviar, perguntaPublicar, remotoPadrao, rotuloDoBotao, rotuloDoRamo, textoDoRamo,
+} from './commit-logica.ts';
 import type { NomesConflito } from './conflito-logica.ts';
-import { escolherRamo, montarMenuRamo, mostrarErroGit, pedirNomeRamo, type AcoesRamo } from './menu-ramo.ts';
+import { escolherLado, escolherRamo, montarMenuRamo, mostrarAtencao, mostrarErroGit, pedirNomeRamo, type AcoesRamo } from './menu-ramo.ts';
 import { ICONE_RAMO, montarPainelCommit, type PainelCommit } from './painel-commit.ts';
 
 /** O botão: um círculo cortado por uma linha (o commit no meio do histórico). */
@@ -112,14 +114,18 @@ export function montarGit(g: GanchosGit): GitDaTela {
       },
       sugerir: async (caminhos) => {
         let r: Resp<{ ia: 'claude' | 'codex'; mensagem: string }>;
+        painel.mostrarErro(null); // o erro da sugestão de antes não fica junto da nova
         try { r = await api.git.sugerir(id, caminhos); } catch { r = { ok: false, erro: 'Não foi possível pedir a sugestão à IA.' }; }
         if (!vivo) return null;
+        if (!r.ok && r.codigo === 'cancelado') { situacao('Sugestão parada.', true); return null; }
         if (!r.ok) { erro('Sugerir a mensagem', r.erro, r.detalhe); return null; }
         return { mensagem: r.dados.mensagem, ia: NOME_IA[r.dados.ia] };
       },
+      cancelarSugestao: () => { api.git.cancelarSugestao(id).catch(() => {}); },
       resolver: () => { void resolver(); },
       desfazer: () => { void desfazer(); },
       concluir: () => { void fazer('Concluindo a junção…', 'Concluir a junção', () => api.git.concluirJuncao(id)); },
+      escolher: (c) => { void escolher(c); },
     },
   });
   painel.botaoRamo.after(montarMenuRamo(painel.botaoRamo, acoesRamo, `${g.prefixo}-menu-ramo`, false));
@@ -190,7 +196,9 @@ export function montarGit(g: GanchosGit): GitDaTela {
     if (!r.ok) { if (!quieto) erro(titulo, r.erro, r.detalhe); return null; }
     versao++;
     aplicar(r.dados.estado);
-    if (r.dados.aviso) situacao(r.dados.aviso, true);
+    // O aviso que pede leitura (um commit ficou para trás) vai numa janela; o comum, na linha de situação.
+    if (r.dados.aviso && r.dados.atencao) mostrarAtencao(titulo, r.dados.aviso);
+    else if (r.dados.aviso) situacao(r.dados.aviso, true);
     return r.dados;
   }
   /** A junção parou com conflito: o painel aparece, para a pessoa ver o que fazer. */
@@ -223,8 +231,17 @@ export function montarGit(g: GanchosGit): GitDaTela {
     if (!e.servidor) {
       if (!e.temRemoto) { erro('Publicar o ramo', 'Este projeto não tem servidor (remote) para onde enviar.'); return; }
       if (e.ramo === null) { erro('Publicar o ramo', 'Você está fora de um ramo. Troque para um ramo antes de publicar.'); return; }
-      if (!await confirmar({ titulo: 'Publicar o ramo', texto: perguntaPublicar(e.ramo), sim: 'Publicar', nao: 'Cancelar' })) return;
-      await fazer('Publicando o ramo…', 'Publicar o ramo', () => api.git.publicar(id));
+      // Sem "origin" e com mais de um servidor, a pessoa escolhe; a escolha (ou a confirmação) diz o nome dele.
+      let remoto = remotoPadrao(e.remotos);
+      if (remoto === null) {
+        remoto = await escolherRamo({
+          titulo: 'Publicar o ramo', sim: 'Publicar', opcoes: e.remotos.map((v) => ({ valor: v, rotulo: v })),
+          texto: `O projeto tem ${e.remotos.length} servidores e nenhum se chama origin. Em qual publicar o ramo ${e.ramo}?`,
+        });
+      } else if (!await confirmar({ titulo: 'Publicar o ramo', texto: perguntaPublicar(e.ramo, remoto), sim: 'Publicar', nao: 'Cancelar' })) return;
+      if (!remoto || !vivo) return;
+      const escolhido = remoto;
+      await fazer('Publicando o ramo…', 'Publicar o ramo', () => api.git.publicar(id, escolhido));
       return;
     }
     if (e.enviar === 0) { situacao('Nada para enviar: o servidor já tem todos os seus commits.', true); return; }
@@ -286,6 +303,16 @@ export function montarGit(g: GanchosGit): GitDaTela {
       sim: 'Desfazer a junção', nao: 'Continuar a junção',
     });
     if (sim && vivo) await fazer('Desfazendo a junção…', 'Desfazer a junção', () => api.git.desfazerJuncao(id));
+  }
+  /** Conflito que não é de texto: os dois lados (ou manter e apagar) com o nome de cada ramo, e Cancelar. */
+  async function escolher(c: ArquivoConflito): Promise<void> {
+    const e = estadoGit();
+    if (!e?.juncao) return;
+    const p = escolhaDoConflito(c, e.ramo ?? 'seu ramo', e.juncao.chega);
+    if (!p) return;
+    const valor = await escolherLado({ titulo: `Conflito em ${c.caminho}`, texto: p.texto, opcoes: p.opcoes });
+    if (!valor || !vivo) return;
+    await fazer('Aplicando a escolha…', 'Escolher o que fica', () => api.git.escolher(id, c.caminho, valor));
   }
   async function resolver(): Promise<void> {
     let r: Resp<TerminalReg>;
