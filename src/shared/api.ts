@@ -1,10 +1,11 @@
 import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
-import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } from './arquivos.ts';
+import type { LeituraArquivo, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
 
-/** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu). */
-export type CodigoErro = 'inexistente';
+/** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'mudou': o arquivo no disco
+ * não é mais o que a aba leu, e nada foi gravado). */
+export type CodigoErro = 'inexistente' | 'mudou';
 export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro };
 export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
 /**
@@ -70,8 +71,9 @@ export interface Api {
   /** Texto novo do transcript de um subagente; sempre chega antes do evento subagente.encerrado. */
   aoDadosSubagente(cb: (d: DadosSubagente) => void): () => void;
   /**
-   * Painel Arquivos e aba de leitura (shared/arquivos.ts). Só leitura, só dentro da pasta do projeto; caminhos com "/" a partir
-   * dela ("" é a própria pasta). Cada vigiar(id, true) precisa de um vigiar(id, false); recarregar a página desliga todos.
+   * Painel Arquivos e aba de arquivo (shared/arquivos.ts). Só dentro da pasta do projeto; caminhos com "/" a partir dela ("" é
+   * a própria pasta). Grava só o arquivo que a página leu, e só se o disco ainda tem a `versao` lida (senão erro com código
+   * 'mudou', e nada é gravado). Cada vigiar(id, true) precisa de um vigiar(id, false); recarregar a página desliga todos.
    */
   arquivos: {
     /** `esperar`: espera o git (a resposta sem ele pode vir com git 'lendo'). */
@@ -83,6 +85,18 @@ export interface Api {
     /** dados: ao ligar, se a pasta está sendo vigiada (false: a atualização automática não funciona agora). */
     vigiar(projetoId: number, ligar: boolean): Promise<Resp<boolean>>;
     aoMudar(cb: (m: MudancaArquivos) => void): () => void;
+    /** Salvar: `texto` com "\n"; o main põe o formato e as quebras do arquivo. dados: a versão nova. */
+    gravar(projetoId: number, caminho: string, texto: string, versao: string): Promise<Resp<{ versao: string }>>;
+    /** Volta trechos (ou linhas deles) ao último commit. */
+    desfazer(projetoId: number, caminho: string, versao: string, pedacos: PedacoDesfazer[]): Promise<Resp<{ versao: string }>>;
+    /** Devolve os bytes de antes do último desfazer, se o arquivo ainda está como ele deixou (`versao`). */
+    trazerDeVolta(projetoId: number, caminho: string, versao: string): Promise<Resp<{ versao: string }>>;
+    /** Quantos arquivos a página tem editados e não salvos: com algum, fechar a janela ou sair espera a pergunta. */
+    naoSalvos(quantos: number): Promise<Resp<null>>;
+    /** A pessoa resolveu todos (salvou ou descartou): o fechar ou sair que esperava segue. */
+    podeSair(): Promise<Resp<null>>;
+    /** O main segurou um fechar ou sair: pergunte sobre os não salvos e chame podeSair() se a pessoa não voltar. */
+    aoPedirParaSair(cb: () => void): () => void;
   };
 }
 declare global { interface Window { api: Api } }

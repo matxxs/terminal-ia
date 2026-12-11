@@ -29,9 +29,11 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
 
 - Botão "Editar" no topo da aba (`aria-pressed`); ligado, mostra "Editando" e o lembrete "Ctrl+S salva". Sem botões
   "Salvar" e "Cancelar".
-- "Mostrar mudanças", a contagem de trechos e os botões de anterior e próxima continuam no topo durante a edição. Editando,
-  a versão antiga das linhas não aparece no texto; a margem mostra "+" (nova), "~" (alterada) e "−" (onde linhas saíram),
-  atualizando enquanto digita. O lembrete "Ctrl+S salva" fica na barra de baixo.
+- A contagem de trechos e os botões de mudança anterior e próxima continuam no topo durante a edição (não há mais "Mostrar
+  mudanças": as marcas aparecem sempre). Ctrl+↑ e Ctrl+↓ (e F7, Shift+F7) também andam entre as mudanças editando, e o
+  cursor vai para o começo do trecho. Editando, a versão antiga das linhas não aparece no texto; a margem mostra "+" (nova),
+  "~" (alterada) e "−" (onde linhas saíram), atualizando enquanto digita, e as marcas ficam na mesma barra de rolagem do
+  código (uma só barra; a página nunca rola inteira). O lembrete "Ctrl+S salva" fica na barra de baixo.
 - Editor simples, sem biblioteca nova: cores da linguagem, número de linha, seleção, Tab indenta, Ctrl+Z e Ctrl+Y, busca
   (Ctrl+F). Sem autocompletar.
 - Não salvo: a aba troca o X por uma bolinha (`aria-label` "não salvo").

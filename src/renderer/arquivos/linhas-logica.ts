@@ -117,6 +117,7 @@ export function avisosDaLeitura(l: Extract<LeituraArquivo, { tipo: 'texto' }>, l
   } else if (l.marca === 'M' && l.trechos === null && l.git === 'sim') {
     r.push('Não deu para comparar com o último commit: a versão de lá é grande demais ou não é texto.');
   }
+  if (l.bloqueio) r.push(l.bloqueio); // por que não dá para editar nem desfazer
   return r;
 }
 

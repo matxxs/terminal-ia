@@ -67,7 +67,10 @@ test('textos: trechos, rodapé, tamanhos, avisos de arquivo grande e caminho do 
   assert.equal(textoDoRodape('PowerShell', 'UTF-16', 3), 'PowerShell · UTF-16 · só leitura · 3 linhas');
   assert.deepEqual([tamanho(800), tamanho(1), tamanho(1536), tamanho(200 * 1024), tamanho(1024 * 1024), tamanho(3.45 * 1024 * 1024)],
     ['800 bytes', '1 byte', '1,5 KB', '200 KB', '1,0 MB', '3,5 MB']);
-  const base = { tipo: 'texto', texto: '', codificacao: 'UTF-8', marca: null, trechos: null, git: 'sim', demais: false } as const;
+  const base = { tipo: 'texto', texto: '', codificacao: 'UTF-8', marca: null, trechos: null, git: 'sim', demais: false, versao: null, quebra: null, bloqueio: null } as const;
+  // por que não dá para editar nem desfazer: a aba diz
+  const SO = 'Não dá para editar nem desfazer mudanças: o arquivo está marcado como somente leitura no Windows.';
+  assert.deepEqual(avisosDaLeitura({ ...base, cortado: null, bloqueio: SO }, 3), [SO]);
   assert.deepEqual(avisosDaLeitura({ ...base, cortado: { bytesLidos: 1048000, bytesTotal: 3617587 }, marca: 'M' }, 10240), [
     'Arquivo grande: aqui está só o começo, até a linha 10.240 (1.023 KB de 3,4 MB).',
     'Num arquivo grande, as mudanças desde o último commit não aparecem.',

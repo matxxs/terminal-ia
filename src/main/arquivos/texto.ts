@@ -1,5 +1,5 @@
 // Ler um arquivo do projeto como texto: binário, formato (UTF-16 com BOM; UTF-8 com ou sem BOM; senão Windows-1252) e o
-// corte do arquivo grande. Só abre para leitura.
+// corte do arquivo grande. Só abre para leitura (quem grava é gravar.ts).
 import { open, stat } from 'node:fs/promises';
 import type { Codificacao } from '../../shared/arquivos.ts';
 import { LIMITE_BYTES, LIMITE_LINHAS } from '../../shared/arquivos.ts';
@@ -114,8 +114,9 @@ function unidadesAteLinha(texto: string, n: number): number {
   return texto.length;
 }
 
-/** Lê até LIMITE_BYTES do começo de um arquivo comum (só leitura). Não é arquivo comum: null. */
-export async function lerComeco(caminho: string, limite = LIMITE_BYTES): Promise<{ bytes: Uint8Array; total: number } | null> {
+/** Lê até LIMITE_BYTES do começo de um arquivo comum (abre só para leitura). Não é arquivo comum: null. `somenteLeitura`: o
+ * atributo do Windows (o Node tira a permissão de escrita do modo). */
+export async function lerComeco(caminho: string, limite = LIMITE_BYTES): Promise<{ bytes: Uint8Array; total: number; somenteLeitura: boolean } | null> {
   if (!(await stat(caminho)).isFile()) return null; // pasta, dispositivo: nem abre
   const f = await open(caminho, 'r');
   try {
@@ -128,7 +129,7 @@ export async function lerComeco(caminho: string, limite = LIMITE_BYTES): Promise
       if (bytesRead === 0) break;
       lidos += bytesRead;
     }
-    return { bytes: buf.subarray(0, lidos), total: Math.max(st.size, lidos) };
+    return { bytes: buf.subarray(0, lidos), total: Math.max(st.size, lidos), somenteLeitura: (st.mode & 0o200) === 0 };
   } finally {
     await f.close();
   }

@@ -87,6 +87,16 @@ const api: Api = {
       ipcRenderer.on('arquivos:mudou', h);
       return () => { ipcRenderer.removeListener('arquivos:mudou', h); };
     },
+    gravar: (projetoId, caminho, texto, versao) => ipcRenderer.invoke('arquivos:gravar', projetoId, caminho, texto, versao),
+    desfazer: (projetoId, caminho, versao, pedacos) => ipcRenderer.invoke('arquivos:desfazer', projetoId, caminho, versao, pedacos),
+    trazerDeVolta: (projetoId, caminho, versao) => ipcRenderer.invoke('arquivos:trazerDeVolta', projetoId, caminho, versao),
+    naoSalvos: (quantos) => ipcRenderer.invoke('arquivos:naoSalvos', quantos),
+    podeSair: () => ipcRenderer.invoke('arquivos:podeSair'),
+    aoPedirParaSair: (cb) => {
+      const h = () => { cb(); };
+      ipcRenderer.on('arquivos:antesDeSair', h);
+      return () => { ipcRenderer.removeListener('arquivos:antesDeSair', h); };
+    },
   },
 };
 

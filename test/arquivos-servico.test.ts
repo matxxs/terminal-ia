@@ -114,7 +114,8 @@ test('confinamento: o que passa por uma junção ou link para fora conta como fo
 test('ler: Windows-1252 com acentos certos; sem marca, sem trechos', async () => {
   const { s } = servico();
   const r: LeituraArquivo = dados(await s.ler(1, 'src/Vendas/uCliente.pas', true));
-  assert.deepEqual(r, { tipo: 'texto', texto: 'unit Ação;\r\n// é\r\n', codificacao: 'Windows-1252', cortado: null, marca: null, trechos: null, git: 'sim', demais: false });
+  assert.deepEqual(r, { tipo: 'texto', texto: 'unit Ação;\r\n// é\r\n', codificacao: 'Windows-1252', cortado: null, marca: null, trechos: null, git: 'sim', demais: false,
+    versao: createHash('sha256').update(CP1252).digest('hex'), quebra: 'CRLF', bloqueio: null });
 });
 
 test('ler: alterado (M) vem com os trechos desde o último commit; novo (A), com todas as linhas novas', async () => {
@@ -430,7 +431,8 @@ test('IPC: só a página da janela do app; projeto, caminho e argumentos conferi
   const v = vigiaFalsa();
   const { s } = servico({ observar: v.observar });
   registrarIpcArquivos({ handle: (c, f) => { canais.set(c, f); } }, s, () => janela);
-  assert.deepEqual([...canais.keys()].sort(), ['arquivos:filtrar', 'arquivos:ler', 'arquivos:listar', 'arquivos:mostrarNaPasta', 'arquivos:vigiar']);
+  assert.deepEqual([...canais.keys()].sort(), ['arquivos:desfazer', 'arquivos:filtrar', 'arquivos:gravar', 'arquivos:ler', 'arquivos:listar',
+    'arquivos:mostrarNaPasta', 'arquivos:trazerDeVolta', 'arquivos:vigiar']);
   const pedir = (canal: string, sender: unknown, ...a: unknown[]): unknown => canais.get(`arquivos:${canal}`)!({ sender }, ...a);
   assert.equal(((await pedir('listar', pagina, 1, '')) as Resp<ListaPasta>).ok, true);
   const INVALIDA = { ok: false, erro: 'Janela inválida.' };
