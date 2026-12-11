@@ -468,8 +468,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       abaAnterior: () => { andar(-1); },
       sairProximo: () => { sair(1); },
       sairAnterior: () => { sair(-1); },
-      proximaMudanca: () => { arq.irParaMudanca(1); },
-      mudancaAnterior: () => { arq.irParaMudanca(-1); },
+      proximaMudanca: (repetida) => { arq.irParaMudanca(1, repetida); },
+      mudancaAnterior: (repetida) => { arq.irParaMudanca(-1, repetida); },
       copiar: () => {
         const todos = comTexto();
         todos.find((x) => x.temSelecao())?.copiar();

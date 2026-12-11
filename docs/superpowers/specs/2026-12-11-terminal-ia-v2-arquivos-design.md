@@ -76,7 +76,15 @@ O app só lê. Nunca cria, altera, apaga, move ou executa arquivo do projeto, e 
 - Arquivo novo ("A"): todas as linhas marcadas como novas.
 - A barra à direita do texto é a barra de rolagem dele e o mapa das mudanças ao mesmo tempo (como a do VS Code): o polegar
   mostra a parte à vista e as marcas (+ ~ −) ficam no lugar dos trechos no arquivo inteiro, por cima do polegar. Arrastar,
-  clicar no trilho e a roda rolam o texto. Não há outra barra vertical.
+  clicar no trilho e a roda rolam o texto. Não há outra barra vertical. As marcas têm 3:1 sobre o polegar parado, com o
+  mouse em cima e arrastando (enchimento de 30% ou menos); arrastando, o contorno fica mais grosso e na cor do texto. Segurar
+  a tecla na ponta avisa uma vez; apertar de novo (ou clicar) avisa de novo.
+- **Exceção aos 32px de alvo:** a régua tem 14px de largura. Ela é um controle do mouse a mais (`aria-hidden`), e tudo o que
+  ela faz se faz também pela roda, pelo teclado (PageUp/PageDown, setas, Ctrl+Home/End) e pelas mudanças (Ctrl+↑/↓, F7,
+  os botões ↑ ↓ de 32px). É a exceção "equivalente" do WCAG 2.5.8 (há outro controle, do tamanho mínimo, que faz o mesmo).
+- **Nenhuma rolagem fora do lugar:** só a árvore, o texto e a lista de pastas rolam; a janela e `#principal` nunca. Toda
+  regra de `app.css` que rola (overflow auto ou scroll) diz também `position`, senão os textos só para o leitor de tela
+  (`position: absolute`) dão rolagem à janela (test/css-tokens.test.ts).
 - O estado nunca é só a cor: a margem sempre traz "+", "~" ou "−", e o leitor de tela diz "linha nova", "linha alterada",
   "linha apagada".
 

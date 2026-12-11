@@ -267,6 +267,16 @@ const cenarios = {
     await j.clicar(PROXIMA); assert.equal(await a.atual(), 26);
     await j.clicar(PROXIMA); assert.equal(await a.atual(), 26, 'não dá a volta');
     assert.ok((await a.falas()).includes('Última mudança.'), JSON.stringify(await a.falas()));
+    // cada aperto de novo avisa de novo; a tecla segurada avisa uma vez só
+    const ultimas = async () => (await a.falas()).filter((f) => f === 'Última mudança.').length;
+    await j.clicar(PROXIMA); assert.equal(await a.atual(), 26);
+    assert.equal(await ultimas(), 2, 'clicou de novo');
+    await j.focar(`${VISTA} .aq-texto`);
+    await j.segurar('Down', 3, ['control']);
+    assert.equal(await a.atual(), 26);
+    assert.equal(await ultimas(), 3, 'segurou Ctrl+↓: o primeiro aperto avisa, as repetições não');
+    await j.tecla('Down', ['control']);
+    assert.equal(await ultimas(), 4, 'soltou e apertou de novo');
     // Ctrl+setas no texto, como o F7; antes da primeira, fica nela e avisa
     await j.focar(`${VISTA} .aq-texto`);
     await j.tecla('Up', ['control']); assert.equal(await a.atual(), 13);
@@ -458,14 +468,14 @@ function projetoGrande() {
   mapa[GRANDE] = { texto: '', gerar: { modelo: '  Total := Total + Valor[{i}]; // linha {i} do relatório\n', vezes: LINHAS_GRANDE }, marca: 'M', trechos: TRECHOS_GRANDE };
   return mapa;
 }
-/** Medidas de rolagem: o documento, #app e cada ancestral da árvore e do texto. */
+/** Medidas de rolagem: o documento, #app e cada ancestral da árvore, do texto e da lista de pastas. */
 const MEDIR_ROLAGEM = `(() => {
   const r = [];
-  const ver = (e) => { if (!e) return; const n = e === document.scrollingElement ? 'documento' : e.id ? '#' + e.id : '.' + [...e.classList].join('.');
+  const ver = (e) => { if (!e) return; const n = e === document.scrollingElement ? 'documento' : e.id ? '#' + e.id : e.localName + '.' + [...e.classList].join('.');
     r.push({ n, sh: e.scrollHeight, ch: e.clientHeight, sw: e.scrollWidth, cw: e.clientWidth, st: e.scrollTop, sl: e.scrollLeft }); };
   ver(document.scrollingElement); ver(document.body);
   const pais = new Set();
-  for (const s of ['.aq-arvore-rolagem', '.aq-vista:not([hidden]) .aq-texto']) {
+  for (const s of ['.aq-arvore-rolagem', '.aq-vista:not([hidden]) .aq-texto', '#lateral nav']) {
     for (let e = document.querySelector(s)?.parentElement; e && e !== document.body; e = e.parentElement) pais.add(e);
   }
   for (const e of pais) ver(e);
@@ -503,6 +513,18 @@ function polegarEsperado({ topo, total, visivel, trilho }) {
   const tamanho = Math.min(trilho, Math.max(24, (visivel / total) * trilho));
   return { inicio: (trilho - tamanho) * Math.min(1, Math.max(0, topo / (total - visivel))), tamanho };
 }
+/**
+ * Espera a rolagem do texto satisfazer `ok`, desenhando quadros: na janela oculta, o mouse e as animações do teclado só
+ * andam quando ela desenha (e outras janelas de teste disputam a máquina).
+ */
+async function rolou(j, ok, oQue) {
+  for (let k = 0; k < 15; k++) {
+    const t = await j.js(`document.querySelector('${VISTA} .aq-texto').scrollTop`);
+    if (ok(t)) return;
+    await j.assentar();
+  }
+  assert.fail(`não rolou: ${oQue}`);
+}
 const perto = (a, b, folga, oQue) => assert.ok(Math.abs(a - b) <= folga, `${oQue}: ${a} em vez de ${b}`);
 /** Espera a régua mostrar a rolagem atual (a janela oculta desenha devagar) e confere o polegar. */
 async function conferirPolegar(j, oQue) {
@@ -516,14 +538,20 @@ async function conferirPolegar(j, oQue) {
 }
 
 Object.assign(cenarios, {
-  async 'arquivos: projeto grande, na janela de 1280x800 e na mínima: a janela nunca rola, só a árvore e o texto; nomes compridos com reticências'(abre) {
+  async 'arquivos: projeto grande e 30 pastas, na janela de 1280x800 e na mínima: a janela nunca rola, só a árvore, o texto e a lista de pastas; nomes compridos com reticências'(abre) {
+    // pastas que não cabem na barra lateral (umas 15 cabem em 1280x800): o texto para o leitor de tela de cada contador fica nela
+    const pastas = [...projetos, ...Array.from({ length: 28 }, (_v, i) => projeto(3 + i, `cliente-${String(i + 1).padStart(2, '0')}-com-um-nome-de-pasta-comprido`))];
     for (const [largura, altura] of [[1280, 800], [900, 600]]) {
-      const { j } = await abrirGrande(abre, { largura, altura });
-      const conferir = async (quando) => {
+      const { j } = await abrirGrande(abre, { largura, altura, projetos: pastas });
+      assert.equal(await j.js(`document.querySelectorAll('#lateral .nav-projeto').length`), 30);
+      const semRolar = async (quando) => {
         const r = await j.js(MEDIR_ROLAGEM);
         assert.equal(r.length >= 8, true, JSON.stringify(r));
         const rolam = r.filter((x) => x.sh > x.ch || x.sw > x.cw || x.st !== 0 || x.sl !== 0);
-        assert.deepEqual(rolam, [], `${largura}x${altura}, ${quando}: a janela, #app e os ancestrais da árvore e do texto não rolam`);
+        assert.deepEqual(rolam, [], `${largura}x${altura}, ${quando}: a janela, #app e os ancestrais da árvore, do texto e das pastas não rolam`);
+      };
+      const conferir = async (quando) => {
+        await semRolar(quando);
         const arv = await j.js(`(() => { const a = document.querySelector('.aq-arvore-rolagem'); return [a.scrollWidth, a.clientWidth, a.scrollLeft]; })()`);
         assert.ok(arv[0] <= arv[1] && arv[2] === 0, `${largura}x${altura}, ${quando}: a árvore não rola de lado (${arv})`);
       };
@@ -555,7 +583,39 @@ Object.assign(cenarios, {
       // o texto tem um só indicador de rolagem: a régua (sem a barra do sistema na vertical)
       assert.deepEqual(await j.js(`(() => { const t = document.querySelector('${VISTA} .aq-texto');
         return [t.offsetWidth - t.clientWidth, document.querySelectorAll('${VISTA} .aq-regua').length, document.querySelectorAll('${VISTA} .aq-polegar:not([hidden])').length]; })()`), [0, 1, 1]);
+      // linha mais larga que a área (na janela mínima): a barra do sistema fica só na horizontal, para rolar de lado com o mouse
+      const lado = await j.js(`(() => { const t = document.querySelector('${VISTA} .aq-texto'); return [t.scrollWidth > t.clientWidth, t.offsetHeight - t.clientHeight]; })()`);
+      if (lado[0]) assert.ok(lado[1] > 0, `barra horizontal: ${lado}`);
+      if (largura === 900) assert.equal(lado[0], true, 'na janela mínima, as linhas do arquivo grande passam da largura');
       await j.foto(`projeto-grande-${largura}x${altura}`);
+      // a lista de pastas rola sozinha, com o painel aberto e fechado
+      /**
+       * Roda na lista de pastas até ela andar. Na janela oculta a roda só anda quando ela desenha, e uma roda logo depois da
+       * de outra rolagem fica presa a ela: tenta de novo, de pouco em pouco.
+       */
+      const rolarPastas = async (d) => {
+        const m = await j.meio('#lateral nav');
+        const onde = () => j.js(`document.querySelector('#lateral nav').scrollTop`);
+        const antes = await onde();
+        for (let tentativa = 0; tentativa < 6 && (await onde()) === antes; tentativa++) {
+          j.pagina.sendInputEvent({ type: 'mouseMove', ...m });
+          await esperar(60);
+          j.pagina.sendInputEvent({ type: 'mouseWheel', ...m, deltaX: 0, deltaY: d, canScroll: true });
+          for (let k = 0; k < 3 && (await onde()) === antes; k++) await j.assentar();
+        }
+        await j.assentar();
+      };
+      await rolarPastas(-400);
+      assert.ok(await j.js(`document.querySelector('#lateral nav').scrollTop > 0`), 'a roda rolou a lista de pastas');
+      await semRolar('lista de pastas no fim');
+      if (largura === 1280) await j.foto('lateral-muitas-pastas');
+      await j.clicar(BOTAO);
+      await j.ate(`!document.querySelector('${PAINEL}')?.checkVisibility()`, 'painel fechado');
+      await j.assentar();
+      await semRolar('painel fechado');
+      await rolarPastas(400);
+      await rolarPastas(-400);
+      await semRolar('painel fechado, depois da roda nas pastas');
       j.fechar();
     }
   },
@@ -587,6 +647,7 @@ Object.assign(cenarios, {
     // clique no trilho: o polegar vai para lá, com o meio onde se clicou
     const yClique = Math.round(g.y + g.trilho * 0.75);
     j.apertar({ x: Math.round(g.x), y: yClique });
+    await rolou(j, (t) => t > 0, 'clique no trilho');
     g = await conferirPolegar(j, 'clique no trilho');
     perto(g.polegar.inicio + g.polegar.tamanho / 2, yClique - g.y, 2, 'meio do polegar no clique');
     // arrastar o polegar (mesmo saindo da régua): rola na proporção do curso
@@ -597,6 +658,7 @@ Object.assign(cenarios, {
     for (const d of [-20, -40, -60]) { j.pagina.sendInputEvent({ type: 'mouseMove', x: meio.x - 300, y: meio.y + d, button: 'left', modifiers: ['leftButtonDown'] }); await esperar(40); }
     await j.assentar(); // janela oculta: os movimentos do ponteiro chegam a cada quadro desenhado
     j.pagina.sendInputEvent({ type: 'mouseUp', x: meio.x - 300, y: meio.y - 60, button: 'left', clickCount: 1 });
+    await rolou(j, (t) => t < antes, 'arraste');
     g = await conferirPolegar(j, 'arrastado');
     perto(g.topo, antes - 60 * (g.total - g.visivel) / (g.trilho - g.polegar.tamanho), 3 * (g.total - g.visivel) / (g.trilho - g.polegar.tamanho), 'rolagem do arraste');
     // a roda sobre a régua rola o texto
@@ -608,8 +670,7 @@ Object.assign(cenarios, {
     await j.focar(`${VISTA} .aq-texto`);
     await j.tecla('Home', ['control']); g = await conferirPolegar(j, 'Ctrl+Home'); assert.equal(g.topo, 0);
     await j.tecla('PageDown');
-    // a rolagem do teclado é animada, e a janela oculta só anda a animação quando desenha
-    for (let k = 0; k < 10 && !(await j.js(`document.querySelector('${VISTA} .aq-texto').scrollTop > 0`)); k++) await j.assentar();
+    await rolou(j, (t) => t > 0, 'Page Down'); // a rolagem do teclado é animada
     await j.assentar();
     g = await conferirPolegar(j, 'Page Down'); assert.ok(g.topo > 0);
     await j.tecla('End', ['control']); g = await conferirPolegar(j, 'Ctrl+End');
@@ -625,6 +686,23 @@ Object.assign(cenarios, {
     await j.tecla('F7', ['shift']); assert.equal(await a.atual(), 2999);
     assert.deepEqual(await j.js(`window.__mudou.filter((m) => !m.startsWith('aq-polegar') && !m.startsWith('aq-l'))`), [], 'nada além do polegar (e da linha marcada) mudou');
     assert.equal(await j.js(`[...document.querySelectorAll('${VISTA} .aq-regua-marcas span')].every((s, k) => s === window.__marcas[k])`), true);
+  },
+
+  async 'arquivos: a barra horizontal que aparece depois (linha comprida mais abaixo, desenhada aos poucos) não deixa o polegar velho'(abre) {
+    // 230 linhas: as 200 primeiras vão para a tela na hora; o resto, com a linha comprida, logo depois, sem rolar nem mudar a janela
+    const linhas = Array.from({ length: 230 }, (_v, i) => (i === 220 ? `  Texto := '${'x'.repeat(600)}';` : `  Total := Total + ${i};`));
+    const j = await abre([term(1, 'claude')], base());
+    await j.js(`window.falso.criarArquivos(1, ${JSON.stringify({ 'larga/uLarga.pas': { texto: linhas.join('\n') + '\n' } })})`);
+    const a = aq(j);
+    await a.abrirPainel();
+    await a.abrirArquivo('larga/uLarga.pas');
+    await j.ate(`document.querySelectorAll('${VISTA} .aq-l').length === 230`, 'todas as linhas');
+    await j.assentar();
+    const lado = await j.js(`(() => { const t = document.querySelector('${VISTA} .aq-texto'); return [t.scrollTop, t.scrollWidth > t.clientWidth, t.offsetHeight - t.clientHeight]; })()`);
+    assert.deepEqual([lado[0], lado[1], lado[2] > 0], [0, true, true], `barra horizontal: ${lado}`);
+    const g = await j.js(REGUA);
+    const e = polegarEsperado(g);
+    perto(g.polegar.tamanho, e.tamanho, 0.5, 'tamanho do polegar com a barra horizontal');
   },
 });
 

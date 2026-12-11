@@ -263,11 +263,15 @@ test('tecla segurada: trocar de aba repete; as outras ações rodam uma vez', ()
     for (const repeat of [false, true, true]) evento('keydown', key, code, mods, repeat);
     evento('keyup', key, code, mods);
   };
+  const repeticoes: boolean[] = [];
+  reg.registrar('arquivo.proximaMudanca', (e) => { repeticoes.push(e.repeat); });
   segurar('Tab', 'Tab', 'c');
   segurar('N', 'KeyN', 'cs');
   segurar('W', 'KeyW', 'cs');
   segurar('F2', 'F2', '');
+  segurar('ArrowDown', 'ArrowDown', 'c');
   assert.deepEqual(rodou, ['aba.proxima', 'aba.proxima', 'aba.proxima', 'terminal.novo', 'terminal.fechar', 'terminal.renomear']);
+  assert.deepEqual(repeticoes, [false, true, true], 'a ação recebe a tecla: o primeiro aperto e as repetições se distinguem');
   // Com o Shift apertado no meio, a tecla passa a ser a de outra ação: só uma tecla apertada de novo a aciona.
   evento('keydown', 'Tab', 'Tab', 'c');
   evento('keydown', 'Tab', 'Tab', 'cs', true);

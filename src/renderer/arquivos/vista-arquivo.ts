@@ -38,7 +38,7 @@ export interface VistaArquivo {
   /** Há mudanças desde o último commit para percorrer. */
   temMudancas(): boolean;
   /** Próxima (1) ou anterior (-1) mudança, como os botões, o F7 e o Ctrl+setas. */
-  irParaMudanca(passo: 1 | -1): void;
+  irParaMudanca(passo: 1 | -1, repetida?: boolean): void;
   destruir(): void;
 }
 
@@ -73,7 +73,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   let timerEncher: ReturnType<typeof setTimeout> | undefined;
   let semVigia = false;
   let arraste: { id: number; y: number; topo: number; m: MedidasRolagem } | null = null;
-  let limite = { texto: '', quando: 0 }; // o último "Primeira/Última mudança", para não repetir a cada tecla segurada
+  let limite = ''; // o último "Primeira/Última mudança" avisado: a tecla segurada não o repete
   let vivo = true;
 
   const secao = el('section', 'aq-vista');
@@ -233,6 +233,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   }, { passive: false });
   const tamanhos = new ResizeObserver(() => { pintarPolegar(); });
   tamanhos.observe(corpo);
+  tamanhos.observe(rolagem); // a barra horizontal que aparece depois (linha comprida desenhada aos poucos) muda a parte à vista
 
   function desenharLinhas(): void {
     const lugar = lugarDeLeitura();
@@ -308,7 +309,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     if (!esperar && r.dados.tipo === 'texto' && r.dados.git === 'lendo') void carregar(true);
   }
 
-  function irParaTrecho(passo: 1 | -1): void {
+  /** `repetida`: pela tecla segurada; um aperto novo (ou um clique) avisa de novo quando já está na ponta. */
+  function irParaTrecho(passo: 1 | -1, repetida = false): void {
     const visivel = (linha: number): boolean => {
       const y = MARGEM + linha * ALTURA;
       return y >= rolagem.scrollTop && y + ALTURA <= rolagem.scrollTop + rolagem.clientHeight;
@@ -318,11 +320,11 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     const i = trechoVizinho(vista.inicios, ref, passo);
     if (i === null) { // não dá a volta: diz que chegou ao fim (uma vez, mesmo com a tecla segurada)
       const texto = cf ? (passo > 0 ? 'Último conflito.' : 'Primeiro conflito.') : passo > 0 ? 'Última mudança.' : 'Primeira mudança.';
-      if (texto !== limite.texto || Date.now() - limite.quando > 1500) avisar(texto);
-      limite = { texto, quando: Date.now() };
+      if (!repetida || texto !== limite) avisar(texto);
+      limite = texto;
       return;
     }
-    limite = { texto: '', quando: 0 };
+    limite = '';
     const linha = vista.inicios[i]!;
     rolagem.scrollTop = Math.max(0, MARGEM + linha * ALTURA - rolagem.clientHeight / 3);
     encherAVista();
@@ -344,7 +346,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   secao.addEventListener('keydown', (e) => {
     if (e.key !== 'F7' || e.ctrlKey || e.altKey || e.metaKey || btnProxima.hidden) return;
     e.preventDefault();
-    irParaTrecho(e.shiftKey ? -1 : 1);
+    irParaTrecho(e.shiftKey ? -1 : 1, e.repeat);
   });
   rolagem.addEventListener('scroll', () => { pintarPolegar(); encherAVista(); }, { passive: true });
   // Ctrl+Home e Ctrl+End: o começo e o fim do arquivo, como num editor (o Chromium só rola com Home e End sozinhos)
@@ -379,7 +381,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       pintarAvisos();
     },
     temMudancas: () => leitura?.tipo === 'texto' && vista.inicios.length > 0,
-    irParaMudanca: (passo) => { irParaTrecho(passo); },
+    irParaMudanca: (passo, repetida) => { irParaTrecho(passo, repetida); },
     destruir() { vivo = false; clearTimeout(timerEncher); tamanhos.disconnect(); pararDicas(); },
   };
 }
