@@ -3,11 +3,12 @@ import type { Tray } from 'electron';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { NOME_VISIVEL } from '../shared/marca.ts';
 import { CHAVE_PAINEIS, paineisLigados } from '../shared/opcao-paineis.ts';
+import { TEMA_PADRAO } from '../shared/temas.ts';
 import { acharNoPath } from './clis.ts';
 import { Banco } from './db.ts';
-import { TITULO_FALHA_INICIO, mensagemFalhaInicio } from './falha-inicio.ts';
+import { mensagemFalhaInicio, tituloFalhaInicio } from './falha-inicio.ts';
+import { identidade } from './identidade.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
 import { criarCallbacks, criarTerminal, registrarIpc } from './ipc.ts';
@@ -27,8 +28,11 @@ import { acharGit, criarExecutorGit, type ExecutorGit } from './arquivos/git-sta
 import { registrarIpcArquivos } from './arquivos/ipc.ts';
 import { criarServicoArquivos, type ServicoArquivos } from './arquivos/servico.ts';
 
+// Instalado ou npm start: id na barra de tarefas, nome fora da página e ícone da janela.
+const marca = identidade(app.isPackaged, __dirname);
 app.setName('terminal-ia-v2');
-app.setAppUserModelId('terminal-ia-v2');
+app.setAppUserModelId(marca.idModelo);
+// Também no app instalado: a pasta do Terminal IA 0.1 (%APPDATA%\terminal-ia) não é tocada.
 app.setPath('userData', path.join(app.getPath('appData'), 'terminal-ia-v2'));
 
 let win: BrowserWindow | null = null;
@@ -47,10 +51,12 @@ function raizDoClaude(): string {
 
 function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   const w = new BrowserWindow({
-    width: 1280, height: 800, minWidth: 900, minHeight: 600, backgroundColor: '#1e1f23', title: NOME_VISIVEL,
+    width: 1280, height: 800, minWidth: 900, minHeight: 600, backgroundColor: TEMA_PADRAO.fundo, title: marca.nome,
+    ...(marca.icone ? { icon: marca.icone } : {}),
     webPreferences: { preload: path.join(__dirname, '../preload/preload.cjs'),
       contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  w.on('page-title-updated', (ev) => ev.preventDefault()); // o <title> da página não troca o nome da janela
   const pagina = pathToFileURL(path.join(__dirname, '../renderer/index.html')).href;
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (ev, url) => {
@@ -64,7 +70,7 @@ function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
     if (avisou) return;
     avisou = true;
     try {
-      new Notification({ title: NOME_VISIVEL, body: 'Os terminais continuam rodando em segundo plano.' }).show();
+      new Notification({ title: marca.nome, body: 'Os terminais continuam rodando em segundo plano.' }).show();
     } catch {
       /* notificação é opcional */
     }
@@ -158,12 +164,12 @@ if (!app.requestSingleInstanceLock()) {
     chat = c;
     registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url), () => win);
     registrarIpcIasChat(ipcMain, c, () => win);
-    bandeja = criarBandeja(abrir, () => { saindo = true; app.quit(); });
+    bandeja = criarBandeja(marca.nome, abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
   }).catch((erro: unknown) => {
     // Sem esta caixa o app só sumiria (ex.: banco corrompido ou travado por outro processo).
     try {
-      dialog.showErrorBox(TITULO_FALHA_INICIO, mensagemFalhaInicio(erro, caminhoBanco()));
+      dialog.showErrorBox(tituloFalhaInicio(marca.nome), mensagemFalhaInicio(erro, caminhoBanco()));
     } catch {
       /* sem como avisar: sai mesmo assim */
     }

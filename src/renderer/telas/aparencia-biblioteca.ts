@@ -1,5 +1,5 @@
 // Abas "Explorar biblioteca" e "Instalados": busca, filtros, grade de temas e as ações de cada cartão.
-import { TEMAS } from '../../shared/temas.ts';
+import { TEMAS, TEMA_PADRAO } from '../../shared/temas.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
 import { ICONE_BAIXAR, botao, el, icone, pilulas } from '../componentes/dom.ts';
@@ -139,7 +139,7 @@ export function montarBiblioteca(raiz: HTMLElement, ctx: ContextoTemas, aoEditar
     const emUso = ctx.estado().ativoId === t.id;
     // Embutido fora de uso sai sem pergunta: é só baixar de novo. Importado ou criado não tem volta.
     if (emUso || pessoal) {
-      const volta = emUso ? ' Ele está em uso: o app volta para o tema Grafite.' : '';
+      const volta = emUso ? ` Ele está em uso: o app volta para o tema ${TEMA_PADRAO.nome}.` : '';
       const perda = pessoal ? ' Esta ação não pode ser desfeita.' : ' Você pode baixá-lo de novo na biblioteca.';
       if (!(await confirmar({ titulo: 'Remover tema?', texto: `O tema "${t.nome}" sai de Instalados.${volta}${perda}`, sim: 'Remover tema' }))) return;
     }
@@ -149,8 +149,8 @@ export function montarBiblioteca(raiz: HTMLElement, ctx: ContextoTemas, aoEditar
       const vizinho = ids[i + 1] ?? ids[i - 1];
       const r = await remover(ctx.estado(), t.id, ctx.salvar);
       const voltou = emUso && r.estado.ativoId !== t.id;
-      concluir(r, `Tema ${t.nome} removido.${voltou ? ' O app voltou para o tema Grafite.' : ''}`,
-        voltou ? `O app voltou para o tema Grafite, mas não foi possível remover o tema ${t.nome}. Tente de novo.`
+      concluir(r, `Tema ${t.nome} removido.${voltou ? ` O app voltou para o tema ${TEMA_PADRAO.nome}.` : ''}`,
+        voltou ? `O app voltou para o tema ${TEMA_PADRAO.nome}, mas não foi possível remover o tema ${t.nome}. Tente de novo.`
           : `Não foi possível remover o tema ${t.nome}. Tente de novo.`);
       // O cartão removido levou o foco: vai para o vizinho ou, sem nenhum à vista, para a busca.
       if (r.ok) ((vizinho && porFoco(vizinho)) || busca).focus();

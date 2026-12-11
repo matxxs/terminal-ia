@@ -4,46 +4,47 @@
 @font-face { font-family: 'Inter'; font-weight: 700; font-style: normal; font-display: swap; src: url('fontes/inter-latin-700-normal.woff2') format('woff2'); }
 
 :root {
-  --fundo: #1e1f23;
-  --painel: #2c2d31;
-  --principal: #323338;
-  --borda: #414247;
-  --borda-campo: #7d818c;
-  --texto: #e4e5ea;
-  --suave: #c6c7cc;
-  --acento: #5865f2;
-  --acento-texto: #a5adff;
-  --sobre-acento: #ffffff;
-  --verde: #4ed08a;
-  --amarelo: #efb233;
-  --vermelho: #f39397;
+  /* As 13 cores do tema padrão (Clássico, src/shared/temas.ts). */
+  --fundo: #0e1015;
+  --painel: #151821;
+  --principal: #1c202b;
+  --borda: #262b38;
+  --borda-campo: #5d6a8a;
+  --texto: #dfe3ec;
+  --suave: #8b93a7;
+  --acento: #6ea8fe;
+  --acento-texto: #6ea8fe;
+  --sobre-acento: #08121f;
+  --verde: #4ade80;
+  --amarelo: #fbbf24;
+  --vermelho: #f87171;
 
-  /* Calculadas de cada tema em tema-derivado.ts; aqui, as do Grafite. */
-  --lateral: #2c2d31;
-  --lateral-hover: #393a3f;
-  --lateral-ativo: #3f4249;
-  --contador: #505156;
-  --btn-fundo: #393a3f;
-  --btn-hover: #424347;
-  --btn-borda: #616267;
-  --tenue: #adaeb3;
+  /* Calculadas de cada tema em tema-derivado.ts; aqui, as do Clássico. */
+  --lateral: #151821;
+  --lateral-hover: #242730;
+  --lateral-ativo: #1c202b;
+  --contador: #3d4049;
+  --btn-fundo: #242730;
+  --btn-hover: #2d3039;
+  --btn-borda: #50535c;
+  --tenue: #7f879a;
   --acento-suave: color-mix(in srgb, var(--acento) 23%, transparent);
   --acento-forte: color-mix(in srgb, var(--acento) 36%, transparent);
-  --azul: #5eb7f3;
-  --magenta: #e39bdd;
-  /* aba de leitura de arquivo (calculadas em tema-codigo.ts): sintaxe e mudanças desde o último commit */
-  --sx-chave: #a5adff;
-  --sx-texto: #9fd49a;
-  --sx-comentario: #a0a2ab;
-  --sx-numero: #f0b37e;
-  --sx-tipo: #7fd4e0;
-  --linha-num: #8b8d96;
-  --dif-novo: #1d3527;
-  --dif-alterado: #3a3420;
-  --dif-apagado: #3d2226;
-  --dif-marca-novo: #7fd48a;
-  --dif-marca-alterado: #efb233;
-  --dif-marca-apagado: #f39397;
+  --azul: #6ea8fe;
+  --magenta: #c084fc;
+  /* aba de leitura de arquivo (calculadas em tema-codigo.ts; aqui, as do Clássico): sintaxe e mudanças desde o último commit */
+  --sx-chave: #6ea8fe;
+  --sx-texto: #4ade80;
+  --sx-comentario: #8d95a6;
+  --sx-numero: #faa83b;
+  --sx-tipo: #61bbd2;
+  --linha-num: #7a808f;
+  --dif-novo: #183126;
+  --dif-alterado: #302917;
+  --dif-apagado: #382126;
+  --dif-marca-novo: #4ade80;
+  --dif-marca-alterado: #fbbf24;
+  --dif-marca-apagado: #f87171;
 
   --fonte-ui: 'Inter', system-ui, sans-serif;
   --fonte-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace; /* a do desenho, se estiver instalada */
