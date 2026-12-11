@@ -8,7 +8,7 @@ const titulo = (j) => j.js(`document.querySelector('#principal h1').textContent`
 const temasGravados = async (j) => (await j.pedidos()).salvar.filter(([chave]) => chave === 'temas.importados').map(([, temas]) => temas.map((t) => t.nome));
 
 async function abrirEditor(j, nome) {
-  await j.clicar('[data-foco="nav-aparencia"]');
+  await j.configuracoes('tema');
   await j.clicar('#ap-aba-criar');
   await j.clicar('#ed-nome');
   for (const letra of nome) await j.tecla(letra);

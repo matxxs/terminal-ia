@@ -139,8 +139,7 @@ async function nomesAcessiveis(j) {
   } finally { j.pagina.debugger.detach(); }
 }
 const irConfiguracoes = async (j) => {
-  await j.js(`document.querySelector('[data-foco="nav-configuracoes"]').scrollIntoView({ block: 'nearest' })`);
-  await j.clicar('[data-foco="nav-configuracoes"]');
+  await j.configuracoes('parametros'); // as caixas estão em Parâmetros
   await j.ate(`!!document.querySelector('.cf-opcao')`, 'Configurações aberta');
 };
 const marcadas = (j) => j.js(`['#cf-cpu-pastas', '#cf-cpu'].map((s) => document.querySelector(s).checked)`);

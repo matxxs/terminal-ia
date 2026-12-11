@@ -76,7 +76,7 @@ export function previaGrande(): HTMLElement {
 }
 
 /** Nome, selos e as 6 cores; abaixo, origem (só dos pessoais), autor e contraste. Igual no cartão da biblioteca e no editor. */
-export function legendaTema(t: Tema, opcoes: { emUso?: boolean; origem?: string; titulo: 'h2' | 'p' }): HTMLElement[] {
+export function legendaTema(t: Tema, opcoes: { emUso?: boolean; origem?: string; titulo: 'h3' | 'p' }): HTMLElement[] {
   const topo = el('div', 'ap-topo');
   topo.append(el(opcoes.titulo, 'ap-nome', t.nome), el('span', 'ap-selo', t.escuro ? 'Escuro' : 'Claro'));
   if (opcoes.emUso) {

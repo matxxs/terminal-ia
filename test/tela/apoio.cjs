@@ -146,6 +146,15 @@ async function abrir(terminais, {
     /** Opções do menu aberto; null se não há menu aberto. */
     menu: () => js(`(() => { const m = document.querySelector('.menu:popover-open');
       return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.firstChild.textContent); })()`),
+    /**
+     * Configurações, pelo menu lateral, na seção do menu interno dela: 'conta', 'tema', 'atalhos' ou 'parametros'. Aparência e
+     * temas e Atalhos, que eram telas, são as seções 'tema' e 'atalhos'; as caixas de antes estão em 'parametros'.
+     */
+    async configuracoes(secao) {
+      await js(`document.querySelector('[data-foco="nav-configuracoes"]').scrollIntoView({ block: 'nearest' })`);
+      await j.clicar('[data-foco="nav-configuracoes"]');
+      await j.clicar(`.cf-menu [data-secao="${secao}"]`);
+    },
     fechar: () => w.destroy(),
     /** Com TELA_FOTOS (uma pasta), grava a janela inteira em <pasta>/<nome>.png, para olhar; sem ela, não faz nada. */
     async foto(nome) {

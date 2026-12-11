@@ -480,7 +480,7 @@ const testes = {
     assert.deepEqual(await j.avisos(), []);
     await ir(1, 3);
     assert.deepEqual([await j.vista(), await j.rotulo('t1')], ['t2', 'Claude Code, Encerrado']);
-    await j.clicar('[data-foco="nav-aparencia"]');
+    await j.configuracoes('tema');
     await j.clicar('[data-foco="nav-terminais"]');
     await j.ate(`document.querySelectorAll('.xterm-screen').length === 3`, 'de volta da outra tela');
     assert.equal(await j.vista(), 't2');
@@ -532,7 +532,7 @@ const testes = {
 };
 
 Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./chat-ias.cjs'), require('./lados.cjs'),
-  require('./medidor.cjs'), require('./pastas.cjs'), require('./arquivos.cjs'));
+  require('./medidor.cjs'), require('./pastas.cjs'), require('./configuracoes.cjs'), require('./arquivos.cjs'));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);

@@ -101,7 +101,7 @@ export function montarBiblioteca(raiz: HTMLElement, ctx: ContextoTemas, aoEditar
       if (t.proprio) extra('Editar', 'editar', () => aoEditar(t));
       if (podeRemover(t.id)) extra('Remover', 'remover', () => { void removerTema(t, pessoal); });
     }
-    li.append(previaCartao(), ...legendaTema(t, { emUso: acao === 'em-uso', origem, titulo: 'h2' }), acoes);
+    li.append(previaCartao(), ...legendaTema(t, { emUso: acao === 'em-uso', origem, titulo: 'h3' }), acoes);
     return li;
   }
 

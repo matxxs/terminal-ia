@@ -672,7 +672,11 @@ module.exports = {
     const aberta = () => j.js(`document.querySelector('.ch-abrir[aria-current]')?.closest('.ch-item').dataset.id ?? null`);
     const campo = () => j.js(`[document.activeElement.id === 'ch-campo', document.querySelector('${CAMPO}')?.value]`);
     const carregado = () => j.ate(`document.querySelectorAll('.ch-item').length >= 3`, 'histórico');
-    const ir = async (tela) => { const s = `[data-foco="nav-${tela}"]`; await j.js(`document.querySelector('${s}').scrollIntoView({ block: 'center' })`); await j.clicar(s); };
+    const secao = { aparencia: 'tema', atalhos: 'atalhos' }; // Aparência e temas e Atalhos viraram seções de Configurações
+    const ir = async (tela) => {
+      if (secao[tela]) { await j.configuracoes(secao[tela]); return; }
+      const s = `[data-foco="nav-${tela}"]`; await j.js(`document.querySelector('${s}').scrollIntoView({ block: 'center' })`); await j.clicar(s);
+    };
     await j.clicar('#ct-t1-aba');
     await j.segurar('L', 3, CS); await carregado();
     assert.deepEqual([await campo(), await aberta(), (await j.pedidos()).escrever], [[true, ''], null, []]);
@@ -724,13 +728,14 @@ module.exports = {
     await j.js(`falso.chat.disponivel(false, 'Claude não encontrado.')`);
     await j.clicar('[data-foco="nav-inicio"]'); await j.tecla('L', CS);
     await j.ate(`document.activeElement.textContent === 'Verificar de novo'`, 'foco em Verificar de novo');
-    // Tecla trocada na tela Atalhos, e depois nenhuma.
-    const trocar = async (s) => { await j.js(`document.querySelector('[data-foco="nav-atalhos"]').scrollIntoView({ block: 'center' })`); await j.clicar('[data-foco="nav-atalhos"]'); await j.js(`document.querySelector('${s}').scrollIntoView({ block: 'center' })`); await j.clicar(s); };
+    // Tecla trocada em Configurações > Atalhos, e depois nenhuma.
+    const trocar = async (s) => { await j.configuracoes('atalhos'); await j.js(`document.querySelector('${s}').scrollIntoView({ block: 'center' })`); await j.clicar(s); };
     await trocar('[data-acao="app.novaConversa"] .at-acoes .btn'); await j.tecla('F9');
     await j.ate(`!document.querySelector('.at-aberta')`, 'salvo');
     assert.deepEqual((await j.pedidos()).salvar.at(-1), ['atalhos', { 'app.novaConversa': 'F9' }]);
     await j.tecla('L', CS);
-    assert.equal(await j.js(`document.querySelector('#principal h1').textContent`), 'Atalhos', 'a tecla antiga não vale mais');
+    // Atalhos é uma seção de Configurações: o título é o da seção (o h1 é "Configurações").
+    assert.equal(await j.js(`document.querySelector('#principal #at-titulo')?.textContent`), 'Atalhos', 'a tecla antiga não vale mais');
     await j.tecla('F9');
     assert.deepEqual(await dicas(), Array(2).fill('Nova conversa (F9)'));
     await trocar('[aria-label="Remover o atalho de Nova conversa no Chat"]');
@@ -838,7 +843,7 @@ module.exports = {
       return ruins;
     })()`);
     assert.deepEqual(await medir(), [], 'grafite');
-    await j.clicar('[data-foco="nav-aparencia"]');
+    await j.configuracoes('tema');
     const quantos = await j.js(`document.querySelectorAll('.ap-tema').length`);
     const fundos = new Set();
     for (let i = 0; i < quantos; i++) {
@@ -847,7 +852,7 @@ module.exports = {
       fundos.add(await j.js(`document.documentElement.style.cssText`));
       await j.clicar(CHAT); await esperar(60);
       assert.deepEqual(await medir(), [], `tema ${i + 1}`);
-      await j.clicar('[data-foco="nav-aparencia"]');
+      await j.configuracoes('tema');
     }
     assert.deepEqual([quantos, fundos.size], [12, 12]);
   },

@@ -14,8 +14,8 @@ const FALHA_TROCAR = 'Não foi possível trocar a IA do Chat.';
 export function blocoIaDoChat(): HTMLElement {
   const bloco = el('section', 'ap-cartao cf-bloco');
   bloco.setAttribute('aria-labelledby', 'cf-ia-t');
-  const h2 = el('h2', 'cf-bloco-t', 'IA do Chat');
-  h2.id = 'cf-ia-t';
+  const h3 = el('h3', 'cf-bloco-t', 'IA do Chat');
+  h3.id = 'cf-ia-t';
   const grupo = el('div', 'cf-ias');
   grupo.setAttribute('role', 'radiogroup');
   grupo.setAttribute('aria-labelledby', 'cf-ia-t');
@@ -40,7 +40,7 @@ export function blocoIaDoChat(): HTMLElement {
   descricao.id = 'cf-ia-d';
   const estado = el('p', 'cf-ia-estado', 'Conferindo as IAs deste computador…');
   estado.setAttribute('role', 'status');
-  bloco.append(h2, grupo, descricao, estado);
+  bloco.append(h3, grupo, descricao, estado);
 
   let atual: IasChat | null = null;
   let ocupado = false;

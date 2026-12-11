@@ -46,13 +46,13 @@ export function montarEditor(raiz: HTMLElement, ctx: ContextoTemas, saida: Saida
   form.noValidate = true;
   form.setAttribute('aria-labelledby', 'ed-titulo');
   const cabeca = el('div', 'ed-cabeca');
-  const titulo = el('h2', 'ed-titulo', editado ? `Editar ${editado.nome}` : 'Novo tema');
+  const titulo = el('h3', 'ed-titulo', editado ? `Editar ${editado.nome}` : 'Novo tema');
   titulo.id = 'ed-titulo';
   cabeca.append(titulo, el('p', 'ed-sub', 'A prévia muda na hora. O app continua com o tema de agora até você salvar e aplicar.'));
 
   const grupo = (texto: string, id: string): HTMLElement => {
     const g = el('section', 'ap-cartao ed-grupo');
-    const h = el('h3', 'ed-grupo-t', texto);
+    const h = el('h4', 'ed-grupo-t', texto);
     h.id = id;
     g.setAttribute('role', 'group');
     g.setAttribute('aria-labelledby', id);
@@ -180,7 +180,7 @@ export function montarEditor(raiz: HTMLElement, ctx: ContextoTemas, saida: Saida
 
   const contraste = el('section', 'ap-cartao ed-contraste');
   contraste.setAttribute('aria-labelledby', 'ed-contraste-t');
-  const tContraste = el('h3', 'ed-grupo-t', 'Contraste mínimo');
+  const tContraste = el('h4', 'ed-grupo-t', 'Contraste mínimo');
   tContraste.id = 'ed-contraste-t';
   const resumo = el('p', 'ed-resumo');
   resumo.setAttribute('role', 'status');

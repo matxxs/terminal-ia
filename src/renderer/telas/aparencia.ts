@@ -1,5 +1,5 @@
-// Tela "Aparência e temas": cabeçalho, importação e as três abas. O conteúdo de cada aba está em
-// aparencia-biblioteca.ts (Explorar e Instalados) e aparencia-editor.ts (Criar o meu).
+// Seção Tema de Configurações (antes, a tela "Aparência e temas"): cabeçalho, importação e as três abas. O conteúdo de cada
+// aba está em aparencia-biblioteca.ts (Explorar e Instalados) e aparencia-editor.ts (Criar o meu).
 import { indiceDaTecla } from '../a11y.ts';
 import { guardarSaida } from '../roteador.ts';
 import { aplicarTema } from '../tema.ts';
@@ -47,10 +47,10 @@ export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): () =
 
   const secao = el('section', 'ap');
   secao.setAttribute('aria-labelledby', 'ap-titulo');
-  const h1 = el('h1', undefined, 'Aparência e temas');
-  h1.id = 'ap-titulo';
+  const h2 = el('h2', undefined, 'Tema');
+  h2.id = 'ap-titulo';
   const textos = el('div', 'tela-textos');
-  textos.append(h1, el('p', 'tela-sub', 'Escolha o visual do app. Baixe temas da biblioteca, importe um arquivo ou crie o seu.'));
+  textos.append(h2, el('p', 'tela-sub', 'Escolha o visual do app. Baixe temas da biblioteca, importe um arquivo ou crie o seu.'));
   const arquivo = el('input');
   arquivo.type = 'file';
   arquivo.accept = '.json,application/json';

@@ -8,7 +8,10 @@ const C = ['control'];
 const MENU_LATERAL = '[data-foco="nav-inicio"]';
 /** Na janela baixa, o item do menu ou a linha da tela Atalhos pode estar fora do que a rolagem mostra. */
 const clicarRolando = async (j, s) => { await j.js(`document.querySelector(${JSON.stringify(s)}).scrollIntoView({ block: 'center' })`); await j.clicar(s); };
-const ir = (j, tela) => clicarRolando(j, `[data-foco="nav-${tela}"]`);
+// Aparência e temas e Atalhos viraram seções de Configurações. "configuracoes" vai sempre à Conta (onde está #cf-nome):
+// pelo item do menu, Configurações abriria a última seção usada, que pode ser Atalhos, e repetiria a ida anterior.
+const SECAO = { aparencia: 'tema', atalhos: 'atalhos', configuracoes: 'conta' };
+const ir = (j, tela) => (SECAO[tela] ? j.configuracoes(SECAO[tela]) : clicarRolando(j, `[data-foco="nav-${tela}"]`));
 const titulo = (j) => j.js(`document.querySelector('#principal h1').textContent`);
 const entrada = (nome) => `Entrada do terminal ${nome}`;
 const linha = (id) => `[data-acao="${id}"]`;
@@ -248,7 +251,7 @@ module.exports = {
     // Num campo, Ctrl+A continua selecionando o texto; fora dele, é o atalho.
     await ir(j, 'configuracoes'); await j.clicar('#cf-nome'); await j.tecla('A', C);
     assert.deepEqual([await recolhida(), await j.js(`(() => { const c = document.getElementById('cf-nome'); return c.selectionEnd - c.selectionStart; })()`)], [false, 5]);
-    await j.focar('#cf-cpu'); await j.tecla('A', C);
+    await j.configuracoes('parametros'); await j.focar('#cf-cpu'); await j.tecla('A', C); // a caixa está em Parâmetros
     assert.equal(await recolhida(), true);
     await j.tecla('A', C);
     // Escutando, Ctrl+Shift+W é a tecla escolhida, e não "fechar".

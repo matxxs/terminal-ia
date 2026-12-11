@@ -1,4 +1,4 @@
-// Tela Atalhos: todas as ações em grupos, cada uma com Alterar e, se for o caso, Remover e Restaurar. As linhas são criadas
+// Seção Atalhos de Configurações (antes, uma tela): todas as ações em grupos, cada uma com Alterar e, se for o caso, Remover e Restaurar. As linhas são criadas
 // uma vez e pintadas no lugar: o foco não se perde quando um atalho muda. Só uma linha por vez fica aberta, escutando a
 // nova combinação ou perguntando (tecla de outra ação, tecla que faz falta numa CLI).
 import {
@@ -106,10 +106,10 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
 
   const secao = el('section', 'at');
   secao.setAttribute('aria-labelledby', 'at-titulo');
-  const h1 = el('h1', undefined, 'Atalhos');
-  h1.id = 'at-titulo';
+  const h2 = el('h2', undefined, 'Atalhos');
+  h2.id = 'at-titulo';
   const textos = el('div', 'tela-textos');
-  textos.append(h1, el('p', 'tela-sub', 'Veja e troque as teclas do app. Cada mudança vale na hora.'));
+  textos.append(h2, el('p', 'tela-sub', 'Veja e troque as teclas do app. Cada mudança vale na hora.'));
   const restaurarTodos = botao('Restaurar todos', () => { void pedirRestaurarTodos(); }, 'btn at-todos');
   restaurarTodos.prepend(icone(ICONE_RESTAURAR));
   const cabeca = el('header', 'tela-cabeca');
@@ -343,13 +343,13 @@ export function montarAtalhos(raiz: HTMLElement): () => void {
   const linhas = ACOES.map(criarLinha);
   const grupos = [...new Set(ACOES.map((a) => a.grupo))].map((titulo, i) => {
     const bloco = el('section', 'ap-cartao at-grupo');
-    const h2 = el('h2', 'at-grupo-t', titulo);
-    h2.id = `at-grupo-${i}`;
-    bloco.setAttribute('aria-labelledby', h2.id);
+    const h3 = el('h3', 'at-grupo-t', titulo);
+    h3.id = `at-grupo-${i}`;
+    bloco.setAttribute('aria-labelledby', h3.id);
     const lista = el('ul', 'at-lista');
     const doGrupo = linhas.filter((l) => acaoDe(l.id).grupo === titulo);
     lista.append(...doGrupo.map((l) => l.el));
-    bloco.append(h2, lista);
+    bloco.append(h3, lista);
     return { bloco, linhas: doGrupo };
   });
 

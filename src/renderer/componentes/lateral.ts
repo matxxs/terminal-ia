@@ -48,9 +48,6 @@ const ICONES = {
   memoria: 'M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM9 9h6M9 13h4',
   permissoes: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.6 12l2.4 2.4 4.4-4.6',
   clis: 'M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
-  uso: 'M3.5 20h17M6.5 20v-8.5M12 20V5.5M17.5 20v-7',
-  aparencia: 'M12 3a9 9 0 100 18c1.6 0 2.3-1 2-2.3-.5-1.9.4-3.2 2.3-3.2H18a3 3 0 003-3C21 7 17 3 12 3zM7.8 13h.01M9.9 8.4h.01M14.4 8.4h.01',
-  atalhos: 'M4 6h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V7a1 1 0 011-1zM7 10h.01M10.3 10h.01M13.7 10h.01M17 10h.01M7 14h.01M10.3 14h3.4M17 14h.01',
   breve: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 7.8v4.6l3 1.8',
   configuracoes: 'M12 9a3 3 0 100 6 3 3 0 000-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.9 2.9l-.1-.1a1.7 1.7 0 00-2.8 1.2V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-2.9-1.2l-.1.1a2 2 0 11-2.8-2.9l.1-.1A1.7 1.7 0 003 14H3a2 2 0 110-4h.1a1.7 1.7 0 001.2-2.9l-.1-.1a2 2 0 112.9-2.8l.1.1a1.7 1.7 0 002.8-1.2V3a2 2 0 114 0v.1a1.7 1.7 0 002.8 1.2l.1-.1a2 2 0 112.9 2.8l-.1.1a1.7 1.7 0 001.2 2.9h.1a2 2 0 110 4H21a1.7 1.7 0 00-1.6 1z',
   recolherLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M16 10l-2 2 2 2',
@@ -266,9 +263,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
 
     nav.append(secao('MINHA CONTA'));
     nav.append(criarItem({ tela: 'clis', rotulo: 'CLIs e modelos', breve: true }, atual, recolhida));
-    nav.append(criarItem({ tela: 'uso', rotulo: 'Uso e custos', breve: true }, atual, recolhida));
-    nav.append(criarItem({ tela: 'aparencia', rotulo: 'Aparência e temas' }, atual, recolhida));
-    nav.append(criarItem({ tela: 'atalhos', rotulo: 'Atalhos' }, atual, recolhida));
+    // Aparência e temas e Atalhos são seções de Configurações; "Uso e custos" saiu.
     nav.append(criarItem({ tela: 'configuracoes', rotulo: 'Configurações', acao: 'app.configuracoes' }, atual, recolhida));
     filhos.push(nav);
 
@@ -276,7 +271,7 @@ export function montarLateral(estado: EstadoLateral): () => void {
     rodape.type = 'button';
     rodape.className = 'rodape-lateral';
     rodape.dataset.foco = 'perfil';
-    rodape.addEventListener('click', () => irPara('configuracoes'));
+    rodape.addEventListener('click', () => irPara('configuracoes', 'conta'));
     const av = document.createElement('span');
     av.className = 'avatar';
     av.setAttribute('aria-hidden', 'true');

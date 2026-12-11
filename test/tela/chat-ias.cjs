@@ -10,7 +10,9 @@ const projetos = [projeto(1, 'exemplo')];
 const HORA = 3_600_000;
 const CHAT = '[data-foco="nav-chat"]';
 const CAMPO = '#ch-campo';
-const ir = (j, tela) => j.clicar(`[data-foco="nav-${tela}"]`);
+// A IA do Chat está em Configurações > Parâmetros, e os temas, em Configurações > Tema.
+const SECAO = { configuracoes: 'parametros', aparencia: 'tema' };
+const ir = (j, tela) => (SECAO[tela] ? j.configuracoes(SECAO[tela]) : j.clicar(`[data-foco="nav-${tela}"]`));
 /** Respostas sem `ia`, como as gravadas antes da versão 4 do banco: são do Claude. */
 const conversa = (id, titulo, quando = Date.now() - HORA) => ({
   id, titulo, criadaEm: quando, atualizadaEm: quando,

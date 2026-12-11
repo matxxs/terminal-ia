@@ -1,7 +1,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--fundo); color: var(--texto); font-family: var(--fonte-ui); font-size: var(--fs-md); line-height: 1.4; }
-h1, h2 { margin: 0; font-weight: 600; }
+h1, h2, h3, h4 { margin: 0; font-weight: 600; }
 h1 { font-size: var(--fs-lg); }
 h2 { font-size: var(--fs-base); }
 
@@ -368,6 +368,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tela-cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 19px; }
 .tela-textos { flex: 1 1 320px; min-width: 0; }
 .tela-cabeca h1 { font-size: var(--fs-titulo); font-weight: 700; line-height: 1.25; letter-spacing: -.01em; }
+.tela-cabeca h2 { font-size: var(--fs-lg); line-height: 1.3; } /* título da seção aberta de Configurações */
 .tela-sub { margin: 3px 0 0; color: var(--suave); }
 .confirmar-texto { margin: 0; color: var(--suave); overflow-wrap: anywhere; }
 
@@ -579,6 +580,23 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 .cf-ias + .cf-opcao-d { margin-left: 0; }
 .cf-ia-estado { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
 .cf-ia-estado:empty { display: none; }
+/* Menu interno de Configurações (Conta | Tema, Atalhos | Parâmetros), à esquerda da seção aberta; sem largura para os dois,
+   numa linha em cima dela. A seção à vista tem a barra de acento e o negrito, não só outro fundo. */
+.cf { container: cf / inline-size; }
+.cf-corpo { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 28px; align-items: start; }
+.cf-menu { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding: 0; overflow: visible; scrollbar-gutter: auto; } /* sem as medidas do nav da barra lateral */
+.cf .cf-menu { margin: 0; } /* nem as de .lateral-recolhida nav */
+.cf-menu-item { min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+.cf-menu-item:hover { background: var(--painel); color: var(--texto); }
+.cf-menu-item:focus-visible { outline-offset: 0; }
+.cf-menu-item[aria-current="page"] { background: var(--painel); box-shadow: inset 3px 0 var(--acento-texto); color: var(--texto); font-weight: 600; }
+.cf-menu-linha { flex: none; height: 0; margin: 6px 12px; border: 0; border-top: 1px solid var(--borda); }
+@container cf (max-width: 699px) {
+  .cf-corpo { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .cf-menu { position: static; flex-flow: row wrap; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--borda); }
+  .cf-menu-linha { align-self: stretch; height: auto; margin: 8px 6px; border-top: 0; border-left: 1px solid var(--borda); }
+  .cf-menu-item[aria-current="page"] { box-shadow: inset 0 -3px var(--acento-texto); }
+}
 
 /* Tela Atalhos: um cartão por grupo, uma linha por ação. relative: os textos .so-leitor (absolute) rolam com a tela. */
 .at { position: relative; max-width: 1240px; margin: 0 auto; padding-bottom: 8px; container: at / inline-size; }
