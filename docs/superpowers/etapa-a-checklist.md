@@ -378,7 +378,7 @@ Nunca rode o instalador nem o desinstalador com `--delete-app-data`: essa opçã
 - [ ] Volte a "Aplicativos".
   Esperado: há um só "Terminal IA", agora na versão 0.2.0, de Altis Sistemas: o novo tomou o lugar do atual, não ficaram dois.
 - [ ] Abra o app pelo atalho da área de trabalho.
-  Esperado: abre a tela de boas-vindas, já no tema Clássico, com as cores do Terminal IA de antes (fundo quase preto, destaque azul). O ícone ">_" aparece na barra de título, num só botão na barra de tarefas e na bandeja, perto do relógio; em 16 px ele continua legível. O título da janela e a dica da bandeja dizem "Terminal IA" (sem "v2", que fica só no `npm start`). Os projetos do app de antes não aparecem: o novo guarda os dados à parte e começa vazio.
+  Esperado: abre a tela de boas-vindas, já no tema Clássico, com as cores do Terminal IA de antes (fundo quase preto, destaque azul). O ícone ">_" aparece na barra de título, num só botão na barra de tarefas e na bandeja, perto do relógio; em 16 px ele continua legível. O título da janela e a dica da bandeja dizem "Terminal IA" (sem "v2", que fica só no `npm start`). As pastas de projeto do app de antes aparecem na barra lateral, e o aviso "Trouxemos N pastas do Terminal IA 0.1." aparece uma vez; terminais, tarefas e histórico do app de antes não vêm (o novo guarda os dados à parte).
 - [ ] Em "Configurações" > "Tema".
   Esperado: "Clássico" é o primeiro da biblioteca e está "Em uso"; "Instalados (3)" mostra Clássico, Grafite e Claro, nenhum com "Remover".
 - [ ] Abra uma pasta de projeto, crie um terminal comum e rode `echo ok`, `dir` e `git status`. Depois crie um terminal do Claude Code (ou do Codex) e abra um arquivo pelo painel "Arquivos".
@@ -387,7 +387,7 @@ Nunca rode o instalador nem o desinstalador com `--delete-app-data`: essa opçã
   Esperado: a pasta `terminal-ia` (dados do app de antes) continua lá; os dados do novo ficam em `terminal-ia-v2`.
 - [ ] Abra o portátil, `TerminalIA-0.2.0-portable.exe`, de qualquer pasta.
   Esperado: abre o mesmo app, com o ícone ">_", sem instalar nada; ele usa a mesma pasta de dados `terminal-ia-v2`.
-- [ ] (Opcional, no fim) Desinstale o Terminal IA por "Aplicativos".
+- [ ] (Opcional, no fim) Desinstale o Terminal IA por "Aplicativos" e escolha "Desinstalar e manter meus dados" (a página do desinstalador está na seção 23).
   Esperado: o desinstalador tem o ícone ">_" e tira o app e os atalhos; as pastas de dados `terminal-ia` e `terminal-ia-v2` ficam.
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
@@ -410,6 +410,35 @@ Quem eleva é o Windows: o app só abre a janela e não lê nem escreve nela. Pr
   Esperado: o app avisa "A pasta do projeto está numa unidade de rede. A janela de administrador pode não enxergar essa unidade." (o Windows costuma esconder as unidades mapeadas de quem é administrador), e a janela pode abrir em outra pasta. Com `[` ou `]` no nome, as duas janelas abrem exatamente nessa pasta.
 - [ ] Use só o teclado: `Tab` até o "+", seta para cima (abre pelo fim) e `Enter` na opção.
   Esperado: o foco aparece nas opções, `Enter` pede a confirmação do Windows uma única vez, e segurar `Enter` ao abrir o menu não escolhe nada sozinho.
+
+## 23. Atualização automática, publicação e desinstalador
+
+Os itens com instalador, atualização e desinstalador são num computador de teste, nunca no de quem desenvolve. Os de atualização precisam de uma release publicada em `matxxs/terminal-ia` mais nova que a instalada.
+
+- [ ] No `npm start`, abra "Configurações" > "Sobre".
+  Esperado: "Terminal IA", "Versão 0.2.0" e "Procurar atualização" desligado; a linha embaixo diz "A atualização automática só funciona no app instalado.", e o leitor de tela a lê junto com o botão. Nenhum aviso de atualização aparece.
+- [ ] Abra o portátil e vá a "Sobre".
+  Esperado: o mesmo, com "No portátil, baixe a versão nova nas releases do GitHub.".
+- [ ] No computador de desenvolvimento, depois do `npm run dist`, rode `npm run publicar -- -Simular`. Depois mude um arquivo qualquer sem commitar e rode de novo.
+  Esperado: a primeira mostra a versão, a tag, o commit e os 4 arquivos (instalador, portátil, `.blockmap` e `latest.yml`) com tamanho e sha256, e termina em "Simulação: as conferências locais passaram. Nada foi enviado.". Num ramo que ainda não está no `main` do GitHub, ela recusa com "Envie o main para o GitHub antes de publicar.". A segunda recusa com "Não publicado: há mudanças não commitadas". Nenhuma pede credencial.
+- [ ] Num computador de teste com o Terminal IA 0.1.9 instalado e com pastas de projeto, publicada a 0.2.0, abra o 0.1.9 e espere o aviso de atualização dele; escolha reiniciar.
+  Esperado: ele fecha, instala e abre o Terminal IA novo, na mesma pasta (`%LOCALAPPDATA%\Programs\terminal-ia`). Em "Aplicativos" há um só "Terminal IA", versão 0.2.0. As pastas de projeto do 0.1.9 estão na barra lateral, com o aviso "Trouxemos N pastas do Terminal IA 0.1." uma vez; fechar e abrir de novo não repete o aviso nem duplica as pastas. `%APPDATA%\terminal-ia` continua lá, sem mudança.
+- [ ] No app instalado, em "Sobre", aperte "Procurar atualização", com internet e sem internet.
+  Esperado: aparece "Procurando…" e depois "Você está na versão mais recente."; sem internet, em vermelho e com o texto inteiro, "Não foi possível procurar atualização. Confira a internet e tente de novo.". A procura automática (ao abrir e a cada 4 horas) sem internet não mostra nada: o erro vai só para `%APPDATA%\terminal-ia-v2\logs\atualizacao.log`.
+- [ ] Publicada uma versão mais nova, abra o app instalado e deixe um terminal rodando algo (ex.: `ping -t localhost`).
+  Esperado: um aviso discreto "Baixando atualização N%" sobe até acabar; depois aparece o cartão "Atualização pronta", com a versão, "Mais tarde" e "Reiniciar agora". "Mais tarde" fecha o cartão, e "Sobre" continua com "Atualização pronta: versão X" e "Reiniciar agora".
+- [ ] Aperte "Reiniciar agora" (no cartão ou em "Sobre").
+  Esperado: com o terminal rodando, pergunta "Reiniciar para atualizar?" ("1 terminal está com um programa rodando…"); "Cancelar" deixa tudo como estava. Confirmando, o app avisa "Instalando a atualização. O Terminal IA fecha e abre de novo sozinho.", fecha, instala sem perguntar nada e abre na versão nova, com as mesmas pastas; "Sobre" mostra a versão nova.
+- [ ] Use só o teclado no cartão e em "Sobre".
+  Esperado: `Tab` chega a "Mais tarde" e "Reiniciar agora" com o foco visível; o leitor de tela lê "Atualização pronta" e a versão. Com "Mais tarde", o foco não se perde.
+- [ ] Em "Aplicativos", desinstale o Terminal IA.
+  Esperado: a primeira página pergunta "O que você quer fazer com o Terminal IA?", com "Reparar" marcado, "Desinstalar e manter meus dados" e "Desinstalar e apagar tudo, inclusive meus dados"; o texto desta última diz as duas pastas, `…\AppData\Roaming\terminal-ia-v2` e `…\AppData\Roaming\terminal-ia`. Nenhum texto fica cortado.
+- [ ] Escolha "Reparar", com internet; repita sem internet.
+  Esperado: com internet, baixa a versão mais recente, instala de novo em silêncio e diz "O Terminal IA foi reparado."; o app e os dados continuam. Sem internet, "Não foi possível reparar: …" e a página continua aberta.
+- [ ] Desinstale com "Desinstalar e manter meus dados".
+  Esperado: o app e os atalhos somem; as duas pastas de dados ficam.
+- [ ] (Só num computador de teste, no fim) Instale de novo e desinstale com "Desinstalar e apagar tudo, inclusive meus dados".
+  Esperado: o app, os atalhos e as duas pastas, `terminal-ia-v2` e `terminal-ia`, somem.
 
 ## Se algo estiver errado
 
