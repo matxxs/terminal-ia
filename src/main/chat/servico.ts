@@ -387,6 +387,16 @@ export class ServicoChat {
     clearTimeout(relogio);
   }
 
+  /**
+   * Desfaz o encerrar() quando o app não saiu (a instalação da atualização falhou): o Chat volta a aceitar perguntas, sem
+   * reabrir o app. Sem encerrar() antes, não muda nada. As conversas que ele parou ficam paradas, como na saída.
+   */
+  retomar(): void {
+    if (!this.saindo) return;
+    this.saindo = false;
+    this.desistir = new AbortController();
+  }
+
   // ---- resposta
 
   private recusar(id: string | null, v: { caminho: string } | { motivo: string }): { ok: false; erro: string } | null {

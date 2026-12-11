@@ -11,7 +11,7 @@ import { ServicoChat } from '../src/main/chat/servico.ts';
 import { criarEstadoChat } from '../src/renderer/telas/chat-estado.ts';
 import type { Resp } from '../src/shared/api.ts';
 import type { ApiChat, EventoChat } from '../src/shared/chat.ts';
-import { JEITOS, ate, espera, montarCena } from './apoio/chat.ts';
+import { JEITOS, ate, espera, montarCena, mudarSilencio } from './apoio/chat.ts';
 
 interface Demoras { chamada: number; evento: number }
 
@@ -181,16 +181,24 @@ for (const [ordem, demoras] of ORDENS) {
   });
 
   test(`tela e main juntos, ${ordem}: cada problema vira uma explicação, e dá para continuar`, async (t) => {
-    const c = montar(t, demoras, { tempos: { silencio: 2_000 } }); // folga para uma resposta LENTO que engasga com a máquina carregada
+    const c = montar(t, demoras); // silêncio folgado (10 s): só o MUDO o encurta, depois de o servidor falso dar sinal de vida
     const a = c.abrirApp();
+    /** O servidor se cala no meio: espera o texto que ele escreve antes de se calar (o processo já partiu) e só então encurta o limite. */
+    const calar = async (oque: string): Promise<void> => {
+      await ate(() => a.ultima().texto === 'até aqui', `texto antes do silêncio (${oque})`);
+      mudarSilencio(a.s, 300);
+      await a.fim(oque);
+      mudarSilencio(a.s, 10_000);
+    };
     for (const [modo, texto, erro] of [['SEMLOGIN', '', ERRO_LOGIN], ['LIMITE', '', "You've hit your session limit · resets 3:45pm"], ['CAI', 'metade da resposta', ERRO_GENERICO], ['MUDO', 'até aqui', ERRO_DEMORA]] as const) {
-      assert.equal(await a.responder(modo), texto);
+      if (modo === 'MUDO') { a.perguntar(modo); await calar(modo); } else await a.responder(modo);
+      assert.equal(a.ultima().texto, texto);
       assert.deepEqual([a.ultima().estado, a.ultima().erro], ['erro', erro], modo);
     }
     const id = a.e.aberta().id!;
     a.e.tentarDeNovo();
     assert.ok(a.e.ocupada());
-    await a.fim('tentar de novo');
+    await calar('tentar de novo');
     assert.deepEqual([a.ultima().erro, a.e.aberta().mensagens!.length], [ERRO_DEMORA, 8], 'a pergunta não se repete');
     assert.equal(await a.responder('e agora?'), 'Você disse: e agora?.');
     assert.deepEqual(a.tela(), c.doBanco(id));

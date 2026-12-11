@@ -24,7 +24,7 @@ test('identidade: no app instalado, o appId e o nome do Windows, com o ícone do
   assert.deepEqual(identidade(true, instalado, {}), { idModelo: ID_DO_APP, nome: b.productName, atualizacao: 'instalado' });
   const pastaMain = path.join(fileURLToPath(raiz), 'dist', 'main');
   const dev = identidade(false, pastaMain, {});
-  assert.deepEqual(dev, { idModelo: 'terminal-ia-v2', nome: 'Terminal IA v2', icone: path.join(fileURLToPath(raiz), 'build', 'icon.ico'), atualizacao: 'desenvolvimento' });
+  assert.deepEqual(dev, { idModelo: 'terminal-ia-v2', nome: 'Terminal IA', icone: path.join(fileURLToPath(raiz), 'build', 'icon.ico'), atualizacao: 'desenvolvimento' });
   assert.ok(existsSync(dev.icone!), dev.icone);
 });
 
@@ -42,7 +42,7 @@ test('main.ts: uma só troca por app.isPackaged decide id, nome da janela, bande
   assert.match(main, /app\.setAppUserModelId\(marca\.idModelo\);/);
   assert.match(main, /title: marca\.nome,/);
   assert.match(main, /\.\.\.\(marca\.icone \? \{ icon: marca\.icone \} : \{\}\)/);
-  // O <title> da página (Terminal IA v2) não toma o lugar do nome da janela.
+  // O <title> da página (Terminal IA) não toma o lugar do nome da janela.
   assert.match(main, /w\.on\('page-title-updated', \(ev\) => ev\.preventDefault\(\)\);/);
   assert.match(main, /new Notification\(\{ title: marca\.nome,/);
   assert.match(main, /criarBandeja\(marca\.nome, /);

@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { criarRodarGit } from '../src/main/git/executor.ts';
+import { criarRodarGit, type RodarGit } from '../src/main/git/executor.ts';
 import { criarServicoGit, montarPedidoDeResolucao } from '../src/main/git/servico.ts';
 import type { DepsServicoGit } from '../src/main/git/servico.ts';
 import type { Resp } from '../src/shared/api.ts';
@@ -423,4 +423,51 @@ test('pedido para a IA resolver: lista os de texto, diz o tipo dos outros e pro�
   for (const proibido of ['Não faça commit', 'merge --abort', 'git reset', 'checkout --ours ou --theirs', 'git stash']) assert.ok(p.includes(proibido), proibido);
   assert.doesNotMatch(p, /src\/c\.ts/, 'o pronto não vai');
   assert.doesNotMatch(p, /["%!\r\n]/, 'vai como argumento de um .cmd');
+});
+
+const RECUSA_NAO_CONFERIDO = 'Não deu para conferir os nomes dos arquivos deste repositório; faça este commit pelo terminal.';
+/** O git de verdade, menos o ls-tree: ele falha (clone parcial, tempo esgotado), e o resto segue normal. */
+function semArvore(r: { rodar: RodarGit }): Partial<DepsServicoGit> & { falhas: { n: number } } {
+  const falhas = { n: 0 };
+  return {
+    falhas,
+    rodar: () => async (args: readonly string[], pasta: string, o?: Parameters<RodarGit>[2]) => {
+      if (args.includes('ls-tree') && falhas.n >= 0) { falhas.n++; return { ok: false, codigo: 128, saida: '', erro: 'fatal: unable to read tree', demorou: false }; }
+      return r.rodar(args, pasta, o);
+    },
+  };
+}
+
+test('ls-tree falha: o painel ainda mostra o estado, com os nomes "não conferidos", e o commit pelo painel é recusado', SEM_GIT, async (t) => {
+  const r = montarRepos(t);
+  const pastas = new Map<number, string>([[1, r.pasta]]);
+  const extra = semArvore(r);
+  const s = criarServicoGit({ rodar: extra.rodar!, pastaDoProjeto: (id) => pastas.get(id) ?? null });
+  r.escrever(r.pasta, 'src/b.ts', 'b mudou\n');
+  const antes = r.git(r.pasta, 'rev-parse', 'HEAD').trim();
+  const e = repo(dados(await s.estado(1)));
+  assert.deepEqual(e.mudancas, [{ caminho: 'src/b.ts', marca: 'M' }]);
+  assert.equal(e.ramo, 'main');
+  assert.equal(e.recusados, 0);
+  assert.equal(e.nomesNaoConferidos, true);
+  assert.deepEqual(await s.commit(1, 'Só o b', ['src/b.ts']), { ok: false, erro: RECUSA_NAO_CONFERIDO });
+  assert.equal(r.git(r.pasta, 'rev-parse', 'HEAD').trim(), antes, 'nenhum commit novo');
+  // desconhecido não é "sem nomes inválidos": a falha não fica guardada, e quando o git volta a conferir o commit vai
+  extra.falhas.n = -1;
+  const e2 = repo(dados(await s.estado(1)));
+  assert.equal(e2.nomesNaoConferidos, undefined);
+  dados(await s.commit(1, 'Só o b', ['src/b.ts']));
+  assert.equal(r.git(r.pasta, 'log', '-1', '--format=%s').trim(), 'Só o b');
+});
+
+test('ls-tree falha e há nome inválido no índice: a recusa dos nomes conhecidos vale; o estado conta os dois', SEM_GIT, async (t) => {
+  const r = montarRepos(t);
+  const pastas = new Map<number, string>([[1, r.pasta]]);
+  const extra = semArvore(r);
+  const s = criarServicoGit({ rodar: extra.rodar!, pastaDoProjeto: (id) => pastas.get(id) ?? null });
+  r.git(r.pasta, ...SEM_PROTECAO, 'update-index', '--add', '--cacheinfo', `100644,${r.git(r.pasta, 'rev-parse', 'HEAD:leia-me.txt').trim()},aux.txt`);
+  r.escrever(r.pasta, 'src/b.ts', 'b mudou\n');
+  const e = repo(dados(await s.estado(1)));
+  assert.equal(e.nomesNaoConferidos, true);
+  assert.equal((await s.commit(1, 'Só o b', ['src/b.ts'])).ok, false);
 });

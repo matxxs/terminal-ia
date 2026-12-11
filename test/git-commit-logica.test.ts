@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import {
   alternar, arvoreDasMudancas, contasDoRamo, escolhaDoConflito, linhasDasMudancas, marcacaoDe, NOME_CONFLITO, NOME_FIXO, NOME_MUDANCA, NOTA_PARCIAL,
   PERGUNTA_JUNTAR, perguntaEnviar, perguntaPublicar, remotoPadrao, rotuloDoBotao, rotuloDoRamo, temParcialMarcado, TEXTO_COMMIT_BLOQUEADO, textoConcluir,
-  textoDoCommit, textoDoRamo, textoParou, textoRecusados, vaoNoCommit,
+  commitBloqueado, textoDaNotaDoCommit, textoDoCommit, textoDoRamo, textoParou, textoRecusados, vaoNoCommit,
 } from '../src/renderer/git/commit-logica.ts';
 import { faixasDoConflito, marcarConflitos, textoDosConflitos } from '../src/renderer/git/conflito-logica.ts';
-import { textoNomesInvalidos } from '../src/shared/git.ts';
+import { textoNomesInvalidos, TEXTO_NOMES_NAO_CONFERIDOS } from '../src/shared/git.ts';
 import type { EstadoGit, Mudanca } from '../src/shared/git.ts';
 
 const MUDANCAS: Mudanca[] = [
@@ -88,6 +88,18 @@ test('mudanças fixas (repositório dentro da pasta, tirado do git): aparecem, n
   assert.equal(textoRecusados(1_200), 'Há 1.200 arquivos com nome que o Windows não aceita neste repositório; um commit pelo painel os apagaria. '
     + 'Faça este commit pelo terminal (git add e git commit, sem nomes de arquivo).');
   assert.equal(TEXTO_COMMIT_BLOQUEADO, 'Commit só pelo terminal');
+});
+
+test('nomes não conferidos (ls-tree falhou): a nota diz isso antes do botão e o commit fica parado, como com nome inválido', () => {
+  assert.equal(TEXTO_NOMES_NAO_CONFERIDOS, 'Não deu para conferir os nomes dos arquivos deste repositório; faça este commit pelo terminal.');
+  assert.equal(commitBloqueado({ recusados: 0 }), false);
+  assert.equal(commitBloqueado(null), false);
+  assert.equal(commitBloqueado({ recusados: 2 }), true);
+  assert.equal(commitBloqueado({ recusados: 0, nomesNaoConferidos: true }), true);
+  assert.equal(textoDaNotaDoCommit({ recusados: 0 }), '');
+  assert.equal(textoDaNotaDoCommit({ recusados: 0, nomesNaoConferidos: true }), TEXTO_NOMES_NAO_CONFERIDOS);
+  // com nome inválido conhecido, vale o aviso dos nomes
+  assert.equal(textoDaNotaDoCommit({ recusados: 1, nomesNaoConferidos: true }), textoNomesInvalidos(1));
 });
 
 test('conflito que não é de texto: o rótulo da linha e as escolhas, com o nome de cada ramo', () => {

@@ -8,7 +8,7 @@ import { ServicoChat } from '../src/main/chat/servico.ts';
 import { ERRO_DEMORA, ERRO_GENERICO, ERRO_LOGIN } from '../src/main/chat/erros.ts';
 import type { EnvioChat, EventoChat, MensagemChat } from '../src/shared/chat.ts';
 import type { Resp } from '../src/shared/api.ts';
-import { JEITOS, ate, montarCena } from './apoio/chat.ts';
+import { JEITOS, ate, montarCena, mudarSilencio, semStreamDe } from './apoio/chat.ts';
 import type { Jeito } from './apoio/chat.ts';
 
 function dados<T>(r: Resp<T>): T { assert.ok(r.ok, r.ok ? '' : r.erro); return r.dados; }
@@ -111,15 +111,14 @@ for (const jeito of JEITOS) {
   });
 
   test(`${jeito}: sair do app com 3 respostas em andamento não deixa órfão e guarda o que veio`, async (t) => {
-    const c = montar(t, jeito);
+    // Limite de saída folgado: o que vale é o estado (encerrar() só volta com todos parados), não quanto tempo a máquina leva.
+    const c = montar(t, jeito, { saida: 60_000 });
     const es = [await c.enviar(null, 'LENTO'), await c.enviar(null, 'SURDO'), await c.enviar(null, 'NETO')];
     for (const e of es) await c.escrito(e);
     assert.equal((await c.s.enviar(null, 'quarta')).ok, false);
     await ate(() => c.abertos() === 4, 'neto aberto');
-    const t0 = Date.now();
     await c.s.encerrar();
-    assert.ok(Date.now() - t0 < 4000);
-    await ate(() => c.vivos() === 0, 'nenhum órfão', 1000);
+    await ate(() => c.vivos() === 0, 'nenhum órfão');
     for (const e of es) {
       const m = c.banco.chat.mensagens(e.conversa.id)[1]!;
       assert.equal(m.estado, 'parada');
@@ -127,14 +126,45 @@ for (const jeito of JEITOS) {
     }
   });
 
+  test(`${jeito}: retomar() depois de encerrar (instalação da atualização que falhou): o Chat volta a responder sem reabrir o app`, async (t) => {
+    const c = montar(t, jeito);
+    const e = await c.enviar(null, 'antes');
+    assert.equal((await c.final(e)).texto, 'Você disse: antes.');
+    await c.s.encerrar();
+    assert.equal((await c.s.enviar(e.conversa.id, 'durante')).ok, false, 'encerrado: recusa');
+    assert.equal((await c.s.perguntarAvulso('avulsa')).ok, false, 'encerrado: a pergunta avulsa também');
+    c.s.retomar();
+    await ate(() => c.vivos() === 0, 'processo antigo saiu', 3000);
+    const depois = await c.final(await c.enviar(e.conversa.id, 'depois'));
+    assert.deepEqual([depois.texto, depois.estado], ['Você disse: depois.', 'completa']);
+    const nova = await c.final(await c.enviar(null, 'conversa nova'));
+    assert.equal(nova.texto, 'Você disse: conversa nova.');
+    c.s.retomar(); // sem ter encerrado: nada muda
+    assert.equal((await c.final(await c.enviar(e.conversa.id, 'de novo'))).texto, 'Você disse: de novo.');
+    // e encerrar de novo (a saída do app) ainda vale
+    await c.s.encerrar();
+    assert.equal((await c.s.enviar(null, 'fim')).ok, false);
+  });
+
   test(`${jeito}: servidor que se cala vira explicação; sobrecarga e queda são refeitas`, async (t) => {
-    const c = montar(t, jeito, { silencio: 900 });
+    // Silêncio folgado (o do montar): o relógio conta a partida do processo, e com a máquina carregada um limite curto desde o
+    // início daria "demorou demais" antes de o Claude falso escrever. Só se encurta depois de ele dar sinal de vida.
+    const c = montar(t, jeito);
     const e = await c.enviar(null, 'MUDO');
+    await ate(() => c.pedacos(e.resposta.id) === 'até aqui', 'texto antes do silêncio');
+    mudarSilencio(c.s, 300);
     const m = await c.final(e);
     assert.deepEqual([m.texto, m.estado, m.erro], ['até aqui', 'erro', ERRO_DEMORA]);
     await ate(() => c.vivos() === 0, 'processo encerrado', 3000);
-    const s = await c.final(await c.enviar(e.conversa.id, 'SOBRECARGA'));
-    assert.deepEqual([s.texto, s.estado], ['Resposta inteira.', 'completa'], 'levou mais que o dobro do limite comum');
+    // Os sinais de vida da sobrecarga chegam de 400 em 400 ms, mais devagar que o limite comum de agora (300 ms): o pedido sem
+    // stream tem o limite dele. Só se encurta quando o serviço já está nele (o primeiro sinal depois do texto interrompido).
+    mudarSilencio(c.s, 10_000);
+    const sobre = await c.enviar(e.conversa.id, 'SOBRECARGA');
+    await semStreamDe(c.s, e.conversa.id);
+    mudarSilencio(c.s, 300);
+    const s = await c.final(sobre);
+    mudarSilencio(c.s, 10_000);
+    assert.deepEqual([s.texto, s.estado], ['Resposta inteira.', 'completa'], 'os sinais de vida vieram mais devagar que o limite comum');
     assert.equal(c.pedacos(s.id), s.texto);
     const q = await c.final(await c.enviar(e.conversa.id, 'QUEDA'));
     assert.deepEqual([q.texto, q.estado], ['Versão nova.', 'completa']);

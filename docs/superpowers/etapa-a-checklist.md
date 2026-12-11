@@ -1,11 +1,11 @@
-# Checklist manual da etapa A (Terminal IA v2)
+# Checklist manual da etapa A (Terminal IA)
 
 Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o "Esperado", veja a seção final.
 
 ## 0. Preparação
 
 - [ ] Em `C:\GitHub\terminal_ia_v2`, rode `npm start` (compila e abre o Electron).
-  Esperado: abre uma janela com o título "Terminal IA v2". Ela roda ao lado do 0.1.9 sem conflito, porque usa a pasta de dados própria `terminal-ia-v2`.
+  Esperado: abre uma janela com o título "Terminal IA". Ela roda ao lado do 0.1.9 sem conflito, porque usa a pasta de dados própria `terminal-ia-v2`.
 - [ ] Para repetir o primeiro uso, feche o app por completo e apague a pasta `terminal-ia-v2` em `%APPDATA%`.
 
 ## 1. Primeiro uso, identidade e saudação
@@ -109,8 +109,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 7. Fechar a janela e reabrir
 
 - [ ] Com terminais vivos, feche a janela no X.
-  Esperado: o app continua na bandeja (ícone ao lado do relógio, com a dica "Terminal IA v2"); os terminais seguem rodando; uma notificação "Terminal IA v2" avisa isso na primeira vez.
-- [ ] Clique no ícone da bandeja para reabrir (ou use "Abrir Terminal IA v2" no menu dele).
+  Esperado: o app continua na bandeja (ícone ao lado do relógio, com a dica "Terminal IA"); os terminais seguem rodando; uma notificação "Terminal IA" avisa isso na primeira vez.
+- [ ] Clique no ícone da bandeja para reabrir (ou use "Abrir Terminal IA" no menu dele).
   Esperado: cada aba mostra o texto recente do seu terminal (só neste caso, com o app ainda vivo na bandeja, o texto anterior continua visível).
 - [ ] Saia por completo (menu da bandeja > "Sair") e abra de novo com `npm start`.
   Esperado: os terminais antigos aparecem como "Encerrado", com uma faixa compacta acima do terminal explicando como continuar e a área do terminal vazia (o texto anterior não é guardado entre execuções). Digitar dentro de um terminal encerrado não faz nada.
@@ -392,7 +392,7 @@ Nunca rode o instalador nem o desinstalador com `--delete-app-data`: essa opçã
 - [ ] (Opcional, no fim) Desinstale o Terminal IA por "Aplicativos" e escolha "Desinstalar e manter meus dados" (a página do desinstalador está na seção 23).
   Esperado: o desinstalador tem o ícone ">_" e tira o app e os atalhos; as pastas de dados `terminal-ia` e `terminal-ia-v2` ficam.
 
-Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
+Fora deste roteiro: a caixa de erro do Windows "Terminal IA não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
 ## 22. Terminal de administrador
 
@@ -408,7 +408,7 @@ Quem eleva é o Windows: o app só abre a janela e não lê nem escreve nela. Pr
   Esperado: o app avisa "Cancelado no Windows" e nenhuma janela fica aberta.
 - [ ] Abra uma pasta de projeto com nome difícil (por exemplo `C:\teste 'aspas' $env & ^ ; ç`) e abra os dois terminais de administrador nela.
   Esperado: os dois chegam exatamente nessa pasta, e nada do nome é executado como comando. Numa pasta com `%` ou `!` no nome, o Prompt de Comando abre sem trocar de pasta e o app avisa "A janela pode ter aberto em outra pasta"; confira a pasta antes de usar.
-- [ ] Se tiver uma pasta de projeto numa unidade de rede mapeada (por exemplo `Z:\\proj`), abra um terminal de administrador nela. Abra também uma pasta com `[` ou `]` no nome (por exemplo `C:\\teste [b]`).
+- [ ] Se tiver uma pasta de projeto numa unidade de rede mapeada (por exemplo `Z:\proj`), abra um terminal de administrador nela. Abra também uma pasta com `[` ou `]` no nome (por exemplo `C:\teste [b]`).
   Esperado: o app avisa "A pasta do projeto está numa unidade de rede. A janela de administrador pode não enxergar essa unidade." (o Windows costuma esconder as unidades mapeadas de quem é administrador), e a janela pode abrir em outra pasta. Com `[` ou `]` no nome, as duas janelas abrem exatamente nessa pasta.
 - [ ] Use só o teclado: `Tab` até o "+", seta para cima (abre pelo fim) e `Enter` na opção.
   Esperado: o foco aparece nas opções, `Enter` pede a confirmação do Windows uma única vez, e segurar `Enter` ao abrir o menu não escolhe nada sozinho.
@@ -551,6 +551,17 @@ Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravaç�
   Esperado: `Ctrl+Z` desfaz o que se digitou na mensagem (na busca, no Chat); o texto do arquivo não muda. No editor, `Ctrl+Z` desfaz o que se digitou nele.
 - [ ] Numa junção parada, abra o arquivo com conflito pelo painel Commit, use `Ctrl+↓`, `Ctrl+↑` e `F7` lendo; depois "Editar", resolva um conflito à mão e depois o outro.
   Esperado: lendo, "Conflito 1 de 2" e "Último conflito." (uma vez com a tecla segurada). Editando, as partes de cada ramo ficam marcadas, o topo diz "2 conflitos neste arquivo", depois "1 conflito"; sem marcas, volta a contar os trechos desde o último commit.
+
+## Varredura antes da 0.2.0
+
+Só o que uma pessoa confere, no app instalado.
+
+- [ ] Olhe o nome do app em todo lugar: título da janela, barra de tarefas, dica e menu do ícone da bandeja, a notificação de "continua na bandeja", a janela "Sobre", e as telas do instalador e do desinstalador.
+  Esperado: sempre "Terminal IA", sem "v2" em nenhum deles (só o caminho `%APPDATA%\terminal-ia-v2`, quando o instalador o cita, tem "v2").
+- [ ] Clone um repositório grande sem as árvores (`git clone --filter=tree:0 <url>`), adicione-o como projeto, mude um arquivo e abra o painel Commit. Se o servidor não aceitar o clone parcial, desligue a rede depois de clonar.
+  Esperado: o painel mostra as mudanças (não fica vazio nem com erro); antes do botão aparece "Não deu para conferir os nomes dos arquivos deste repositório; faça este commit pelo terminal."; o botão fica parado ("Commit só pelo terminal") e o leitor de tela lê a nota ao chegar nele. O commit pelo terminal funciona.
+- [ ] Com uma atualização baixada ("Reiniciar agora" disponível), faça o instalador falhar (por exemplo, bloqueie o instalador baixado pelo antivírus, ou renomeie a pasta de atualizações pendentes do app) e clique em "Reiniciar agora".
+  Esperado: o app continua aberto; o Chat volta a responder a uma pergunta nova sem fechar e abrir o app; "Reiniciar agora" pode ser tentado de novo.
 
 ## Se algo estiver errado
 

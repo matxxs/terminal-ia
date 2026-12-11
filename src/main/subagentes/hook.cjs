@@ -1,5 +1,5 @@
 'use strict';
-// Hook do Terminal IA v2 para o Claude Code: SubagentStart, SubagentStop e SessionEnd.
+// Hook do Terminal IA para o Claude Code: SubagentStart, SubagentStop e SessionEnd.
 // O Claude o chama como `node "<userData>/hooks/hook.cjs" <Evento>` (assíncrono) e manda o JSON do evento
 // no stdin. Acrescentamos UMA linha em fila/<terminalId>.jsonl, só com os campos que o app lê (fila.ts): nada da conversa.
 // Não escreve em stdout/stderr e sempre sai com 0: um erro aqui nunca pode atrapalhar o Claude do usuário.

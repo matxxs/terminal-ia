@@ -390,7 +390,7 @@ function mostrarFalhaInicio(erro: unknown): void {
   caixa.className = 'falha-inicio';
   caixa.setAttribute('role', 'alert');
   const h1 = document.createElement('h1');
-  h1.textContent = 'Não foi possível iniciar o Terminal IA v2';
+  h1.textContent = 'Não foi possível iniciar o Terminal IA';
   const texto = document.createElement('p');
   texto.textContent = 'Os dados do app não puderam ser carregados. Recarregue a janela; se o erro continuar, feche o app por completo e abra de novo.';
   caixa.append(h1, texto);

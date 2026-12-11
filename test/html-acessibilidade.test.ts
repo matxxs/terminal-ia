@@ -5,8 +5,8 @@ import { NOME_VISIVEL } from '../src/shared/marca.ts';
 
 const html = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
 
-test('título da janela é o nome visível do app (Terminal IA v2)', () => {
-  assert.equal(NOME_VISIVEL, 'Terminal IA v2');
+test('título da janela é o nome visível do app (Terminal IA)', () => {
+  assert.equal(NOME_VISIVEL, 'Terminal IA');
   assert.match(html, new RegExp(`<title>${NOME_VISIVEL}</title>`));
 });
 

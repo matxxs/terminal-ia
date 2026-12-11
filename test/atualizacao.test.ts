@@ -183,6 +183,46 @@ test('instalação que falha depois (o electron-updater avisa pelo evento error)
   assert.ok(m.logs.some((l) => l.startsWith('error ') && l.includes('spawn elevate.exe ENOENT')), m.logs.join('\n'));
 });
 
+test('instalação que falha depois do Chat encerrar: avisa para o Chat voltar (erro depois do instalar, ou quitAndInstall que lança); erro sem instalação não mexe', async () => {
+  let voltou = 0;
+  const m = montar({ aoFalharInstalacao: () => { voltou++; } });
+  m.u.roteiro = async (u) => { u.emit('update-available', { version: '0.2.1' }); u.emit('update-downloaded', { version: '0.2.1' }); return {}; };
+  await m.a.procurar();
+  m.u.emit('error', new Error('erro de download qualquer')); // sem instalação em andamento
+  assert.equal(voltou, 0);
+  assert.deepEqual(m.a.instalar(), { ok: true, dados: null });
+  assert.equal(voltou, 0, 'instalando: o Chat continua fechado');
+  m.u.emit('error', new Error('spawn elevate.exe ENOENT'));
+  assert.equal(voltou, 1);
+  m.u.emit('error', new Error('outro erro depois'));
+  assert.equal(voltou, 1, 'só o erro que vem de uma instalação');
+  assert.deepEqual(m.a.instalar(), { ok: true, dados: null });
+  m.u.emit('error', new Error('de novo'));
+  assert.equal(voltou, 2, 'cada tentativa que falha traz o Chat de volta');
+
+  let lancou = 0;
+  const q = montar({ aoFalharInstalacao: () => { lancou++; } });
+  q.u.roteiro = m.u.roteiro;
+  await q.a.procurar();
+  q.u.quitAndInstall = () => { throw new Error('sem o instalador'); };
+  assert.equal(q.a.instalar().ok, false);
+  assert.equal(lancou, 1);
+  // O retorno do aviso que lança não derruba o erro do updater.
+  const r = montar({ aoFalharInstalacao: () => { throw new Error('chat'); } });
+  r.u.roteiro = m.u.roteiro;
+  await r.a.procurar();
+  r.a.instalar();
+  assert.doesNotThrow(() => r.u.emit('error', new Error('x')));
+  assert.deepEqual(r.a.estado().situacao, { fase: 'pronta', versao: '0.2.1' });
+});
+
+test('main.ts liga o aviso de instalação que falhou ao retomar() do Chat, o mesmo que o encerrar() antes do instalador', async () => {
+  const { readFileSync } = await import('node:fs');
+  const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /aoFalharInstalacao: \(\) => \{ c\.retomar\(\); \},/);
+  assert.match(main, /\(\) => c\.encerrar\(\)\);/);
+});
+
 // ---- canais
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;

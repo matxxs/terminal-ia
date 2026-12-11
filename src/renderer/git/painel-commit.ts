@@ -13,7 +13,7 @@ import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { acaoDaTecla, indiceDoCaminho } from '../arquivos/arvore-logica.ts';
 import {
   alternar, arvoreDasMudancas, linhasDasMudancas, NOME_CONFLITO, NOME_FIXO, NOME_MUDANCA, NOTA_PARCIAL, temParcialMarcado, textoConcluir,
-  TEXTO_COMMIT_BLOQUEADO, textoDoCommit, textoParou, textoRecusados, vaoNoCommit, type ArvoreMudancas, type LinhaMudanca,
+  commitBloqueado, TEXTO_COMMIT_BLOQUEADO, textoDaNotaDoCommit, textoDoCommit, textoParou, vaoNoCommit, type ArvoreMudancas, type LinhaMudanca,
 } from './commit-logica.ts';
 
 export const ICONE_RAMO = 'M6 3v12M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9c0 5-6 5-12 8';
@@ -280,7 +280,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   }
   function pintarBotao(): void {
     const n = estado ? vaoNoCommit(estado.mudancas, fora).length : 0;
-    const bloqueado = (estado?.recusados ?? 0) > 0;
+    const bloqueado = commitBloqueado(estado);
     parcial.hidden = !estado || !temParcialMarcado(estado.mudancas, fora);
     btnCommit.textContent = bloqueado ? TEXTO_COMMIT_BLOQUEADO : textoDoCommit(n);
     btnCommit.setAttribute('aria-describedby', bloqueado ? `${aviso.id} ${recusados.id}` : aviso.id);
@@ -365,8 +365,8 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     nota.hidden = e.mudancas.length === 0;
     cortado.hidden = !e.cortado;
     cortado.textContent = e.cortado ? `Mostrando as primeiras ${e.mudancas.length.toLocaleString('pt-BR')} mudanças.` : '';
-    recusados.hidden = e.recusados === 0;
-    recusados.textContent = e.recusados > 0 ? textoRecusados(e.recusados) : '';
+    recusados.textContent = textoDaNotaDoCommit(e);
+    recusados.hidden = recusados.textContent === '';
     arvore = arvoreDasMudancas(e.mudancas);
     for (const c of [...fora]) if (!arvore.marcas.has(c)) fora.delete(c); // o que saiu das mudanças não fica lembrado
     pintarArvore();
@@ -431,7 +431,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
 
   async function fazerCommit(enviarDepois: boolean): Promise<void> {
     if (!estado || emAndamento) return;
-    if (estado.recusados > 0) { aviso.textContent = BLOQUEADO; return; }
+    if (commitBloqueado(estado)) { aviso.textContent = BLOQUEADO; return; }
     const caminhos = vaoNoCommit(estado.mudancas, fora);
     if (caminhos.length === 0) { aviso.textContent = 'Marque o que vai no commit.'; return; }
     if (mensagem.value.trim() === '') {
