@@ -392,7 +392,7 @@ Nunca rode o instalador nem o desinstalador com `--delete-app-data`: essa opçã
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
-## 21. Terminal de administrador
+## 22. Terminal de administrador
 
 Quem eleva é o Windows: o app só abre a janela e não lê nem escreve nela. Precisa de uma conta que possa aprovar a confirmação (UAC).
 
