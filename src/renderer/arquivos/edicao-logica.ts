@@ -5,6 +5,7 @@ import type { Codificacao, LeituraArquivo, PedacoDesfazer, Trecho } from '../../
 import { unidadesDoTrecho } from '../../shared/arquivos.ts';
 import { textoCombinacao, type Combinacao } from '../../shared/atalhos.ts';
 import type { Quebra } from '../../shared/codificar.ts';
+import { diferenca } from './historico.ts';
 import { teclaAria, type TipoLinha } from './linhas-logica.ts';
 
 /** As linhas do último commit, para marcar a margem enquanto se edita; [] num arquivo novo; null: sem marcas. */
@@ -159,6 +160,66 @@ export function posDaLinha(texto: string, n: number): number {
 
 /** Trocar [inicio, fim) do texto por `texto`. */
 export interface TrocaNoTexto { inicio: number; fim: number; texto: string }
+
+// ---------- "Desfazer este trecho" editando (como o "Revert Change" do VS Code) ----------
+/** As linhas como o arquivo tem: a quebra do fim não é uma linha a mais, e o texto vazio não tem linha (como editor.ts). */
+function linhasDoArquivo(texto: string): string[] {
+  const l = texto.split('\n');
+  return l.length > 1 && l.at(-1) === '' ? l.slice(0, -1) : l.length === 1 && l[0] === '' ? [] : l;
+}
+
+/**
+ * O trecho da linha `linha` do editor (0…), como a margem o mostra: as linhas novas e alteradas dele, e a linha do "−" (onde
+ * linhas saíram; no fim do arquivo, a última). `total`: as linhas do arquivo. null: a linha não é de trecho nenhum.
+ */
+export function trechoDaLinha(trechos: readonly Trecho[] | null, total: number, linha: number): number | null {
+  if (!trechos) return null;
+  const k = trechos.findIndex((t) => t.novas > 0 && linha >= t.linha && linha < t.linha + t.novas);
+  if (k >= 0) return k;
+  const m = trechos.findIndex((t) => t.antigas.length > t.novas && linha === Math.min(t.linha + t.novas, total - 1));
+  return m >= 0 ? m : null;
+}
+
+/**
+ * A troca que desfaz o trecho `t` (as linhas dele voltam às do último commit) no texto do editor de agora (`atual`), sendo
+ * `marcado` o texto que as marcas descrevem (podem estar um passo atrás, na pausa da digitação). O que mudou depois delas
+ * fora das linhas do trecho só desloca a troca (linhas inteiras postas logo antes dele, ou o que se pôs logo depois, também);
+ * dentro delas, ou encostado nelas sem ser linha inteira, não dá para saber o que a pessoa quer: null. O fim do texto
+ * continua com ou sem a quebra final. null também se o trecho não cabe no texto ou não há o que desfazer.
+ */
+export function trocaQueDesfaz(marcado: string, atual: string, t: Trecho): TrocaNoTexto | null {
+  const linhas = linhasDoArquivo(marcado);
+  if (t.linha < 0 || t.novas < 0 || t.linha + t.novas > linhas.length || (t.novas === 0 && t.antigas.length === 0)) return null;
+  // as linhas do trecho no texto marcado: [ini, fim), cada uma com a quebra dela
+  let ini = 0;
+  for (let i = 0; i < t.linha; i++) ini += linhas[i]!.length + 1;
+  ini = Math.min(ini, marcado.length);
+  let fim = ini;
+  for (let i = t.linha; i < t.linha + t.novas; i++) fim += linhas[i]!.length + 1;
+  fim = Math.min(fim, marcado.length);
+  let troca: TrocaNoTexto;
+  const semQuebraNoFim = marcado !== '' && !marcado.endsWith('\n');
+  if (marcado === '') troca = { inicio: 0, fim: 0, texto: t.antigas.join('\n') };
+  else if (!semQuebraNoFim || t.linha + t.novas < linhas.length) troca = { inicio: ini, fim, texto: t.antigas.map((l) => `${l}\n`).join('') };
+  // o trecho vai até a última linha, que não tem quebra: o texto continua sem ela
+  else if (t.antigas.length === 0) troca = { inicio: Math.max(0, ini - 1), fim, texto: '' };
+  else troca = t.novas === 0 ? { inicio: fim, fim, texto: `\n${t.antigas.join('\n')}` } : { inicio: ini, fim, texto: t.antigas.join('\n') };
+  if (marcado.slice(troca.inicio, troca.fim) === troca.texto) return null;
+  const [de, ate] = [Math.min(ini, troca.inicio), Math.max(fim, troca.fim)];
+  const m = diferenca(marcado, atual);
+  if (!m) return troca;
+  const [mIni, mFim] = [m.inicio, m.inicio + m.antes.length];
+  const delta = m.depois.length - m.antes.length;
+  const andar = (): TrocaNoTexto => ({ inicio: troca.inicio + delta, fim: troca.fim + delta, texto: troca.texto });
+  if (mFim < de) return andar(); // mudou antes do trecho: ele anda junto
+  if (mIni > ate) return troca; // depois dele
+  if (m.antes === '' && t.novas > 0) {
+    // só pôs texto, encostado no trecho: linhas inteiras logo antes da primeira linha dele, ou logo depois da última
+    if (mIni === ini && troca.inicio === ini && m.depois.endsWith('\n')) return andar();
+    if (mIni === fim && troca.fim === fim && fim > ini && marcado[fim - 1] === '\n') return troca;
+  }
+  return null;
+}
 
 // Ctrl+Backspace e Ctrl+Delete, como no VS Code: a pontuação (os separadores dele) é uma palavra à parte.
 const SEPARADORES = '`~!@#$%^&*()-=+[{]}\\|;:\'",.<>/?';

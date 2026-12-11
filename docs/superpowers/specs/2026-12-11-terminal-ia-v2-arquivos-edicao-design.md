@@ -23,10 +23,19 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
 ## 1. Desfazer
 
 - Na pré-visualização (seção 2), ao passar o mouse (ou o foco) num trecho mudado, aparece "Desfazer este trecho": volta
-  aquelas linhas ao último commit. Na aba fixa, que já edita, o trecho se desfaz com Ctrl+Z ou à mão.
+  aquelas linhas ao último commit, gravando no disco.
 - Selecionar linhas dentro de trechos mudados mostra "Desfazer as N linhas marcadas": volta só essas.
 - Depois de desfazer, um aviso "Trecho desfeito" com "Desfazer" (trazer de volta) por alguns segundos; Ctrl+Z faz o mesmo.
 - Só aparece quando há git e mudanças; o resto do arquivo não muda.
+- Emenda de 2026-12-11 (decisão do coordenador, paridade com o "Revert Change" do VS Code na margem do editor): na aba
+  fixa, que edita, "Desfazer este trecho" também aparece, à direita do trecho sob o mouse ou do visitado com F7 (ou
+  Ctrl+↓/↑); pelo teclado, F6 sai do texto e o Tab chega ao botão antes de voltar ao texto. Ali ele é uma edição como as
+  outras: as linhas voltam no editor, é um passo do desfazer do arquivo (Ctrl+Z as traz de volta), e o arquivo fica não
+  salvo; nada vai ao disco até o Ctrl+S ou o "Salvar sozinho". Nunca nas partes de um conflito: enquanto o arquivo tem
+  marcas de conflito, a margem não mostra os trechos e não há botão. Os trechos são os da última pausa da digitação; se o
+  texto mudou depois dentro do trecho (ou encostado nele), o botão recusa com "Este trecho mudou depois de marcado: confira
+  as marcas e tente de novo." em vez de adivinhar, e as marcas se refazem na pausa de sempre. "Desfazer as N linhas
+  marcadas" continua só na pré-visualização.
 
 ## 2. Editar
 

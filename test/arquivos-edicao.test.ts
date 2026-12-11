@@ -5,7 +5,7 @@ import { trechosDaDiferenca } from '../src/shared/diff-linhas.ts';
 import { montarVista } from '../src/renderer/arquivos/linhas-logica.ts';
 import {
   achar, escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, listaDeNomes, marcasDaMargem, moverAchados, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, teclasDoEditor,
-  textoDoRodapeEditando, tiposDaRegua, trechoParaIr, trocarNasLinhas, unidadeDaLinha, unidadeDeRecuo,
+  textoDoRodapeEditando, tiposDaRegua, trechoDaLinha, trechoParaIr, trocaQueDesfaz, trocarNasLinhas, unidadeDaLinha, unidadeDeRecuo,
 } from '../src/renderer/arquivos/edicao-logica.ts';
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
@@ -186,4 +186,71 @@ test('moverAchados: os achados antes da troca ficam, os depois andam junto, e o 
   assert.deepEqual(moverAchados(achados, { inicio: 11, antes: 'a', depois: '' }), [[0, 3], [19, 22]], 'a troca dentro de um achado o tira');
   assert.deepEqual(moverAchados(achados, { inicio: 3, antes: '', depois: 'q' }), [[0, 3], [11, 14], [21, 24]], 'logo depois de um achado: ele fica');
   assert.deepEqual(moverAchados(achados, { inicio: 10, antes: '', depois: 'q' }), [[0, 3], [11, 14], [21, 24]], 'logo antes: ele anda');
+});
+
+// ---------- "Desfazer este trecho" editando ----------
+const aplicarTroca = (t: string, x: { inicio: number; fim: number; texto: string }): string => t.slice(0, x.inicio) + x.texto + t.slice(x.fim);
+
+test('trechoDaLinha: a linha nova ou alterada é do trecho dela; a linha do "−" (onde linhas saíram) também', () => {
+  const trechos = [{ linha: 1, novas: 2, antigas: ['b'] }, { linha: 5, novas: 0, antigas: ['x'] }, { linha: 7, novas: 1, antigas: ['p', 'q'] }];
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map((l) => trechoDaLinha(trechos, 9, l)), [null, 0, 0, null, null, 1, null, 2, 2]);
+  assert.equal(trechoDaLinha([{ linha: 3, novas: 0, antigas: ['fim'] }], 3, 2), 0, 'apagadas no fim: a marca fica na última linha');
+  assert.equal(trechoDaLinha(null, 3, 1), null);
+});
+
+test('trocaQueDesfaz: as linhas do trecho voltam às do último commit; o resto do texto, o fim com ou sem quebra, igual', () => {
+  const head = ['unit a;', 'interface', 'implementation', 'begin', 'end.'];
+  const agora = ['unit a;', 'interface', '// novo', 'implementation', 'BEGIN', 'end.'];
+  const texto = `${agora.join('\n')}\n`;
+  const trechos = trechosDaDiferenca(head, agora)!;
+  assert.equal(trechos.length, 2);
+  assert.equal(aplicarTroca(texto, trocaQueDesfaz(texto, texto, trechos[0]!)!), 'unit a;\ninterface\nimplementation\nBEGIN\nend.\n');
+  assert.equal(aplicarTroca(texto, trocaQueDesfaz(texto, texto, trechos[1]!)!), 'unit a;\ninterface\n// novo\nimplementation\nbegin\nend.\n');
+  // linhas que saíram voltam; no fim, sem a quebra final, continua sem
+  assert.equal(aplicarTroca('a\nc', trocaQueDesfaz('a\nc', 'a\nc', { linha: 1, novas: 0, antigas: ['b'] })!), 'a\nb\nc');
+  assert.equal(aplicarTroca('a', trocaQueDesfaz('a', 'a', { linha: 1, novas: 0, antigas: ['b', 'c'] })!), 'a\nb\nc');
+  assert.equal(aplicarTroca('a\n', trocaQueDesfaz('a\n', 'a\n', { linha: 1, novas: 0, antigas: ['b'] })!), 'a\nb\n');
+  assert.equal(aplicarTroca('a\nnovo', trocaQueDesfaz('a\nnovo', 'a\nnovo', { linha: 1, novas: 1, antigas: [] })!), 'a');
+  assert.equal(aplicarTroca('tudo novo\n', trocaQueDesfaz('tudo novo\n', 'tudo novo\n', { linha: 0, novas: 1, antigas: [] })!), '');
+  assert.equal(trocaQueDesfaz('a\n', 'a\n', { linha: 3, novas: 1, antigas: [] }), null, 'trecho que não cabe no texto');
+});
+
+test('trocaQueDesfaz: mexido depois das marcas fora do trecho, desfaz no lugar certo; mexido dentro (ou bem na borda), recusa', () => {
+  const marcado = 'a\nB\nc\nd\n'; // o trecho: B (era b)
+  const t = { linha: 1, novas: 1, antigas: ['b'] };
+  const em = (atual: string): string | null => { const x = trocaQueDesfaz(marcado, atual, t); return x ? aplicarTroca(atual, x) : null; };
+  assert.equal(em('xa\nB\nc\nd\n'), 'xa\nb\nc\nd\n', 'antes do trecho: ele anda junto');
+  assert.equal(em('a\n\nB\nc\nd\n'), 'a\n\nb\nc\nd\n', 'uma linha a mais antes');
+  assert.equal(em('a\nB\nc\ndd\n'), 'a\nb\nc\ndd\n', 'depois do trecho');
+  assert.equal(em('a\nB\n\nc\nd\n'), 'a\nb\n\nc\nd\n', 'uma linha nova logo depois dele');
+  assert.equal(em('a\nB\nxc\nd\n'), 'a\nb\nxc\nd\n', 'na linha de baixo');
+  assert.equal(em('a\nBx\nc\nd\n'), null, 'dentro do trecho');
+  assert.equal(em('a\nxB\nc\nd\n'), null, 'no começo dele');
+  assert.equal(em('a\nc\nd\n'), null, 'apagou a linha dele');
+  assert.equal(em('ab\nc\nd\n'), null, 'juntou com a de cima');
+  // onde linhas saíram (o "−"): linha posta bem ali não diz se as antigas voltam antes ou depois dela
+  const apagado = 'a\nc\n';
+  assert.equal(trocaQueDesfaz(apagado, 'a\nx\nc\n', { linha: 1, novas: 0, antigas: ['b'] }), null);
+  assert.equal(aplicarTroca('A\nc\n', trocaQueDesfaz(apagado, 'A\nc\n', { linha: 1, novas: 0, antigas: ['b'] })!), 'A\nb\nc\n');
+  // ao acaso: desfazer cada trecho, no texto de agora, dá o texto de agora com aquele trecho como no commit
+  let semente = 7;
+  const acaso = (n: number): number => { semente = (semente * 1103515245 + 12345) % 2147483648; return semente % n; };
+  for (let caso = 0; caso < 400; caso++) {
+    const h = Array.from({ length: acaso(8) }, () => 'abcd'[acaso(4)]!);
+    const n = [...h];
+    for (let k = acaso(4); k > 0; k--) {
+      const p = acaso(n.length + 1);
+      if (acaso(3) === 0 && n.length > 0) n.splice(Math.min(p, n.length - 1), 1);
+      else if (acaso(2) === 0 && p < n.length) n[p] = n[p]!.toUpperCase();
+      else n.splice(p, 0, 'xyz'[acaso(3)]!);
+    }
+    const quebra = acaso(2) === 0;
+    const texto = n.join('\n') + (quebra && n.length > 0 ? '\n' : '');
+    for (const tr of trechosDaDiferenca(h, n) ?? []) {
+      const esperadas = [...n.slice(0, tr.linha), ...tr.antigas, ...n.slice(tr.linha + tr.novas)];
+      const x = trocaQueDesfaz(texto, texto, tr);
+      assert.ok(x, JSON.stringify({ h, n, tr }));
+      assert.equal(aplicarTroca(texto, x), esperadas.join('\n') + (quebra && esperadas.length > 0 ? '\n' : ''), JSON.stringify({ h, n, tr, quebra }));
+    }
+  }
 });

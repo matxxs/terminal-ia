@@ -5,7 +5,9 @@
 // Ctrl+Y ou Ctrl+Shift+Z refazem (o desfazer é do arquivo, historico.ts, e não o do navegador), Ctrl+F procura,
 // Ctrl+Backspace e Ctrl+Delete apagam a palavra. Tab põe recuo (F6 sai do texto); Ctrl+↑ e Ctrl+↓ (as teclas de
 // Configurações › Atalhos) e F7 vão à mudança (ou ao conflito) anterior e à próxima, sem dar a volta. À direita, a régua
-// (regua.ts) é a única barra vertical: o polegar e as marcas, como lendo.
+// (regua.ts) é a única barra vertical: o polegar e as marcas, como lendo. "Desfazer este trecho", como o "Revert Change" do
+// VS Code, aparece ao lado do trecho sob o mouse (ou o visitado com F7): é uma edição como as outras (um passo do Ctrl+Z, e
+// o arquivo fica não salvo); nunca nas partes de um conflito.
 import type { Trecho } from '../../shared/arquivos.ts';
 import { lerTecla, mesmaCombinacao } from '../../shared/atalhos.ts';
 import { trechosDaDiferenca } from '../../shared/diff-linhas.ts';
@@ -14,9 +16,11 @@ import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { ICONES, botao, rotular } from '../componentes/pecas.ts';
 import { faixasDoConflito, marcarConflitos, type Conflitos, type NomesConflito } from '../git/conflito-logica.ts';
+import { ICONE_DESFAZER } from './desfazer-ui.ts';
 import {
   achar, escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, linhaDoPos, marcasDaMargem, moverAchados, posDoLugar, substituir,
-  teclasDoEditor, tiposDaRegua, trechoParaIr, trocarNasLinhas, unidadeDeRecuo, type MarcaMargem, type TrocaNoTexto,
+  teclasDoEditor, tiposDaRegua, trechoDaLinha, trechoParaIr, trocaQueDesfaz, trocarNasLinhas, unidadeDeRecuo, type MarcaMargem,
+  type TrocaNoTexto,
 } from './edicao-logica.ts';
 import { diferenca, tipoDoInput, type Historico, type Selecao, type TipoMudanca, type Troca } from './historico.ts';
 import { trechoVizinho } from './linhas-logica.ts';
@@ -94,6 +98,10 @@ export function montarEditor(o: OpcoesEditor): Editor {
   let coloridas: (string | null)[] = []; // o texto de cada linha quando as cores foram feitas: linha que mudou vai sem cor até refazer
   let referencia = o.referencia;
   let trechos: Trecho[] | null = null;
+  let marcado = ''; // o texto que `trechos` descreve (o da última pausa): o desfazer do trecho confere com ele
+  let linhaDoMouse: number | null = null; // a linha sob o mouse, para o botão de desfazer o trecho
+  let trechoMarcado: number | null = null; // o trecho visitado pelo teclado (F7, Ctrl+↓/↑)
+  let timerMouse: ReturnType<typeof setTimeout> | undefined;
   let cf: Conflitos | null = null; // as partes de cada ramo, enquanto o texto tem marcas de conflito
   let marcas: MarcaMargem[] = [];
   let achados: [number, number][] = [];
@@ -159,7 +167,11 @@ export function montarEditor(o: OpcoesEditor): Editor {
   }
   pintarTeclas();
   const pararTeclas = atalhos.aoMudar(pintarTeclas);
-  area.append(espelho, ta);
+  // "Desfazer este trecho": antes do texto, para o Tab chegar nele vindo de cima (F6 e Tab), já que no texto o Tab é recuo
+  const btnTrecho = botao('aq-desfazer ed-desfazer', 'Desfazer este trecho', ICONE_DESFAZER);
+  btnTrecho.title = 'Volta estas linhas ao último commit (Ctrl+Z traz de volta)';
+  btnTrecho.hidden = true;
+  area.append(espelho, btnTrecho, ta);
   const regua = montarRegua(ta, ALTURA); // a barra vertical do texto: o textarea só mostra a horizontal
   corpo.append(margem, area, regua.el);
   raiz.append(busca, corpo, dica);
@@ -176,6 +188,8 @@ export function montarEditor(o: OpcoesEditor): Editor {
   const linhaDe = (pos: number): number => linhaDoPos(inicios, pos);
   /** As linhas como o arquivo tem (a quebra do fim não é uma linha a mais), para comparar com o commit. */
   const doArquivo = (): string[] => (linhas.length > 1 && linhas.at(-1) === '' ? linhas.slice(0, -1) : linhas.length === 1 && linhas[0] === '' ? [] : linhas);
+  /** Quantas são as linhas do arquivo (doArquivo().length, sem copiar). */
+  const totalDoArquivo = (): number => (linhas.length > 1 && linhas.at(-1) === '' ? linhas.length - 1 : linhas.length === 1 && linhas[0] === '' ? 0 : linhas.length);
 
   function colorirAgora(): void {
     cores = colorir(linhas, o.linguagem);
@@ -184,6 +198,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
   }
   function marcarAgora(): void {
     const atuais = doArquivo();
+    marcado = ultimo;
     trechos = referencia === null ? null : trechosDaDiferenca(referencia, atuais);
     const nomes = o.conflito?.() ?? null;
     cf = nomes ? marcarConflitos(atuais, nomes) : null;
@@ -259,7 +274,61 @@ export function montarEditor(o: OpcoesEditor): Editor {
     }
     camada.replaceChildren(...fileiras);
     numeros.replaceChildren(...nums);
+    pintarTrecho();
   }
+
+  // ---------- "Desfazer este trecho" ----------
+  /**
+   * O trecho do botão: o sob o mouse, ou o visitado pelo teclado; nenhum com conflito ou só leitura. Os trechos são os da
+   * última pausa: editou depois, o desfazer confere (trocaQueDesfaz) e recusa se mexeu nele.
+   */
+  function trechoDoBotao(): number | null {
+    if (!trechos || cf || ta.readOnly) return null;
+    const k = linhaDoMouse === null ? null : trechoDaLinha(trechos, totalDoArquivo(), linhaDoMouse);
+    return k ?? (trechoMarcado !== null && trechoMarcado < trechos.length ? trechoMarcado : null);
+  }
+  /** O botão à direita do texto, na altura da primeira linha do trecho (escondido se ela saiu da vista). */
+  function pintarTrecho(): void {
+    const k = trechoDoBotao();
+    const t = k === null ? undefined : trechos?.[k];
+    if (k === null || !t) {
+      if (document.activeElement !== btnTrecho) btnTrecho.hidden = true;
+      return;
+    }
+    const linha = t.novas > 0 ? t.linha : Math.max(0, Math.min(t.linha, totalDoArquivo() - 1));
+    const y = MARGEM + linha * ALTURA - ta.scrollTop;
+    btnTrecho.hidden = false;
+    btnTrecho.dataset.trecho = String(k);
+    btnTrecho.setAttribute('aria-label', `Desfazer este trecho: volta as linhas ao último commit (trecho ${k + 1} de ${trechos!.length})`);
+    btnTrecho.style.top = `${Math.max(0, y - 6)}px`;
+    btnTrecho.style.right = '16px';
+    btnTrecho.classList.toggle('aq-fora', (y < -ALTURA || y > ta.clientHeight - 8) && document.activeElement !== btnTrecho);
+  }
+  /** Desfaz o trecho do botão no texto: uma troca do editor, um passo do Ctrl+Z; não grava (o arquivo fica não salvo). */
+  function desfazerTrecho(): void {
+    const t = trechos?.[Number(btnTrecho.dataset.trecho)];
+    if (!t || ta.readOnly) return;
+    const troca = trocaQueDesfaz(marcado, ta.value, t);
+    if (!troca) { avisar('Este trecho mudou depois de marcado: confira as marcas e tente de novo.', 'erro'); return; }
+    ta.focus({ preventScroll: true });
+    trocar(troca, [troca.inicio, troca.inicio], 'outro');
+    linhaDoMouse = null;
+    avisar('Trecho desfeito. Ctrl+Z traz de volta.', 'fala');
+  }
+  const linhaNoPonto = (y: number): number => Math.floor((y - ta.getBoundingClientRect().top + ta.scrollTop - MARGEM) / ALTURA);
+  corpo.addEventListener('mousemove', (e) => {
+    clearTimeout(timerMouse);
+    if (e.target instanceof Node && btnTrecho.contains(e.target)) return; // sobre o botão: o trecho dele fica
+    const l = linhaNoPonto(e.clientY);
+    if (l !== linhaDoMouse) { linhaDoMouse = l; pintarTrecho(); }
+  });
+  corpo.addEventListener('mouseleave', () => {
+    clearTimeout(timerMouse);
+    timerMouse = setTimeout(() => { linhaDoMouse = null; pintarTrecho(); }, 400);
+  });
+  btnTrecho.addEventListener('mousedown', (e) => { e.preventDefault(); }); // o foco fica no texto
+  btnTrecho.addEventListener('click', desfazerTrecho);
+  btnTrecho.addEventListener('blur', () => { setTimeout(pintarTrecho, 0); });
   function aoMoverCursor(): void {
     if (!vivo) return;
     const pos = ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd;
@@ -308,6 +377,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     const d = diferenca(ultimo, texto, onde?.[0] ?? 0, onde?.[1] ?? texto.length);
     if (!d) { aoMoverCursor(); return; }
     ultimo = texto;
+    trechoMarcado = null; // os trechos se refazem na pausa: o visitado pode não ser mais o mesmo
     const r = trocarNasLinhas(linhas, inicios, d);
     substituir(cores, r.linha, r.saiu, Array.from({ length: r.entrou }, (): Pedaco[] => []));
     substituir(coloridas, r.linha, r.saiu, new Array<null>(r.entrou).fill(null));
@@ -403,6 +473,9 @@ export function montarEditor(o: OpcoesEditor): Editor {
     const alvo = Math.min(linha, linhas.length - 1);
     irParaLinha(alvo);
     const i = trechos.findIndex((t) => Math.min(t.linha, linhas.length - 1) === alvo);
+    trechoMarcado = i >= 0 ? i : null; // o botão de desfazer fica nele (até o mouse ir a outro trecho)
+    linhaDoMouse = null;
+    pintarTrecho();
     avisar(`Mudança ${i + 1} de ${trechos.length}, linha ${alvo + 1}.`, 'fala');
   }
 
@@ -633,6 +706,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
       if (ta.readOnly === sim) return;
       ta.readOnly = sim;
       raiz.classList.toggle('ed-so-leitura', sim);
+      pintarTrecho(); // só leitura: sem "Desfazer este trecho"
       ta.setAttribute('aria-label', sim ? `Texto de ${o.nome}, não dá para salvar` : `Texto de ${o.nome}, editando`);
     },
     irParaMudanca,
@@ -641,6 +715,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
       vivo = false;
       clearTimeout(timerCores);
       clearTimeout(timerMarcas);
+      clearTimeout(timerMouse);
       clearTimeout(timerBusca);
       if (quadro) cancelAnimationFrame(quadro);
       window.removeEventListener('keydown', aoTeclarNaPagina, true);

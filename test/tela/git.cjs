@@ -723,6 +723,15 @@ const cenarios = {
       ['-', 'cj-marca', 'cj-seu', 'cj-marca', 'cj-chega', 'cj-marca', '-']);
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 4);
     assert.ok((await falas(j)).includes('Conflito 1 de 2, linha 5.'), JSON.stringify(await falas(j)));
+    // nas partes de um conflito não há "Desfazer este trecho": nem visitado pelo teclado, nem com o mouse em cima
+    const mouseNaLinha = async (l) => {
+      const p = await j.js(`(() => { const t = document.querySelector('${TEXTO}'); const b = t.getBoundingClientRect();
+        return { x: Math.round(b.left + b.width / 3), y: Math.round(b.top + 10 + ${l} * 21 + 10 - t.scrollTop) }; })()`);
+      j.pagina.sendInputEvent({ type: 'mouseMove', ...p });
+      await esperar(60);
+    };
+    const semDesfazer = () => j.js(`document.querySelector('${VISTA} .ed-desfazer').hidden`);
+    for (const l of [4, 5, 7]) { await mouseNaLinha(l); assert.equal(await semDesfazer(), true, `sem desfazer no conflito (linha ${l + 1})`); }
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 13);
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 13);
     assert.ok((await falas(j)).includes('Último conflito.'));
@@ -735,6 +744,10 @@ const cenarios = {
     await resolver(4);
     await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '1 conflito neste arquivo'`, 'um conflito');
     assert.deepEqual(await marcas(), ['cj-seu', 'cj-chega']);
+    // enquanto sobra conflito, a margem não mostra os trechos, e não há o que desfazer nem na linha já resolvida
+    await mouseNaLinha(3); await mouseNaLinha(4);
+    await j.assentar();
+    assert.equal(await semDesfazer(), true, 'sem desfazer na linha resolvida enquanto sobra conflito');
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 9, 'o que sobrou subiu 4 linhas');
     assert.ok((await falas(j)).includes('Conflito 1 de 1, linha 10.'));
     // sem marcas: os trechos desde o último commit, como em qualquer arquivo
@@ -743,6 +756,7 @@ const cenarios = {
     assert.deepEqual(await marcas(), ['alterada', 'apagada', 'alterada', 'apagada']);
     await j.tecla('Up', ['control']);
     assert.ok((await falas(j)).some((f) => f.startsWith('Mudança 1 de 2, linha 5')), JSON.stringify(await falas(j)));
+    await j.ate(`!document.querySelector('${VISTA} .ed-desfazer').hidden`, 'sem marcas de conflito, o desfazer do trecho volta');
   },
 
   async 'edição: Ctrl+Z na mensagem do commit, na busca do editor e no Chat desfaz o que se digitou ali, com o editor à vista ou escondido'(abre) {

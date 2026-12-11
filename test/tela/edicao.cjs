@@ -1038,6 +1038,89 @@ Object.assign(cenarios, {
   },
 });
 
+// Decisão do coordenador: "Desfazer este trecho" também na aba fixa, como o "Revert Change" do VS Code na margem do editor.
+/** Leva o mouse à linha `l` do editor, a um terço da largura do texto. */
+async function mouseNoEditor(j, l) {
+  const p = await j.js(`(() => { const t = document.querySelector('${TEXTO}'); const b = t.getBoundingClientRect();
+    return { x: Math.round(b.left + b.width / 3), y: Math.round(b.top + 10 + ${l} * 21 + 10 - t.scrollTop) }; })()`);
+  j.pagina.sendInputEvent({ type: 'mouseMove', ...p });
+  await esperar(60);
+}
+const BTN_ED = `${VISTA} .ed-desfazer`;
+
+Object.assign(cenarios, {
+  async 'edição: na aba fixa, "Desfazer este trecho" é uma edição: as linhas voltam no texto, a aba fica não salva e nada vai ao disco até o Ctrl+S; Ctrl+Z traz de volta; mexido no trecho, recusa'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    const original = await e.disco();
+    const lf = original.replace(/\r\n/g, '\n');
+    const NOVA = '    // soma os itens, já com o desconto à vista\n';
+    await e.editar();
+    await j.assentar();
+    assert.equal(await j.js(`document.querySelector('${BTN_ED}').hidden`), true);
+    // o mouse sobre a linha nova (14): o botão à direita do texto, na altura dela, com 32 px ou mais; fora dos trechos, some
+    await mouseNoEditor(j, 13);
+    await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'botão do trecho');
+    assert.deepEqual(await j.js(`(() => { const b = document.querySelector('${BTN_ED}'); return [b.textContent, b.getAttribute('aria-label')]; })()`),
+      ['Desfazer este trecho', 'Desfazer este trecho: volta as linhas ao último commit (trecho 1 de 2)']);
+    const [b, t, y] = [await j.caixa(BTN_ED), await j.caixa(TEXTO), await yNoEditor(j, 13)];
+    assert.ok(b.altura >= 32 && b.y <= y && b.baixo >= y + 21 && b.direita <= t.direita && b.x > t.x + t.largura / 2, JSON.stringify([b, t, y]));
+    await mouseNoEditor(j, 3);
+    await j.ate(`document.querySelector('${BTN_ED}').hidden`, 'sem botão fora dos trechos');
+    await mouseNoEditor(j, 13);
+    await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'o botão de novo');
+    await j.foto('desfazer-trecho-editando-grafite');
+    // o clique: as linhas voltam no editor, a aba fica não salva, e nada vai ao disco nem ao main
+    await j.clicar(BTN_ED);
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '1 trecho desde o último commit'`, 'desfeito no texto');
+    assert.equal(await e.valor(), lf.replace(NOVA, ''));
+    assert.deepEqual([await e.abas(), await j.foco()], [['uPedido.pas, não salvo *'], 'Texto de uPedido.pas, editando']);
+    const p0 = await j.pedidos();
+    assert.deepEqual([await e.disco(), p0.desfazer.length, p0.gravar.length], [original, 0, 0], 'nada no disco');
+    assert.ok((await e.falas()).includes('Trecho desfeito. Ctrl+Z traz de volta.'), JSON.stringify(await e.falas()));
+    // Ctrl+Z traz as linhas de volta, num passo só
+    await j.tecla('Z', ['control']);
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '2 trechos desde o último commit'`, 'de volta pelo Ctrl+Z');
+    assert.equal(await e.valor(), lf);
+    // pelo teclado: F7 vai ao trecho e o botão fica nele; F6 sai do texto e o Tab chega ao botão antes de voltar ao texto
+    await j.tecla('Home', ['control']);
+    await j.tecla('F7'); await j.tecla('F7');
+    await j.ate(`!document.querySelector('${BTN_ED}').hidden && document.querySelector('${BTN_ED}').getAttribute('aria-label').endsWith('(trecho 2 de 2)')`, 'botão no trecho 2');
+    await j.tecla('F6');
+    for (let passos = 0; !(await j.foco()).startsWith('Desfazer este trecho'); passos++) {
+      assert.ok(passos < 15 && !(await j.foco()).startsWith('Texto de'), `o Tab não chegou ao botão: ${await j.foco()}`);
+      await j.tecla('Tab');
+    }
+    assert.equal(await j.foco(), 'Desfazer este trecho: volta as linhas ao último commit (trecho 2 de 2)');
+    assert.equal(await j.js(`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle !== 'none'`), true, 'foco à vista');
+    await j.tecla('Enter');
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '1 trecho desde o último commit'`, 'trecho 2 desfeito');
+    const semT2 = lf.replace(INICIO.slice(26, 29).join('\n') + '\n', ANTIGA + '\n');
+    assert.deepEqual([await e.valor(), await j.foco()], [semT2, 'Texto de uPedido.pas, editando']);
+    // Ctrl+S grava, no formato do arquivo
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().gravar.length === 1`, 'Ctrl+S');
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uPedido.pas, editando'`, 'salvo');
+    assert.equal(await e.disco(), semT2.replace(/\n/g, '\r\n'));
+    // mexido no trecho depois das marcas (antes de a pausa refazê-las): recusa, sem adivinhar; na pausa, elas se refazem
+    await j.tecla('Home', ['control']); // o F7 rolou o texto até o trecho 2
+    await j.assentar();
+    await mouseNoEditor(j, 13);
+    await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'botão do trecho 1');
+    await j.js(`(() => { const x = document.querySelector('${TEXTO}'); const p = x.value.indexOf('// soma'); x.focus(); x.setRangeText('X', p, p, 'end');
+      x.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('${BTN_ED}').click(); })()`);
+    const mexido = semT2.replace('// soma', 'X// soma');
+    assert.ok((await j.avisos()).includes('Este trecho mudou depois de marcado: confira as marcas e tente de novo.'), JSON.stringify(await j.avisos()));
+    assert.equal(await e.valor(), mexido, 'só o que se digitou');
+    await j.assentar();
+    await j.clicar(BTN_ED);
+    await j.ate(`document.querySelector('${TEXTO}').value === ${JSON.stringify(semT2.replace(NOVA, ''))}`, 'desfeito com o que se digitou');
+    await j.tecla('Z', ['control']);
+    await j.ate(`document.querySelector('${TEXTO}').value === ${JSON.stringify(mexido)}`, 'Ctrl+Z: o trecho como estava, com o X');
+  },
+});
+
 Object.assign(cenarios, {
   async 'edição: botões, avisos, busca e margem com textos de 12px ou mais e contraste AA nos 13 temas'(abre) {
     let j = null;
@@ -1068,6 +1151,10 @@ Object.assign(cenarios, {
       await e.digitar('xyz');
       await j.assentar();
       assert.deepEqual(await ruins(j, `${VISTA} .aq-cab *, ${VISTA} .ed-busca *, ${VISTA} .ed-margem *`), [], `${tema}: editando`);
+      await j.focar(TEXTO);
+      await j.tecla('F7');
+      await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'botão do trecho, editando');
+      assert.deepEqual(await ruins(j, BTN_ED), [], `${tema}: desfazer o trecho editando`);
       assert.deepEqual(await ruins(j, `.tt-rodape p`), [], `${tema}: rodapé`);
       // os nomes das abas de arquivo fora de vista: a fixa e a pré-visualização (em itálico)
       await e.abrir('README.md');
