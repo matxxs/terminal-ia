@@ -171,15 +171,27 @@ test('instalar: só com a versão pronta, chama quitAndInstall(true, true) uma v
   assert.deepEqual(q.a.instalar(), { ok: false, erro: 'Não foi possível instalar a atualização agora. Tente de novo.' });
 });
 
+test('instalação que falha depois (o electron-updater avisa pelo evento error): dá para tentar de novo, e a versão continua pronta', async () => {
+  const m = montar();
+  m.u.roteiro = async (u) => { u.emit('update-available', { version: '0.2.1' }); u.emit('update-downloaded', { version: '0.2.1' }); return {}; };
+  await m.a.procurar();
+  assert.deepEqual(m.a.instalar(), { ok: true, dados: null });
+  m.u.emit('error', new Error('spawn elevate.exe ENOENT')); // BaseUpdater.install → dispatchError
+  assert.deepEqual(m.a.estado().situacao, { fase: 'pronta', versao: '0.2.1' });
+  assert.deepEqual(m.a.instalar(), { ok: true, dados: null });
+  assert.deepEqual(m.u.instalacoes, [[true, true], [true, true]], 'o "instalando" não ficou preso');
+  assert.ok(m.logs.some((l) => l.startsWith('error ') && l.includes('spawn elevate.exe ENOENT')), m.logs.join('\n'));
+});
+
 // ---- canais
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;
-function canais(vivos = 0, segurar?: (continuar: () => void) => boolean) {
+function canais(vivos = 0, segurar?: (continuar: () => void) => boolean, prepararSaida?: () => Promise<void>) {
   const m = montar();
   const handlers = new Map<string, Handler>();
   const pagina = {};
   let janela: { isDestroyed(): boolean; webContents: unknown } | null = { isDestroyed: () => false, webContents: pagina };
-  registrarIpcAtualizacao({ handle: (c, fn) => { handlers.set(c, fn); } }, m.a, () => janela, () => vivos, segurar);
+  registrarIpcAtualizacao({ handle: (c, fn) => { handlers.set(c, fn); } }, m.a, () => janela, () => vivos, segurar, prepararSaida);
   const chamar = (canal: string, ...args: unknown[]): Promise<unknown> => Promise.resolve(handlers.get(canal)!({ sender: pagina }, ...args));
   return { m, handlers, pagina, chamar, trocarJanela: (j: typeof janela) => { janela = j; } };
 }
@@ -234,6 +246,7 @@ test('canal instalar: as guardas de saída (arquivos não salvos) vêm antes do 
   assert.deepEqual(await c.chamar('atualizacao:instalar', true), { ok: true, dados: { segurado: true } });
   assert.deepEqual(ordem, ['guarda'], 'segurado: não instala ainda');
   continuar!();
+  await esperar(); // o instalador vem depois de o Chat encerrar
   assert.deepEqual(ordem, ['guarda', 'instalar [true,true]'], 'a pessoa resolveu os arquivos: aí instala');
 
   const livre: string[] = [];
@@ -243,6 +256,46 @@ test('canal instalar: as guardas de saída (arquivos não salvos) vêm antes do 
   await s.chamar('atualizacao:procurar');
   assert.deepEqual(await s.chamar('atualizacao:instalar', false), { ok: true, dados: { instalando: true } });
   assert.deepEqual(livre, ['guarda', 'instalar'], 'nada a segurar: instala na hora, depois da guarda');
+});
+
+test('canal instalar: depois das guardas espera o Chat encerrar e só então abre o instalador (o taskkill não corta o Chat)', async () => {
+  const pronta = async (u: { emit(e: string, i: unknown): unknown }) => { u.emit('update-available', { version: '0.2.1' }); u.emit('update-downloaded', { version: '0.2.1' }); return {}; };
+  const montarComChat = (segurar: (continuar: () => void) => boolean, chat: () => Promise<void>, ordem: string[]) => {
+    const c = canais(0, segurar, chat);
+    c.m.u.roteiro = pronta;
+    c.m.u.quitAndInstall = () => { ordem.push('instalar'); };
+    return c;
+  };
+  // Nada a segurar: guarda, Chat (esperado até o fim), instalador.
+  const ordem: string[] = [];
+  let soltar!: () => void;
+  const c = montarComChat(() => { ordem.push('guarda'); return false; },
+    () => { ordem.push('chat'); return new Promise<void>((r) => { soltar = () => { ordem.push('chat encerrado'); r(); }; }); }, ordem);
+  await c.chamar('atualizacao:procurar');
+  const resposta = c.chamar('atualizacao:instalar', false);
+  await esperar();
+  assert.deepEqual(ordem, ['guarda', 'chat'], 'o instalador espera o Chat');
+  soltar();
+  assert.deepEqual(await resposta, { ok: true, dados: { instalando: true } });
+  assert.deepEqual(ordem, ['guarda', 'chat', 'chat encerrado', 'instalar']);
+
+  // Segurado (arquivos não salvos): o Chat só encerra quando a pessoa deixa, e o instalador vem depois dele.
+  const s: string[] = [];
+  let continuar: (() => void) | null = null;
+  const g = montarComChat((fn) => { s.push('guarda'); continuar = fn; return true; }, async () => { s.push('chat'); }, s);
+  await g.chamar('atualizacao:procurar');
+  assert.deepEqual(await g.chamar('atualizacao:instalar', false), { ok: true, dados: { segurado: true } });
+  assert.deepEqual(s, ['guarda'], 'segurado: o Chat continua');
+  continuar!();
+  await esperar();
+  assert.deepEqual(s, ['guarda', 'chat', 'instalar']);
+
+  // O Chat que falha ao encerrar não impede a instalação (como na saída do app).
+  const f: string[] = [];
+  const q = montarComChat(() => false, async () => { f.push('chat'); throw new Error('falhou'); }, f);
+  await q.chamar('atualizacao:procurar');
+  assert.deepEqual(await q.chamar('atualizacao:instalar', false), { ok: true, dados: { instalando: true } });
+  assert.deepEqual(f, ['chat', 'instalar']);
 });
 
 test('canal com erro inesperado devolve só o texto do canal', async () => {

@@ -94,6 +94,9 @@ export function criarAtualizador(o: OpcoesAtualizador): Atualizador {
     u.on('update-downloaded', (info: unknown) => { pedida = false; emitir({ tipo: 'pronta', versao: versaoDe(info) }); });
     u.on('error', (erro: unknown) => {
       o.log.error(`[atualizacao] ${texto(erro)}`);
+      // A instalação que falha depois do quitAndInstall também chega aqui (BaseUpdater.install → dispatchError): sem isto
+      // "Reiniciar agora" não faria mais nada até reabrir o app. A versão baixada continua pronta.
+      instalando = false;
       const mostrar = pedida;
       pedida = false;
       emitir({ tipo: 'erro', erro: mostrar ? ERRO_PROCURAR : null });
@@ -187,11 +190,17 @@ export type SegurarSaida = (continuar: () => void) => boolean;
  * a confirmação, instalar devolve quantos são, e a tela pergunta antes de chamar de novo com true.
  *
  * As guardas da saída rodam ANTES do quitAndInstall, nunca num before-quit: o instalador do NSIS que ele abre fecha o app
- * à força. Ordem: a pergunta dos terminais (na tela), depois `segurar`, depois o instalador.
+ * à força (taskkill em uns 2,6 s). Ordem: a pergunta dos terminais (na tela), depois `segurar`, depois `prepararSaida`
+ * (o Chat encerra e grava o que falta; falha dele não impede), depois o instalador.
  */
 export function registrarIpcAtualizacao(
   ipc: ReceptorIpc, a: Atualizador, janela: () => JanelaAtualizacao | null, vivos: () => number, segurar: SegurarSaida = () => false,
+  prepararSaida: () => Promise<void> = async () => {},
 ): void {
+  const instalarDepoisDoChat = async (): Promise<Resp<null>> => {
+    try { await prepararSaida(); } catch { /* como na saída do app: segue */ }
+    return a.instalar();
+  };
   const canal = (nome: string, erro: string, fn: (...args: unknown[]) => Resp<unknown> | Promise<Resp<unknown>>): void => {
     ipc.handle(`atualizacao:${nome}`, async (e, ...args) => {
       try {
@@ -205,7 +214,7 @@ export function registrarIpcAtualizacao(
   };
   canal('estado', 'Não foi possível ler a situação da atualização.', (...args) => (args.length > 0 ? falha('Pedido inválido.') : ok(a.estado())));
   canal('procurar', ERRO_PROCURAR, (...args) => (args.length > 0 ? falha('Pedido inválido.') : a.procurar()));
-  canal('instalar', ERRO_INSTALAR, (...args): Resp<ResultadoInstalar> => {
+  canal('instalar', ERRO_INSTALAR, async (...args): Promise<Resp<ResultadoInstalar>> => {
     const [confirmado] = args;
     if (args.length !== 1 || typeof confirmado !== 'boolean') return falha('Pedido inválido.');
     if (a.estado().situacao.fase !== 'pronta') return falha(SEM_ATUALIZACAO_PRONTA);
@@ -213,8 +222,8 @@ export function registrarIpcAtualizacao(
       const n = vivos();
       if (n > 0) return ok({ terminaisVivos: n });
     }
-    if (segurar(() => { a.instalar(); })) return ok({ segurado: true }); // o erro, se houver, fica no log
-    const r = a.instalar();
+    if (segurar(() => { void instalarDepoisDoChat(); })) return ok({ segurado: true }); // o erro, se houver, fica no log
+    const r = await instalarDepoisDoChat();
     return r.ok ? ok({ instalando: true }) : r;
   });
 }
