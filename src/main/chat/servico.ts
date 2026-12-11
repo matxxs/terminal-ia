@@ -109,6 +109,8 @@ export class ServicoChat {
   private tempos: Tempos;
   private ativas = new Map<string, Ativa>();
   private vivos = new Set<ProcessoDoChat>();
+  /** Os das perguntas sem conversa (perguntarAvulso): fora da conta das vagas das conversas. */
+  private avulsos = new Set<ProcessoDoChat>();
   private saindoProcessos = new Set<ProcessoDoChat>();
   private esperandoVaga = 0;
   /** Respostas prontas que o banco recusou: valem no lugar do que está gravado até a gravação dar certo. */
@@ -295,6 +297,49 @@ export class ServicoChat {
     return ok(null);
   }
 
+  /**
+   * Uma pergunta sem conversa (a mensagem do commit, no painel Commit): a IA escolhida para o Chat, pelo mesmo caminho das
+   * conversas (mesma conferência do programa e da versão, mesmo processo, mesma leitura da resposta), sem histórico, sem eventos
+   * para a tela e num processo só dela, encerrado ao fim. Uma de cada vez.
+   */
+  async perguntarAvulso(texto: string, prazoMs = 180_000): Promise<Resp<{ ia: IaChat; texto: string }>> {
+    if (this.avulsos.size > 0) return falha('Já há uma pergunta à IA em andamento. Espere ela terminar.');
+    const motor = this.escolhido();
+    const v = await this.verificar(motor);
+    if (this.saindo) return SAINDO;
+    if ('motivo' in v) return falha(v.motivo);
+    if (this.avulsos.size > 0) return falha('Já há uma pergunta à IA em andamento. Espere ela terminar.');
+    mkdirSync(this.o.pasta, { recursive: true });
+    for (const d of motor.pastas) mkdirSync(d, { recursive: true });
+    const montador = motor.novoMontador();
+    return new Promise((resolver) => {
+      let p: ProcessoDoChat | null = null;
+      let relogio: NodeJS.Timeout | undefined;
+      let acabou = false;
+      const acabar = (r: Resp<{ ia: IaChat; texto: string }>): void => {
+        if (acabou) return;
+        acabou = true;
+        clearTimeout(relogio);
+        void p?.encerrar();
+        resolver(r);
+      };
+      p = motor.criarProcesso({
+        comando: motor.comando(v.caminho, motor.argumentos, motor.env), pasta: this.o.pasta, prazoFechar: this.tempos.fechar,
+        aoItem: (i) => {
+          montador.receber(i);
+          const fim = montador.fim;
+          if (fim) acabar(fim.ok ? ok({ ia: motor.ia, texto: montador.texto }) : falha(motor.explicar(fim)));
+        },
+        aoFim: (f) => acabar(falha(motor.erroDaSaida(f))),
+      });
+      const este = p;
+      this.avulsos.add(este);
+      void este.terminou.then(() => { this.avulsos.delete(este); });
+      relogio = setTimeout(() => acabar(falha('A IA demorou demais para responder. Tente de novo.')), prazoMs);
+      este.perguntar(texto, null);
+    });
+  }
+
   /** Saída do app: grava já o que veio e espera os processos saírem, até o limite. Depois disso o banco pode fechar. */
   async encerrar(): Promise<void> {
     this.saindo = true;
@@ -307,7 +352,8 @@ export class ServicoChat {
     this.desistir.abort();
     let relogio: NodeJS.Timeout | undefined;
     const limite = new Promise<void>((r) => { relogio = setTimeout(r, this.tempos.saida); });
-    await Promise.race([Promise.allSettled([...[...this.vivos].map((p) => p.encerrar()), ...this.versoes.values()]), limite]);
+    const processos = [...this.vivos, ...this.avulsos];
+    await Promise.race([Promise.allSettled([...processos.map((p) => p.encerrar()), ...this.versoes.values()]), limite]);
     clearTimeout(relogio);
   }
 

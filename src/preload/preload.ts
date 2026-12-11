@@ -88,6 +88,22 @@ const api: Api = {
       return () => { ipcRenderer.removeListener('arquivos:mudou', h); };
     },
   },
+  git: {
+    estado: (projetoId) => ipcRenderer.invoke('git:estado', projetoId),
+    buscar: (projetoId) => ipcRenderer.invoke('git:buscar', projetoId),
+    puxar: (projetoId, juntar) => ipcRenderer.invoke('git:puxar', projetoId, juntar),
+    enviar: (projetoId) => ipcRenderer.invoke('git:enviar', projetoId),
+    publicar: (projetoId) => ipcRenderer.invoke('git:publicar', projetoId),
+    commit: (projetoId, mensagem, caminhos) => ipcRenderer.invoke('git:commit', projetoId, mensagem, caminhos),
+    sugerir: (projetoId, caminhos) => ipcRenderer.invoke('git:sugerir', projetoId, caminhos),
+    ramos: (projetoId) => ipcRenderer.invoke('git:ramos', projetoId),
+    trocar: (projetoId, ramo) => ipcRenderer.invoke('git:trocar', projetoId, ramo),
+    criarRamo: (projetoId, ramo) => ipcRenderer.invoke('git:criarRamo', projetoId, ramo),
+    juntar: (projetoId, ramo) => ipcRenderer.invoke('git:juntar', projetoId, ramo),
+    desfazerJuncao: (projetoId) => ipcRenderer.invoke('git:desfazerJuncao', projetoId),
+    concluirJuncao: (projetoId) => ipcRenderer.invoke('git:concluirJuncao', projetoId),
+    resolverComIa: (projetoId) => ipcRenderer.invoke('git:resolverComIa', projetoId),
+  },
 };
 
 contextBridge.exposeInMainWorld('api', api);

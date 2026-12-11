@@ -2,10 +2,12 @@ import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli 
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
 import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } from './arquivos.ts';
+import type { ApiGit } from './git.ts';
 
 /** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu). */
 export type CodigoErro = 'inexistente';
-export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro };
+/** `detalhe`: o texto original de quem falhou (o git), para mostrar abaixo do resumo em `erro`. */
+export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro; detalhe?: string };
 export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
 /**
  * Texto recente e estado do terminal, lidos no mesmo instante no main. `estado`: último emitido
@@ -84,5 +86,7 @@ export interface Api {
     vigiar(projetoId: number, ligar: boolean): Promise<Resp<boolean>>;
     aoMudar(cb: (m: MudancaArquivos) => void): () => void;
   };
+  /** Painel Commit, menu do ramo e junção (shared/git.ts). Erros com o resumo em `erro` e o texto do git em `detalhe`. */
+  git: ApiGit;
 }
 declare global { interface Window { api: Api } }

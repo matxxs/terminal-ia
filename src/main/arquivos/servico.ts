@@ -338,6 +338,12 @@ export function criarServicoArquivos(d: DepsArquivos) {
     listar, filtrar, ler, mostrarNaPasta, vigiar, soltarDono,
     /** O projeto saiu do app. */
     esquecerProjeto(id: number): void { fecharVigia(id); status.delete(id); },
+    /** O git do app mudou arquivos ou o ramo (commit, puxar, trocar…): as marcas guardadas ficam velhas e quem vigia é avisado. */
+    gitMudou(id: number): void {
+      const g = status.get(id);
+      if (g) { g.velho = true; g.geracao++; }
+      avisarDonos(id, { projetoId: id, caminhos: null, git: true });
+    },
     /** Quantas vigias estão abertas (para os testes). */
     vigiando: (): number[] => [...vigias.keys()].filter((id) => vigias.get(id)!.observador !== null),
     parar(): void { for (const id of [...vigias.keys()]) fecharVigia(id); status.clear(); },

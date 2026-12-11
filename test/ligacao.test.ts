@@ -249,3 +249,17 @@ test('Arquivos: a página lista, lê e vigia a pasta do projeto pelo main de ver
   parar();
   assert.deepEqual(await app.api.arquivos.vigiar(id, false), { ok: true, dados: false });
 });
+
+test('Git: a página chega ao git pelo main de verdade; sem git no PATH, nada de painel Commit e as ações dizem por quê', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido);
+  const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
+  assert.ok(projeto.ok, JSON.stringify(projeto));
+  const id = projeto.dados.id;
+  assert.deepEqual(await app.api.git.estado(id), { ok: true, dados: { repositorio: false } });
+  const commit = await app.api.git.commit(id, 'x', ['a.txt']);
+  assert.equal(commit.ok, false);
+  assert.match(!commit.ok ? commit.erro : '', /git não foi encontrado/);
+  assert.equal((await app.api.git.resolverComIa(id)).ok, false);
+  assert.deepEqual(await app.pedir('git:commit', id, 'x', ['../fora.txt']), { ok: false, erro: 'Pedido inválido.' });
+  assert.deepEqual(await app.pedir('git:trocar', id, '--force'), { ok: false, erro: 'Pedido inválido.' });
+});

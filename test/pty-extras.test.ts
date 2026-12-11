@@ -262,3 +262,23 @@ test('extras, aviso de fim e nome da conversa juntos: ao sair sozinho, ao fechar
     assert.deepEqual(ordem.splice(0), ['nome:fica:Conversa fica', 'fim:fica']);
   } finally { g.encerrarTodos(); }
 });
+
+test('pedido inicial (Resolver com a IA): vai como último argumento do Claude e do Codex, depois dos extras', () => {
+  const m = montar(() => ({ args: ['--settings', 'C:/x y/s.json'], env: {} }), (t) => (t === 'comum' ? 'cmd.exe' : `C:/bin/${t}.exe`));
+  const pedido = 'Resolva os conflitos da junção de feature/desconto em main. Arquivos com conflito: src/a b.ts, c&d.ts. Não faça commit.';
+  try {
+    m.g.criar({ id: 'c1', tipo: 'claude', cwd: tmpdir(), cols: 80, rows: 24, pedido });
+    m.g.criar({ id: 'x1', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido });
+    m.g.criar({ id: 'p1', tipo: 'comum', cwd: tmpdir(), cols: 80, rows: 24, pedido });
+    assert.deepEqual(m.chamadas.map((c) => c.args), [['--settings', 'C:/x y/s.json', pedido], [pedido], []]);
+  } finally { m.g.encerrarTodos(); }
+});
+
+test('pedido inicial num .cmd: a linha já vem com aspas; pedido que o cmd.exe estragaria não vai', () => {
+  const m = montar(undefined);
+  try {
+    m.g.criar({ id: 'x1', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'Junte a & b. Não faça commit.' });
+    m.g.criar({ id: 'x2', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'Use 100% "aspas"' });
+    assert.deepEqual(m.chamadas.map((c) => c.args), ['"Junte a & b. Não faça commit."', []]);
+  } finally { m.g.encerrarTodos(); }
+});

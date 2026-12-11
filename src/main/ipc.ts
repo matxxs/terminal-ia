@@ -1,7 +1,7 @@
 import { dialog, ipcMain } from 'electron';
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
-import type { Banco, Projeto } from './db.ts';
+import type { Banco, Projeto, TerminalReg } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
@@ -21,6 +21,16 @@ import { dispensarSubagente, responderEstadoSubagentes, type FonteDispensar, typ
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
+
+/** Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Resolver com a IA" do painel Commit). */
+export function criarTerminal(banco: Banco, gerenciador: GerenciadorPty, projetoId: number, tipo: TipoCli, pedido?: string): Resp<TerminalReg> {
+  const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
+  if (!projeto) return falha('Projeto não encontrado.');
+  const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[tipo]);
+  const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo, titulo });
+  gerenciador.criar({ id: reg.id, tipo, cwd: projeto.caminho, cols: 80, rows: 24, ...(pedido === undefined ? {} : { pedido }) });
+  return ok(reg);
+}
 
 export function registrarIpc(
   banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: () => BrowserWindow | null,
@@ -102,13 +112,7 @@ export function registrarIpc(
   ipcMain.handle('terminal:criar', proteger('Não foi possível criar o terminal.', (_e: unknown, projetoId: unknown, tipo: unknown) => {
     if (typeof projetoId !== 'number') return falha('Projeto inválido.');
     if (typeof tipo !== 'string' || !TIPOS_CLI.includes(tipo as TipoCli)) return falha('Tipo de terminal inválido.');
-    const t = tipo as TipoCli;
-    const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
-    if (!projeto) return falha('Projeto não encontrado.');
-    const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[t]);
-    const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo: t, titulo });
-    gerenciador.criar({ id: reg.id, tipo: t, cwd: projeto.caminho, cols: 80, rows: 24 });
-    return ok(reg);
+    return criarTerminal(banco, gerenciador, projetoId, tipo as TipoCli);
   }));
   ipcMain.handle('terminal:listar', lista((_e: unknown, projetoId: unknown) =>
     typeof projetoId === 'number' ? banco.listarTerminais(projetoId).map((t) => nomes.atualizado(t)) : []));

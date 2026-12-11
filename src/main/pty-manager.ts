@@ -26,7 +26,8 @@ interface Entrada {
   avisouFim: boolean;
 }
 
-export interface OpcoesCriar { id: string; tipo: TipoCli; cwd: string; cols: number; rows: number }
+/** `pedido`: o primeiro pedido à IA (Claude ou Codex), como último argumento (o "Resolver com a IA" do painel Commit). */
+export interface OpcoesCriar { id: string; tipo: TipoCli; cwd: string; cols: number; rows: number; pedido?: string }
 
 /** Argumentos e variáveis a mais para lançar o Claude (painéis de subagente; ver src/main/subagentes/servico.ts). */
 export interface ExtrasLancamento { args: string[]; env: Record<string, string> }
@@ -140,23 +141,23 @@ export class GerenciadorPty {
       const env = { ...process.env } as { [k: string]: string };
       // Só para as CLIs (não procurar o executável na pasta do projeto); o terminal comum fica como o do usuário.
       if (process.platform === 'win32' && o.tipo !== 'comum') env.NoDefaultCurrentDirectoryInExePath = '1';
-      let args: string[] | string = [];
+      let lista: string[] = [];
       if (o.tipo === 'claude' && this.extrasClaude) {
         try {
           const extras = this.extrasClaude({ terminalId: o.id, comando, cwd: o.cwd });
-          if (extras && extrasValidos(extras)) {
-            const pronto = prepararArgumentos(comando, [...extras.args]);
-            if (pronto !== null) {
-              args = pronto;
-              const protegida = env.NoDefaultCurrentDirectoryInExePath;
-              Object.assign(env, extras.env);
-              if (protegida !== undefined) env.NoDefaultCurrentDirectoryInExePath = protegida;
-            }
+          if (extras && extrasValidos(extras) && prepararArgumentos(comando, [...extras.args]) !== null) {
+            lista = [...extras.args];
+            const protegida = env.NoDefaultCurrentDirectoryInExePath;
+            Object.assign(env, extras.env);
+            if (protegida !== undefined) env.NoDefaultCurrentDirectoryInExePath = protegida;
           }
         } catch {
-          args = []; // painéis de subagente são opcionais: o Claude abre normalmente
+          lista = []; // painéis de subagente são opcionais: o Claude abre normalmente
         }
       }
+      // O pedido só vai se chegar intacto; se não, a IA abre sem ele (e com os extras).
+      const comPedido = o.pedido !== undefined && (o.tipo === 'claude' || o.tipo === 'codex') ? prepararArgumentos(comando, [...lista, o.pedido]) : null;
+      const args: string[] | string = comPedido ?? prepararArgumentos(comando, lista) ?? [];
       pty = this.spawn(comando, args, { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env });
     } catch {
       this.falhar(o.id, e);
