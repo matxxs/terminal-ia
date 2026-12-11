@@ -415,16 +415,16 @@ Quem eleva é o Windows: o app só abre a janela e não lê nem escreve nela. Pr
 
 ## 23. Atualização automática, publicação e desinstalador
 
-Os itens com instalador, atualização e desinstalador são num computador de teste, nunca no de quem desenvolve. Os de atualização precisam de uma release publicada em `matxxs/terminal-ia` mais nova que a instalada.
+Os itens com instalador, atualização e desinstalador são num computador de teste, nunca no de quem desenvolve. Os de atualização precisam de uma release publicada em `matxxs/terminal-ia` mais nova que a instalada. Antes de publicar qualquer versão, faça a seção 24 (ensaio da atualização).
 
 - [ ] No `npm start`, abra "Configurações" > "Sobre".
   Esperado: "Terminal IA", "Versão 0.2.0" e "Procurar atualização" desligado; a linha embaixo diz "A atualização automática só funciona no app instalado.", e o leitor de tela a lê junto com o botão. Nenhum aviso de atualização aparece.
 - [ ] Abra o portátil e vá a "Sobre".
   Esperado: o mesmo, com "No portátil, baixe a versão nova nas releases do GitHub.".
-- [ ] No computador de desenvolvimento, depois do `npm run dist`, rode `npm run publicar -- -Simular`. Depois mude um arquivo qualquer sem commitar e rode de novo.
-  Esperado: a primeira mostra a versão, a tag, o commit e os 4 arquivos (instalador, portátil, `.blockmap` e `latest.yml`) com tamanho e sha256, e termina em "Simulação: as conferências locais passaram. Nada foi enviado.". Num ramo que ainda não está no `main` do GitHub, ela recusa com "Envie o main para o GitHub antes de publicar.". A segunda recusa com "Não publicado: há mudanças não commitadas". Nenhuma pede credencial.
+- [ ] No computador de desenvolvimento, depois do `npm run dist`, rode `npm run publicar -- -Simular`. Depois mude um arquivo do repositório (por exemplo, o `README.md`) sem commitar e rode de novo.
+  Esperado: a primeira começa com "Fez o ensaio da atualização (README)? Publicar envia a versão para todos em até 4 horas.", mostra a versão, a tag, o commit e os 4 arquivos (instalador, portátil, `.blockmap` e `latest.yml`) com tamanho e sha256, e termina em "Simulação: as conferências locais passaram. Nada foi enviado.", sem pedir a versão. Num ramo que ainda não está no `main` do GitHub, ela recusa com "Envie o main para o GitHub antes de publicar.". A segunda recusa com "Não publicado: há mudanças não commitadas". Arquivos seus fora do git e fora do pacote (`.claude\`, `CLAUDE.md`, `dist-0.1\`...) não atrapalham. Nenhuma pede credencial.
 - [ ] Num computador de teste com o Terminal IA 0.1.9 instalado e com pastas de projeto, publicada a 0.2.0, abra o 0.1.9 e espere o aviso de atualização dele; escolha reiniciar.
-  Esperado: ele fecha, instala e abre o Terminal IA novo, na mesma pasta (`%LOCALAPPDATA%\Programs\terminal-ia`). Em "Aplicativos" há um só "Terminal IA", versão 0.2.0. As pastas de projeto do 0.1.9 estão na barra lateral, com o aviso "Trouxemos N pastas do Terminal IA 0.1." uma vez; fechar e abrir de novo não repete o aviso nem duplica as pastas. `%APPDATA%\terminal-ia` continua lá, sem mudança.
+  Esperado: ele fecha, instala e abre o Terminal IA novo, na pasta em que o 0.1.9 estava. Em "Aplicativos" há um só "Terminal IA", versão 0.2.0. As pastas de projeto do 0.1.9 estão na barra lateral, com o aviso "Trouxemos N pastas do Terminal IA 0.1." uma vez; fechar e abrir de novo não repete o aviso nem duplica as pastas. `%APPDATA%\terminal-ia` continua lá, sem mudança.
 - [ ] No app instalado, em "Sobre", aperte "Procurar atualização", com internet e sem internet.
   Esperado: aparece "Procurando…" e depois "Você está na versão mais recente."; sem internet, em vermelho e com o texto inteiro, "Não foi possível procurar atualização. Confira a internet e tente de novo.". A procura automática (ao abrir e a cada 4 horas) sem internet não mostra nada: o erro vai só para `%APPDATA%\terminal-ia-v2\logs\atualizacao.log`.
 - [ ] Publicada uma versão mais nova, abra o app instalado e deixe um terminal rodando algo (ex.: `ping -t localhost`).
@@ -441,6 +441,24 @@ Os itens com instalador, atualização e desinstalador são num computador de te
   Esperado: o app e os atalhos somem; as duas pastas de dados ficam.
 - [ ] (Só num computador de teste, no fim) Instale de novo e desinstale com "Desinstalar e apagar tudo, inclusive meus dados".
   Esperado: o app, os atalhos e as duas pastas, `terminal-ia-v2` e `terminal-ia`, somem.
+
+## 24. Ensaio da atualização (obrigatório antes de publicar)
+
+Publicar manda a versão para todos os apps instalados em até 4 horas. Este ensaio faz, antes, o que o atualizador do 0.1.9 vai fazer em cada computador. Faça antes de cada `npm run publicar`, num computador de teste ou no seu, desde que tenha o Terminal IA 0.1.9 instalado (o ensaio troca o 0.1.9 por esta versão; os dados ficam). Quem faz é a pessoa, à mão.
+
+- [ ] Rode `npm run dist`. Abra o 0.1.9 e confira que ele tem pastas de projeto. Num PowerShell, anote a pasta de instalação e a situação dos dados do 0.1:
+  `(Get-ItemProperty 'HKCU:\Software\9addcab3-4489-5eaf-84fb-897a50cb1e36').InstallLocation`
+  `Get-ChildItem $env:APPDATA\terminal-ia -Recurse -File | Get-FileHash | Select-Object Hash, Path > $env:TEMP\antes.txt`
+  (rode a segunda linha depois de fechar o 0.1.9, no passo seguinte).
+- [ ] Feche o 0.1.9 por completo (também "Sair" no ícone da bandeja). Rode o instalador com os mesmos argumentos que o atualizador do 0.1.9 passa (electron-updater 6, `NsisUpdater.js:107-113`: `--updated`, `/S` do `quitAndInstall(true, …)` e `--force-run` do `quitAndInstall(…, true)`):
+  `& .\pacote\TerminalIA-<versão>-x64.exe --updated /S --force-run`
+  Esperado: nenhuma janela do instalador; em até um minuto o Terminal IA abre sozinho.
+- [ ] Confira o app que abriu.
+  Esperado: ele roda da pasta anotada (Gerenciador de Tarefas > "Detalhes" > clique direito em "Terminal IA.exe" > "Abrir local do arquivo"). Em "Configurações do Windows" > "Aplicativos" há um só "Terminal IA", na versão nova. As pastas de projeto do 0.1.9 estão na barra lateral, e o aviso "Trouxemos N pastas do Terminal IA 0.1." apareceu uma vez (fechar e abrir de novo não repete). Em "Configurações" > "Sobre", "Versão <versão>".
+- [ ] Feche o app e compare os dados do 0.1: `Get-ChildItem $env:APPDATA\terminal-ia -Recurse -File | Get-FileHash | Select-Object Hash, Path > $env:TEMP\depois.txt` e `Compare-Object (Get-Content $env:TEMP\antes.txt) (Get-Content $env:TEMP\depois.txt)`.
+  Esperado: `Compare-Object` não mostra nada: `%APPDATA%\terminal-ia` ficou igual.
+- [ ] (Opcional, o caminho inteiro do atualizador) Com o 0.1.9 instalado de novo, troque o conteúdo de `<pasta de instalação>\resources\app-update.yml` por `provider: generic`, `url: http://localhost:8080/` e `updaterCacheDirName: terminal-ia-updater` (uma chave por linha), sirva a pasta `pacote\` nesse endereço (por exemplo, `npx http-server pacote -p 8080`) e abra o 0.1.9.
+  Esperado: ele acha a versão nova, baixa, avisa e, ao reiniciar, instala e abre a versão nova, com o mesmo resultado dos itens acima. O `app-update.yml` da versão instalada volta a apontar para o GitHub (vem no pacote).
 
 ## Se algo estiver errado
 

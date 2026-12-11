@@ -37,8 +37,15 @@ Não abra nem altere nada em `C:\GitHub\terminal_ia`. Só leia esses arquivos.
 ## 1. Identidade do pacote
 
 - `package.json` `name` passa a ser `terminal-ia`. Hoje é `terminal-ia-v2`.
-  - Meta: uma instalação nova e uma atualização vinda do 0.1.9 usam a mesma pasta de programa, `%LOCALAPPDATA%\Programs\terminal-ia`.
-  - Confira o efeito no `builder-effective-config.yaml` e no script do NSIS gerado pelo `npm run dist`.
+  - Pasta de programa (corrigido na rodada de correção 1; a meta anterior, "instalação nova e atualização na mesma
+    `Programs\terminal-ia`", partia de premissa errada):
+    - Com `oneClick: false`, o electron-builder usa o `productName` em `APP_FILENAME`: toda instalação nova, como já era
+      em toda instalação padrão do 0.1, vai para `%LOCALAPPDATA%\Programs\Terminal IA`.
+    - A atualização mantém o `InstallLocation` do registro (mesmo `APP_GUID` do 0.1): fica na pasta em que o 0.1.9 estava.
+    - Não force `terminal-ia` com `preInit`: o `instFilesPre` acrescenta `\Terminal IA` ao caminho escolhido, e o resultado
+      ficaria aninhado.
+  - Confira o efeito no script do NSIS gerado pelo `npm run dist` (o electron-builder 25.1.8 não grava
+    `builder-effective-config.yaml`; o `builder-debug.yml` e as definições do makensis servem).
 - A pasta de dados continua `%APPDATA%\terminal-ia-v2`, definida explicitamente no `main.ts`. Ela não pode depender do `name`.
 - Versão: continua `0.2.0`, que é maior que 0.1.9.
 - O nome visível continua como já está: "Terminal IA" no app instalado e "Terminal IA v2" no `npm start`.
@@ -134,6 +141,9 @@ O README também ganha a seção "Instalar", adaptada do `LEIA-ME.txt` do `compa
   - O texto da página diz as duas pastas.
 
 A atualização silenciosa nunca apaga nada. Ela usa `--updated` e `/KEEP_APP_DATA`, como no 0.1.
+
+`build.nsis.deleteAppDataOnUninstall` nunca é ligado: o `APP_PACKAGE_NAME` agora é `terminal-ia`, e a remoção do próprio
+electron-builder apagaria a pasta do 0.1 (`$APPDATA\terminal-ia`), e não a `terminal-ia-v2`. Um teste garante.
 
 O `npm run dist` precisa compilar o NSIS sem erro. A página é conferida por teste estático do `.nsh`.
 

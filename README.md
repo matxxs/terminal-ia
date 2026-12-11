@@ -63,13 +63,28 @@ npm run dist       # instalador e portátil em pacote\ (não publica nada)
    o commit delas.
 3. `npm run dist`: gera em `pacote\` o instalador, o portátil, o `.blockmap` e o `latest.yml`.
 4. `git push --follow-tags`: envia o `main` e a tag para o GitHub.
-5. `npm run publicar`: publica a release com os 4 arquivos.
+5. **Ensaio da atualização (obrigatório):** faça a seção 24 de `docs\superpowers\etapa-a-checklist.md`, num computador
+   de teste ou no seu, com o Terminal IA 0.1.9 instalado: feche o 0.1.9 e rode
+   `pacote\TerminalIA-<versão>-x64.exe --updated /S --force-run`, os mesmos argumentos que o atualizador do 0.1.9 passa.
+   Confira que o app novo abre da mesma pasta (o `InstallLocation` do registro), que "Aplicativos" mostra um só
+   "Terminal IA <versão>", que `%APPDATA%\terminal-ia` não mudou, que as pastas vieram com o aviso "Trouxemos N
+   pastas…" uma vez e que "Configurações" > "Sobre" mostra a versão. Publicar manda a versão para todos em até 4 horas.
+6. `npm run publicar`: publica a release com os 4 arquivos. Ele começa perguntando se o ensaio foi feito e, antes de
+   usar a rede, pede para digitar a versão; outra coisa, ou nada, recusa.
 
 O `npm run publicar` precisa de uma credencial do GitHub com permissão de criar releases no repositório, na variável
 `GH_TOKEN` (ou `GITHUB_TOKEN`); ela nunca é mostrada. Antes de enviar qualquer coisa, ele confere e recusa se: falta um
-dos 4 arquivos, o `latest.yml` é de outra versão ou não bate com o instalador, há mudança não commitada, o commit ainda
-não está no `main` do GitHub ("Envie o main para o GitHub antes de publicar."), algo além das notas mudou depois da tag
-da versão, ou a versão já tem release publicada. Depois cria a release em rascunho, envia os arquivos, confere tamanho e sha256 de cada
-um no GitHub, publica como a mais recente e confere que é ela que aparece como a última.
+dos 4 arquivos, o `latest.yml` é de outra versão ou não bate com o instalador (nome, sha512 e tamanho), o pacote é mais
+antigo que o último commit de código ("O pacote é mais antigo que o código. Rode npm run dist de novo."), há mudança
+não commitada (em arquivo do git, ou arquivo novo no que entra no pacote: `src`, `assets`, `build`, `scripts`,
+`notas-da-versao`, `package.json`, `package-lock.json`, `tsconfig.json`; arquivos seus fora disso não atrapalham), o
+commit ainda não está no `main` do GitHub ("Envie o main para o GitHub antes de publicar."), algo além das notas mudou
+depois da tag da versão, ou a versão digitada não é a do `package.json`. No GitHub, antes do rascunho, recusa se a
+versão já tem release publicada, se não é mais nova que a publicada como a mais recente, ou se a tag de lá está em
+outro commit. Depois cria a release em rascunho, envia os arquivos (o que ficou pela metade é apagado e enviado de
+novo), confere tamanho e sha256 de cada um no GitHub, confere de novo que a versão é a mais nova, publica como a mais
+recente e confere que é ela que aparece como a última. Se a rede cair no meio, a mensagem diz em que estado a release
+ficou: em rascunho, invisível para os apps; rodar `npm run publicar` de novo continua de onde parou.
 
-`npm run publicar -- -Simular` faz só as conferências locais e mostra o plano, sem rede e sem credencial.
+`npm run publicar -- -Simular` faz só as conferências locais e mostra o plano, sem rede, sem credencial e sem pedir a
+versão.
