@@ -328,10 +328,10 @@ Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede 
   Esperado: abre "Organizar pastas". Cada mudança vale na hora: o menu segue junto, e os terminais abertos não piscam. `Esc` no meio de um arraste desfaz o arraste.
 - [ ] Clique em "Ordenar por nome", saia do app e abra de novo.
   Esperado: ordem alfabética, sem separar maiúsculas de minúsculas nem acentos ("ábaco" junto de "abelha"). Ao reabrir, a ordem continua; uma pasta aberta depois entra no fim.
-- [ ] Clique com o botão direito numa pasta do menu; depois, com o foco em outra pasta, aperte `Shift+F10`.
+- [ ] Clique com o botão direito numa pasta do menu (também numa com a faixa de consumo); depois, com o foco em outra pasta, aperte `Shift+F10`.
   Esperado: um menu com o caminho da pasta, "Remover do app…" e "Organizar pastas…". `Esc` fecha e o foco volta à pasta.
 - [ ] Numa pasta com terminais, um deles trabalhando, escolha "Remover do app…" (pelo botão direito, na tela "Organizar pastas" ou no "⋯" do projeto). Aperte "Cancelar"; depois repita e aperte "Remover".
-  Esperado: sempre pergunta antes, com o foco em "Cancelar", e diz quantos terminais vão fechar e quantos estão trabalhando. "Cancelar" não muda nada. "Remover" fecha os terminais e tira a pasta do menu; a pasta e os arquivos continuam no computador (confira no Explorer).
+  Esperado: sempre pergunta antes, com o foco em "Cancelar", e diz quantos terminais vão fechar e quantos estão trabalhando. "Cancelar" não muda nada. "Remover" fecha os terminais e tira a pasta do menu, com a faixa de consumo dela (seção 17); as outras pastas ficam onde estavam. A pasta e os arquivos continuam no computador (confira no Explorer).
 - [ ] Com dois projetos lado a lado, remova o que está em uso; depois, sozinho na tela, remova o projeto aberto.
   Esperado: no primeiro caso, o outro lado fica com a largura toda, com os mesmos terminais. No segundo, o app volta ao Início.
 

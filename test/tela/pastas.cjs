@@ -18,6 +18,16 @@ const LADO = (i) => `#principal > section.tt:nth-of-type(${i + 1})`;
 const TELA = (id) => `#ct-${id}-corpo .xterm-screen`;
 const SIM = '#modal-acoes .btn-primario';
 const NAO = '#modal-acoes .btn:not(.btn-primario)';
+/** As duas caixas de consumo marcadas (quem tinha a caixa de antes começa com as duas). */
+const MEDIDOR = { 'cpu.mostrar': true };
+/** Cada pasta do menu, com o número da faixa de consumo (null sem faixa). */
+const faixas = (j) => j.js(`[...document.querySelectorAll('#lateral .nav-projeto')].map((b) =>
+  [b.querySelector('.nav-rotulo').textContent, b.querySelector(':scope > .faixa > .faixa-num')?.textContent ?? null])`);
+/** A CPU do projeto na dica da barra de baixo à vista (a do lado em uso). */
+const barraDeBaixo = (j) => j.js(`(() => {
+  const b = [...document.querySelectorAll('.tt-cpu')].find((e) => e.checkVisibility({ visibilityProperty: true }));
+  return /CPU neste projeto: (\\S+)/.exec(b?.title ?? '')?.[1] ?? null;
+})()`);
 
 /** O que os testes perguntam à tela sobre as pastas. */
 function pt(j) {
@@ -347,6 +357,30 @@ const cenarios = {
     assert.deepEqual(await pt(k).pergunta(), ['Remover "outra" do Terminal IA?', 'A pasta e os arquivos dela continuam no seu computador.']);
     k.fechar();
   },
+
+  async 'pastas, com o medidor: botão direito nas linhas com faixa; remover a pasta em uso, com terminais vivos, leva a faixa dela, e a barra de baixo passa ao lado que ficou'(abre) {
+    const ts = [p1(1, 'claude'), p2(2, 'codex'), p2(3, 'claude'), p3(4, 'codex')];
+    const j = await abre(ts, { projetos, config: { ...ligada([1, 2], 1), ...MEDIDOR }, xterms: 3 });
+    const p = pt(j);
+    await p.pronto(3);
+    const medida = { porTerminal: { t1: 20, t2: 30, t3: 5, t4: 3 }, projetoPorTerminal: { t1: 1, t2: 2, t3: 2, t4: 3 }, computador: { cpu: 40 } };
+    await j.consumo(medida); await j.assentar();
+    assert.deepEqual([await faixas(j), await p.lados(), await barraDeBaixo(j)],
+      [[['exemplo', '20%'], ['outro', '35%'], ['terceiro', '3%']], ['exemplo', 'outro em uso'], '35%']);
+    await j.clicar(PASTA(2), 'right');
+    assert.deepEqual([await j.menu(), await j.foco()], [['Remover do app…', 'Organizar pastas…'], 'Remover do app…']);
+    await j.tecla('Enter'); await p.esperarPergunta();
+    assert.match((await p.pergunta())[2], /^Os 2 terminais abertos nela serão fechados, e as abas/);
+    await j.clicar(SIM);
+    await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu');
+    await j.assentar();
+    assert.deepEqual([await faixas(j), await p.lados(), await barraDeBaixo(j)], [[['exemplo', '20%'], ['terceiro', '3%']], ['exemplo em uso'], '20%']);
+    // Uma medida que já vinha a caminho, ainda com os terminais da pasta removida, não traz nada dela de volta; fechar e abrir o
+    // grupo também não mexe nas faixas.
+    await j.consumo(medida);
+    await j.clicar(GRUPO); await j.clicar(GRUPO); await j.assentar();
+    assert.deepEqual([await faixas(j), await barraDeBaixo(j)], [[['exemplo', '20%'], ['terceiro', '3%']], '20%']);
+  },
 };
 
 // Fotos para conferir a olho: só com TELA_FOTOS=<pasta>, e sem nada a afirmar além de a tela abrir.
@@ -406,6 +440,17 @@ if (FOTOS) {
         await foto(j, `pergunta-trabalhando-${tema}`);
         j.fechar();
       }
+    },
+    async 'fotos de pastas: com o medidor, o grupo aberto e fechado, e recolhido'(abre) {
+      const j = await abre(todos(), { projetos: nomes, config: MEDIDOR });
+      const medida = { porTerminal: { t1: 48.2, t2: 14, t3: 0.8, t4: 31.2, t5: 6.1, t6: 7.6 }, projetoPorTerminal: { t1: 1, t2: 1, t3: 2, t4: 2, t5: 2, t6: 3 },
+        computador: { cpu: 71.3, ramUsada: 13.4 * 1024 ** 3, ramTotal: 16 * 1024 ** 3 } };
+      await j.consumo(medida);
+      await foto(j, 'medidor-pastas-aberto');
+      await j.clicar(GRUPO); await j.consumo(medida);
+      await foto(j, 'medidor-pastas-fechado');
+      await j.clicar(GRUPO); await j.clicar('.lateral-alternar'); await j.consumo(medida);
+      await foto(j, 'medidor-pastas-recolhido');
     },
     async 'fotos de pastas: menu recolhido, com o botão direito numa pasta'(abre) {
       const j = await abre(todos(), { projetos: nomes, config: { 'sidebar.recolhida': '1' } });

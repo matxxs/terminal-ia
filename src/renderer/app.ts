@@ -152,7 +152,7 @@ async function iniciar(): Promise<void> {
 
   // ---------- pastas que saem do app: o main fecha os terminais delas e apaga as abas (cascade); arquivo nenhum é tocado ----------
   const terminaisDe = async (id: number): Promise<TerminalReg[]> => { try { return await window.api.terminais.listar(id); } catch { return []; } };
-  /** Tira do app e esquece o que a página guarda dela: a lista, a ordem, o contador e o terminal à vista. */
+  /** Tira do app e esquece o que a página guarda dela: a lista, a ordem, o contador, o terminal à vista e o consumo. */
   async function tirarDoApp(id: number, terminais: readonly TerminalReg[]): Promise<boolean> {
     let r: Resp<null>;
     try { r = await window.api.projetos.remover(id); } catch { r = { ok: false, erro: 'Não foi possível remover o projeto.' }; }
@@ -163,6 +163,7 @@ async function iniciar(): Promise<void> {
     delete contagem[id];
     pastas.esquecer(id);
     esquecerProjeto(id, terminais.map((t) => t.id));
+    cpu.esquecerTerminais(terminais.map((t) => t.id)); // o main os fecha sem evento: uma medida a caminho não os traz de volta
     return true;
   }
 
