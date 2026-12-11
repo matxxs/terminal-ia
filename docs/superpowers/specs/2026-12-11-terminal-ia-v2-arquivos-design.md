@@ -37,10 +37,24 @@ O app só lê. Nunca cria, altera, apaga, move ou executa arquivo do projeto, e 
 - Corpo: o texto com número de linha, só para ler (dá para selecionar e copiar pelo menu do sistema; nada edita).
 - Rodapé do app, à direita, enquanto a aba está à vista: linguagem, formato do texto, "só leitura" e o total de linhas
   (por exemplo "Pascal · Windows-1252 · só leitura · 214 linhas").
-- **Cores por linguagem**, pela extensão, feitas pelo próprio app (sem biblioteca nova): palavras-chave, textos, comentários,
-  números e tipos. Linguagens: Pascal/Delphi (`.pas`, `.dpr`, `.dpk`, `.inc`, `.dfm`, `.fmx`), SQL, Java, TypeScript e
-  JavaScript, Python, C#, Go, JSON, XML e HTML, CSS, Markdown, YAML, PowerShell, `.bat` e `.cmd`. Outra extensão aparece sem
-  cor. As cores seguem o tema e passam AA nos 12 temas.
+- **Qualquer arquivo de texto abre**, com qualquer extensão ou sem extensão; só o binário mostra a mensagem de "não é
+  texto". O que não tem linguagem conhecida aparece como texto simples, com número de linha, nunca recusado.
+- **Cores por linguagem**, feitas pelo próprio app (sem biblioteca nova): palavras-chave, textos, comentários, números e
+  tipos. Cada linguagem é uma linha de uma tabela (palavras, marcas de comentário, aspas, números, maiúsculas ou não);
+  acrescentar uma é acrescentar uma linha. A linguagem vem do nome do arquivo, da extensão ou, sem extensão conhecida, do
+  programa da primeira linha `#!` (`#!/bin/bash`, `#!/usr/bin/env python3`). Linguagens:
+  - Pascal/Delphi (`.pas`, `.dpr`, `.dpk`, `.inc`, `.lpr`, `.pp`) e formulários Delphi em texto (`.dfm`, `.fmx`, `.lfm`);
+    projetos Delphi (`.dproj`, `.groupproj`) como XML.
+  - SQL (`.sql`, `.pks`, `.pkb`, `.prc`, `.fnc`, `.trg`, `.ddl`), Java, TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`),
+    JavaScript (`.js`, `.jsx`, `.mjs`, `.cjs`), Python (`.py`, `.pyw`, `.pyi`), C# (`.cs`, `.csx`), Go.
+  - C (`.c`, `.h`), C++ (`.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.ino`), Kotlin (`.kt`, `.kts`), Rust (`.rs`), PHP,
+    Ruby (`.rb`, `Gemfile`, `Rakefile`), Dart, Swift.
+  - JSON, XML (também `.xaml`, `.csproj`, `.config`, `.resx`, `.svg`…), HTML (também `.vue`, `.svelte`, `.razor`,
+    `.cshtml`), CSS (`.css`, `.scss`, `.less`), Markdown, YAML.
+  - PowerShell (`.ps1`, `.psm1`, `.psd1`), lote do Windows (`.bat`, `.cmd`), shell (`.sh`, `.bash`, `.zsh`, `.bashrc`).
+  - Configuração: `.ini`, `.cfg`, `.conf`, `.properties`, `.toml`, `.editorconfig`, `.env` e `.env.*` (chave = valor).
+  - `Dockerfile` (e `Dockerfile.*`) e `Makefile`.
+  As cores seguem o tema e passam AA nos 12 temas.
 - **Formato do texto:** UTF-8 (com ou sem BOM) ou Windows-1252, reconhecido sozinho, para os acentos saírem certos.
 - **Arquivo grande:** mostra só o começo, com aviso dizendo até onde foi.
 - **Binário** (imagem, executável, compactado…): "Este arquivo não é texto e não dá para mostrar aqui." e o botão "Mostrar

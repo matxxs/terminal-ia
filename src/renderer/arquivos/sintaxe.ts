@@ -411,32 +411,200 @@ const xml: Colorir = (linhas) => {
   });
 };
 
-const L = (nome: string, cfg: Config | Colorir): Linguagem => ({ nome, colorir: typeof cfg === 'function' ? cfg : motor(cfg) });
-const PAS = L('Pascal', PASCAL);
-const XML_ = L('XML', xml);
-const POR_EXTENSAO: Readonly<Record<string, Linguagem>> = {
-  pas: PAS, dpr: PAS, dpk: PAS, inc: PAS, lpr: PAS, pp: PAS,
-  ...Object.fromEntries(['dfm', 'fmx', 'lfm'].map((x) => [x, L('Formulário Delphi', DFM)])),
-  sql: L('SQL', SQL), pks: L('SQL', SQL), pkb: L('SQL', SQL), prc: L('SQL', SQL), fnc: L('SQL', SQL), trg: L('SQL', SQL),
-  java: L('Java', JAVA),
-  ...Object.fromEntries(['ts', 'tsx', 'mts', 'cts'].map((x) => [x, L('TypeScript', TYPESCRIPT)])),
-  ...Object.fromEntries(['js', 'jsx', 'mjs', 'cjs'].map((x) => [x, L('JavaScript', JAVASCRIPT)])),
-  py: L('Python', PYTHON), pyw: L('Python', PYTHON), cs: L('C#', CSHARP), go: L('Go', GO),
-  json: L('JSON', JSON_), jsonc: L('JSON', JSON_),
-  ...Object.fromEntries(['xml', 'xsd', 'xsl', 'xslt', 'xaml', 'csproj', 'vbproj', 'dproj', 'groupproj', 'props', 'targets', 'config',
-    'resx', 'svg', 'plist', 'manifest', 'nuspec'].map((x) => [x, XML_])),
-  ...Object.fromEntries(['html', 'htm', 'xhtml'].map((x) => [x, L('HTML', xml)])),
-  css: L('CSS', CSS), md: L('Markdown', markdown), markdown: L('Markdown', markdown),
-  yml: L('YAML', YAML), yaml: L('YAML', YAML),
-  ...Object.fromEntries(['ps1', 'psm1', 'psd1'].map((x) => [x, L('PowerShell', POWERSHELL)])),
-  bat: L('Lote do Windows', BAT), cmd: L('Lote do Windows', BAT),
+// ---------- outras linguagens: cada uma é uma entrada de configuração ----------
+const C_CPP: Config = {
+  ...C_COMENTARIOS, textos: ASPAS_C, tipoPorForma: FORMA_CLASSE,
+  chaves: `auto break case catch class const constexpr continue default delete do else enum explicit extern for friend goto if
+    inline mutable namespace new noexcept operator private protected public register return sizeof static static_cast struct
+    switch template this throw try typedef typename union using virtual volatile while nullptr true false NULL override final`,
+  tipos: `void bool char short int long float double signed unsigned size_t int8_t int16_t int32_t int64_t uint8_t uint16_t
+    uint32_t uint64_t wchar_t std string vector`,
+  // diretivas do pré-processador: #include, #define…
+  especial: (l, i, noInicio) => (noInicio && l[i] === '#' ? ['k', (/#\s*\w+/y.exec(l.slice(i)) ?? ['#'])[0].length] : null),
+};
+const KOTLIN: Config = {
+  ...C_COMENTARIOS, textos: [{ abre: '"""', fecha: '"""', multilinha: true }, ...ASPAS_C], tipoPorForma: FORMA_CLASSE,
+  chaves: `as break class continue do else false for fun if in interface is null object package return super this throw true try
+    typealias val var when while by catch constructor init finally get set import data sealed enum open override private
+    protected public internal abstract companion lateinit suspend inline operator`,
+  tipos: 'Int Long Short Byte Double Float Boolean Char String Unit Any Nothing List Map Set Array',
+};
+const RUST: Config = {
+  ...C_COMENTARIOS, textos: [{ abre: '"', fecha: '"', escape: '\\', multilinha: true }], tipoPorForma: FORMA_CLASSE,
+  chaves: `as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub
+    ref return self Self static struct super trait true type unsafe use where while`,
+  tipos: 'i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str String Vec Option Result Box',
+  especial: (l, i) => {
+    if (l[i] !== "'") return null;
+    const c = /'(?:\\.[^']*|[^\\'])'/y.exec(l.slice(i)); // 'a', '\n'
+    if (c) return ['s', c[0].length];
+    const v = /'[A-Za-z_]\w*/y.exec(l.slice(i)); // tempo de vida: 'a
+    return v ? ['t', v[0].length] : null;
+  },
+};
+const PHP: Config = {
+  semCaixa: true, linha: ['//', '#'], blocos: [['/*', '*/']],
+  textos: ASPAS_C.map((t) => ({ ...t, multilinha: true })), tipoPorForma: FORMA_CLASSE,
+  chaves: `abstract and array as break callable case catch class clone const continue declare default do echo else elseif empty
+    enddeclare endfor endforeach endif endswitch endwhile enum extends final finally fn for foreach function global goto if
+    implements include include_once instanceof insteadof interface isset list match namespace new or print private protected
+    public readonly require require_once return static switch throw trait try unset use var while xor yield true false null`,
+  tipos: 'int float bool string void mixed object iterable never self parent',
+  especial: (l, i) => {
+    if (l[i] === '$') return ['t', (/\$\w*/y.exec(l.slice(i)) ?? ['$'])[0].length];
+    if (l.startsWith('<?php', i)) return ['k', 5];
+    if (l.startsWith('?>', i)) return ['k', 2];
+    return null;
+  },
+};
+const RUBY: Config = {
+  linha: ['#'], blocos: [['=begin', '=end']], textos: ASPAS_C.map((t) => ({ ...t, multilinha: true })), tipoPorForma: FORMA_CLASSE,
+  chaves: `alias and begin break case class def defined? do else elsif end ensure false for if in module next nil not or redo
+    rescue retry return self super then true undef unless until when while yield require attr_accessor attr_reader private`,
+  especial: (l, i) => {
+    if (l[i] === '@') return ['t', (/@@?\w*/y.exec(l.slice(i)) ?? ['@'])[0].length];
+    if (l[i] === ':' && /[A-Za-z_]/.test(l[i + 1] ?? '') && l[i - 1] !== ':') return ['n', (/:\w+[?!]?/y.exec(l.slice(i)) ?? [':'])[0].length];
+    return null;
+  },
+};
+const DART: Config = {
+  ...C_COMENTARIOS, tipoPorForma: FORMA_CLASSE,
+  textos: [{ abre: "'''", fecha: "'''", multilinha: true }, { abre: '"""', fecha: '"""', multilinha: true }, ...ASPAS_C],
+  chaves: `abstract as assert async await break case catch class const continue default do dynamic else enum export extends
+    extension external factory false final finally for get if implements import in is late library mixin new null on operator
+    part required rethrow return set show static super switch sync this throw true try typedef var while with yield`,
+  tipos: 'int double num bool String void List Map Set Future Stream Object',
+};
+const SWIFT: Config = {
+  ...C_COMENTARIOS, tipoPorForma: FORMA_CLASSE,
+  textos: [{ abre: '"""', fecha: '"""', multilinha: true }, { abre: '"', fecha: '"', escape: '\\' }],
+  chaves: `associatedtype break case catch class continue default defer deinit do else enum extension fallthrough false fileprivate
+    for func guard if import in init inout internal is let nil open operator private protocol public repeat rethrows return self
+    Self static struct subscript super switch throw throws true try typealias var where while async await some any`,
+  tipos: 'Int Double Float Bool String Character Array Dictionary Set Optional Void',
+};
+/** `#` comenta só no começo de uma palavra (o `#` de "a#b" não). */
+const comentarioPorCerquilha: Especial = (l, i) => (l[i] === '#' && (i === 0 || /\s/.test(l[i - 1]!)) ? ['c', l.length - i] : null);
+const SHELL: Config = {
+  textos: [{ abre: '"', fecha: '"', escape: '\\', multilinha: true }, { abre: "'", fecha: "'", multilinha: true }],
+  chaves: `if then else elif fi case esac for select while until do done in function return break continue exit export local
+    readonly declare set unset shift source alias echo printf read cd test true false`,
+  numero: /\d+\b/y,
+  especial: (l, i, noInicio) => {
+    if (l[i] === '$') return ['t', (/\$(?:\{[^}]*\}|\w+|[#?@*!$0-9-])?/y.exec(l.slice(i)) ?? ['$'])[0].length];
+    return comentarioPorCerquilha(l, i, noInicio);
+  },
+};
+/** INI, .cfg, .conf, .properties, .env e TOML: [seção], chave = valor e comentários de linha. */
+const INI: Config = {
+  semCaixa: true, textos: [{ abre: '"""', fecha: '"""', multilinha: true }, { abre: '"', fecha: '"', escape: '\\' }, { abre: "'", fecha: "'" }],
+  chaves: 'true false yes no on off null', numero: /-?\d+(?:\.\d+)?\b/y,
+  especial: (l, i, noInicio) => {
+    if (noInicio && /[;#!]/.test(l[i]!)) return ['c', l.length - i];
+    if (noInicio && l[i] === '[') return ['k', (/\[\[?[^\]]*\]?\]?/y.exec(l.slice(i)) ?? ['['])[0].length];
+    if (noInicio) {
+      const r = /(?:export\s+)?[^\s=:[][^=:]*?(?=\s*[=:])/y.exec(l.slice(i));
+      if (r) return ['t', r[0].length];
+    }
+    return l[i] === '#' && /\s/.test(l[i - 1] ?? '') ? ['c', l.length - i] : null; // comentário no fim da linha (TOML)
+  },
+};
+const DOCKERFILE: Config = {
+  semCaixa: true, textos: [{ abre: '"', fecha: '"', escape: '\\' }, { abre: "'", fecha: "'" }], numero: /\d+\b/y,
+  chaves: `from run cmd label expose env add copy entrypoint volume user workdir arg onbuild stopsignal healthcheck shell maintainer as`,
+  especial: (l, i, noInicio) => {
+    if (noInicio && l[i] === '#') return ['c', l.length - i];
+    if (l[i] === '$') return ['t', (/\$(?:\{[^}]*\}|\w+)?/y.exec(l.slice(i)) ?? ['$'])[0].length];
+    return null;
+  },
+};
+const MAKEFILE: Config = {
+  textos: [{ abre: '"', fecha: '"', escape: '\\' }, { abre: "'", fecha: "'" }], numero: /\d+\b/y,
+  chaves: 'ifeq ifneq ifdef ifndef else endif include define endef export override unexport vpath',
+  especial: (l, i, noInicio) => {
+    if (l[i] === '#') return ['c', l.length - i];
+    if (l[i] === '$') return ['t', (/\$(?:\([^)]*\)|\{[^}]*\}|.)?/y.exec(l.slice(i)) ?? ['$'])[0].length];
+    if (noInicio && i === 0) { // alvo: "build: dep"
+      const r = /[\w./%-]+(?=\s*::?(?!=))/y.exec(l);
+      if (r) return ['k', r[0].length];
+    }
+    return null;
+  },
 };
 
-/** A linguagem pela extensão do nome; null: sem cor ("Texto simples"). */
-export function linguagemDoArquivo(nome: string): Linguagem | null {
-  const m = /\.([^.]+)$/.exec(nome);
-  return (m && Object.hasOwn(POR_EXTENSAO, m[1]!.toLowerCase()) ? POR_EXTENSAO[m[1]!.toLowerCase()] : null) ?? null;
+// ---------- a tabela: nome, como colorir, extensões, nomes de arquivo e programas do #! ----------
+interface Entrada { nome: string; cfg: Config | Colorir; extensoes: string; nomes?: string; interpretes?: string }
+const TABELA: readonly Entrada[] = [
+  { nome: 'Pascal', cfg: PASCAL, extensoes: 'pas dpr dpk inc lpr pp' },
+  { nome: 'Formulário Delphi', cfg: DFM, extensoes: 'dfm fmx lfm' },
+  { nome: 'SQL', cfg: SQL, extensoes: 'sql pks pkb prc fnc trg ddl' },
+  { nome: 'Java', cfg: JAVA, extensoes: 'java' },
+  { nome: 'TypeScript', cfg: TYPESCRIPT, extensoes: 'ts tsx mts cts', interpretes: 'ts-node tsx deno bun' },
+  { nome: 'JavaScript', cfg: JAVASCRIPT, extensoes: 'js jsx mjs cjs', interpretes: 'node nodejs' },
+  { nome: 'Python', cfg: PYTHON, extensoes: 'py pyw pyi', interpretes: 'python' },
+  { nome: 'C#', cfg: CSHARP, extensoes: 'cs csx' },
+  { nome: 'Go', cfg: GO, extensoes: 'go' },
+  { nome: 'C', cfg: C_CPP, extensoes: 'c h' },
+  { nome: 'C++', cfg: C_CPP, extensoes: 'cpp cc cxx hpp hh hxx ino' },
+  { nome: 'Kotlin', cfg: KOTLIN, extensoes: 'kt kts' },
+  { nome: 'Rust', cfg: RUST, extensoes: 'rs' },
+  { nome: 'PHP', cfg: PHP, extensoes: 'php phtml', interpretes: 'php' },
+  { nome: 'Ruby', cfg: RUBY, extensoes: 'rb rake gemspec', nomes: 'gemfile rakefile', interpretes: 'ruby' },
+  { nome: 'Dart', cfg: DART, extensoes: 'dart' },
+  { nome: 'Swift', cfg: SWIFT, extensoes: 'swift' },
+  { nome: 'JSON', cfg: JSON_, extensoes: 'json jsonc json5 webmanifest' },
+  { nome: 'XML', cfg: xml, extensoes: `xml xsd xsl xslt xaml csproj vbproj fsproj dproj groupproj props targets config resx svg plist
+    manifest nuspec wsdl` },
+  { nome: 'HTML', cfg: xml, extensoes: 'html htm xhtml vue svelte razor cshtml' },
+  { nome: 'CSS', cfg: CSS, extensoes: 'css scss less' },
+  { nome: 'Markdown', cfg: markdown, extensoes: 'md markdown' },
+  { nome: 'YAML', cfg: YAML, extensoes: 'yml yaml' },
+  { nome: 'PowerShell', cfg: POWERSHELL, extensoes: 'ps1 psm1 psd1', interpretes: 'pwsh powershell' },
+  { nome: 'Lote do Windows', cfg: BAT, extensoes: 'bat cmd' },
+  { nome: 'Shell', cfg: SHELL, extensoes: 'sh bash zsh ksh', nomes: '.bashrc .bash_profile .profile .zshrc', interpretes: 'sh bash zsh ksh dash ash' },
+  { nome: 'Configuração', cfg: INI, extensoes: 'ini cfg conf properties toml env editorconfig gitconfig', nomes: '.env' },
+  { nome: 'Dockerfile', cfg: DOCKERFILE, extensoes: 'dockerfile', nomes: 'dockerfile containerfile' },
+  { nome: 'Makefile', cfg: MAKEFILE, extensoes: 'mk mak', nomes: 'makefile gnumakefile' },
+];
+
+const lista = (s = ''): string[] => s.split(/\s+/).filter(Boolean);
+const POR_EXTENSAO = new Map<string, Linguagem>();
+const POR_NOME = new Map<string, Linguagem>();
+const POR_INTERPRETE = new Map<string, Linguagem>();
+for (const e of TABELA) {
+  const ling: Linguagem = { nome: e.nome, colorir: typeof e.cfg === 'function' ? e.cfg : motor(e.cfg) };
+  for (const x of lista(e.extensoes)) POR_EXTENSAO.set(x, ling);
+  for (const x of lista(e.nomes)) POR_NOME.set(x, ling);
+  for (const x of lista(e.interpretes)) POR_INTERPRETE.set(x, ling);
 }
+
+/** O programa que a primeira linha "#!" chama ("#!/usr/bin/env python3" → "python"). */
+function interpreteDo(primeira: string): string | null {
+  const m = /^#!\s*(\S+)(?:\s+(.*))?$/.exec(primeira.trim());
+  if (!m) return null;
+  let prog = m[1]!.split(/[\\/]/).pop()!;
+  if (prog === 'env') prog = (m[2] ?? '').split(/\s+/).find((a) => a && !a.startsWith('-') && !a.includes('=')) ?? '';
+  return prog.toLowerCase().replace(/\.exe$/, '').replace(/[\d.]+$/, '') || null;
+}
+
+/**
+ * A linguagem do arquivo: pelo nome (Dockerfile, Makefile, .env.local), pela extensão ou, sem extensão conhecida, pelo
+ * programa da primeira linha "#!". null: sem cor ("Texto simples"); o arquivo abre do mesmo jeito.
+ */
+export function linguagemDoArquivo(nome: string, primeiraLinha = ''): Linguagem | null {
+  const n = nome.toLowerCase();
+  const porNome = POR_NOME.get(n) ?? (n.startsWith('.env.') ? POR_NOME.get('.env') : undefined)
+    ?? (/^(?:docker|container)file\./.test(n) ? POR_NOME.get('dockerfile') : undefined);
+  if (porNome) return porNome;
+  const ext = /\.([^.]+)$/.exec(n)?.[1];
+  const porExtensao = ext === undefined ? undefined : POR_EXTENSAO.get(ext);
+  if (porExtensao) return porExtensao;
+  const prog = interpreteDo(primeiraLinha);
+  return (prog && POR_INTERPRETE.get(prog)) || null;
+}
+
+/** As linguagens que o app colore, na ordem da tabela (para a documentação e os testes). */
+export const LINGUAGENS: readonly string[] = [...new Set(TABELA.map((e) => e.nome))];
 
 export const SEM_LINGUAGEM = 'Texto simples';
 
