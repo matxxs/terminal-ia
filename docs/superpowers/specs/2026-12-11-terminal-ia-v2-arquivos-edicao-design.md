@@ -13,7 +13,9 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
   sozinho". Nunca grava outro arquivo, nunca fora da pasta do projeto, nunca executa nada.
 - Mantém o formato de cada arquivo: UTF-8 (com ou sem BOM) ou Windows-1252, e as quebras de linha (CRLF ou LF) como estavam.
   As partes não mexidas saem iguais, byte a byte. Caractere que não existe em Windows-1252 num arquivo Windows-1252: o app
-  avisa antes de gravar e não grava errado.
+  avisa antes de gravar e não grava errado. Bytes que parecem UTF-8 ("Ã©") num arquivo cujo commit é Windows-1252 são lidos
+  como Windows-1252, menos nas extensões de UTF-8 (.md, .ts, .json…), que são sempre UTF-8; e como os mesmos bytes foram
+  lidos fica até eles mudarem (um commit no meio da edição não troca o texto nem impede de salvar).
 - Antes de gravar, confere que o arquivo no disco ainda é o que foi aberto. Se mudou (por exemplo, uma IA editou), não grava
   por cima: avisa e mostra as duas versões, com "Ficar com a do disco" e "Gravar a minha por cima" (este pede confirmação).
 - Arquivo cortado por ser grande, binário ou marcado como somente leitura no Windows: não edita nem desfaz, e diz por quê.
@@ -30,7 +32,8 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
 - Botão "Editar" no topo da aba (`aria-pressed`); ligado, mostra "Editando" e o lembrete "Ctrl+S salva". Sem botões
   "Salvar" e "Cancelar".
 - A contagem de trechos e os botões de mudança anterior e próxima continuam no topo durante a edição (não há mais "Mostrar
-  mudanças": as marcas aparecem sempre). Ctrl+↑ e Ctrl+↓ (as teclas de Configurações › Atalhos) e F7, Shift+F7 também
+  mudanças": as marcas aparecem sempre). Ctrl+↑ e Ctrl+↓ (as teclas de Configurações › Atalhos, que recusa para elas as
+  teclas que o editor usa: Ctrl+←, Ctrl+Z, Tab, letras…) e F7, Shift+F7 também
   andam entre as mudanças editando, e o cursor vai para o começo do trecho; como lendo, não dão a volta: na ponta avisam
   "Última mudança." ou "Primeira mudança." (a tecla segurada avisa uma vez). Editando, a versão antiga das linhas não
   aparece no texto; a margem mostra "+" (nova), "~" (alterada) e "−" (onde linhas saíram), atualizando enquanto digita. À

@@ -252,6 +252,17 @@ const cenarios = {
     const r2 = await e.regua();
     assert.ok(r2.polegar.inicio < r1.polegar.inicio, 'o polegar subiu junto');
     await j.js(`document.querySelector('${TEXTO}').scrollTop = 0`);
+    // a roda sobre a margem dos números também rola o texto (para baixo: deltaY negativo no sendInputEvent)
+    const margem = await j.js(`(() => { const r = document.querySelector('${VISTA} .ed-margem').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    for (let k = 0; k < 6 && (await topo()) === 0; k++) {
+      j.pagina.sendInputEvent({ type: 'mouseMove', ...margem });
+      await esperar(60);
+      j.pagina.sendInputEvent({ type: 'mouseWheel', ...margem, deltaX: 0, deltaY: -240, canScroll: true });
+      for (let n = 0; n < 3 && (await topo()) === 0; n++) await j.assentar();
+    }
+    assert.ok((await topo()) > 0, 'a roda sobre a margem desce o texto');
+    assert.equal(await j.js(`Math.round(document.querySelector('${VISTA} .ed-margem > .ed-camada').getBoundingClientRect().top - document.querySelector('${VISTA} .ed-margem').getBoundingClientRect().top) + document.querySelector('${TEXTO}').scrollTop`), 0, 'os números acompanham');
+    await j.js(`document.querySelector('${TEXTO}').scrollTop = 0`);
     assert.equal(await j.js(`document.activeElement.matches('${TEXTO}')`), true, 'a régua não tira o foco do texto');
     // Ctrl+Z e Ctrl+Y do próprio campo
     await e.digitar('//x');
@@ -655,6 +666,40 @@ Object.assign(cenarios, {
     await j.ate(`!document.querySelector('[data-foco="projeto-1"]')`, 'saiu dos recentes');
     assert.deepEqual(await j.avisos(), ['A pasta C:\\projetos\\erp-vendas não existe mais e foi removida dos recentes.']);
     assert.deepEqual((await j.pedidos()).naoSalvos.at(-1), 0, 'o main sabe que não sobrou nada por salvar');
+  },
+});
+
+// Rodada de correção 2: o mesmo arquivo (os mesmos bytes) lido de outro jeito no meio da edição nunca some em silêncio.
+Object.assign(cenarios, {
+  async 'edição: o main passa a ler os mesmos bytes de outro jeito no meio da edição: Ctrl+S mostra as duas versões, e "Gravar a minha por cima" grava'(abre) {
+    const AMBIGUO = 'docs/parece.txt';
+    const V = 'ab'.repeat(32);
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await j.js(`window.falso.criarArquivos(1, { '${AMBIGUO}': { texto: 'AÃ©\\r\\n', codificacao: 'Windows-1252', versao: '${V}', lida: 'Windows-1252' } })`);
+    await e.abrir(AMBIGUO);
+    await e.editar();
+    assert.match(await j.rodape(), / · Windows-1252 · CRLF · salvo · /);
+    await e.digitar('x');
+    // a mesma versão, agora lida como UTF-8 ("Aé"): a aba avisa, e o texto da pessoa fica
+    await j.js(`window.falso.mudarArquivo(1, '${AMBIGUO}', { texto: 'Aé\\r\\n', codificacao: 'UTF-8', versao: '${V}', lida: 'UTF-8' })`);
+    await j.ate(`[...document.querySelectorAll('${VISTA} .aq-nota')].some((p) => p.textContent.startsWith('O arquivo mudou no disco'))`, 'aviso');
+    assert.equal(await e.valor(), 'xAÃ©\n');
+    // Ctrl+S: o main recusa (a pessoa leu de outro jeito), e a recusa vira a janela das duas versões, nunca silêncio
+    await j.tecla('S', ['control']);
+    await j.ate(`document.getElementById('modal-titulo')?.textContent === 'O arquivo mudou no disco' && !document.getElementById('modal-fundo').hidden`, 'as duas versões');
+    assert.equal(await j.js(`document.querySelector('#modal .confirmar-texto').textContent`),
+      'parece.txt não mudou no disco, mas o app agora o lê como UTF-8, e você editou o texto lido como Windows-1252. Nada foi gravado: escolha qual versão fica.');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('#modal .ed-versao-linhas')].map((p) => p.textContent)`), ['Aé', 'xAÃ©']);
+    assert.equal(await e.disco(AMBIGUO), 'Aé\r\n', 'nada gravado');
+    await e.clicarNoModal('Gravar a minha por cima');
+    await j.ate(`document.getElementById('modal-titulo').textContent === 'Gravar a sua versão por cima?'`, 'confirmação');
+    await e.clicarNoModal('Gravar por cima');
+    await j.ate(`document.getElementById('modal-fundo').hidden && document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'parece.txt, editando'`, 'gravou');
+    assert.equal(await e.disco(AMBIGUO), 'xAÃ©\r\n');
+    assert.deepEqual((await j.pedidos()).gravar.map((g) => g[4].lida), ['Windows-1252', 'UTF-8']);
+    assert.match(await j.rodape(), / · UTF-8 · CRLF · salvo · /);
+    assert.ok(!(await e.notas()).some((n) => n.startsWith('O arquivo mudou no disco')), 'sem aviso');
   },
 });
 

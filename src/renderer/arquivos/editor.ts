@@ -285,6 +285,14 @@ export function montarEditor(o: OpcoesEditor): Editor {
     if (!busca.hidden) buscar(false);
   });
   ta.addEventListener('scroll', agendar, { passive: true });
+  // a margem dos números não rola sozinha: a roda sobre ela rola o texto, como sobre a régua (Ctrl+roda segue o caminho dela)
+  margem.addEventListener('wheel', (e) => {
+    if (e.ctrlKey) return;
+    e.preventDefault();
+    const passo = e.deltaMode === 1 ? ALTURA : e.deltaMode === 2 ? ta.clientHeight : 1;
+    ta.scrollTop += e.deltaY * passo;
+    ta.scrollLeft += e.deltaX * passo;
+  }, { passive: false });
   for (const ev of ['keyup', 'mouseup', 'select', 'focus']) ta.addEventListener(ev, aoMoverCursor);
   const aoSelecionar = (): void => { if (document.activeElement === ta) aoMoverCursor(); };
   document.addEventListener('selectionchange', aoSelecionar);
@@ -297,7 +305,8 @@ export function montarEditor(o: OpcoesEditor): Editor {
     if (e.key === 'Tab' && so && !ta.readOnly) { e.preventDefault(); tab(e.shiftKey); return; } // só leitura: Tab sai do texto
     if (e.key === 'F7' && so) { e.preventDefault(); irParaMudanca(e.shiftKey ? -1 : 1, e.repeat); return; }
     // as teclas de mudança (Ctrl+↑/↓ por padrão): nos campos, o despachante de atalhos deixa Ctrl+setas para eles, então é
-    // aqui que elas viram "mudança"; outra tecla escolhida em Configurações › Atalhos chega pelo despachante (irParaMudanca)
+    // aqui que elas viram "mudança"; outra tecla escolhida em Configurações › Atalhos chega pelo despachante (irParaMudanca).
+    // Tecla que este editor usa (Ctrl+←, Ctrl+Z, Tab, letras…) não pode ser escolhida (shared/atalhos.ts: usoNoEditor)
     const l = lerTecla(e);
     if (l.tipo !== 'combinacao') return;
     const mapa = atalhos.mapa();

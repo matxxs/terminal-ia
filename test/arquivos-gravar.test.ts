@@ -51,10 +51,11 @@ after(() => {
 });
 
 const STATUS = 'status --porcelain=v1 -z --untracked-files=all --ignore-submodules=all -- .';
+/** O git falso: a resposta de cada comando ('demorou': passou do tempo; sem resposta: falhou). */
 function gitEm(respostas: Record<string, string | Buffer>): ExecutorGit {
   return async (args) => {
     const r = respostas[args.join(' ')];
-    return r === undefined ? null : new Uint8Array(Buffer.from(r));
+    return r === 'demorou' ? 'demorou' : r === undefined ? null : new Uint8Array(Buffer.from(r));
   };
 }
 let repo: Record<string, string | Buffer> = {};
@@ -157,12 +158,15 @@ test('o formato do arquivo só ASCII que ganha acento: o do commit (se ele tinha
 
 test('como ler os bytes: UTF-8 sem BOM é Windows-1252 quando o commit é Windows-1252 sem dúvida; senão, o que a leitura diz', () => {
   const parece = Buffer.from([0x41, 0xc3, 0xa9, 0x0d, 0x0a]);
-  assert.equal(interpretar(parece, cp1252('café\r\n')), 'Windows-1252');
-  assert.equal(interpretar(parece, Buffer.from('cafe\r\n')), 'UTF-8');
-  assert.equal(interpretar(parece, Buffer.from('café\r\n')), 'UTF-8');
-  assert.equal(interpretar(parece, null), 'UTF-8');
-  assert.equal(interpretar(cp1252('ação'), Buffer.from('ação')), 'Windows-1252');
-  assert.equal(interpretar(Buffer.from('acao'), cp1252('ação')), 'ASCII');
+  assert.equal(interpretar(parece, cp1252('café\r\n'), 'notas.txt'), 'Windows-1252');
+  assert.equal(interpretar(parece, Buffer.from('cafe\r\n'), 'notas.txt'), 'UTF-8');
+  assert.equal(interpretar(parece, Buffer.from('café\r\n'), 'notas.txt'), 'UTF-8');
+  assert.equal(interpretar(parece, null, 'notas.txt'), 'UTF-8');
+  assert.equal(interpretar(cp1252('ação'), Buffer.from('ação'), 'notas.txt'), 'Windows-1252');
+  assert.equal(interpretar(Buffer.from('acao'), cp1252('ação'), 'notas.txt'), 'ASCII');
+  // a extensão do Delphi segue o commit; a de UTF-8 (web e o resto) é sempre UTF-8, diga o commit o que disser
+  assert.equal(interpretar(parece, cp1252('café\r\n'), 'src/uPedido.pas'), 'Windows-1252');
+  for (const nome of ['README.md', 'web/App.TS', 'dados.json']) assert.equal(interpretar(parece, cp1252('café\r\n'), nome), 'UTF-8', nome);
 });
 
 test('bytes: um caractere que o Windows-1252 não tem não grava, e a mensagem diz qual e em que linha', () => {
@@ -345,6 +349,86 @@ test('Windows-1252 que parece UTF-8 (Ã©): com o commit em Windows-1252, lê e 
   repo['cat-file blob HEAD:docs/parece.txt'] = 'cafe\r\n';
   const u = await lerTexto(servico(), 'docs/parece.txt');
   assert.deepEqual([u.codificacao, u.texto], ['UTF-8', 'Aé\r\n']);
+  repoPadrao();
+});
+
+/** O serviço com um relógio que o teste adianta: o status do git guardado vence, e a próxima leitura pergunta de novo. */
+function servicoComRelogio() {
+  let relogio = 1_000_000;
+  const s = criarServicoArquivos({ caminhoDoProjeto: (id) => (id === 1 ? proj : null), git: () => gitEm(repo), mostrarNaPasta: () => {}, agora: () => relogio });
+  return { s, passar: (): void => { relogio += 3_600_000; } };
+}
+/** "AÃ©" em Windows-1252, "Aé" em UTF-8: só o commit diz qual. */
+const PARECE = (): Buffer => Buffer.from([0x41, 0xc3, 0xa9, 0x0d, 0x0a]);
+
+test('commit feito no terminal no meio da edição de um arquivo que só o commit diz como ler: continua lido como antes, e Ctrl+S grava', async () => {
+  repo = { 'rev-parse --show-prefix': '\n', [STATUS]: ' M docs/parece.txt\0', 'cat-file blob HEAD:docs/parece.txt': cp1252('café\r\n') };
+  const { s, passar } = servicoComRelogio();
+  const bytes = escrever('docs/parece.txt', PARECE());
+  const antes = await lerTexto(s, 'docs/parece.txt');
+  assert.deepEqual([antes.codificacao, antes.texto], ['Windows-1252', 'AÃ©\r\n']);
+  // o commit: o arquivo deixa de estar mudado e o commit é o próprio disco, que sozinho parece UTF-8. A leitura de agora não
+  // consulta o commit, e a primeira decisão sobre estes bytes fica
+  repo = { 'rev-parse --show-prefix': '\n', [STATUS]: '', 'cat-file blob HEAD:docs/parece.txt': bytes };
+  passar();
+  const depois = await lerTexto(s, 'docs/parece.txt');
+  assert.deepEqual([depois.codificacao, depois.texto, depois.versao, depois.marca], ['Windows-1252', 'AÃ©\r\n', antes.versao, null]);
+  const g = dados(await s.gravar(1, 'docs/parece.txt', 'AÃ©\nmais\n', antes.versao!, F('Windows-1252')));
+  assert.equal(g.codificacao, 'Windows-1252');
+  assert.deepEqual(disco('docs/parece.txt'), Buffer.concat([bytes, Buffer.from('mais\r\n')]));
+  // bytes novos: decisão nova (sem commit que diga outra coisa, UTF-8)
+  escrever('docs/parece.txt', Buffer.from('Bé\r\n'));
+  const novo = await lerTexto(s, 'docs/parece.txt');
+  assert.deepEqual([novo.codificacao, novo.texto], ['UTF-8', 'Bé\r\n']);
+  repoPadrao();
+});
+
+test('com o git demorando, a leitura que não consultou o commit não troca como os bytes foram lidos; a que consultou corrige o palpite', async () => {
+  // lido como Windows-1252 pelo commit; depois o status do git demora: continua Windows-1252, e grava
+  repo = { 'rev-parse --show-prefix': '\n', [STATUS]: ' M docs/parece.txt\0', 'cat-file blob HEAD:docs/parece.txt': cp1252('café\r\n') };
+  const { s, passar } = servicoComRelogio();
+  const bytes = escrever('docs/parece.txt', PARECE());
+  const r1 = await lerTexto(s, 'docs/parece.txt');
+  assert.equal(r1.codificacao, 'Windows-1252');
+  repo[STATUS] = 'demorou';
+  passar();
+  const r2 = await lerTexto(s, 'docs/parece.txt');
+  assert.deepEqual([r2.codificacao, r2.texto, r2.versao], ['Windows-1252', 'AÃ©\r\n', r1.versao]);
+  dados(await s.gravar(1, 'docs/parece.txt', 'AÃ©\nç\n', r1.versao!, F('Windows-1252')));
+  assert.deepEqual(disco('docs/parece.txt'), Buffer.from([0x41, 0xc3, 0xa9, 0x0d, 0x0a, 0xe7, 0x0d, 0x0a]));
+  // o commit demorou na primeira leitura: o palpite é UTF-8...
+  repo = { 'rev-parse --show-prefix': '\n', [STATUS]: ' M docs/parece.txt\0', 'cat-file blob HEAD:docs/parece.txt': 'demorou' };
+  const t = servicoComRelogio();
+  escrever('docs/parece.txt', bytes);
+  const palpite = await lerTexto(t.s, 'docs/parece.txt');
+  assert.deepEqual([palpite.codificacao, palpite.git], ['UTF-8', 'demorou']);
+  // ...e a leitura que consulta o commit corrige: quem editava como UTF-8 não grava por cima (a tela mostra as duas versões)
+  repo['cat-file blob HEAD:docs/parece.txt'] = cp1252('café\r\n');
+  const certo = await lerTexto(t.s, 'docs/parece.txt');
+  assert.deepEqual([certo.codificacao, certo.texto, certo.versao], ['Windows-1252', 'AÃ©\r\n', palpite.versao]);
+  assert.deepEqual(await t.s.gravar(1, 'docs/parece.txt', 'Aé\nç\n', palpite.versao!, F('UTF-8')), { ok: false, erro: MUDOU, codigo: 'mudou' });
+  assert.deepEqual(disco('docs/parece.txt'), bytes);
+  // e o commit que volta a demorar não desfaz a correção
+  repo['cat-file blob HEAD:docs/parece.txt'] = 'demorou';
+  assert.equal((await lerTexto(t.s, 'docs/parece.txt')).codificacao, 'Windows-1252');
+  repoPadrao();
+});
+
+test('"Ã©" com o commit em Windows-1252: no .pas é Windows-1252; no .md (extensão de UTF-8) é UTF-8, já na leitura sem o git', async () => {
+  const head = cp1252('café\r\n');
+  repo = { 'rev-parse --show-prefix': '\n', [STATUS]: ' M src/parece.pas\0 M docs/parece.md\0', 'cat-file blob HEAD:src/parece.pas': head,
+    'cat-file blob HEAD:docs/parece.md': head };
+  const s = servico();
+  escrever('src/parece.pas', PARECE());
+  const md = escrever('docs/parece.md', PARECE());
+  const pas = await lerTexto(s, 'src/parece.pas');
+  assert.deepEqual([pas.codificacao, pas.texto], ['Windows-1252', 'AÃ©\r\n']);
+  const rapido = dados(await s.ler(1, 'docs/parece.md'));
+  assert.ok(rapido.tipo === 'texto' && rapido.codificacao === 'UTF-8' && rapido.versao === hash(md), JSON.stringify(rapido));
+  const r = await lerTexto(s, 'docs/parece.md');
+  assert.deepEqual([r.codificacao, r.texto, r.trechos], ['UTF-8', 'Aé\r\n', [{ linha: 0, novas: 1, antigas: ['café'] }]]);
+  dados(await s.gravar(1, 'docs/parece.md', 'Aé\nç\n', r.versao!, F('UTF-8')));
+  assert.deepEqual(disco('docs/parece.md'), Buffer.from('Aé\r\nç\r\n'));
   repoPadrao();
 });
 

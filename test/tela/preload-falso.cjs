@@ -145,6 +145,7 @@ const apiChatIa = {
 
 // Arquivos de cada projeto, em memória: { [projetoId]: { git, escondidas: { pasta: [...] }, arquivos: { caminho: dados } } }.
 // dados: { texto, codificacao?, marca?, trechos?, cortado?, demais? } ou { binario: bytes }. As pastas saem dos caminhos.
+// versao e lida: os mesmos bytes (a mesma versão) que o main passou a ler de outro jeito, e como ele lembra que os leu.
 // Mais: gitEstado ('demorou'); gitDevagar (sem esperar, o git ainda está 'lendo'); semVigia (vigiar diz false); enormes
 // ({ pasta: total }: uma pasta com `total` arquivos, da qual o main mandaria só os 2.000 primeiros).
 const comparar = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true }).compare;
@@ -172,7 +173,7 @@ function lerAgora(projetoId, caminho, esperar) {
   const trechos = d.demais ? null : d.trechos ?? (marca === 'A' ? [{ linha: 0, novas: linhas, antigas: [] }] : null);
   // como o main: a versão (hash) só vai para o arquivo que dá para editar; o bloqueio diz por que não dá
   const bloqueio = d.bloqueio ? BLOQUEIOS[d.bloqueio] : d.cortado ? BLOQUEIOS.grande : null;
-  const edicao = { versao: bloqueio ? null : versaoDe(texto), quebra: /\r\n/.test(texto) ? 'CRLF' : /\n/.test(texto) ? 'LF' : null, bloqueio };
+  const edicao = { versao: bloqueio ? null : versaoDeD(d), quebra: /\r\n/.test(texto) ? 'CRLF' : /\n/.test(texto) ? 'LF' : null, bloqueio };
   // como o main: sem esperar, o arquivo alterado vem sem a comparação, que precisa do git
   if (p.gitDevagar && !esperar && marca === 'M') return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: null, git: 'lendo', demais: false, ...edicao });
   return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: marca ? trechos : null, git, demais: !!d.demais, ...edicao });
@@ -232,6 +233,8 @@ const apiArquivos = {
         return { ok: false, erro: `Escolha a codificação para salvar ${caminho.split('/').at(-1)}.`, codigo: 'codificacao' };
       }
     }
+    // como o main: ele lembra como leu cada versão (d.lida), e quem leu os mesmos bytes de outro jeito não grava
+    if (d?.lida && formato?.lida !== d.lida && versaoDeD(d) === versao) return { ok: false, erro: 'O arquivo mudou no disco depois que foi aberto.', codigo: 'mudou' };
     const r = gravarNoFalso(projetoId, caminho, versao, (_atual, quebra) => texto.replace(/\n/g, quebra));
     if (r.ok) {
       if (d.codificacao === 'ASCII') d.eraAscii = true;
@@ -281,6 +284,8 @@ const versaoDe = (t) => {
   }
   return h;
 };
+/** A versão do arquivo: a do texto, ou `d.versao` (os mesmos bytes lidos de outro jeito: o texto muda, a versão não). */
+const versaoDeD = (d) => d.versao ?? versaoDe(textoDe(d));
 const linhasDe = (t) => { const l = t.split(/\r\n|\n/); if (l.at(-1) === '') l.pop(); return l; };
 /** Trechos de `a` (o commit) para `b` (agora), pela maior subsequência comum: como os do main para textos pequenos. */
 function trechosEntre(a, b) {
@@ -337,12 +342,14 @@ function gravarNoFalso(projetoId, caminho, versao, fazer, recusa) {
   if (!d || d.binario) return { ok: false, erro: 'Esse arquivo não existe mais.' };
   if (d.bloqueio || d.cortado) return { ok: false, erro: d.bloqueio === 'so-leitura' ? 'O arquivo está marcado como somente leitura no Windows.' : 'Este arquivo não pode ser editado no app.' };
   const atual = textoDe(d);
-  if (versaoDe(atual) !== versao) return { ok: false, erro: 'O arquivo mudou no disco depois que foi aberto.', codigo: 'mudou' };
+  if (versaoDeD(d) !== versao) return { ok: false, erro: 'O arquivo mudou no disco depois que foi aberto.', codigo: 'mudou' };
   const novo = fazer(atual, /\r\n/.test(atual) ? '\r\n' : '\n');
   if (novo === null) return { ok: false, erro: recusa, codigo: 'mudou' };
   antesDoUltimo = atual;
   d.texto = novo;
   delete d.gerar;
+  delete d.versao; // bytes novos: a versão é a do texto, e o app sabe como gravou
+  delete d.lida;
   refazerMarcas(d);
   if (vigiaAoGravar) setTimeout(() => { for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [caminho], git: false }); }, 30);
   return ok({ versao: versaoDe(novo), codificacao: d.codificacao ?? 'UTF-8' });

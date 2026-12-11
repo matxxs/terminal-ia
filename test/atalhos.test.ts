@@ -360,6 +360,40 @@ test('teclas que o Windows não entrega ao app são recusadas com o motivo', () 
   for (const c of ['Ctrl+F4', 'Ctrl+Alt+F4', 'Ctrl+Alt+Num4', 'Ctrl+Tab']) assert.notEqual(classificar(c).classe, 'recusada', c);
 });
 
+test('mudança no arquivo: a tecla que o editor de texto usa é recusada, com o motivo; Ctrl+↑ e Ctrl+↓ (os padrões) e as outras valem', () => {
+  const doEditor: [string, RegExp][] = [
+    ['Ctrl+ArrowLeft', /anda pelo texto/], ['Ctrl+ArrowRight', /anda pelo texto/], ['Ctrl+Home', /anda pelo texto/], ['Ctrl+End', /anda pelo texto/],
+    ['Ctrl+Shift+ArrowDown', /seleciona/], ['Ctrl+Shift+End', /seleciona/], ['Ctrl+Backspace', /apaga/], ['Ctrl+Delete', /apaga/],
+    ['Ctrl+Z', /desfaz/], ['Ctrl+Shift+Z', /refaz/], ['Ctrl+Y', /refaz/], ['Ctrl+A', /seleciona todo/], ['Ctrl+C', /copia/],
+    ['Ctrl+V', /cola/], ['Ctrl+Shift+V', /cola/], ['Ctrl+X', /recorta/], ['Ctrl+Insert', /copia/], ['Ctrl+S', /salva/], ['Ctrl+F', /busca/],
+    ['Tab', /recuo/], ['Shift+Tab', /recuo/], ['Enter', /quebra a linha/], ['ArrowDown', /anda pelo texto/], ['PageDown', /anda pelo texto/],
+    ['Shift+Home', /seleciona/], ['Backspace', /apaga/], ['Delete', /apaga/], ['Shift+Insert', /cola/], ['J', /digita/], ['Shift+J', /digita/],
+    ['Space', /digita/], ['1', /digita/], [',', /digita/], ['Num5', /digita/], ['ContextMenu', /menu/],
+  ];
+  for (const id of ['arquivo.proximaMudanca', 'arquivo.mudancaAnterior'] as const) {
+    for (const [c, uso] of doEditor) {
+      const r = propor(PADRAO, id, c);
+      assert.ok(r.tipo === 'recusada', `${id} ${c}: ${JSON.stringify(r)}`);
+      assert.ok(r.motivo.startsWith(`No editor de arquivo, ${textoCombinacao(c)} `), r.motivo);
+      assert.match(r.motivo, uso, c);
+    }
+    for (const c of ['F9', 'Shift+F9', 'Pause', 'Insert', 'Alt+ArrowDown', 'Alt+J', 'Ctrl+J', 'Ctrl+Shift+Y', 'Ctrl+Alt+N', 'Ctrl+PageDown']) {
+      assert.notEqual(propor(PADRAO, id, c).tipo, 'recusada', `${id} ${c}`);
+    }
+  }
+  assert.equal(propor(PADRAO, 'arquivo.proximaMudanca', 'Ctrl+ArrowUp').tipo, 'conflito', 'as duas trocam entre si');
+  assert.equal(classificar('Ctrl+ArrowLeft', 'terminal.novo').classe, 'confirmar', 'as outras ações seguem como antes');
+  // a troca não dá a uma ação de mudança a tecla do editor que a outra tinha: ela fica sem atalho (o padrão dela foi tomado)
+  const comEnter = propor(PADRAO, 'terminal.novo', 'Enter');
+  assert.ok(comEnter.tipo === 'confirmar');
+  const troca = propor(comEnter.mapa, 'terminal.novo', 'Ctrl+ArrowDown');
+  assert.ok(troca.tipo === 'conflito');
+  assert.deepEqual([troca.outra, troca.outraFica, troca.mapa['arquivo.proximaMudanca']], ['arquivo.proximaMudanca', null, null]);
+  // gravado à mão (ou por outra versão) numa tecla do editor: volta ao padrão
+  assert.equal(mapaEfetivo({ 'arquivo.proximaMudanca': 'Ctrl+ArrowLeft' })['arquivo.proximaMudanca'], 'Ctrl+ArrowDown');
+  assert.equal(mapaEfetivo({ 'terminal.novo': 'Ctrl+ArrowLeft' })['terminal.novo'], 'Ctrl+ArrowLeft');
+});
+
 // ---------- mudanças ----------
 
 test('propor: tecla livre, a mesma tecla, tecla recusada e tecla de CLI', () => {

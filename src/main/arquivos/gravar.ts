@@ -33,18 +33,28 @@ export function formatoDaLeitura(bytes: Uint8Array, lida: Codificacao): Formato 
 /** O formato dos bytes como o app os lê sem o commit (texto.ts: decodificar). */
 export const formatoDe = (bytes: Uint8Array): Formato => formatoDaLeitura(bytes, decodificar(bytes).codificacao);
 
-/**
- * Como ler os bytes: o que decodificar diz, a não ser o UTF-8 sem BOM (com acento) cujo commit é Windows-1252 sem dúvida (não
- * é UTF-8 válido): aí é Windows-1252 com "Ã©" (o Delphi grava assim; lido como UTF-8, viraria "é" e o arquivo mudaria).
- */
-export function interpretar(bytes: Uint8Array, head: Uint8Array | null): Codificacao {
-  const c = decodificar(bytes).codificacao;
-  return c === 'UTF-8' && head !== null && !ehBinario(head) && decodificar(head).codificacao === 'Windows-1252' ? 'Windows-1252' : c;
-}
-
 const EXT_1252 = new Set(['pas', 'dfm', 'dpr', 'dpk', 'inc']);
 const EXT_UTF8 = new Set(['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'json', 'md', 'html', 'css', 'scss', 'java', 'py', 'go', 'rs', 'cs', 'xml',
   'yml', 'yaml', 'svg', 'vue']);
+/** A extensão do arquivo (caminho relativo ou do Windows), em minúsculas ("" sem extensão; ".gitignore" não tem). */
+function extensao(nome: string): string {
+  const base = nome.slice(Math.max(nome.lastIndexOf('/'), nome.lastIndexOf('\\')) + 1);
+  const ponto = base.lastIndexOf('.');
+  return ponto > 0 ? base.slice(ponto + 1).toLowerCase() : '';
+}
+/** Extensão da web e das ferramentas novas: o arquivo é UTF-8, e o "é" dele nunca é o "Ã©" do Windows-1252. */
+export const ehDeUtf8 = (nome: string): boolean => EXT_UTF8.has(extensao(nome));
+
+/**
+ * Como ler os bytes: o que decodificar diz, a não ser o UTF-8 sem BOM (com acento) cujo commit é Windows-1252 sem dúvida (não
+ * é UTF-8 válido): aí é Windows-1252 com "Ã©" (o Delphi grava assim; lido como UTF-8, viraria "é" e o arquivo mudaria).
+ * Na extensão de UTF-8 (ehDeUtf8), é sempre UTF-8.
+ */
+export function interpretar(bytes: Uint8Array, head: Uint8Array | null, nome: string): Codificacao {
+  const c = decodificar(bytes).codificacao;
+  if (c !== 'UTF-8' || ehDeUtf8(nome)) return c;
+  return head !== null && !ehBinario(head) && decodificar(head).codificacao === 'Windows-1252' ? 'Windows-1252' : c;
+}
 /**
  * O arquivo só ASCII que ganha outro caractere: o formato do commit, se ele tinha mais que ASCII; senão, o da extensão
  * (Windows-1252 para o Delphi e o ERP, UTF-8 para a web e o resto); senão, o que a pessoa escolheu. null: falta escolher.
@@ -54,9 +64,7 @@ export function formatoParaAscii(nome: string, head: Uint8Array | null, escolha:
     const c = decodificar(head).codificacao;
     if (c !== 'ASCII') return formatoDaLeitura(head, c);
   }
-  const base = nome.slice(nome.lastIndexOf('/') + 1);
-  const ponto = base.lastIndexOf('.');
-  const ext = ponto > 0 ? base.slice(ponto + 1).toLowerCase() : '';
+  const ext = extensao(nome);
   if (EXT_1252.has(ext)) return 'windows-1252';
   if (EXT_UTF8.has(ext)) return 'utf-8';
   return escolha === 'Windows-1252' ? 'windows-1252' : escolha === 'UTF-8' ? 'utf-8' : null;

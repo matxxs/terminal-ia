@@ -102,9 +102,12 @@ function novaBase(e: Edicao, versao: string, texto: string): void {
   e.geracao++;
 }
 
-/** O disco foi relido com a aba editando: o que fazer com a leitura nova. */
+/**
+ * O disco foi relido com a aba editando: o que fazer com a leitura nova. A mesma versão lida de outro jeito (o main passou a
+ * ler os bytes como Windows-1252, por exemplo) é como uma versão nova: o texto da aba não é mais o do disco.
+ */
 export function aoLerDoDisco(e: Edicao, l: Texto): 'igual' | 'trocou' | 'conflito' {
-  if (l.versao === e.base.versao || l.versao === null) return 'igual';
+  if (l.versao === null || (l.versao === e.base.versao && l.codificacao === e.codificacao)) return 'igual';
   const disco = comBarraN(l.texto);
   if (!naoSalvo(e)) { // nada a perder: fica com a do disco
     e.base = { versao: l.versao, texto: disco };
@@ -249,11 +252,13 @@ function duasVersoes(disco: string, minha: string): HTMLElement {
 
 /**
  * O arquivo mudou no disco depois de aberto: mostra as duas versões, com "Ficar com a do disco" e "Gravar a minha por cima"
- * (que pede confirmação). 'voltar': nada mudou e a edição continua.
+ * (que pede confirmação). 'voltar': nada mudou e a edição continua. Nunca volta calado: toda saída é uma janela ou um aviso
+ * (ou a janela que já está aberta, se chamado de novo).
  */
 export async function resolverConflito(e: Edicao): Promise<'disco' | 'minha' | 'voltar'> {
   if (e.resolvendo) return 'voltar';
   e.resolvendo = true;
+  let tentouDeNovo = false;
   try {
     for (;;) {
       let l: Awaited<ReturnType<typeof window.api.arquivos.ler>>;
@@ -266,11 +271,29 @@ export async function resolverConflito(e: Edicao): Promise<'disco' | 'minha' | '
       }
       const disco = l.dados;
       const versaoDisco: string = l.dados.versao;
-      if (versaoDisco === e.base.versao) { e.mudouNoDisco = false; notificar(); return 'voltar'; } // quem gravou foi o próprio app
+      const mesmaVersao = versaoDisco === e.base.versao;
+      if (mesmaVersao && disco.codificacao === e.codificacao) {
+        // o disco é o que a aba leu, lido do mesmo jeito: o "mudou" foi de passagem (o arquivo mudou e voltou), ou o main tinha
+        // esquecido como leu e esta leitura lembrou. Salva de novo, uma vez; se ainda não der, diz
+        e.mudouNoDisco = false;
+        notificar();
+        if (!tentouDeNovo && naoSalvo(e)) {
+          tentouDeNovo = true;
+          const r = await salvar(e, { versao: versaoDisco });
+          if (r === 'salvo') return 'minha';
+          if (r !== 'mudou') return 'voltar'; // salvar já avisou
+          continue;
+        }
+        avisar(naoSalvo(e) ? `Não foi possível salvar ${e.nome}: o app não conseguiu conferir o arquivo no disco. Tente de novo.`
+          : `${e.nome} no disco é o que você abriu: não há versões para escolher.`, naoSalvo(e) ? 'erro' : 'info');
+        return 'voltar';
+      }
       let escolha: 'disco' | 'minha' | 'voltar' = 'voltar';
       const corpo = el('div', 'ed-conflito');
       corpo.append(
-        el('p', 'confirmar-texto', `Outro programa (uma IA, por exemplo) gravou ${e.nome} depois que você abriu. Nada foi gravado por cima: escolha qual versão fica.`),
+        el('p', 'confirmar-texto', mesmaVersao
+          ? `${e.nome} não mudou no disco, mas o app agora o lê como ${disco.codificacao}, e você editou o texto lido como ${e.codificacao}. Nada foi gravado: escolha qual versão fica.`
+          : `Outro programa (uma IA, por exemplo) gravou ${e.nome} depois que você abriu. Nada foi gravado por cima: escolha qual versão fica.`),
         duasVersoes(comBarraN(disco.texto), e.texto),
       );
       await abrirModal({
@@ -367,17 +390,31 @@ export async function podeFecharProjeto(projetoId: number): Promise<boolean> {
   return true;
 }
 
-let perguntandoSaida = false;
-/** O main segurou o fechar da janela ou a saída: pergunta de cada arquivo e, resolvidos todos, libera. */
+/** 'perguntando': as perguntas estão à vista (outro pedido é o mesmo fechar, de novo); 'liberando': podeSair a caminho. */
+let saida: 'parada' | 'perguntando' | 'liberando' = 'parada';
+/** O main pediu de novo enquanto a página liberava: ao liberar, ainda havia o que salvar (digitado no meio). */
+let pedidoNoLiberar = false;
+/**
+ * O main segurou o fechar da janela ou a saída: pergunta de cada arquivo e, resolvidos todos, libera. Se o main pede de novo
+ * enquanto o podeSair está a caminho (ele ainda contou arquivo sem salvar), as perguntas voltam quando este acabar.
+ */
 export function instalarSaida(): void {
-  window.api.arquivos.aoPedirParaSair(() => {
-    if (perguntandoSaida) return;
-    perguntandoSaida = true;
+  const perguntarSaida = (): void => {
+    if (saida === 'liberando') { pedidoNoLiberar = true; return; }
+    if (saida === 'perguntando') return;
+    saida = 'perguntando';
     void (async () => {
       try {
         for (const e of [...edicoes.values()]) if (!(await podeFechar(e))) return;
+        saida = 'liberando';
         await window.api.arquivos.podeSair();
-      } catch { /* sem resposta, o app continua aberto */ } finally { perguntandoSaida = false; }
+      } catch { /* sem resposta, o app continua aberto */ } finally {
+        saida = 'parada';
+        const deNovo = pedidoNoLiberar;
+        pedidoNoLiberar = false;
+        if (deNovo) perguntarSaida();
+      }
     })();
-  });
+  };
+  window.api.arquivos.aoPedirParaSair(perguntarSaida);
 }
