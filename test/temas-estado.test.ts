@@ -7,9 +7,9 @@ import {
 import { TEMAS } from '../src/shared/temas.ts';
 import type { Tema } from '../src/shared/temas.ts';
 
-const grafite = TEMAS[0]!;
+const grafite = TEMAS.find((t) => t.id === 'grafite')!;
 const pessoal = (id: string, extra: Partial<Tema> = {}): Tema => ({ ...grafite, id, nome: id, autor: 'Ana', ...extra });
-const estado = (extra: Partial<EstadoTemas> = {}): EstadoTemas => ({ ativoId: 'grafite', instalados: ['grafite', 'claro'], pessoais: [], ...extra });
+const estado = (extra: Partial<EstadoTemas> = {}): EstadoTemas => ({ ativoId: 'classico', instalados: ['classico', 'grafite', 'claro'], pessoais: [], ...extra });
 
 /** Config falsa em memória; `falha` diz quais chaves não gravam. */
 function config(inicial: Record<string, unknown> = {}, falha: string[] = []) {
@@ -27,21 +27,24 @@ function config(inicial: Record<string, unknown> = {}, falha: string[] = []) {
   };
 }
 
-test('instalados: primeiro uso começa com Grafite e Claro', () => {
+test('instalados: primeiro uso começa com Clássico, Grafite e Claro', () => {
   assert.equal(CHAVE_INSTALADOS, 'temas.instalados');
-  assert.deepEqual(lerInstalados(null, 'grafite'), ['grafite', 'claro']);
-  assert.deepEqual(lerInstalados(null, 'claro'), ['grafite', 'claro']);
+  assert.deepEqual(lerInstalados(null, 'classico'), ['classico', 'grafite', 'claro']);
+  assert.deepEqual(lerInstalados(null, 'grafite'), ['classico', 'grafite', 'claro']);
+  assert.deepEqual(lerInstalados(null, 'claro'), ['classico', 'grafite', 'claro']);
 });
 
 test('instalados: quem já usava o app também tem o tema em uso', () => {
-  assert.deepEqual(lerInstalados(null, 'dracula'), ['grafite', 'claro', 'dracula']);
-  assert.deepEqual(lerInstalados(null, 'meu-importado'), ['grafite', 'claro']); // importado não entra nesta lista
+  assert.deepEqual(lerInstalados(null, 'dracula'), ['classico', 'grafite', 'claro', 'dracula']);
+  assert.deepEqual(lerInstalados(null, 'meu-importado'), ['classico', 'grafite', 'claro']); // importado não entra nesta lista
 });
 
-test('instalados: valor guardado é conferido; Grafite e Claro nunca faltam', () => {
-  assert.deepEqual(lerInstalados(['nord', 'nord', 'sumiu', 7, null, 'claro'], 'grafite'), ['grafite', 'claro', 'nord']);
-  for (const ruim of ['nord', 3, {}, true]) assert.deepEqual(lerInstalados(ruim, 'grafite'), ['grafite', 'claro'], JSON.stringify(ruim));
-  assert.deepEqual(lerInstalados([], 'nord'), ['grafite', 'claro', 'nord']); // o tema em uso conta sempre
+test('instalados: valor guardado é conferido; Clássico, Grafite e Claro nunca faltam', () => {
+  assert.deepEqual(lerInstalados(['nord', 'nord', 'sumiu', 7, null, 'claro'], 'grafite'), ['classico', 'grafite', 'claro', 'nord']);
+  for (const ruim of ['nord', 3, {}, true]) assert.deepEqual(lerInstalados(ruim, 'grafite'), ['classico', 'grafite', 'claro'], JSON.stringify(ruim));
+  assert.deepEqual(lerInstalados([], 'nord'), ['classico', 'grafite', 'claro', 'nord']); // o tema em uso conta sempre
+  // Lista gravada antes do Clássico existir: ele entra, primeiro, sem tirar nada.
+  assert.deepEqual(lerInstalados(['grafite', 'claro', 'dracula'], 'dracula'), ['classico', 'grafite', 'claro', 'dracula']);
 });
 
 test('carregar: usuário da versão anterior mantém tema, importados e ganha a lista gravada', async () => {
@@ -49,10 +52,10 @@ test('carregar: usuário da versão anterior mantém tema, importados e ganha a 
   const r = await carregarTemas(c.obter, c.salvar);
   assert.equal(r.estado.ativoId, 'dracula');
   assert.deepEqual(r.estado.pessoais.map((t) => t.id), ['meu-verde']);
-  assert.deepEqual(temasInstalados(r.estado).map((t) => t.id), ['grafite', 'claro', 'dracula', 'meu-verde']);
+  assert.deepEqual(temasInstalados(r.estado).map((t) => t.id), ['classico', 'grafite', 'claro', 'dracula', 'meu-verde']);
   assert.equal(r.descartados, 0);
   // Gravada já: senão, ao trocar de tema e reabrir, o Dracula deixaria de contar como instalado.
-  assert.deepEqual(c.dados['temas.instalados'], ['grafite', 'claro', 'dracula']);
+  assert.deepEqual(c.dados['temas.instalados'], ['classico', 'grafite', 'claro', 'dracula']);
   assert.deepEqual(c.chamadas, ['temas.instalados']);
   c.chamadas.length = 0;
   await aplicar(r.estado, 'claro', c.salvar);
@@ -61,9 +64,23 @@ test('carregar: usuário da versão anterior mantém tema, importados e ganha a 
   assert.deepEqual(c.chamadas, ['tema']); // nada mudou: não regrava a lista
 });
 
+test('carregar: quem nunca escolheu um tema abre no Clássico; quem escolheu o Grafite continua com ele', async () => {
+  const novo = config();
+  const r = await carregarTemas(novo.obter, novo.salvar);
+  assert.equal(r.estado.ativoId, 'classico');
+  assert.equal(temaAtivo(r.estado).id, 'classico');
+  assert.deepEqual(r.estado.instalados, ['classico', 'grafite', 'claro']);
+  assert.equal('tema' in novo.dados, false); // não grava a escolha pela pessoa
+  const antigo = config({ tema: 'grafite', 'temas.instalados': ['grafite', 'claro'] });
+  const g = await carregarTemas(antigo.obter, antigo.salvar);
+  assert.equal(g.estado.ativoId, 'grafite');
+  assert.deepEqual(antigo.dados['temas.instalados'], ['classico', 'grafite', 'claro']);
+  assert.equal(antigo.dados.tema, 'grafite');
+});
+
 test('carregar: falha ao gravar não impede a abertura', async () => {
   const c = config({ tema: 'dracula' }, ['temas.instalados']);
-  assert.deepEqual((await carregarTemas(c.obter, c.salvar)).estado.instalados, ['grafite', 'claro', 'dracula']);
+  assert.deepEqual((await carregarTemas(c.obter, c.salvar)).estado.instalados, ['classico', 'grafite', 'claro', 'dracula']);
 });
 
 test('carregar: lista com tema inválido é limpa do disco e contada', async () => {
@@ -80,7 +97,7 @@ test('carregar: importado em uso com id que virou embutido continua em uso, com 
   assert.equal(r.estado.ativoId, 'solarized-dark-2');
   assert.equal(temaAtivo(r.estado).fundo, '#101114');
   assert.equal(c.dados.tema, 'solarized-dark-2');
-  assert.deepEqual(r.estado.instalados, ['grafite', 'claro']);
+  assert.deepEqual(r.estado.instalados, ['classico', 'grafite', 'claro']);
   // O tema em uso é gravado antes da lista; se ele falhar, a lista fica como estava e a próxima abertura repete.
   const f = config({ tema: 'solarized-dark', 'temas.importados': [meu] }, ['tema']);
   await carregarTemas(f.obter, f.salvar);
@@ -89,7 +106,7 @@ test('carregar: importado em uso com id que virou embutido continua em uso, com 
 });
 
 test('botão do cartão: em uso, aplicar ou baixar', () => {
-  const e = estado({ ativoId: 'nord', instalados: ['grafite', 'claro', 'nord'], pessoais: [pessoal('meu')] });
+  const e = estado({ ativoId: 'nord', instalados: ['classico', 'grafite', 'claro', 'nord'], pessoais: [pessoal('meu')] });
   assert.equal(acaoDoTema(e, 'nord'), 'em-uso');
   assert.equal(acaoDoTema(e, 'claro'), 'aplicar');
   assert.equal(acaoDoTema(e, 'meu'), 'aplicar'); // importado ou criado já está no app
@@ -97,18 +114,18 @@ test('botão do cartão: em uso, aplicar ou baixar', () => {
 });
 
 test('listas: a biblioteca na ordem do desenho; instalados são os embutidos e depois os pessoais', () => {
-  const e = estado({ instalados: ['grafite', 'claro', 'one-dark', 'dracula'], pessoais: [pessoal('meu')] });
-  assert.deepEqual(temasInstalados(e).map((t) => t.id), ['grafite', 'claro', 'dracula', 'one-dark', 'meu']);
-  assert.equal(todosOsTemas(e).length, 13);
+  const e = estado({ instalados: ['grafite', 'claro', 'one-dark', 'classico', 'dracula'], pessoais: [pessoal('meu')] });
+  assert.deepEqual(temasInstalados(e).map((t) => t.id), ['classico', 'grafite', 'claro', 'dracula', 'one-dark', 'meu']);
+  assert.equal(todosOsTemas(e).length, 14);
 });
 
 test('baixar: entra em instalados; se não gravar, nada muda', async () => {
   const c = config();
   const r = await baixar(estado(), 'nord', c.salvar);
   assert.equal(r.ok, true);
-  assert.deepEqual(r.estado.instalados, ['grafite', 'claro', 'nord']);
-  assert.deepEqual(c.dados[CHAVE_INSTALADOS], ['grafite', 'claro', 'nord']);
-  assert.equal(r.estado.ativoId, 'grafite'); // baixar não aplica
+  assert.deepEqual(r.estado.instalados, ['classico', 'grafite', 'claro', 'nord']);
+  assert.deepEqual(c.dados[CHAVE_INSTALADOS], ['classico', 'grafite', 'claro', 'nord']);
+  assert.equal(r.estado.ativoId, 'classico'); // baixar não aplica
   const e = estado();
   assert.deepEqual(await baixar(e, 'nord', config({}, [CHAVE_INSTALADOS]).salvar), { ok: false, estado: e });
 });
@@ -121,7 +138,8 @@ test('aplicar: grava o id; se não gravar, o tema em uso continua', async () => 
   assert.deepEqual(await aplicar(e, 'claro', config({}, ['tema']).salvar), { ok: false, estado: e });
 });
 
-test('remoção: Grafite e Claro não; os outros embutidos e os pessoais sim', async () => {
+test('remoção: Clássico, Grafite e Claro não; os outros embutidos e os pessoais sim', async () => {
+  assert.equal(podeRemover('classico'), false);
   assert.equal(podeRemover('grafite'), false);
   assert.equal(podeRemover('claro'), false);
   for (const id of ['dracula', 'catppuccin-latte', 'meu']) assert.equal(podeRemover(id), true, id);
@@ -133,7 +151,7 @@ test('remoção: Grafite e Claro não; os outros embutidos e os pessoais sim', a
 
 test('remover embutido: sai de instalados e volta a mostrar Baixar', async () => {
   const c = config();
-  const r = await remover(estado({ instalados: ['grafite', 'claro', 'nord'] }), 'nord', c.salvar);
+  const r = await remover(estado({ instalados: ['classico', 'grafite', 'claro', 'nord'] }), 'nord', c.salvar);
   assert.equal(r.ok, true);
   assert.equal(acaoDoTema(r.estado, 'nord'), 'baixar');
   assert.deepEqual(c.chamadas, [CHAVE_INSTALADOS]);
@@ -148,15 +166,15 @@ test('remover importado ou criado: sai da lista guardada, os outros ficam', asyn
 });
 
 for (const [nome, id, extra, chave] of [
-  ['embutido', 'dracula', { instalados: ['grafite', 'claro', 'dracula'] }, 'temas.instalados'],
+  ['embutido', 'dracula', { instalados: ['classico', 'grafite', 'claro', 'dracula'] }, 'temas.instalados'],
   ['pessoal', 'meu', { pessoais: [pessoal('meu')] }, 'temas.importados'],
 ] as const) {
   const emUso = estado({ ativoId: id, ...extra });
-  test(`remover o ${nome} em uso: volta para o Grafite e depois remove`, async () => {
+  test(`remover o ${nome} em uso: volta para o Clássico e depois remove`, async () => {
     const c = config();
     const r = await remover(emUso, id, c.salvar);
     assert.equal(r.ok, true);
-    assert.equal(r.estado.ativoId, 'grafite');
+    assert.equal(r.estado.ativoId, 'classico');
     assert.equal(todosOsTemas(r.estado).some((t) => t.id === id && acaoDoTema(r.estado, t.id) !== 'baixar'), false);
     assert.deepEqual(c.chamadas, ['tema', chave]);
   });
@@ -167,8 +185,8 @@ for (const [nome, id, extra, chave] of [
     const b = config({ tema: id }, [chave]);
     const r = await remover(emUso, id, b.salvar);
     assert.equal(r.ok, false);
-    assert.deepEqual(r.estado, { ...emUso, ativoId: 'grafite' }); // trocou o tema, mas ele continua instalado
-    assert.equal(b.dados.tema, 'grafite');
+    assert.deepEqual(r.estado, { ...emUso, ativoId: 'classico' }); // trocou o tema, mas ele continua instalado
+    assert.equal(b.dados.tema, 'classico');
   });
 }
 

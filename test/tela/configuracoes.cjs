@@ -178,7 +178,7 @@ const testes = {
     assert.deepEqual(await temasGravados(j), []);
   },
 
-  async 'Configurações: menu interno e títulos das seções com texto de 12px ou mais e contraste AA nos 12 temas'(abre) {
+  async 'Configurações: menu interno e títulos das seções com texto de 12px ou mais e contraste AA nos 13 temas'(abre) {
     const j = await abre([term(1, 'claude')], { projetos });
     await j.configuracoes('tema');
     const RAIZ = '.cf > .tela-cabeca *, .cf-menu *, .cf-conteudo > section > .tela-cabeca :is(h2, .tela-sub)';
@@ -193,7 +193,7 @@ const testes = {
       assert.deepEqual(await ruins(j, RAIZ), [], `tema ${i + 1}, Parâmetros`);
       await j.clicar('.cf-menu [data-secao="tema"]');
     }
-    assert.deepEqual([quantos, fundos.size], [12, 12]);
+    assert.deepEqual([quantos, fundos.size], [13, 13]);
   },
 
   async 'Configurações na janela mínima: o menu interno vai para cima da seção, em linha, e nada passa da largura'(abre) {

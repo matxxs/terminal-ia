@@ -1,6 +1,8 @@
 {
   "name": "terminal-ia-v2",
   "version": "0.2.0",
+  "description": "Terminal IA",
+  "author": "Altis Sistemas",
   "private": true,
   "license": "UNLICENSED",
   "engines": {
@@ -13,7 +15,10 @@
     "start": "node scripts/build.mjs && electron .",
     "test": "node --test --test-force-exit --test-timeout=150000 test/*.test.ts",
     "test:tela": "node test/tela/rodar.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "icone": "node scripts/gerar-icone.mjs",
+    "dist": "node scripts/build.mjs --limpo && electron-builder --win",
+    "dist:portable": "node scripts/build.mjs --limpo && electron-builder --win portable"
   },
   "dependencies": {
     "@lydell/node-pty": "1.2.0-beta.18"
@@ -26,7 +31,59 @@
     "@xterm/xterm": "6.0.0",
     "chokidar": "6.0.0",
     "electron": "43.3.0",
+    "electron-builder": "^25.1.8",
     "esbuild": "0.28.2",
     "typescript": "7.0.2"
+  },
+  "build": {
+    "appId": "com.altis.terminalia",
+    "productName": "Terminal IA",
+    "directories": {
+      "output": "pacote",
+      "buildResources": "build"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "npmRebuild": false,
+    "files": [
+      "dist/**/*",
+      "assets/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asarUnpack": [
+      "**/node_modules/@lydell/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "TerminalIA-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Terminal IA",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "TerminalIA-${version}-portable.exe"
+    },
+    "publish": null
   }
 }

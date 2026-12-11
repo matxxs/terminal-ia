@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TEMAS, achados, misturar, razaoContraste } from '../src/shared/temas.ts';
+import { TEMAS, TEMA_PADRAO, achados, misturar, razaoContraste } from '../src/shared/temas.ts';
 import type { CorTema, Tema } from '../src/shared/temas.ts';
 import { derivar } from '../src/renderer/tema-derivado.ts';
 import { TOKENS_CODIGO, derivarCodigo } from '../src/renderer/tema-codigo.ts';
@@ -35,8 +35,8 @@ function ilegiveis(t: Tema): string[] {
   return r;
 }
 
-test('nos 12 temas do app, todo texto da aba de leitura tem 4,5:1, e os três fundos de mudança se distinguem do fundo', () => {
-  assert.equal(TEMAS.length, 12);
+test('nos 13 temas do app, todo texto da aba de leitura tem 4,5:1, e os três fundos de mudança se distinguem do fundo', () => {
+  assert.equal(TEMAS.length, 13);
   for (const t of TEMAS) {
     assert.deepEqual(ilegiveis(t), [], t.id);
     const c = codigo(t);
@@ -45,16 +45,21 @@ test('nos 12 temas do app, todo texto da aba de leitura tem 4,5:1, e os três fu
   }
 });
 
-test('o Grafite usa as cores do desenho, e tokens.css traz os mesmos valores', () => {
-  const g = TEMAS[0]!;
+test('o Grafite usa as cores do desenho', () => {
+  const g = TEMAS.find((t) => t.id === 'grafite')!;
   const c = codigo(g);
   assert.deepEqual([c['--sx-chave'], c['--sx-texto'], c['--sx-comentario'], c['--sx-numero'], c['--sx-tipo'], c['--linha-num']],
     ['#a5adff', '#9fd49a', '#a0a2ab', '#f0b37e', '#7fd4e0', '#8b8d96']);
   assert.deepEqual([c['--dif-novo'], c['--dif-alterado'], c['--dif-apagado']], ['#1d3527', '#3a3420', '#3d2226']);
+  for (const k of TOKENS_CODIGO) assert.equal(tokensDoTema(g)[k], c[k], `${k} aplicado com o tema`);
+});
+
+test('tokens.css traz as cores da aba de leitura do tema padrão (Clássico)', () => {
+  const c = codigo(TEMA_PADRAO);
   const css = readFileSync(new URL('../src/renderer/tokens.css', import.meta.url), 'utf8');
   for (const k of TOKENS_CODIGO) assert.equal(new RegExp(`${k}: ([^;]+);`).exec(css)?.[1], c[k], k);
   assert.deepEqual(Object.keys(c).sort(), [...TOKENS_CODIGO].sort());
-  for (const k of TOKENS_CODIGO) assert.equal(tokensDoTema(g)[k], c[k], `${k} aplicado com o tema`);
+  for (const k of TOKENS_CODIGO) assert.equal(tokensDoTema(TEMA_PADRAO)[k], c[k], `${k} aplicado com o tema`);
 });
 
 function sorteio(semente: number): () => number {

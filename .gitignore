@@ -1,4 +1,6 @@
 node_modules/
 dist/
+pacote/
 .superpowers/
 *.log
+aprendizado/diario/

@@ -26,14 +26,14 @@ module.exports = {
     const j = await abre(tres());
     await noTerminal(j);
     await j.segurar('N', 3, CS);
-    assert.deepEqual([await j.menu(), await j.foco()], [['Claude Code', 'Codex', 'Gemini', 'OpenCode', 'Terminal'], 'Claude Code']);
+    assert.deepEqual([await j.menu(), await j.foco()], [['Claude Code', 'Codex', 'Gemini', 'OpenCode', 'Terminal', 'PowerShell como administrador', 'Prompt de Comando como administrador'], 'Claude Code']);
     await j.tecla('Escape');
     assert.deepEqual([await j.menu(), await j.foco()], [null, entrada('Claude Code')]);
     await j.focar(MENU_LATERAL); await j.tecla('N', CS); await j.tecla('Down'); await j.tecla('Enter');
     await j.ate(`document.activeElement.getAttribute('aria-label') === '${entrada('Codex')} #4'`, 'foco no terminal novo');
     for (const tela of ['inicio', 'aparencia', 'atalhos', 'configuracoes']) {
       await ir(j, tela); await j.tecla('N', CS);
-      assert.deepEqual([await titulo(j), await j.foco(), (await j.menu())?.length], ['Terminais de exemplo', 'Claude Code', 5], tela);
+      assert.deepEqual([await titulo(j), await j.foco(), (await j.menu())?.length], ['Terminais de exemplo', 'Claude Code', 7], tela);
       await j.tecla('Escape');
       assert.notEqual(await j.foco(), 'body', tela);
     }
@@ -227,7 +227,7 @@ module.exports = {
     assert.deepEqual((await j.pedidos()).salvar.at(-1), ['atalhos', { 'terminal.novo': 'Ctrl+Shift+Y', 'app.lateral': 'F9' }]);
     assert.equal(await j.dica('[aria-label="Recolher barra lateral"]'), 'Recolher barra lateral (F9)');
     await j.tecla('Y', CS);
-    assert.deepEqual([await titulo(j), (await j.menu())?.length], ['Terminais de exemplo', 5]);
+    assert.deepEqual([await titulo(j), (await j.menu())?.length], ['Terminais de exemplo', 7]);
     await j.tecla('Escape');
     assert.equal(await j.dica(MAIS), 'Novo terminal (Ctrl+Shift+Y)');
     await noTerminal(j); await j.tecla('N', CS);

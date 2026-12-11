@@ -23,8 +23,8 @@ contextBridge.executeInMainWorld({
 
 const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [] };
-const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [] };
+const esperas = { adm: 0, detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set() };
 const subagentes = []; // em andamento, como os guarda src/main/subagentes/central.ts
@@ -253,6 +253,14 @@ contextBridge.exposeInMainWorld('api', {
   chat: apiChat,
   chatIa: apiChatIa,
   terminais: {
+    // Terminal de administrador: nada é aberto aqui. falhar('admCancelado'): o Windows foi recusado; 'admSemPasta': o cmd sem cd; 'adm': erro.
+    abrirAdm: async (projetoId, shell) => {
+      pedidos.adm.push([projetoId, shell]);
+      await demora('adm');
+      if (falhas.has('admCancelado')) return { ok: false, erro: 'Cancelado no Windows', codigo: 'cancelado' };
+      if (falhas.has('adm')) return erro;
+      return ok({ pastaAplicada: !falhas.has('admSemPasta'), unidadeDeRede: falhas.has('admRede') });
+    },
     criar: async (projetoId, tipo) => {
       pedidos.criar.push([projetoId, tipo]);
       await demora('criar');

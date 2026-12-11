@@ -1,5 +1,5 @@
 // Lógica pura (sem DOM) da biblioteca de temas: busca, filtros, contraste, importação e leitura dos guardados.
-import { CORES_TEMA, TEMAS, achados, misturar, razaoContraste, validarTema } from '../../shared/temas.ts';
+import { CORES_TEMA, ID_PADRAO, TEMAS, achados, misturar, razaoContraste, validarTema } from '../../shared/temas.ts';
 import type { Tema } from '../../shared/temas.ts';
 import { temTextoVisivel } from '../../shared/nome.ts';
 import { coresDoTema } from '../componentes/xterm-tema.ts';
@@ -10,7 +10,7 @@ export type TemaPessoal = Tema & { proprio?: true };
 
 export type ModoFiltro = 'todos' | 'escuros' | 'claros';
 export const LIMITE_IMPORTACAO = 64 * 1024;
-export const ID_PADRAO = 'grafite';
+export { ID_PADRAO };
 export const LIMITE_TEMAS_PESSOAIS = 50;
 export const AVISO_LIMITE = `Você já tem ${LIMITE_TEMAS_PESSOAIS} temas importados ou criados. Remova algum antes de incluir outro.`;
 export const LIMITE_AUTOR = 80;
@@ -128,7 +128,7 @@ export function interpretarImportacao(texto: string, existentes: readonly Tema[]
   return { ok: true, tema: r.tema };
 }
 
-/** Resolve o tema salvo por id; id desconhecido ou valor inválido cai no grafite. */
+/** Resolve o tema salvo por id; sem id salvo, id desconhecido ou valor inválido cai no padrão (Clássico). */
 export function escolherTemaAtivo(id: unknown, todos: readonly Tema[]): Tema {
   const achado = typeof id === 'string' ? todos.find((t) => t.id === id) : undefined;
   return achado ?? todos.find((t) => t.id === ID_PADRAO) ?? TEMAS[0]!;

@@ -3,8 +3,8 @@ import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
 import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } from './arquivos.ts';
 
-/** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu). */
-export type CodigoErro = 'inexistente';
+/** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'cancelado': a pessoa recusou a confirmação do Windows). */
+export type CodigoErro = 'inexistente' | 'cancelado';
 export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro };
 export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
 /**
@@ -45,7 +45,13 @@ export interface Api {
                /** Nome digitado (até 40 caracteres); vazio volta ao nome da CLI. Recusado no Claude, que dá o próprio nome. */
                renomear(id: string, nome: string): Promise<Resp<TerminalReg>>;
                /** Cola a área de transferência no que está com o foco da página. */
-               colar(): Promise<Resp<null>> };
+               colar(): Promise<Resp<null>>;
+               /**
+                * Abre o PowerShell ou o Prompt de Comando como administrador, numa janela própria do Windows, na pasta do projeto,
+                * com a confirmação do Windows. dados.pastaAplicada false: o Prompt de Comando pode ter aberto em outra pasta.
+                * unidadeDeRede true: a pasta está numa unidade de rede, que a janela de administrador pode não enxergar. Recusar a confirmação volta com codigo 'cancelado'.
+                */
+               abrirAdm(projetoId: number, shell: 'powershell' | 'cmd'): Promise<Resp<{ pastaAplicada: boolean; unidadeDeRede: boolean }>> };
   cpu: {
     /** Liga ou desliga a medição desta janela (recarregar ou fechar a janela desliga). Medidas chegam por aoMedir. */
     ligar(ligar: boolean): Promise<Resp<null>>;
