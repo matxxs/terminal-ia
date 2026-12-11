@@ -507,7 +507,8 @@ module.exports = {
     assert.deepEqual([await menu(j), await visto(j), (await j.pedidos()).cpu], [hoje, null, []], 'desmarcadas: o menu e a barra de hoje, e nada é medido');
     await j.foto('medidor-desmarcadas-1280x800'); // para comparar com a foto das caixas marcadas
     await irConfiguracoes(j);
-    const caixas = await j.js(`[...document.querySelectorAll('.cf-opcao input')].map((c) => [c.id, c.checked, c.labels[0].textContent,
+    // As caixas do bloco "Terminais" (o bloco "IA do Chat", depois dele, tem as suas).
+    const caixas = await j.js(`[...document.querySelector('#cf-cpu').closest('.cf-bloco').querySelectorAll('.cf-opcao input')].map((c) => [c.id, c.checked, c.labels[0].textContent,
       document.getElementById(c.getAttribute('aria-describedby')).textContent])`);
     assert.deepEqual(caixas.slice(0, 2), [
       ['cf-cpu-pastas', false, 'Mostrar consumo nas pastas do menu', 'Uma faixa com a CPU no lugar do ícone da pasta; a RAM e cada terminal aparecem passando o mouse.'],
