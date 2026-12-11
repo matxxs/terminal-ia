@@ -1,6 +1,6 @@
 import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
-import type { ApiChat } from './chat.ts';
+import type { ApiChat, ApiIasChat } from './chat.ts';
 
 /** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu). */
 export type CodigoErro = 'inexistente';
@@ -11,12 +11,26 @@ export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
  * (null se ainda não houve nenhum); terminal sem PTY (ex.: app reaberto) vem como 'encerrado'.
  */
 export interface Reproducao { dados: string; estado: EstadoTerminal | null }
+/** O computador inteiro, com todos os programas. Cada campo só vem quando foi medido. */
+export interface ComputadorMedido {
+  /** CPU de 0 a 100. */
+  cpu?: number;
+  /** Memória física em uso e total, em bytes. */
+  ramUsada?: number;
+  ramTotal?: number;
+}
 /**
  * Medição de CPU dos terminais: percentual do computador inteiro (todos os núcleos lógicos), de 0 a 100, somando o processo
  * raiz do terminal e tudo o que ele abriu. `porTerminal` tem uma entrada por terminal vivo, pelo id do terminal.
  * `disponivel: false`: o auxiliar de leitura falhou ou foi bloqueado; os terminais não são afetados.
+ * Os campos opcionais só vêm quando medidos: `ramPorTerminal` (memória privada em uso, em bytes, da mesma árvore),
+ * `projetoPorTerminal` (a pasta de cada terminal vivo, para o menu somar por pasta) e `computador`.
+ * Os números são a média das últimas leituras (LEITURAS_NA_MEDIA, em main/cpu/ipc-cpu.ts).
  */
-export type MedidaCpu = { disponivel: true; porTerminal: Record<string, number> } | { disponivel: false };
+export type MedidaCpu =
+  | { disponivel: true; porTerminal: Record<string, number>; ramPorTerminal?: Record<string, number>;
+      projetoPorTerminal?: Record<string, number>; computador?: ComputadorMedido }
+  | { disponivel: false };
 export interface Api {
   config: { obter<T>(chave: string, padrao: T): Promise<T>; salvar(chave: string, valor: unknown): Promise<Resp<null>> };
   projetos: { escolher(): Promise<Resp<Projeto | null>>; adicionar(caminho: string): Promise<Resp<Projeto>>;
@@ -37,6 +51,8 @@ export interface Api {
     aoMedir(cb: (m: MedidaCpu) => void): () => void;
   };
   chat: ApiChat;
+  /** Quem responde no Chat (Configurações). */
+  chatIa: ApiIasChat;
   caminhoDoArquivo(arquivo: File): string;
   aoEvento(cb: (e: Evento) => void): () => void;
   aoDados(cb: (id: string, dados: string) => void): () => void;

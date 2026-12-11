@@ -2,6 +2,7 @@
 // que foi parado à força. Cada mensagem é uma linha JSON: quebra de linha dentro do texto fica escapada, então nada que
 // esteja numa mensagem antiga consegue imitar outra mensagem nem a linha que encerra o contexto.
 import type { MensagemChat } from '../../shared/chat.ts';
+import { iaDaMensagem } from '../../shared/chat.ts';
 
 export const MAX_CONTEXTO = 60_000;
 
@@ -12,9 +13,11 @@ const ENCERRAMENTO = 'Fim das mensagens anteriores. A pergunta nova é todo o te
 /** Espaço menor que isso não vale um pedaço de mensagem. */
 const MIN_PEDACO = 1_000;
 
+/** Quem escreveu: 'pessoa', ou a IA que respondeu ('claude', 'codex'), para a IA de agora saber de quem é cada resposta. */
 function emLinha(m: MensagemChat, texto: string, cortada: boolean): string {
   const interrompida = m.papel === 'claude' && m.estado !== 'completa';
-  return JSON.stringify({ autor: m.papel, texto, ...(interrompida && { interrompida }), ...(cortada && { cortada }) })
+  const autor = m.papel === 'pessoa' ? m.papel : iaDaMensagem(m);
+  return JSON.stringify({ autor, texto, ...(interrompida && { interrompida }), ...(cortada && { cortada }) })
     .replace(/[\u0085\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`); // o JSON não escapa estas quebras
 }
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { calcularComputador } from '../src/main/cpu/calculo.ts';
 import { criarCoordenador, LeitorProcessos } from '../src/main/cpu/leitor-processos.ts';
 import { ServicoCpu } from '../src/main/cpu/servico.ts';
 import type { MedidaCpu } from '../src/shared/api.ts';
@@ -16,14 +17,15 @@ const { spawn } = require('node:child_process');
 const fonte = 'const f = Date.now() + ${QUEIMA_S * 1000}; while (Date.now() < f) {}';
 const c = spawn(process.execPath, ['-e', fonte], { stdio: 'ignore' });
 console.log('FILHO ' + c.pid);
-// A raiz é dona do queimador: para o filho (pelo objeto, não por pid) quando recebe uma linha ou quando a entrada fecha.
+// A raiz é dona do queimador: para o filho (pelo objeto, não por pid) quando recebe uma linha ou quando a entrada fecha, e
+// avisa quando ele terminou (o teste nunca consulta nem sinaliza um processo pelo número).
+c.on('exit', () => console.log('FIM'));
 const parar = () => { try { c.kill(); } catch {} };
 process.stdin.on('data', parar);
 process.stdin.on('end', () => { parar(); process.exit(0); });
 setTimeout(() => process.exit(0), 80000);
 `;
-const vivo = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
-// Só mata o que o teste mesmo iniciou e ainda não terminou (um pid antigo pode já ser de outro programa).
+// Só mata o que o teste mesmo iniciou e ainda não terminou, pelo objeto do filho (um pid antigo pode já ser de outro programa).
 const rodando = (c: ChildProcess | null | undefined): c is ChildProcess => !!c && c.exitCode === null && c.signalCode === null;
 const matar = (c: ChildProcess | null | undefined) => { if (rodando(c)) { try { c.kill(); } catch { /* já saiu */ } } };
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -81,11 +83,11 @@ test('CPU real: o filho que queima um núcleo conta na raiz e some quando termin
     raiz.stdin?.write('PARAR\n'); // já medido: a raiz de teste para o queimador que ela abriu
 
     // Depois que o filho termina, volta a ~0.
-    assert.ok(await ate(() => !vivo(filhoPid), 15_000), 'o filho não terminou');
+    assert.ok(await ate(() => /^FIM$/m.test(saida), 15_000), 'o filho não terminou');
     const morreuEm = Date.now();
     assert.ok(await ate(() => medidas.filter((m) => m.t > morreuEm + 1500).length >= 3, 15_000), 'sem medidas depois do fim');
     for (const m of medidas.filter((x) => x.t > morreuEm + 1500)) assert.ok(m.v <= esperado * 0.25, `depois do fim: ${m.v}`);
-    assert.ok(vivo(rootPid), 'a raiz continua viva, ociosa');
+    assert.ok(rodando(raiz), 'a raiz continua viva, ociosa');
   } finally {
     clearTimeout(timerDuro);
     servico.s?.parar();
@@ -119,4 +121,70 @@ test('auxiliar real: ligar e desligar a cada 100 ms, 12 vezes, nunca deixa dois 
     for (const l of leitores) l.parar();
     for (const c of filhos) matar(c);
   }
+});
+
+// Valores conhecidos para conferir os deslocamentos lidos: um node ocupa 128 MB escritos (memória privada e em uso) quando o
+// teste pede, e diz o próprio working set (process.memoryUsage().rss, que no Windows é o WorkingSetSize). A memória privada em
+// uso nunca passa do working set, e cresce o que foi ocupado.
+const MB = 1024 * 1024;
+const OCUPAR = 128 * MB;
+const FONTE_MEMORIA = `
+let guardado = null;
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (d) => {
+  if (d.includes('A') && !guardado) { guardado = Buffer.alloc(${OCUPAR}, 1); console.log('OCUPOU ' + process.memoryUsage().rss); }
+});
+process.stdin.on('end', () => process.exit(0));
+console.log('PRONTO ' + process.memoryUsage().rss);
+setTimeout(() => process.exit(0), 60000);
+`;
+
+test('memória real: o auxiliar lê a memória privada em uso de cada processo, e os 128 MB que um processo ocupa aparecem nela', { skip: process.platform !== 'win32', timeout: 60_000 }, async (t) => {
+  let filho: ChildProcess | null = null;
+  const l = new LeitorProcessos();
+  try {
+    filho = spawn(process.execPath, ['-e', FONTE_MEMORIA], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    let saida = '';
+    filho.stdout?.setEncoding('utf8');
+    filho.stdout?.on('data', (d: string) => { saida += d; });
+    assert.ok(await ate(() => /PRONTO \d+/.test(saida), 10_000), 'o processo de teste não ficou pronto');
+    const pid = filho.pid!;
+    const antes = (await l.ler()).processos.find((p) => p.pid === pid);
+    const rssAntes = Number(/PRONTO (\d+)/.exec(saida)![1]);
+    assert.ok(antes?.ram !== undefined, 'sem a memória do processo');
+    filho.stdin?.write('A\n');
+    assert.ok(await ate(() => /OCUPOU \d+/.test(saida), 10_000), 'não ocupou');
+    const rssDepois = Number(/OCUPOU (\d+)/.exec(saida)![1]);
+    const depois = (await l.ler()).processos.find((p) => p.pid === pid);
+    assert.ok(depois?.ram !== undefined);
+    const cresceu = depois.ram! - antes.ram!;
+    const texto = `privada antes ${(antes.ram! / MB).toFixed(1)} MB (working set ${(rssAntes / MB).toFixed(1)} MB), depois ${(depois.ram! / MB).toFixed(1)} MB (working set ${(rssDepois / MB).toFixed(1)} MB)`;
+    assert.ok(antes.ram! > 4 * MB && antes.ram! <= rssAntes + 16 * MB, texto);
+    assert.ok(cresceu >= OCUPAR * 0.95 && cresceu <= OCUPAR + 32 * MB, `cresceu ${(cresceu / MB).toFixed(1)} MB; ${texto}`);
+    assert.ok(depois.ram! <= rssDepois + 16 * MB, texto);
+    t.diagnostic(texto);
+  } finally {
+    l.parar();
+    try { filho?.stdin?.end(); } catch { /* ignora */ }
+    const f = filho;
+    if (f) setTimeout(() => matar(f), 2000).unref();
+  }
+});
+
+test('CPU real do computador: o tempo parado do processo ocioso bate com o dos núcleos que o Node lê', { skip: process.platform !== 'win32', timeout: 60_000 }, async (t) => {
+  const l = new LeitorProcessos();
+  const tempos = () => os.cpus().reduce((a, c) => ({ parado: a.parado + c.times.idle, total: a.total + c.times.idle + c.times.user + c.times.sys + c.times.irq + c.times.nice }), { parado: 0, total: 0 });
+  try {
+    await l.ler(); // o auxiliar já compilado: a leitura seguinte sai na hora
+    const n0 = tempos();
+    const s0 = await l.ler();
+    await dormir(2000);
+    const n1 = tempos();
+    const s1 = await l.ler();
+    const nosso = calcularComputador(s0, s1, os.cpus().length);
+    const doNode = 100 * (1 - (n1.parado - n0.parado) / (n1.total - n0.total));
+    t.diagnostic(`processo ocioso ${nosso?.toFixed(1)}%, núcleos pelo Node ${doNode.toFixed(1)}%`);
+    assert.ok(nosso !== undefined && nosso >= 0 && nosso <= 100, String(nosso));
+    assert.ok(Math.abs(nosso - doNode) <= 15, `processo ocioso ${nosso.toFixed(1)}%, núcleos pelo Node ${doNode.toFixed(1)}%`);
+  } finally { l.parar(); }
 });

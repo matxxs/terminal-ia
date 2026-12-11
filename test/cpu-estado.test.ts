@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHAVE_CPU, VALIDADE_MS, criarCpu } from '../src/renderer/cpu-estado.ts';
+import { CHAVE_CPU, CHAVE_PASTAS, VALIDADE_MS, criarCpu } from '../src/renderer/cpu-estado.ts';
 import type { MedidaCpu, Resp } from '../src/shared/api.ts';
 
 const tique = (): Promise<void> => new Promise((r) => { setImmediate(r); });
@@ -36,12 +36,13 @@ function montar(salvo: unknown = false) {
 test('ao abrir a página: ouve as medidas antes de ligar, e só liga se a opção está gravada', async () => {
   const c = montar(true);
   await c.cpu.iniciar();
-  assert.deepEqual(c.pedidos, ['ouvir', `obter ${CHAVE_CPU}`, 'ligar true']);
+  // A segunda caixa (pastas do menu) é lida também; os outros casos dela estão em cpu-duas-opcoes.test.ts.
+  assert.deepEqual(c.pedidos, ['ouvir', `obter ${CHAVE_CPU}`, `obter ${CHAVE_PASTAS}`, 'ligar true']);
   assert.deepEqual(c.cpu.estado(), { ligada: true, indisponivel: false, porTerminal: {} });
   for (const v of [false, undefined, null, 'true', 1, {}]) { // desligada de início
     const d = montar(v);
     await d.cpu.iniciar();
-    assert.deepEqual([d.pedidos, d.cpu.estado().ligada], [['ouvir', `obter ${CHAVE_CPU}`], false], JSON.stringify(v));
+    assert.deepEqual([d.pedidos, d.cpu.estado().ligada], [['ouvir', `obter ${CHAVE_CPU}`, `obter ${CHAVE_PASTAS}`], false], JSON.stringify(v));
   }
 });
 

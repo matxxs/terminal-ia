@@ -4,8 +4,13 @@ import { el } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
 import { opcaoPaineis } from '../opcao-paineis.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
+import { blocoIaDoChat } from './ia-do-chat.ts';
 
-export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'>;
+export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'> & {
+  ladoALado: boolean;
+  /** Muda na hora; se não gravar, quem chama avisa, e vale até fechar o app. */
+  aoMudarLadoALado: (ligada: boolean) => void;
+};
 
 export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoes): void {
   const secao = el('section', 'cf');
@@ -16,7 +21,7 @@ export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoe
   textos.append(h1, el('p', 'tela-sub', 'Ajuste o app do seu jeito. Tudo fica guardado neste computador.'));
   const cabeca = el('header', 'tela-cabeca');
   cabeca.append(textos);
-  secao.append(cabeca, blocoNome(ctx), blocoTerminais());
+  secao.append(cabeca, blocoNome(ctx), blocoTerminais(ctx), blocoIaDoChat());
   raiz.replaceChildren(secao);
 }
 
@@ -36,21 +41,31 @@ function opcao(id: string, rotulo: string, descricao: string, ligada: boolean, a
   return grupo;
 }
 
-function blocoTerminais(): HTMLElement {
+function blocoTerminais(ctx: ContextoConfiguracoes): HTMLElement {
   const bloco = el('section', 'ap-cartao cf-bloco');
   bloco.setAttribute('aria-labelledby', 'cf-terminais-t');
   const h2 = el('h2', 'cf-bloco-t', 'Terminais');
   h2.id = 'cf-terminais-t';
+  // As duas caixas de consumo são independentes; com as duas desmarcadas nada é medido.
+  const consumo = (definir: (v: boolean) => Promise<string | null>) => (caixa: HTMLInputElement): void => {
+    void definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
+  };
   bloco.append(
     h2,
-    opcao('cf-cpu', 'Mostrar consumo de CPU dos terminais', 'Aparece na barra de baixo da tela de terminais.', cpu.estado().ligada, (caixa) => {
-      void cpu.definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
-    }),
+    opcao('cf-cpu-pastas', 'Mostrar consumo nas pastas do menu',
+      'Uma faixa com a CPU no lugar do ícone da pasta; a RAM e cada terminal aparecem passando o mouse.',
+      cpu.consumo().ligada, consumo((v) => cpu.definirPastas(v))),
+    opcao('cf-cpu', 'Mostrar consumo na barra de baixo',
+      'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.',
+      cpu.estado().ligada, consumo((v) => cpu.definir(v))),
     opcao('cf-paineis', 'Abrir painéis dos subagentes do Claude', 'Vale para os próximos terminais do Claude que você abrir.', opcaoPaineis.ligada(), (caixa) => {
       void opcaoPaineis.definir(caixa.checked).then((erro) => {
         caixa.checked = opcaoPaineis.ligada(); // sem gravar, o próximo Claude abriria como antes
         if (erro) avisar(erro, 'erro');
       });
+    }),
+    opcao('cf-lados', 'Mostrar dois projetos lado a lado', 'Na tela de terminais, clique em outro projeto no menu para abrir ao lado.', ctx.ladoALado, (caixa) => {
+      ctx.aoMudarLadoALado(caixa.checked);
     }),
   );
   return bloco;

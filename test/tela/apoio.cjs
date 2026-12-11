@@ -2,7 +2,7 @@
 // cada teste tem a sua janela, que nunca aparece. Nunca mande teclas de copiar, recortar ou colar: a área de transferência é a do usuário.
 const { app, BrowserWindow } = require('electron');
 const assert = require('node:assert/strict');
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
 const PASTA = process.env.TELA_PASTA;
@@ -32,14 +32,14 @@ function usaTransferencia(keyCode, modifiers) {
 
 async function abrir(terminais, {
   projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], tema = 'grafite', demoras = {}, largura = 1280,
-  altura = 800, config = {}, chat = {}, desenhar = false,
+  altura = 800, config = {}, xterms = null, lembrar = false, chat = {}, desenhar = false,
 } = {}) {
   // desenhar: todos os quadros, como numa janela à vista, para medir tempo. A oculta desenha um por segundo, e a página espera por ele.
   const w = new BrowserWindow({
     width: largura, height: altura, useContentSize: true, show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, offscreen: desenhar,
-      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, chat, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
+      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, lembrar, chat, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
     },
   });
   const pagina = w.webContents;
@@ -128,6 +128,8 @@ async function abrir(terminais, {
     /** O que foi "copiado": a área de transferência dos testes fica na própria página (ver preload-falso.cjs). */
     copiados: () => js('window.copiados'),
     cpu: (porTerminal) => js(`window.falso.medir(${JSON.stringify(porTerminal)})`),
+    /** Medida inteira, como a do main: `m` com porTerminal, ramPorTerminal, projetoPorTerminal e computador. */
+    consumo: ({ porTerminal, ...extra }) => js(`window.falso.medir(${JSON.stringify(porTerminal)}, ${JSON.stringify(extra)})`),
     falhar: (qual, sim = true) => js(`window.falso.falhar('${qual}', ${sim})`),
     dica: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).title`),
     focar: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).focus()`),
@@ -145,9 +147,18 @@ async function abrir(terminais, {
     menu: () => js(`(() => { const m = document.querySelector('.menu:popover-open');
       return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.firstChild.textContent); })()`),
     fechar: () => w.destroy(),
+    /** Com TELA_FOTOS (uma pasta), grava a janela inteira em <pasta>/<nome>.png, para olhar; sem ela, não faz nada. */
+    async foto(nome) {
+      const pasta = process.env.TELA_FOTOS;
+      if (!pasta) return;
+      await j.assentar();
+      mkdirSync(pasta, { recursive: true });
+      writeFileSync(path.join(pasta, `${nome}.png`), (await capturar()).toPNG());
+    },
   };
   await w.loadFile(path.join(PASTA, 'renderer', 'index.html'));
-  const doPrimeiro = terminais.filter((t) => t.projetoId === projetos[0].id).length;
+  // Com dois projetos lado a lado, quem chama diz quantos xterms a tela abre.
+  const doPrimeiro = xterms ?? terminais.filter((t) => t.projetoId === projetos[0].id).length;
   await j.ate(`document.querySelectorAll('.xterm-screen').length === ${doPrimeiro} && !document.querySelector('.tt-rodape').textContent.includes('Carregando')`, 'tela pronta');
   await j.assentar();
   pagina.focus();

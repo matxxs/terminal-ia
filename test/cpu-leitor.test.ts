@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { analisarResposta, caminhoPowerShell, criarCoordenador, LeitorProcessos } from '../src/main/cpu/leitor-processos.ts';
@@ -38,8 +39,6 @@ else {
 const leitor = (modo: string, extra: object = {}) => new LeitorProcessos({
   executavel: process.execPath, argumentos: ['-e', FALSO, modo], script: '', tempoInicioMs: 1500, tempoLeituraMs: 1500, gracaMs: 300, ...extra,
 });
-const vivo = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const esperarMorrer = async (pid: number) => { for (let i = 0; i < 60 && vivo(pid); i++) await new Promise((r) => setTimeout(r, 50)); return !vivo(pid); };
 
 test('resposta boa vira snapshot, e o mesmo auxiliar atende várias leituras', async () => {
   const l = leitor('bom');
@@ -94,11 +93,18 @@ test('depois de uma falha, a leitura seguinte inicia outro auxiliar', async () =
 });
 
 test('parar() fecha a entrada e o auxiliar sai; ler() depois de parar rejeita', async () => {
-  const l = leitor('bom');
+  // Confere pela saída do próprio filho (o objeto que o teste segura), nunca por um número de processo guardado.
+  let filho: ChildProcess | null = null;
+  const l = leitor('bom', { spawn: ((...a: Parameters<typeof spawn>) => { filho = spawn(...a); return filho; }) as typeof spawn });
   await l.ler();
-  const pid = l.pid!;
+  const f = filho as ChildProcess | null;
+  assert.ok(f);
+  const saiu = new Promise<boolean>((r) => {
+    if (f.exitCode !== null || f.signalCode !== null) r(true); else f.once('exit', () => r(true));
+    setTimeout(() => r(false), 3000).unref();
+  });
   l.parar();
-  assert.ok(await esperarMorrer(pid));
+  assert.ok(await saiu);
   await assert.rejects(l.ler());
 });
 
@@ -116,10 +122,14 @@ test('analisarResposta recusa linhas fora do formato', () => {
   assert.equal(analisarResposta('R2 1 2 3:4:5:6', 1), null);
   assert.equal(analisarResposta('R1 1 2 3:4:5', 1), null);
   assert.equal(analisarResposta('R1 1 2 3:4:5:-6', 1), null);
-  assert.equal(analisarResposta('R1 1 2 3:4:5:6:7', 1), null);
+  assert.equal(analisarResposta('R1 1 2 3:4:5:6:7:8', 1), null);
+  assert.equal(analisarResposta('R1 1 2 3:4:5:6:-7', 1), null);
+  assert.equal(analisarResposta('R1 1 2 3:4:5:6:', 1), null);
   assert.equal(analisarResposta('R1 -1 2 3:4:5:6', 1), null);
   assert.equal(analisarResposta('R1 1.5 2 3:4:5:6', 1), null);
   assert.deepEqual(analisarResposta('R1 1 2 3:4:5:6', 1)?.processos, [{ pid: 3, ppid: 4, criacao: 5, cpu: 6 }]);
+  // Quinto campo: a memória privada em uso, em bytes (o auxiliar de hoje sempre manda; sem ele, a RAM não foi medida).
+  assert.deepEqual(analisarResposta('R1 1 2 3:4:5:6:7 8:3:9:1:2048', 1)?.processos, [{ pid: 3, ppid: 4, criacao: 5, cpu: 6, ram: 7 }, { pid: 8, ppid: 3, criacao: 9, cpu: 1, ram: 2048 }]);
 });
 
 test('caminho do PowerShell é absoluto, na pasta do sistema, nunca pelo PATH', () => {
@@ -169,6 +179,16 @@ test('o script mantém o formato: 3 linhas, a do laço por último e terminando 
   assert.ok(linhas[2]!.endsWith('; exit 0'));
   assert.equal(linhas.filter((l) => l.includes('exit 0')).length, 1);
   assert.ok(!SCRIPT_LEITOR.includes('\r'));
+});
+
+test('o auxiliar lê, da mesma entrada de cada processo, a memória privada em uso (deslocamento 8 no Windows de 64 bits)', () => {
+  // SYSTEM_PROCESS_INFORMATION (x64): 0x08 WorkingSetPrivateSize, 0x20 CreateTime, 0x28 UserTime, 0x30 KernelTime,
+  // 0x50 UniqueProcessId, 0x58 InheritedFromUniqueProcessId. Só roda em processo de 64 bits.
+  const linha = SCRIPT_LEITOR.split('\n')[1]!;
+  for (const d of [8, 32, 40, 48, 80, 88]) assert.ok(linha.includes(`Marshal.ReadInt64(p, ${d})`), `deslocamento ${d}`);
+  assert.ok(linha.includes('IntPtr.Size != 8'));
+  assert.equal((linha.match(/NtQuerySystemInformation\(5,/g) ?? []).length, 2, 'uma chamada (e a repetição com buffer maior), nada por processo');
+  assert.ok(!/OpenProcess|GetProcessMemoryInfo|Get-Process|Win32_|ImageName/.test(linha), 'nenhum handle de processo, WMI ou nome de imagem');
 });
 
 test('PowerShell é iniciado com os argumentos exatos, sem política de execução nem EncodedCommand, e recebe o script pela entrada', async () => {

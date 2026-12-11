@@ -201,7 +201,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 ## 12. Atalhos
 
 - [ ] Abra "Atalhos", em "MINHA CONTA".
-  Esperado: 14 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
+  Esperado: 15 ações em quatro grupos (Terminais, Abas, Dentro do terminal, Aplicativo), cada uma com as suas teclas, "Alterar" e "Remover"; as duas de "Sair do terminal" não têm "Remover". A busca acha pelo nome e pela tecla ("F6", "ctrl shift n").
 - [ ] De dentro de um terminal e, depois, de outra tela (ex.: "Configurações"), aperte `Ctrl+Shift+N`.
   Esperado: aparece a tela de terminais do projeto com o "+" aberto e o foco na primeira opção; `Esc` fecha. Sem projeto aberto, um aviso pede para abrir uma pasta ou escolher um projeto.
 - [ ] Com um Codex à vista, aperte `Ctrl+Shift+T` e depois `Ctrl+Shift+W`, segurando a tecla nos dois.
@@ -223,18 +223,20 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Saia por completo, abra de novo, confira os atalhos trocados e use "Restaurar todos".
   Esperado: continuam como você deixou. "Restaurar todos" pergunta antes e volta tudo ao padrão.
 
-## 13. Consumo de CPU
+## 13. Consumo na barra de baixo
 
-- [ ] Em "Configurações", marque "Mostrar consumo de CPU dos terminais" e volte aos terminais (com um Claude, um Codex e um terminal comum).
-  Esperado: a opção vem desmarcada. Marcada, o rodapé mostra à direita "CPU: medindo…" e, em até 7 segundos, algo como "CPU: Claude Code 8% · Codex 4% · Terminal 2%", atualizado a cada 3 segundos. Parando o mouse em cima aparece o valor de cada terminal, pelo nome. Quando um valor passa de 8% para 12%, o texto à esquerda dele anda só a largura de um algarismo; o resto do rodapé não se mexe.
-- [ ] No terminal comum, rode algo que ocupe um núcleo (ex.: `node -e "while(true);"`) e compare com o Gerenciador de Tarefas; depois pare com `Ctrl+C`.
-  Esperado: "Terminal" sobe para perto de 100 dividido pelo número de processadores lógicos (ex.: 6% com 16) e volta ao parar.
-- [ ] Reduza a janela.
-  Esperado: sem espaço para o texto inteiro, fica só a soma ("CPU 12%"). "1 precisa da sua resposta" continua inteiro.
-- [ ] Crie um terminal e olhe o rodapé na hora; depois feche todos.
-  Esperado: a CLI nova mostra "medindo…", nunca 0%, até o primeiro valor. Sem nenhum terminal rodando, a CPU some do rodapé.
-- [ ] Saia por completo e abra de novo; depois desmarque a opção.
-  Esperado: ao reabrir ela continua marcada. Desmarcada, a CPU some do rodapé. Se aparecer "CPU indisponível", os terminais continuam funcionando; desmarcar e marcar tenta de novo.
+- [ ] Em "Configurações", em "Terminais", marque só "Mostrar consumo na barra de baixo" e volte aos terminais (com um Claude, um Codex e um terminal comum).
+  Esperado: as duas caixas ("nas pastas do menu" e "na barra de baixo") ficam juntas e vêm desmarcadas; quem usava a caixa de antes marcada encontra as duas marcadas. Marcada esta, a barra de baixo mostra à direita "Computador: CPU … · RAM …" e, em até 7 segundos, "Computador: CPU 71% · RAM 84%", atualizado a cada 3 segundos; o menu da esquerda fica como antes. Parando o mouse em cima aparecem a CPU e a memória em uso do computador, a CPU deste projeto com a de cada IA (ex.: "CPU neste projeto: 12% (Claude Code 8% · Codex 4%)") e cada terminal, pelo nome. Quando um número passa de 8% para 12%, o texto anda só a largura de um algarismo; o resto da barra não se mexe.
+- [ ] Chegue a esse texto com `Tab`; com leitor de tela, ouça.
+  Esperado: o texto ganha o contorno de foco e a mesma dica aparece em cima dele; `Esc` a fecha. O leitor de tela lê o computador, a CPU deste projeto e cada terminal, sem repetir a cada 3 segundos. Com o foco nele, minimize a janela por uns 15 segundos e volte: o foco continua ali, e o texto fica "Computador: CPU … · RAM …" até a próxima medida.
+- [ ] No terminal comum, rode algo que ocupe um núcleo (ex.: `node -e "while(true);"`) e compare com o Gerenciador de Tarefas (`Ctrl+Shift+Esc`, aba "Desempenho"); depois pare com `Ctrl+C`.
+  Esperado: na dica, "Terminal" sobe para perto de 100 dividido pelo número de processadores lógicos (ex.: 6% com 16) e volta ao parar. "Computador" fica perto da CPU e da Memória do Gerenciador; a CPU pode ficar alguns pontos abaixo, porque o Gerenciador conta também a velocidade extra do processador (turbo).
+- [ ] Reduza a janela ao mínimo, com um terminal pedindo resposta.
+  Esperado: sem espaço para o texto inteiro, fica "CPU 71% · RAM 84%". "1 precisa da sua resposta" continua inteiro.
+- [ ] Crie um terminal e olhe a dica na hora; depois feche todos.
+  Esperado: a CLI nova mostra "medindo…", nunca 0%, até o primeiro valor. Sem nenhum terminal rodando no projeto, o consumo some da barra de baixo.
+- [ ] Saia por completo e abra de novo; depois desmarque a caixa.
+  Esperado: ao reabrir ela continua marcada. Desmarcada (e a das pastas também), nada aparece e nada é medido. Se aparecer "CPU indisponível", os terminais continuam funcionando; desmarcar e marcar uma das caixas tenta de novo.
 
 ## 14. Chat
 
@@ -260,6 +262,63 @@ Precisa do Claude Code instalado e com a sua conta. Cada pergunta usa um pouco d
   Esperado: o nome muda na hora. A busca acha pelo nome e pelo texto das mensagens.
 - [ ] Apague essa conversa e busque a mesma palavra.
   Esperado: o app pergunta antes de apagar. Depois, a busca não acha mais nada dela.
+
+## 15. Dois projetos lado a lado
+
+- [ ] Com dois projetos que tenham terminais, marque em "Configurações" a opção "Mostrar dois projetos lado a lado" e volte aos terminais.
+  Esperado: a opção vem desmarcada. Marcada, o projeto aberto fica à esquerda e outro à direita, cada um com o nome, um X, as abas, o "+" e o "⋯". Nenhum terminal novo é criado.
+- [ ] Clique num lado, depois no outro, e digite em cada um.
+  Esperado: o lado em que você clicou tem uma linha colorida em cima e o nome em negrito; no menu, ele tem a marca forte e o outro, uma barra fina. O rodapé e a CPU são do lado em uso. O que você digita vai sempre para o terminal em que clicou.
+- [ ] Clique no menu num projeto que já está à vista; depois num que não está.
+  Esperado: o primeiro só passa a ser o lado em uso. O segundo entra no lugar do lado em uso; o outro lado continua como estava, sem piscar nem perder a rolagem.
+- [ ] Use `Ctrl+Tab`, `Ctrl+Shift+T`, `F6`, copiar e colar em cada lado, e `Ctrl+Shift+P`.
+  Esperado: tudo vale para o lado em uso. `Ctrl+Shift+P` leva o teclado para o terminal do outro lado.
+- [ ] Arraste a divisória entre os lados; com o foco nela (`Tab`), use as setas, `Home`, `End` e `Enter`; dê um clique duplo nela.
+  Esperado: cada lado fica com pelo menos 400px; `Enter` e o clique duplo voltam ao meio. Os terminais se ajustam quando você solta, sem embaralhar o texto.
+- [ ] Clique no X de um lado.
+  Esperado: o projeto sai da vista e o outro ocupa a largura toda, sem o nome e o X em cima. Os terminais dele continuam rodando: clicando no projeto no menu, ele volta ao lado com os mesmos terminais.
+- [ ] Estreite a janela até não caberem os dois lados e alargue de novo.
+  Esperado: estreita, aparece só o lado em uso, como se estivesse sozinho; larga, os dois voltam.
+- [ ] Saia do app e abra de novo; depois desmarque a opção.
+  Esperado: os mesmos dois projetos, a mesma largura e o mesmo lado em uso. Desmarcada, fica só o projeto do lado em uso, como antes.
+
+## 16. Chat com o Codex
+
+Precisa do Codex 0.175.0 ou mais novo, já entrado na sua conta (`codex login`). Cada pergunta usa o seu plano do Codex. Comece pelo primeiro item: se ele falhar, pare e avise.
+
+- [ ] Em Configurações, em "IA do Chat", marque "Codex". Abra o Chat, comece uma conversa nova e pergunte "O que faz git stash?".
+  Esperado: ao lado do campo, "Responde: Codex". Aparece "Codex está escrevendo…" e a resposta chega inteira, de uma vez, em português, com "Codex" acima dela.
+- [ ] Pergunte "Qual é a versão LTS atual do Node.js? Pesquise e mostre de onde tirou.".
+  Esperado: enquanto ele pesquisa, aparece "Pesquisando: …". A resposta traz os links.
+- [ ] Peça "Crie um arquivo teste.txt na pasta atual e liste os arquivos dela".
+  Esperado: ele diz que não pode. Nenhum arquivo é criado.
+- [ ] Peça um texto longo ("Explique o Git em 20 tópicos") e clique em "Parar" no meio.
+  Esperado: "Resposta interrompida" e o aviso de que o Codex só entrega a resposta no fim e ela se perdeu. "Tentar de novo" pergunta de novo.
+- [ ] Em Configurações, volte para "Claude Code" e, na mesma conversa, pergunte "Sobre o que falamos até agora?".
+  Esperado: "Responde: Claude". O Claude sabe o que foi conversado com o Codex. Cada resposta mostra o nome de quem respondeu; as conversas antigas continuam com "Claude".
+- [ ] Saia por completo (bandeja > "Sair") e abra de novo.
+  Esperado: Configurações mostra a IA que você deixou marcada, e os nomes acima das respostas continuam os mesmos.
+
+Sabido: se você voltar para uma versão anterior do app e usar "Tentar de novo" numa resposta do Codex, a resposta refeita (pelo Claude) continua com "Codex" em cima quando você voltar para esta versão.
+
+Sabido: se a conexão cair no meio de uma resposta do Codex com um erro de rede do Windows (uma piscada do Wi-Fi), isso conta como "sem conexão". Se ele refizer a resposta calado e ela levar mais de 60 s, aparece "O Codex não conseguiu se conectar…" mesmo assim. Use "Tentar de novo".
+
+## 17. Consumo de cada pasta (menu lateral)
+
+- [ ] Abra duas pastas com terminais. Na primeira, rode no terminal comum algo que ocupe um núcleo (ex.: `node -e "while(true);"`); na segunda, deixe o Claude parado. Marque "Mostrar consumo nas pastas do menu" em "Configurações".
+  Esperado: em até 7 segundos, no lugar do ícone de cada pasta com terminal aberto aparece uma faixa sem moldura, da altura da linha, que enche de baixo para cima com a CPU da pasta, com o percentual no meio, num fundo pequeno (em 100%, só "100"), que se lê de relance mesmo quando o enchimento passa por ele (ex.: 48% não parece 40%): cinza abaixo de 30%, amarelo de 30% a 59% e vermelho a partir de 60%, em tons suaves. Cada pasta continua numa linha só, da mesma altura; o nome começa no mesmo lugar das pastas sem faixa e nada aparece embaixo dele. Dá para ver qual pasta está ocupada sem olhar a cor: a faixa dela está mais cheia e o número é maior. A pasta sem terminal fica como antes. Nome comprido termina em "…" e aparece inteiro parando o mouse; o nome que cabe não tem dica. Marcar ou desmarcar a caixa da barra de baixo não faz as faixas sumirem.
+- [ ] Abra o Gerenciador de Tarefas (`Ctrl+Shift+Esc`). Na aba "Detalhes", ache o `node.exe` do passo anterior.
+  Esperado: a CPU da primeira pasta fica perto da coluna "CPU" do `node.exe` (alguns pontos de diferença: cada um mede num momento). Na pasta aberta, o número da faixa é o mesmo de "CPU neste projeto" na dica da barra de baixo (com a caixa dela marcada).
+- [ ] Pare o mouse sobre a faixa de uma pasta; depois chegue nela com `Tab`. Renomeie um terminal ("⋯ > Renomear") e pare o mouse de novo.
+  Esperado: aparecem a CPU com o nível e a RAM da pasta (ex.: "CPU 62% (alto) · RAM 3,4 GB"; "atenção" ou "alto" depois da RAM quando ela passa de um quarto ou da metade da memória do computador) e cada terminal, pelo nome (ex.: "Claude Code - Login: 48% · 2,1 GB"). A RAM fica perto da soma da coluna "Memória (conjunto de trabalho privado ativo)" dos programas dos terminais da pasta. O nome novo aparece. Pelo teclado, o detalhe fica ao lado do menu e acompanha os números novos; `Esc` o fecha. Com leitor de tela, ouve-se o nome da pasta, a CPU com o nível e a RAM, sem repetir a cada 3 segundos.
+- [ ] Com a opção "Mostrar dois projetos lado a lado" marcada e um projeto de cada lado, olhe o menu e a barra de baixo; clique no outro lado.
+  Esperado: as pastas dos dois lados (e as que não estão à vista, com terminal aberto) têm a faixa; a marca de cada lado no menu continua, e o nome fica no mesmo lugar. Na barra de baixo, "Computador" não muda; a dica de cada IA passa a ser a do lado em que você clicou.
+- [ ] Recolha o menu lateral.
+  Esperado: no lugar das iniciais de cada pasta com terminal aberto fica a faixa, embaixo do número de terminais, que não fica por cima dela; em 100% sai o "%". As linhas não mudam de altura.
+- [ ] Deixe "Efeitos de animação" desligado no Windows (Configurações > Acessibilidade > Efeitos visuais) e espere os números mudarem.
+  Esperado: a faixa muda de altura de uma vez, sem deslizar.
+- [ ] Feche o último terminal vivo de uma pasta, também numa pasta que tem um terminal encerrado; depois desmarque a caixa.
+  Esperado: a faixa sai na hora e não volta. Desmarcada a caixa das pastas, o menu fica como era antes deste recurso (a barra de baixo segue conforme a caixa dela), e os terminais não mudam de tamanho em nenhum momento.
 
 Fora deste roteiro: a caixa de erro do Windows "Terminal IA v2 não conseguiu iniciar" (banco de dados corrompido ou travado) é conferida só por desenvolvedor, à mão; não corrompa o seu banco para testá-la.
 
