@@ -20,6 +20,15 @@ test('tela de terminais, com o foco no terminal: todas as ações agem', () => {
   });
 });
 
+test('aba de arquivo: Ctrl+setas andam pelas mudanças só com o foco nela e com mudanças; fora dela, a tecla segue', () => {
+  const ids = ['arquivo.proximaMudanca', 'arquivo.mudancaAnterior'] as const;
+  assert.deepEqual(ids.map((id) => efeitoDoAtalho(id, naTela({ vista: 'comum', foco: 'tela', mudancas: true }))), ['proximaMudanca', 'mudancaAnterior']);
+  for (const t of [{}, { mudancas: false }, { foco: 'xterm', mudancas: false }] satisfies Partial<SituacaoTerminais>[]) {
+    assert.deepEqual(ids.map((id) => efeitoDoAtalho(id, naTela(t))), [null, null], JSON.stringify(t));
+  }
+  assert.deepEqual(ids.map((id) => efeitoDoAtalho(id, { tela: 'inicio', projeto: true, copiaComCtrlC: false, terminais: null })), [null, null]);
+});
+
 test('outras telas: só novo terminal, que vai à tela de terminais, e as ações do app; as outras teclas seguem', () => {
   for (const tela of ['inicio', 'chat'] satisfies Tela[]) {
     assert.deepEqual(todos({ tela, projeto: true, copiaComCtrlC: false, terminais: null }), { ...DO_APP, 'terminal.novo': 'irParaNovo' }, tela);

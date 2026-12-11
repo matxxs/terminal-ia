@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { trechosDaDiferenca, trechosDeArquivoNovo } from '../src/shared/diff-linhas.ts';
 import {
-  avisosDaLeitura, faixasDaRegua, leitorDe, montarVista, partesDoTitulo, tamanho, textoDoRodape, textoDosTrechos, trechoVizinho, type Vista,
+  avisosDaLeitura, faixasDaRegua, leitorDe, montarVista, partesDoTitulo, polegarDaRegua, tamanho, textoDoRodape, textoDosTrechos, topoPeloArraste,
+  topoPeloTrilho, trechoVizinho, type Vista,
 } from '../src/renderer/arquivos/linhas-logica.ts';
 
 /** Como a aba mostra: margem (número ou −) e o texto. */
@@ -14,7 +15,7 @@ function desenhar(v: Vista, atuais: string[]): string[] {
 test('mudanças como o TortoiseGit: nova, alterada com a anterior logo acima e apagada no lugar, sem número', () => {
   const antes = ['unit uPedido;', 'begin', '  Result := 0;', '  Gravar;', 'end.'];
   const depois = ['unit uPedido;', '// soma', 'begin', '  Result := 1;', 'end.'];
-  const v = montarVista(depois.length, trechosDaDiferenca(antes, depois), true);
+  const v = montarVista(depois.length, trechosDaDiferenca(antes, depois));
   assert.deepEqual(desenhar(v, depois), [
     '  1 unit uPedido;',
     '+ 2 // soma',
@@ -27,29 +28,57 @@ test('mudanças como o TortoiseGit: nova, alterada com a anterior logo acima e a
   assert.deepEqual(v.inicios, [1, 3]);
   // o leitor de tela: a versão anterior de uma linha alterada não é uma linha apagada
   assert.deepEqual(v.linhas.map(leitorDe), ['', 'linha nova', '', 'versão anterior da linha 4', 'linha alterada', 'linha apagada', '']);
-  assert.deepEqual(faixasDaRegua(v.linhas).map((f) => [f.tipo, f.inicio * 7, f.tamanho * 7]),
-    [['nova', 1, 1], ['apagada', 3, 1], ['alterada', 4, 1], ['apagada', 5, 1]]);
+  // na régua, cada marca fica onde a linha está no texto rolado: 10 px de respiro em cima e embaixo, 21 px por linha
+  const total = 10 + 7 * 21 + 10;
+  assert.deepEqual(faixasDaRegua(v.linhas, { altura: 21, margem: 10 }).map((f) => [f.tipo, Math.round(f.inicio * total), Math.round(f.tamanho * total)]),
+    [['nova', 31, 21], ['apagada', 73, 21], ['alterada', 94, 21], ['apagada', 115, 21]]);
 });
 
-test('arquivo novo: todas as linhas novas, um trecho; "Mostrar mudanças" desligado: só o arquivo como está', () => {
-  const a = montarVista(3, trechosDeArquivoNovo(3), true);
+test('régua: o polegar mede a parte à vista e anda com a rolagem; tudo cabendo, não há polegar', () => {
+  const m = { topo: 0, total: 10_000, visivel: 500, trilho: 400 };
+  assert.deepEqual(polegarDaRegua(m), { inicio: 0, tamanho: 24 }, 'nunca menor que 24 px');
+  assert.deepEqual(polegarDaRegua({ ...m, total: 1000 }), { inicio: 0, tamanho: 200 });
+  assert.deepEqual(polegarDaRegua({ ...m, total: 1000, topo: 250 }), { inicio: 100, tamanho: 200 });
+  assert.deepEqual(polegarDaRegua({ ...m, total: 1000, topo: 500 }), { inicio: 200, tamanho: 200 }, 'no fim, encostado embaixo');
+  assert.deepEqual(polegarDaRegua({ ...m, topo: 9500 }), { inicio: 376, tamanho: 24 });
+  assert.equal(polegarDaRegua({ ...m, total: 500 }), null);
+  assert.equal(polegarDaRegua({ ...m, trilho: 0 }), null, 'aba escondida');
+  // topo fora dos limites (a rolagem elástica) não tira o polegar do trilho
+  assert.deepEqual(polegarDaRegua({ ...m, total: 1000, topo: 900 }), { inicio: 200, tamanho: 200 });
+});
+
+test('régua: clicar no trilho põe o meio do polegar ali; arrastar o polegar rola na mesma proporção', () => {
+  const m = { topo: 0, total: 1000, visivel: 500, trilho: 400 }; // polegar de 200 px, curso de 200 px para 500 px de rolagem
+  assert.equal(topoPeloTrilho(300, m), 500);
+  assert.equal(topoPeloTrilho(200, m), 250);
+  assert.equal(topoPeloTrilho(10, m), 0, 'perto do começo: o começo');
+  assert.equal(topoPeloTrilho(399, m), 500, 'perto do fim: o fim');
+  assert.equal(topoPeloArraste(0, 100, m), 250);
+  assert.equal(topoPeloArraste(250, -40, m), 150);
+  assert.equal(topoPeloArraste(250, 1000, m), 500);
+  assert.equal(topoPeloArraste(250, -1000, m), 0);
+  assert.equal(topoPeloTrilho(300, { ...m, total: 400 }), 0, 'sem o que rolar');
+  assert.equal(topoPeloArraste(0, 50, { ...m, total: 400 }), 0);
+});
+
+test('arquivo novo: todas as linhas novas, um trecho; sem mudanças: só o arquivo como está', () => {
+  const a = montarVista(3, trechosDeArquivoNovo(3));
   assert.deepEqual([a.linhas.map((l) => l.tipo), a.inicios], [['nova', 'nova', 'nova'], [0]]);
-  const sem = montarVista(5, [{ linha: 1, novas: 1, antigas: ['x'] }], false);
-  assert.deepEqual([sem.linhas.map((l) => `${l.tipo}${l.atual}`), sem.inicios], [['0', '1', '2', '3', '4'], []]);
-  assert.deepEqual(montarVista(2, null, true).linhas.map((l) => l.atual), [0, 1]);
+  assert.deepEqual(montarVista(2, null).linhas.map((l) => l.atual), [0, 1]);
   // trecho que não bate com o arquivo (ele mudou de novo): mostra o arquivo como está, sem perder linha
-  assert.deepEqual(montarVista(2, [{ linha: 5, novas: 1, antigas: [] }], true).linhas.map((l) => l.atual), [0, 1]);
-  assert.deepEqual(montarVista(0, [{ linha: 0, novas: 0, antigas: ['a', 'b'] }], true).linhas.map((l) => l.antiga), ['a', 'b']);
+  assert.deepEqual(montarVista(2, [{ linha: 5, novas: 1, antigas: [] }]).linhas.map((l) => l.atual), [0, 1]);
+  assert.deepEqual(montarVista(0, [{ linha: 0, novas: 0, antigas: ['a', 'b'] }]).linhas.map((l) => l.antiga), ['a', 'b']);
 });
 
-test('próxima e anterior: a partir da linha atual, voltando ao outro extremo', () => {
+test('próxima e anterior: a partir da linha atual; depois da última e antes da primeira, nada (sem dar a volta)', () => {
   const inicios = [3, 10, 40];
   assert.equal(trechoVizinho(inicios, -1, 1), 0);
   assert.equal(trechoVizinho(inicios, 3, 1), 1);
-  assert.equal(trechoVizinho(inicios, 40, 1), 0);
+  assert.equal(trechoVizinho(inicios, 40, 1), null);
   assert.equal(trechoVizinho(inicios, 10, -1), 0);
-  assert.equal(trechoVizinho(inicios, 3, -1), 2);
-  assert.equal(trechoVizinho(inicios, -1, -1), 2);
+  assert.equal(trechoVizinho(inicios, 41, -1), 2);
+  assert.equal(trechoVizinho(inicios, 3, -1), null);
+  assert.equal(trechoVizinho(inicios, -1, -1), null);
   assert.equal(trechoVizinho([], 0, 1), null);
 });
 

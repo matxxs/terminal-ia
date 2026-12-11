@@ -364,6 +364,11 @@ contextBridge.exposeInMainWorld('falso', {
     for (const c of Object.keys(arquivos[projetoId]?.arquivos ?? {})) if (c.startsWith(`${pasta}/`)) delete arquivos[projetoId].arquivos[c];
     for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [pasta], git: false });
   },
+  /** Muitos arquivos de uma vez, sem aviso da vigia (antes de abrir o painel): { caminho: dados }. Não passam pela linha de comando. */
+  criarArquivos: (projetoId, mapa) => {
+    arquivos[projetoId] ??= { git: false, escondidas: {}, arquivos: {} };
+    Object.assign(arquivos[projetoId].arquivos, mapa);
+  },
   /** Um aviso qualquer da vigia (ex.: { caminhos: null, git: false, vigia: true }). */
   avisoArquivos: (projetoId, m) => { for (const cb of ouvintes.arquivos) cb({ projetoId, ...m }); },
 });

@@ -27,6 +27,11 @@ function ilegiveis(t: Tema): string[] {
   conferir('marca +', c['--dif-marca-novo'], c['--dif-novo']);
   conferir('marca ~', c['--dif-marca-alterado'], c['--dif-alterado']);
   conferir('marca −', c['--dif-marca-apagado'], c['--dif-apagado']);
+  // a régua à direita do texto (no fundo do arquivo): as marcas e a borda do polegar, peças de interface, com 3:1
+  for (const [nome, cor] of [['régua +', c['--dif-marca-novo']], ['régua ~', c['--dif-marca-alterado']], ['régua −', c['--dif-marca-apagado']], ['polegar', t.suave]] as const) {
+    const v = razaoContraste(cor, t.fundo);
+    if (v < 3) r.push(`${nome}: ${cor} sobre ${t.fundo} = ${v.toFixed(2)}`);
+  }
   return r;
 }
 

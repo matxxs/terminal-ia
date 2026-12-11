@@ -59,6 +59,10 @@ export interface ArquivosDaTela {
   focar(): void;
   /** O elemento está na aba de arquivo à vista. */
   contem(e: Element | null): boolean;
+  /** A aba de arquivo à vista tem mudanças desde o último commit para percorrer. */
+  temMudancas(): boolean;
+  /** Próxima (1) ou anterior (-1) mudança da aba de arquivo à vista (Ctrl+↓ e Ctrl+↑). */
+  irParaMudanca(passo: 1 | -1): void;
   painelAberto(): boolean;
   painelContem(e: Element | null): boolean;
   focarPainel(): void;
@@ -211,6 +215,8 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     },
     focar() { if (emVista !== null) vistas.get(emVista)?.focar(); },
     contem: (e) => (emVista !== null && e !== null && (vistas.get(emVista)?.el.contains(e) ?? false)),
+    temMudancas: () => (emVista !== null && (vistas.get(emVista)?.temMudancas() ?? false)),
+    irParaMudanca(passo) { if (emVista !== null) vistas.get(emVista)?.irParaMudanca(passo); },
     painelAberto: () => painel.aberto(),
     painelContem: (e) => e !== null && painel.el.contains(e),
     focarPainel: () => { painel.focar(); },

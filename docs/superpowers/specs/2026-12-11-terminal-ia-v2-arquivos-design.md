@@ -65,17 +65,20 @@ O app só lê. Nunca cria, altera, apaga, move ou executa arquivo do projeto, e 
 ## 3. Mudanças marcadas, como no Tortoise
 
 - Vale para arquivo com "M" ou "A". Compara com o último commit.
-- Botão "Mostrar mudanças" no topo da aba (ligado por padrão, `aria-pressed`), o número de trechos ("2 trechos desde o último
-  commit") e os botões "Mudança anterior" e "Próxima mudança" (também por teclado).
+- As marcas estão sempre à vista (não há botão para desligá-las). No topo da aba, o número de trechos ("2 trechos desde o
+  último commit") e os botões "Mudança anterior (Ctrl+↑)" e "Próxima mudança (Ctrl+↓)"; `Ctrl+↑`/`Ctrl+↓` (configuráveis
+  em Configurações › Atalhos) e `F7`/`Shift+F7` fazem o mesmo. Depois da última e antes da primeira, não dá a volta: avisa
+  "Última mudança." ou "Primeira mudança."
 - **Linha nova:** fundo verde discreto e "+" na margem.
 - **Linha alterada:** fundo amarelo discreto e "~" na margem; logo acima, a versão antiga da linha, com fundo vermelho
   discreto, "−" na margem e sem número.
 - **Linha apagada:** fundo vermelho discreto, "−" na margem, sem número, no lugar onde estava.
 - Arquivo novo ("A"): todas as linhas marcadas como novas.
-- Uma faixa fina à direita do texto mostra onde ficam os trechos no arquivo inteiro.
+- A barra à direita do texto é a barra de rolagem dele e o mapa das mudanças ao mesmo tempo (como a do VS Code): o polegar
+  mostra a parte à vista e as marcas (+ ~ −) ficam no lugar dos trechos no arquivo inteiro, por cima do polegar. Arrastar,
+  clicar no trilho e a roda rolam o texto. Não há outra barra vertical.
 - O estado nunca é só a cor: a margem sempre traz "+", "~" ou "−", e o leitor de tela diz "linha nova", "linha alterada",
   "linha apagada".
-- Com "Mostrar mudanças" desligado, a aba mostra só o arquivo como está.
 
 ## Pronto quando
 

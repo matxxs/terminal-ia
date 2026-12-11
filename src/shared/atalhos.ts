@@ -23,7 +23,8 @@ export type IdAcao =
   | 'terminal.novo' | 'terminal.novoMesmaCli' | 'terminal.fechar' | 'terminal.renomear'
   | 'aba.proxima' | 'aba.anterior' | 'projeto.outro'
   | 'terminal.sairProximo' | 'terminal.sairAnterior' | 'terminal.copiar' | 'terminal.colar'
-  | 'app.abrirPasta' | 'app.novaConversa' | 'app.lateral' | 'app.configuracoes';
+  | 'app.abrirPasta' | 'app.novaConversa' | 'app.lateral' | 'app.configuracoes'
+  | 'arquivo.proximaMudanca' | 'arquivo.mudancaAnterior';
 
 export interface Acao {
   readonly id: IdAcao;
@@ -54,6 +55,9 @@ export const ACOES: readonly Acao[] = [
   { id: 'app.novaConversa', grupo: 'Aplicativo', rotulo: 'Nova conversa no Chat', padrao: 'Ctrl+Shift+L' },
   { id: 'app.lateral', grupo: 'Aplicativo', rotulo: 'Recolher ou expandir o menu lateral', padrao: 'Ctrl+Shift+B' },
   { id: 'app.configuracoes', grupo: 'Aplicativo', rotulo: 'Abrir Configurações', padrao: 'Ctrl+,' },
+  // Só com o foco numa aba de arquivo que tem mudanças: no terminal e nos campos, a tecla continua como antes.
+  { id: 'arquivo.proximaMudanca', grupo: 'Aba de arquivo', rotulo: 'Próxima mudança no arquivo', padrao: 'Ctrl+ArrowDown', repete: true },
+  { id: 'arquivo.mudancaAnterior', grupo: 'Aba de arquivo', rotulo: 'Mudança anterior no arquivo', padrao: 'Ctrl+ArrowUp', repete: true },
 ];
 
 const POR_ID = new Map(ACOES.map((a) => [a.id, a]));
