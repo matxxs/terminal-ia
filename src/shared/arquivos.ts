@@ -3,8 +3,43 @@
 // apaga ou executa arquivo do projeto.
 import type { Quebra } from './codificar.ts';
 
-/** "M": alterado desde o último commit; "A": novo, ainda sem commit. */
-export type MarcaGit = 'M' | 'A';
+/** "M": alterado desde o último commit; "A": novo, ainda sem commit; "C": em conflito (junção parada). */
+export type MarcaGit = 'M' | 'A' | 'C';
+/** Do mais importante ao menos: a pasta leva a marca de maior prioridade que tem dentro. */
+export const MARCAS_POR_PRIORIDADE: readonly MarcaGit[] = ['C', 'M', 'A'];
+/** O que há de mudado dentro de uma pasta, em qualquer profundidade: a marca de maior prioridade e quantos arquivos. */
+export interface MudadosDaPasta { marca: MarcaGit; contagem: number }
+
+/** O texto do leitor de tela para uma pasta com mudanças dentro. */
+export const textoMudadosDentro = (n: number): string => `${n} ${n === 1 ? 'arquivo mudado' : 'arquivos mudados'} dentro`;
+
+/** O painel mostra este caminho? Não: o que fica sob uma pasta escondida (ESCONDIDAS) ou com nome que o Windows não aceita. */
+export function aparecePeloPainel(caminho: string): boolean {
+  const partes = partesDoCaminho(caminho);
+  return partes !== null && partes.length > 0 && !partes.slice(0, -1).some(escondida);
+}
+
+/**
+ * Das marcas dos arquivos (caminho com "/" a partir do projeto), o que cada pasta de cima leva, em todas as profundidades:
+ * a marca de maior prioridade (C vence M, que vence A) e quantos arquivos mudados há dentro. Arquivo que o painel não mostra
+ * não conta (a pasta dele não aparece).
+ */
+export function pastasComMudancas(marcas: Iterable<readonly [string, MarcaGit]>): Map<string, MudadosDaPasta> {
+  const r = new Map<string, MudadosDaPasta>();
+  for (const [caminho, marca] of marcas) {
+    if (!aparecePeloPainel(caminho)) continue;
+    for (let i = caminho.lastIndexOf('/'); i > 0; i = caminho.lastIndexOf('/', i - 1)) {
+      const pasta = caminho.slice(0, i);
+      const atual = r.get(pasta);
+      if (!atual) r.set(pasta, { marca, contagem: 1 });
+      else {
+        atual.contagem++;
+        if (MARCAS_POR_PRIORIDADE.indexOf(marca) < MARCAS_POR_PRIORIDADE.indexOf(atual.marca)) atual.marca = marca;
+      }
+    }
+  }
+  return r;
+}
 
 /**
  * As marcas do git. 'sim': lidas (há marcas e legenda); 'nao': sem git ou fora de um repositório (sem marcas, sem aviso);
@@ -13,7 +48,8 @@ export type MarcaGit = 'M' | 'A';
  */
 export type EstadoGit = 'sim' | 'nao' | 'lendo' | 'demorou';
 
-export interface EntradaPasta { nome: string; pasta: boolean; marca: MarcaGit | null }
+/** `marca`: do arquivo; `mudados`: da pasta (o que há de mudado dentro dela); null: nada, ou sem git. */
+export interface EntradaPasta { nome: string; pasta: boolean; marca: MarcaGit | null; mudados: MudadosDaPasta | null }
 export interface ListaPasta {
   /** No máximo LIMITE_PASTA, pastas primeiro. */
   entradas: EntradaPasta[];
@@ -30,6 +66,17 @@ export interface ResultadoFiltro {
   /** Parou antes do fim (muitos resultados, pastas demais ou tempo): há mais do que os itens. */
   incompleto: boolean;
 }
+
+/** Os arquivos mudados do projeto inteiro, para o botão "Só alterados". `cortado`: eram mais que LIMITE_ALTERADOS. */
+export interface ListaAlterados {
+  itens: { caminho: string; marca: MarcaGit }[];
+  cortado: boolean;
+  /** Das pastas de cima, com as contagens de todos (também dos que o corte deixou de fora). */
+  pastas: Record<string, MudadosDaPasta>;
+  git: EstadoGit;
+}
+/** O máximo de arquivos mudados que o botão "Só alterados" mostra. */
+export const LIMITE_ALTERADOS = 5000;
 
 /** 'ASCII': só bytes abaixo de 0x80, sem BOM; ainda não diz se o arquivo é Windows-1252 ou UTF-8 (a escolha vem ao gravar um acento). */
 export type Codificacao = 'ASCII' | 'UTF-8' | 'UTF-8 com BOM' | 'UTF-16' | 'Windows-1252';

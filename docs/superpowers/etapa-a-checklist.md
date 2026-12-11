@@ -566,6 +566,33 @@ Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravaç�
 - [ ] Numa junção parada, abra o arquivo com conflito pelo painel Commit com um clique, use `Ctrl+↓`, `Ctrl+↑` e `F7` lendo; depois clique duplo nele (ou `Enter`), resolva um conflito à mão e depois o outro.
   Esperado: lendo, "Conflito 1 de 2" e "Último conflito." (uma vez com a tecla segurada). Editando, as partes de cada ramo ficam marcadas, o topo diz "2 conflitos neste arquivo", depois "1 conflito"; sem marcas, volta a contar os trechos desde o último commit.
 
+## 27. Sugestão da mensagem: botão só com ícone e texto em português
+
+- [ ] No painel Commit, passe o mouse sobre o botão da faísca (abaixo da mensagem), depois chegue nele com Tab.
+  Esperado: nos dois casos aparece a dica "Sugerir a mensagem com a IA"; Esc fecha a dica sem tirar o foco; o botão tem o anel de foco visível e não é menor que 32 px.
+- [ ] Com um leitor de tela (ou o Narrador), pare no botão. Clique nele e pare de novo.
+  Esperado: lê "Sugerir a mensagem com a IA" e, enquanto a IA escreve, "Parar a sugestão"; o desenho muda de faísca para quadrado (não só a cor).
+- [ ] Olhe o botão em alguns temas (claro, Classico, Dracula, Solarized).
+  Esperado: o ícone e a dica se leem bem em todos.
+- [ ] Com o Chat em Claude, marque mudanças cujo diff e cujos commits recentes estejam em inglês e peça a sugestão (uma vez, de verdade).
+  Esperado: o assunto e o corpo vêm em português do Brasil; o jeito (por exemplo o prefixo "feat:") segue o do projeto.
+- [ ] Repita com o Chat em Codex.
+  Esperado: igual, em português do Brasil.
+
+## 28. Pastas que levam às mudanças e "Só alterados"
+
+Use um projeto grande de verdade, com git, e algumas mudanças espalhadas em pastas fundas (um alterado, um novo).
+- [ ] Abra o painel Arquivos com as pastas fechadas. Siga, pelas pastas coloridas e pelos números (`src ● 3`), até cada arquivo alterado.
+  Esperado: cada pasta no caminho mostra a cor da mudança mais importante que tem dentro (conflito vermelho, alterado amarelo, novo verde) e quantos arquivos mudados há; o número bate com o do painel Commit, sem contar os arquivos apagados nem os de repositórios aninhados, que o painel Arquivos não mostra; pasta sem mudança fica como era.
+- [ ] Com um leitor de tela, pare numa pasta com mudança dentro.
+  Esperado: lê o nome e "3 arquivos mudados dentro" (singular: "1 arquivo mudado dentro"), sem ler a bolinha.
+- [ ] Clique em "Só alterados" (ou Tab até ele e `Enter`/`Espaço`).
+  Esperado: a árvore mostra só as pastas que levam aos mudados e esses arquivos, já abertos; o botão mostra um visto e o foco aparece. Digite um nome no filtro: ele vale junto. Sem nada mudado, a árvore diz "Nenhum arquivo mudado.". Desligue: a árvore volta com as pastas que estavam abertas.
+- [ ] Feche e abra o app; abra a pasta de um projeto sem git.
+  Esperado: "Só alterados" volta como ficou; sem git o botão não aparece.
+- [ ] Faça uma junção com conflito (painel Commit) e olhe a árvore.
+  Esperado: o arquivo tem a marca C vermelha, "em conflito" para o leitor de tela, e a pasta dele fica vermelha. Olhe em um tema escuro e no Claro: os nomes coloridos se leem bem.
+
 ## Varredura antes da 0.2.0
 
 Só o que uma pessoa confere, no app instalado.

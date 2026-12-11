@@ -232,7 +232,7 @@ test('Arquivos: a página lista, lê e vigia a pasta do projeto pelo main de ver
   const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
   assert.ok(projeto.ok, JSON.stringify(projeto));
   const id = projeto.dados.id;
-  assert.deepEqual(await app.api.arquivos.listar(id, ''), { ok: true, dados: { entradas: [{ nome: 'src', pasta: true, marca: null }], total: 1, escondidas: [], git: 'nao' } });
+  assert.deepEqual(await app.api.arquivos.listar(id, ''), { ok: true, dados: { entradas: [{ nome: 'src', pasta: true, marca: null, mudados: null }], total: 1, escondidas: [], git: 'nao' } });
   const lido = await app.api.arquivos.ler(id, 'src/uPedido.pas');
   const versao = lido.ok && lido.dados.tipo === 'texto' ? lido.dados.versao : null;
   assert.match(versao ?? '', /^[0-9a-f]{64}$/);

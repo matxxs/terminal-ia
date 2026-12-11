@@ -16,8 +16,8 @@ import { construirRenderer } from '../../scripts/build.mjs';
 // atualização automática (+60 s: os 7 levam uns 40 s), das teclas do editor como no VS Code (+40 s: os 2 levam uns 20 s),
 // do painel Commit (+150 s: os 16 levam uns 80 s, quase tudo nos 13 temas) e do Ctrl+Z dos outros campos, das teclas de apagar,
 // colar e recortar e do conflito lendo e editando (+80 s: os 4 levam uns 40 s, mais o editor do conflito nos 13 temas) e
-// da busca aberta enquanto se digita (+20 s: leva uns 8 s).
-const LIMITE_MS = 2_240_000;
+// da busca aberta enquanto se digita (+20 s: leva uns 8 s) e das pastas com mudança e do "Só alterados" (+60 s: os 4 levam uns 30 s).
+const LIMITE_MS = 2_300_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.

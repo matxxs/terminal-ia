@@ -21,7 +21,10 @@ const ICONE_BUSCAR = 'M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5';
 const ICONE_PUXAR = 'M12 4v14M6 12l6 6 6-6';
 const ICONE_ENVIAR = 'M12 20V6M6 12l6-6 6 6';
 const ICONE_SETA = 'M6 9l6 6 6-6';
-const ICONE_SUGERIR = 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2';
+// Faísca de IA (uma grande e uma pequena); o Parar é um quadrado: o estado muda no desenho, não só na cor.
+const ICONE_SUGERIR = 'M10 4l1.9 5.1L17 11l-5.1 1.9L10 18l-1.9-5.1L3 11l5.1-1.9zM18 3v4M16 5h4M18 16v4M16 18h4';
+const TEXTO_SUGERIR = 'Sugerir a mensagem com a IA';
+const TEXTO_PARAR = 'Parar a sugestão';
 const ICONE_ABERTA = 'M6 9l6 6 6-6';
 const ICONE_FECHADA = 'M9 6l6 6-6 6';
 const ICONE_PARAR = 'M7 7h10v10H7z';
@@ -144,9 +147,13 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   mensagem.spellcheck = true;
   const rodapeCampo = el('div', 'gc-campo-pe');
   const sugerida = el('p', 'gc-sugerida');
+  // Só o ícone: o nome acessível é o texto inteiro (aria-label) e a dica, no mouse e no foco, é o mesmo texto (data-dica, no CSS).
   const btnSugerir = botao('gc-sugerir', '', ICONE_SUGERIR);
-  const textoSugerir = el('span', '', 'Sugerir a mensagem com a IA');
-  btnSugerir.append(textoSugerir);
+  btnSugerir.setAttribute('aria-label', TEXTO_SUGERIR);
+  btnSugerir.dataset.dica = TEXTO_SUGERIR;
+  // Esc fecha a dica sem mexer no foco (WCAG 1.4.13); ela volta quando o mouse sai ou o foco vem de novo.
+  btnSugerir.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !btnSugerir.dataset.oculta) { btnSugerir.dataset.oculta = '1'; e.stopPropagation(); } });
+  for (const ev of ['mouseleave', 'blur'] as const) btnSugerir.addEventListener(ev, () => { delete btnSugerir.dataset.oculta; });
   rodapeCampo.append(sugerida, btnSugerir);
   // A sugestão que chegou com a mensagem já escrita pela pessoa: fica ao lado, até ela escolher usar.
   const outra = el('div', 'gc-outra');
@@ -481,8 +488,10 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   function mostrarSugerindo(sim: boolean): void {
     sugerindo = sim;
     btnSugerir.classList.toggle('gc-parar', sim);
-    btnSugerir.replaceChildren(icone(sim ? ICONE_PARAR : ICONE_SUGERIR), textoSugerir);
-    textoSugerir.textContent = sim ? 'Parar a sugestão' : 'Sugerir a mensagem com a IA';
+    btnSugerir.replaceChildren(icone(sim ? ICONE_PARAR : ICONE_SUGERIR));
+    const nome = sim ? TEXTO_PARAR : TEXTO_SUGERIR;
+    btnSugerir.setAttribute('aria-label', nome);
+    btnSugerir.dataset.dica = nome;
     if (sim) btnSugerir.setAttribute('aria-describedby', sugerida.id); else btnSugerir.removeAttribute('aria-describedby');
   }
   sugerida.id = `${o.prefixo}-sugerida`;

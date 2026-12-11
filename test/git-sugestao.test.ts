@@ -8,7 +8,7 @@ import { Banco } from '../src/main/db.ts';
 import { ARGUMENTOS_AVULSOS, montarComando } from '../src/main/chat/comando.ts';
 import { ARGUMENTOS_AVULSOS_CODEX, montarComandoCodex } from '../src/main/chat/comando-codex.ts';
 import { ServicoChat } from '../src/main/chat/servico.ts';
-import { criarServicoGit } from '../src/main/git/servico.ts';
+import { criarServicoGit, montarPedidoDeMensagem } from '../src/main/git/servico.ts';
 import type { Resp } from '../src/shared/api.ts';
 import { LIMITE_SUGESTAO } from '../src/shared/git.ts';
 import type { IaChat } from '../src/shared/chat.ts';
@@ -57,6 +57,8 @@ for (const programa of ['claude', 'codex'] as const) {
       : c.cena.entradaTexto();
     for (const marca of ['MARCADO_A', 'MARCADO_NOVO', 'MARCADO_GRANDE', 'src/a.ts', 'novo.txt']) assert.ok(recebido.includes(marca), marca);
     assert.ok(!recebido.includes('NAO_MARCADO_B'), 'o que não foi marcado não vai');
+    assert.match(recebido, /português do Brasil/, 'a instrução exige português do Brasil');
+    assert.match(recebido, /assunto e (o )?corpo/, 'vale para o assunto e o corpo');
     assert.ok(!recebido.includes('FIM_DO_GRANDE'), 'o fim do arquivo enorme foi cortado');
     assert.ok(recebido.length < LIMITE_SUGESTAO + 4000, `${recebido.length} caracteres`);
     // A resposta do simulado ecoa a pergunta: é ela que vem como sugestão, sem ir para o commit.
@@ -197,4 +199,13 @@ test('cancelar no meio: a sugestão do projeto para', SEM_GIT, async (t) => {
   assert.deepEqual(await s.cancelarSugestao(1), { ok: true, dados: null });
   assert.equal(cancelou, 1);
   assert.deepEqual(await sugestao, { ok: false, erro: 'Sugestão cancelada.', codigo: 'cancelado' });
+});
+
+test('pedido da mensagem: exige português do Brasil, qualquer que seja o idioma do diff, dos arquivos e dos commits antigos', () => {
+  const p = montarPedidoDeMensagem([{ marca: 'M', caminho: 'src/main.rs' } as never], 'fix: handle null pointer\nadd retry', '+fn main() {}');
+  assert.match(p, /português do Brasil/);
+  assert.match(p, /assunto e o corpo/);
+  assert.match(p, /mesmo que o diff, os\s+nomes dos arquivos ou os commits recentes estejam em outro idioma/);
+  assert.doesNotMatch(p, /Siga o idioma/);
+  assert.match(p, /72 caracteres/, 'o resto do formato continua');
 });

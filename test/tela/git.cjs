@@ -74,6 +74,8 @@ const arvore = (j) => j.js(`[...document.querySelectorAll('.gc-item')].map((i) =
 /** O que a caixa mostra em cada linha (✓, − ou nada): a marcação não está só na cor. */
 const caixas = (j) => j.js(`[...document.querySelectorAll('.gc-item .gc-caixa > span')].map((s) => s.textContent || '_').join('')`);
 const pedidosGit = async (j, nome) => (await j.pedidos()).git.filter(([n]) => n === nome);
+/** O nome acessível do botão da sugestão (ele só mostra o ícone). */
+const nomeSugerir = (j) => j.js(`document.querySelector('.gc-sugerir')?.getAttribute('aria-label') ?? null`);
 const texto = (j, s) => j.js(`document.querySelector(${JSON.stringify(s)})?.textContent ?? null`);
 const visivel = (j, s) => j.js(`!!document.querySelector(${JSON.stringify(s)})?.checkVisibility()`);
 /** Clica, com o mouse, no botão do modal (ou no item do menu aberto) com este texto. */
@@ -287,13 +289,23 @@ const cenarios = {
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
     await abrirPainel(j);
     assert.equal(await j.js(`document.querySelector('.gc-sugerir').closest('.gc-campo') !== null`), true, 'o botão fica dentro do campo');
-    assert.equal(await texto(j, '.gc-sugerir'), 'Sugerir a mensagem com a IA');
+    assert.equal(await nomeSugerir(j), 'Sugerir a mensagem com a IA');
+    // só o ícone: nenhum texto visível, a dica é o mesmo texto do nome, o alvo tem 32px e o desenho muda ao parar
+    const forma = () => j.js(`(() => { const b = document.querySelector('.gc-sugerir'); return [b.textContent, b.dataset.dica, b.title, b.querySelectorAll('svg').length, b.querySelector('svg path').getAttribute('d')]; })()`);
+    const [txt0, dica0, titulo0, svgs0, desenho0] = await forma();
+    assert.deepEqual([txt0, dica0, titulo0, svgs0], ['', 'Sugerir a mensagem com a IA', '', 1]);
+    const cx = await j.caixa('.gc-sugerir');
+    assert.ok(cx.largura >= 32 && cx.altura >= 32, JSON.stringify(cx));
     await marcar(j, ('src/Banco'));
     await j.clicar('.gc-sugerir');
     // enquanto a IA escreve, o mesmo botão para a sugestão
-    assert.deepEqual([await texto(j, '.gc-sugerir'), await texto(j, '.gc-sugerida')], ['Parar a sugestão', 'A IA está escrevendo a mensagem…']);
+    assert.deepEqual([await nomeSugerir(j), await texto(j, '.gc-sugerida')], ['Parar a sugestão', 'A IA está escrevendo a mensagem…']);
+    const [txt1, dica1, , , desenho1] = await forma();
+    assert.deepEqual([txt1, dica1], ['', 'Parar a sugestão']);
+    assert.notEqual(desenho1, desenho0, 'o desenho muda: o estado não é só cor');
     await j.ate(`document.querySelector('.gc-mensagem').value !== ''`, 'mensagem sugerida');
-    assert.equal(await texto(j, '.gc-sugerir'), 'Sugerir a mensagem com a IA');
+    assert.equal(await nomeSugerir(j), 'Sugerir a mensagem com a IA');
+    assert.equal((await forma())[1], 'Sugerir a mensagem com a IA');
     assert.deepEqual(await pedidosGit(j, 'sugerir'), [['sugerir', 1, ['src/Vendas/uPedido.pas', 'src/Vendas/uCliente.pas', 'scripts/pedidos.sql', 'README.md']]]);
     assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await texto(j, '.gc-sugerida'), await j.foco()],
       ['feat: 4 arquivo(s) com desconto à vista', 'Sugerida pelo Claude. Revise antes do commit.', 'Mensagem do commit']);
@@ -316,10 +328,10 @@ const cenarios = {
       ['feat: 4 arquivo(s) com desconto à vista', false, 'Mensagem do commit']);
     // parar a sugestão: o pedido de parar vai, a mensagem fica e o botão volta
     await j.clicar('.gc-sugerir');
-    assert.equal(await texto(j, '.gc-sugerir'), 'Parar a sugestão');
+    assert.equal(await nomeSugerir(j), 'Parar a sugestão');
     await j.clicar('.gc-sugerir');
     await j.ate(`document.querySelector('.gc-situacao').textContent === 'Sugestão parada.'`, 'parada');
-    assert.deepEqual([await pedidosGit(j, 'cancelarSugestao'), await texto(j, '.gc-sugerir'), await j.js(`document.querySelector('.gc-mensagem').value`)],
+    assert.deepEqual([await pedidosGit(j, 'cancelarSugestao'), await nomeSugerir(j), await j.js(`document.querySelector('.gc-mensagem').value`)],
       [[['cancelarSugestao', 1]], 'Sugerir a mensagem com a IA', 'feat: 4 arquivo(s) com desconto à vista']);
     assert.ok(!(await j.js(`document.querySelector('.gc-erro').checkVisibility()`)), 'parar não é erro');
     assert.deepEqual(await pedidosGit(j, 'commit'), []);
@@ -869,6 +881,21 @@ const cenarios = {
       await j.clicar('.gc-sugerir');
       await j.ate(`document.querySelector('.gc-outra')?.checkVisibility()`, 'a outra sugestão');
       assert.deepEqual(await j.js(`['.gc-item-fixo .gc-fixo', '.gc-recusados', '.gc-parcial', '.gc-outra-texto'].map((s) => document.querySelector(s)?.checkVisibility() ?? false)`), [true, true, true, true]);
+      // o botão da sugestão (só ícone): o desenho com 3:1 sobre o fundo e a dica, ao foco do teclado, com 4,5:1 e 12px ou mais
+      await j.tecla('Shift');
+      await j.js(`document.querySelector('.gc-sugerir').focus()`);
+      const dicaAA = await j.js(`(() => {
+        const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true });
+        const cor = (c, sobre) => { g.clearRect(0, 0, 1, 1); if (sobre) { g.fillStyle = 'rgb(' + sobre.join() + ')'; g.fillRect(0, 0, 1, 1); } g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; };
+        const fundo = (e) => { const pilha = []; for (let p = e; p; p = p.parentElement) pilha.unshift(getComputedStyle(p).backgroundColor); return pilha.reduce((s, c) => cor(c, s).slice(0, 3), [255, 255, 255]); };
+        const lum = (c) => { const [r, v, b] = c.map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * v + .0722 * b; };
+        const razao = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
+        const b = document.querySelector('.gc-sugerir'), pe = getComputedStyle(b, '::after'), fb = fundo(b);
+        return { dica: pe.content, icone: razao(cor(getComputedStyle(b).color, fb).slice(0, 3), fb), texto: razao(cor(pe.color, cor(pe.backgroundColor, fb).slice(0, 3)).slice(0, 3), cor(pe.backgroundColor, fb).slice(0, 3)), fonte: parseFloat(pe.fontSize) };
+      })()`);
+      assert.equal(dicaAA.dica, '"Sugerir a mensagem com a IA"', `${tema}: a dica aparece ao foco`);
+      assert.ok(dicaAA.icone >= 3, `${tema}: o ícone da sugestão ${dicaAA.icone.toFixed(2)}:1`);
+      assert.ok(dicaAA.texto >= 4.5 && dicaAA.fonte >= 12, `${tema}: a dica da sugestão ${dicaAA.texto.toFixed(2)}:1, ${dicaAA.fonte}px`);
       const tudo = `${PAINEL} *, ${BOTAO} *, .tt-ramo *, .tt-ramo`;
       assert.deepEqual(await ruins(j, tudo), [], `${tema}: painel Commit`);
       assert.deepEqual(await pequenos(j, `${PAINEL} button, ${PAINEL} [role="treeitem"], ${BOTAO}`), [], `${tema}: alvos`);

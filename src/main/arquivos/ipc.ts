@@ -72,6 +72,12 @@ export function registrarIpcArquivos(ipc: ReceptorIpc, servico: ServicoArquivos,
     if (typeof texto !== 'string' || texto.length > MAX_FILTRO) return falha('Texto do filtro inválido.');
     return servico.filtrar(id, texto);
   });
+  canal('alterados', 'Não foi possível ler os arquivos mudados.', async (_p, id, esperar, ...resto) => {
+    if (resto.length > 0) return falha('Pedido inválido.');
+    if (!ehId(id)) return falha('Projeto inválido.');
+    if (typeof esperar !== 'boolean') return falha('Valor inválido.');
+    return servico.alterados(id, esperar);
+  });
   canal('vigiar', 'Não foi possível acompanhar a pasta.', async (pagina, id, ligar, ...resto) => {
     if (resto.length > 0) return falha('Pedido inválido.');
     if (!ehId(id)) return falha('Projeto inválido.');
