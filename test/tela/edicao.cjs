@@ -102,6 +102,16 @@ function ed(j) {
     },
     /** Digita, letra por letra, pelo teclado do Chromium. */
     async digitar(texto) { for (const c of texto) await j.tecla(c); },
+    /** A régua do editor: a barra vertical do sistema (px), a rolagem, o trilho, o polegar e as marcas (px do alto do trilho). */
+    regua: () => j.js(`(() => {
+      const t = document.querySelector('${TEXTO}'); const r = document.querySelector('${VISTA} .aq-editor .aq-regua'); const rr = r.getBoundingClientRect();
+      const p = r.querySelector('.aq-polegar'); const pr = p.getBoundingClientRect();
+      return { barra: t.offsetWidth - t.clientWidth, total: t.scrollHeight, visivel: t.clientHeight, trilho: r.clientHeight, x: rr.left + rr.width / 2, y: rr.top,
+        polegar: p.hidden ? null : { inicio: pr.top - rr.top, tamanho: pr.height },
+        marcas: [...r.querySelectorAll('.aq-regua-marcas span')].map((s) => ({ tipo: s.className, inicio: s.getBoundingClientRect().top - rr.top })) };
+    })()`),
+    /** Os avisos falados e à vista até agora. */
+    falas: () => j.js(`[...document.querySelectorAll('#avisos .so-leitor, #avisos .aviso')].map((a) => a.textContent)`),
   };
   return e;
 }
@@ -216,6 +226,33 @@ const cenarios = {
       ['13', '14nova', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27alterada', '28nova', '29nova']);
     assert.equal(await j.js(`[...document.querySelectorAll('${VISTA} *')].filter((x) => x.scrollHeight > x.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(x).overflowY)).length`), 1);
     assert.equal(await j.js(`document.scrollingElement.scrollHeight <= document.scrollingElement.clientHeight && document.getElementById('principal').scrollTop === 0`), true);
+    // a régua, como lendo: a única barra vertical do texto (o textarea só mostra a horizontal), com o polegar e as marcas no
+    // lugar das linhas mudadas; clicar no trilho e a roda sobre ela rolam o texto
+    const r0 = await e.regua();
+    const nTa = (await e.valor()).split('\n').length;
+    assert.deepEqual([r0.barra, r0.polegar?.inicio, r0.marcas.map((m) => m.tipo)], [0, 0, ['nova', 'alterada', 'nova']]);
+    assert.ok(Math.abs(r0.total - (20 + nTa * 21)) <= 1, `o texto rolado tem ${r0.total} px`);
+    r0.marcas.forEach((m, k) => assert.ok(Math.abs(m.inicio - ((10 + [13, 26, 27][k] * 21) / r0.total) * r0.trilho) <= 1, `marca ${k}: ${m.inicio}`));
+    assert.ok(Math.abs(r0.polegar.tamanho - Math.max(24, (r0.visivel / r0.total) * r0.trilho)) <= 1, 'polegar do tamanho da parte à vista');
+    j.apertar({ x: Math.round(r0.x), y: Math.round(r0.y + r0.trilho - 4) });
+    await j.ate(`document.querySelector('${TEXTO}').scrollTop >= ${r0.total - r0.visivel - 2}`, 'clique no fim do trilho');
+    const r1 = await e.regua();
+    assert.ok(Math.abs(r1.polegar.inicio + r1.polegar.tamanho - r1.trilho) <= 1, `o polegar foi ao fim: ${JSON.stringify(r1.polegar)}`);
+    // a roda para cima (no sendInputEvent, deltaY positivo; na janela oculta, ela só anda quando a janela desenha: tenta de novo)
+    const topo = () => j.js(`document.querySelector('${TEXTO}').scrollTop`);
+    const noFim = await topo();
+    const sobre = { x: Math.round(r0.x), y: Math.round(r0.y + r0.trilho / 2) };
+    for (let k = 0; k < 6 && (await topo()) === noFim; k++) {
+      j.pagina.sendInputEvent({ type: 'mouseMove', ...sobre });
+      await esperar(60);
+      j.pagina.sendInputEvent({ type: 'mouseWheel', ...sobre, deltaX: 0, deltaY: 240, canScroll: true });
+      for (let n = 0; n < 3 && (await topo()) === noFim; n++) await j.assentar();
+    }
+    assert.ok((await topo()) < noFim, 'a roda sobre a régua sobe o texto');
+    const r2 = await e.regua();
+    assert.ok(r2.polegar.inicio < r1.polegar.inicio, 'o polegar subiu junto');
+    await j.js(`document.querySelector('${TEXTO}').scrollTop = 0`);
+    assert.equal(await j.js(`document.activeElement.matches('${TEXTO}')`), true, 'a régua não tira o foco do texto');
     // Ctrl+Z e Ctrl+Y do próprio campo
     await e.digitar('//x');
     assert.ok((await e.valor()).startsWith('//xunit uPedido;'));
@@ -227,6 +264,7 @@ const cenarios = {
     // a contagem e a margem acompanham a digitação; a aba ganha o ponto de "não salvo"
     await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '3 trechos desde o último commit'`, 'contagem ao digitar');
     await j.ate(`document.querySelector('${VISTA} .ed-n').className === 'ed-n nova'`, 'margem ao digitar');
+    assert.deepEqual((await e.regua()).marcas.map((m) => m.tipo), ['nova', 'nova', 'alterada', 'nova'], 'a régua acompanha a digitação');
     assert.deepEqual(await e.abas(), ['uPedido.pas, não salvo *']);
     assert.deepEqual(await j.js(`(() => { const x = document.querySelector('.ab-item-arquivo .ab-x'); return [x.getAttribute('aria-label'), x.title, getComputedStyle(x.querySelector('.ab-ponto')).display, getComputedStyle(x).visibility]; })()`),
       ['Fechar uPedido.pas, não salvo', 'Não salvo', 'block', 'visible']);
@@ -239,15 +277,29 @@ const cenarios = {
     assert.equal((await j.pedidos()).gravar[0][2], '//x\n' + original.replace(/\r\n/g, '\n'));
     assert.match(await j.rodape(), / · salvo · Ctrl\+S salva$/);
     assert.deepEqual((await j.pedidos()).naoSalvos, [1, 0], 'o main sabe quantos não estão salvos');
-    // Ctrl+↓ e Ctrl+↑ (e F7, Shift+F7) levam o cursor ao começo da mudança seguinte e da anterior
+    // Ctrl+↓ e Ctrl+↑ (e F7, Shift+F7 e os botões) levam o cursor ao começo da mudança seguinte e da anterior; como lendo, não
+    // dão a volta: na ponta, avisam "Última mudança." (a tecla segurada avisa uma vez; apertar de novo avisa de novo)
+    const pontas = async (t) => (await e.falas()).filter((f) => f === t).length;
     assert.equal(await e.cursor(), 1);
     await j.tecla('Down', ['control']); assert.equal(await e.cursor(), 14);
     await j.tecla('Down', ['control']); assert.equal(await e.cursor(), 27);
-    await j.tecla('Down', ['control']); assert.equal(await e.cursor(), 0, 'dá a volta');
-    await j.tecla('Up', ['control']); assert.equal(await e.cursor(), 27);
-    await j.tecla('F7'); assert.equal(await e.cursor(), 0);
-    await j.tecla('F7', ['shift']); assert.equal(await e.cursor(), 27);
-    await j.clicar(`${VISTA} [aria-label="Mudança anterior"]`); assert.equal(await e.cursor(), 14);
+    await j.tecla('Down', ['control']); assert.equal(await e.cursor(), 27, 'não dá a volta');
+    assert.equal(await pontas('Última mudança.'), 1);
+    await j.segurar('Down', 3, ['control']);
+    assert.deepEqual([await e.cursor(), await pontas('Última mudança.')], [27, 2], 'segurou Ctrl+↓: o primeiro aperto avisa, as repetições não');
+    await j.tecla('F7'); assert.equal(await pontas('Última mudança.'), 3, 'F7 na ponta também avisa');
+    await j.tecla('Up', ['control']); assert.equal(await e.cursor(), 14);
+    await j.tecla('Up', ['control']); assert.equal(await e.cursor(), 0);
+    await j.tecla('Up', ['control']); assert.equal(await e.cursor(), 0);
+    assert.equal(await pontas('Primeira mudança.'), 1);
+    await j.tecla('F7'); assert.equal(await e.cursor(), 14);
+    await j.tecla('F7'); assert.equal(await e.cursor(), 27);
+    await j.tecla('F7', ['shift']); assert.equal(await e.cursor(), 14);
+    await j.clicar(`${VISTA} .aq-anterior`); assert.equal(await e.cursor(), 0);
+    await j.clicar(`${VISTA} .aq-proxima`); assert.equal(await e.cursor(), 14);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes .btn-icone')].map((b) => b.getAttribute('aria-label'))`),
+      ['Mudança anterior (Ctrl+↑)', 'Próxima mudança (Ctrl+↓)']);
+    assert.match(await j.js(`document.querySelector('${TEXTO}').getAttribute('aria-keyshortcuts')`), /Control\+ArrowUp Shift\+F7 Control\+ArrowDown F7$/);
     assert.equal(await j.js(`(() => { const t = document.querySelector('${TEXTO}'); return t.selectionStart === t.selectionEnd && t.value[t.selectionStart - 1] === '\\n'; })()`), true, 'no começo da linha');
     assert.ok((await j.js(`[...document.querySelectorAll('#avisos .so-leitor')].map((a) => a.textContent)`)).includes('Mudança 2 de 3, linha 15.'));
     // Tab põe o recuo do arquivo (2 espaços) e Shift+Tab tira; o foco fica no texto
@@ -268,7 +320,7 @@ const cenarios = {
     await j.tecla('Escape');
     assert.deepEqual([await j.foco(), await j.js(`document.querySelector('${VISTA} .ed-busca').hidden`), await e.cursor()], ['Texto de uPedido.pas, editando', true, 27]);
     // as ações do editor (e o "Editar") têm 32 px ou mais
-    for (const sel of [EDITAR, `${VISTA} [aria-label="Mudança anterior"]`]) assert.ok((await j.caixa(sel)).altura >= 32, sel);
+    for (const sel of [EDITAR, `${VISTA} .aq-anterior`]) assert.ok((await j.caixa(sel)).altura >= 32, sel);
     // desligar "Editar" sem nada a salvar não pergunta
     await j.clicar(EDITAR);
     assert.deepEqual([await j.modal(), await e.abas(), await j.js(`document.querySelector('${EDITAR}').getAttribute('aria-pressed')`)], [null, ['uPedido.pas, só leitura *'], 'false']);

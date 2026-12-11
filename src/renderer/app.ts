@@ -130,7 +130,7 @@ async function iniciar(): Promise<void> {
       void (async () => {
         if (!(await podeSair())) return;
         irPara('terminais');
-        terminaisAbertos?.fazer.abrirMenuNovo();
+        terminaisAbertos?.fazer.abrirMenuNovo(false);
       })();
     },
     avisarSemProjeto: () => { avisar('Para criar um terminal, primeiro abra uma pasta ou escolha um projeto na barra lateral.'); },
@@ -147,7 +147,7 @@ async function iniciar(): Promise<void> {
       tela, projeto: projetos.some((p) => p.id === ativo()), doisLados: naTela().length === 2, copiaComCtrlC: atalhos.mapa()['terminal.copiar'] === 'Ctrl+C',
       terminais: terminaisAbertos?.situacao() ?? null,
     }),
-    (e) => { if (e in atalhosDoApp) atalhosDoApp[e as EfeitoApp](); else terminaisAbertos?.fazer[e as EfeitoTerminais](); },
+    (e, repetida) => { if (e in atalhosDoApp) atalhosDoApp[e as EfeitoApp](); else terminaisAbertos?.fazer[e as EfeitoTerminais](repetida); },
   );
   atalhos.aoMudar(redesenhar); // as dicas da barra lateral trazem as teclas
   atalhos.instalar(window);

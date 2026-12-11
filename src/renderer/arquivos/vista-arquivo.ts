@@ -1,8 +1,11 @@
 // Aba de um arquivo do projeto: o caminho, o texto com número de linha e cores da linguagem, e as mudanças desde o último
 // commit como no TortoiseGit. Lendo, dá para selecionar, copiar e desfazer um trecho mudado (ou as linhas marcadas); com
 // "Editar" ligado, o texto vira um editor (editor.ts) e Ctrl+S salva. Cada linha tem a mesma altura, então a posição de
-// cada uma se calcula; as linhas entram no DOM em blocos, primeiro os que estão à vista.
+// cada uma se calcula; as linhas entram no DOM em blocos, primeiro os que estão à vista. À direita do texto (lendo e
+// editando), a régua é a barra de rolagem dele (regua.ts): o polegar mostra onde se está, e as marcas, onde estão as mudanças.
 import type { LeituraArquivo, PedacoDesfazer, Trecho } from '../../shared/arquivos.ts';
+import type { IdAcao } from '../../shared/atalhos.ts';
+import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { idDaAba, idDoCorpo } from '../componentes/barra-abas.ts';
 import { el } from '../componentes/dom.ts';
@@ -15,17 +18,17 @@ import {
 } from './edicoes.ts';
 import { montarEditor, type Editor } from './editor.ts';
 import {
-  avisosDaLeitura, faixasDaRegua, LEITOR, leitorDe, montarVista, partesDoTitulo, tamanho, textoDoRodape, textoDosTrechos, trechoVizinho,
-  type LinhaVista, type Vista,
+  avisosDaLeitura, LEITOR, leitorDe, montarVista, partesDoTitulo, tamanho, teclaAria, teclaCurta, textoDoRodape, textoDosTrechos,
+  trechoVizinho, type LinhaVista, type Vista,
 } from './linhas-logica.ts';
 import { ESPERA_SALVAR_MS, opcaoSalvar } from './opcao-salvar.ts';
 import { TEXTO_SEM_VIGIA } from './painel.ts';
+import { montarRegua } from './regua.ts';
 import { colorir, linguagemDoArquivo, SEM_LINGUAGEM, type Pedaco } from './sintaxe.ts';
 
 const ALTURA = 21; // px de cada linha: igual ao line-height do CSS (.aq-l)
 const MARGEM = 10; // px de respiro acima da primeira linha (padding de .aq-linhas)
 const BLOCO = 200;
-const ICONE_CERTO = 'M5 12l5 5 9-10';
 const ICONE_CIMA = 'M6 15l6-6 6 6';
 const ICONE_BAIXO = 'M6 9l6 6 6-6';
 const ICONE_LAPIS = 'M4 20h4L19 9l-4-4L4 16z';
@@ -47,15 +50,22 @@ export interface VistaArquivo {
   definirSemVigia(sem: boolean): void;
   /** Antes de fechar a aba: o "Salvar sozinho" que esperava a pausa não roda mais (quem salva é a pergunta de fechar). */
   cancelarSalvar(): void;
+  /** Há mudanças desde o último commit para percorrer (lendo, ou no texto do editor). */
+  temMudancas(): boolean;
+  /** Próxima (1) ou anterior (-1) mudança, como os botões, o F7 e o Ctrl+setas; editando, no editor. */
+  irParaMudanca(passo: 1 | -1, repetida?: boolean): void;
   destruir(): void;
 }
+
+const BOTOES: readonly [string, IdAcao, string][] = [
+  ['Mudança anterior', 'arquivo.mudancaAnterior', 'Shift+F7'], ['Próxima mudança', 'arquivo.proximaMudanca', 'F7'],
+];
 
 export function montarVistaArquivo(projetoId: number, id: string, caminho: string, aoMudarRodape: () => void): VistaArquivo {
   const api = window.api;
   const { pastas, nome } = partesDoTitulo(caminho);
   let leitura: LeituraArquivo | null = null;
   let erro: string | null = null;
-  let mostrar = true;
   let atuais: string[] = [];
   let cores: Pedaco[][] = [];
   let vista: Vista = { linhas: [], inicios: [] };
@@ -66,6 +76,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   let timerEncher: ReturnType<typeof setTimeout> | undefined;
   let semVigia = false;
   let aVista = false;
+  let limite = ''; // o último "Primeira/Última mudança" avisado: a tecla segurada não o repete
   let vivo = true;
   // editando
   let edicao: Edicao | null = null;
@@ -96,18 +107,22 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   const acoes = el('div', 'aq-acoes');
   const btnEditar = botao('aq-alternar aq-editar', 'Editar', ICONE_LAPIS);
   btnEditar.setAttribute('aria-pressed', 'false');
-  const btnMudancas = botao('aq-alternar', 'Mostrar mudanças', ICONE_CERTO);
-  btnMudancas.setAttribute('aria-pressed', 'true');
   const conta = el('p', 'aq-conta');
-  const btnAnterior = botao('btn-icone', '', ICONE_CIMA);
-  rotular(btnAnterior, 'Mudança anterior');
-  btnAnterior.title = 'Mudança anterior (Shift+F7)';
-  btnAnterior.setAttribute('aria-keyshortcuts', 'Shift+F7');
-  const btnProxima = botao('btn-icone', '', ICONE_BAIXO);
-  rotular(btnProxima, 'Próxima mudança');
-  btnProxima.title = 'Próxima mudança (F7)';
-  btnProxima.setAttribute('aria-keyshortcuts', 'F7');
-  acoes.append(btnEditar, btnMudancas, conta, btnAnterior, btnProxima);
+  const btnAnterior = botao('btn-icone aq-anterior', '', ICONE_CIMA);
+  const btnProxima = botao('btn-icone aq-proxima', '', ICONE_BAIXO);
+  /** Nome e dica com a tecla em vigor (configurável em Configurações › Atalhos); o F7 vale sempre. */
+  function pintarDicas(): void {
+    const mapa = atalhos.mapa();
+    [btnAnterior, btnProxima].forEach((b, k) => {
+      const [texto, id, f7] = BOTOES[k]!;
+      const c = mapa[id];
+      rotular(b, `${texto} (${c === null ? f7 : teclaCurta(c)})`);
+      b.setAttribute('aria-keyshortcuts', c === null ? f7 : `${teclaAria(c)} ${f7}`);
+    });
+  }
+  pintarDicas();
+  const pararDicas = atalhos.aoMudar(pintarDicas);
+  acoes.append(btnEditar, conta, btnAnterior, btnProxima);
   cab.append(titulo, acoes);
 
   const avisos = el('div', 'aq-avisos');
@@ -118,9 +133,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   rolagem.setAttribute('aria-label', `Texto de ${nome}, só leitura`);
   const folha = el('div', 'aq-linhas');
   rolagem.append(folha);
-  const regua = el('div', 'aq-regua');
-  regua.setAttribute('aria-hidden', 'true');
-  corpo.append(rolagem, regua);
+  const regua = montarRegua(rolagem, ALTURA);
+  corpo.append(rolagem, regua.el);
   const caixaEditor = el('div', 'aq-editor');
   caixaEditor.hidden = true;
   const mensagem = el('div', 'aq-mensagem');
@@ -209,7 +223,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   function desenharLinhas(): void {
     const lugar = lugarDeLeitura();
     const l = textoLido();
-    vista = montarVista(atuais.length, l?.trechos ?? null, mostrar);
+    vista = montarVista(atuais.length, l?.trechos ?? null);
     clearTimeout(timerEncher);
     cheios = new Set();
     marcada = null;
@@ -222,15 +236,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     folha.replaceChildren(...blocos);
     voltarAo(lugar);
     encherAVista();
-    // régua: onde estão as mudanças no arquivo todo
-    const faixas = faixasDaRegua(vista.linhas);
-    regua.replaceChildren(...faixas.map((f) => {
-      const s = el('span', f.tipo);
-      s.style.top = `${(f.inicio * 100).toFixed(3)}%`;
-      s.style.height = `${(f.tamanho * 100).toFixed(3)}%`;
-      return s;
-    }));
-    regua.hidden = faixas.length === 0;
+    regua.marcar(vista.linhas, { altura: ALTURA, margem: MARGEM }); // onde estão as mudanças, na mesma escala do polegar
     desfazerUi.marcarTrecho(null);
   }
 
@@ -276,10 +282,11 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     acoes.hidden = texto === null && !editando;
     conta.hidden = contagem === null;
     conta.textContent = contagem ?? '';
-    btnMudancas.hidden = editando || texto?.trechos == null;
-    btnMudancas.setAttribute('aria-pressed', String(mostrar));
-    const comSetas = editando ? (trechosEditando?.length ?? 0) > 0 : mostrar && vista.inicios.length > 0;
-    btnAnterior.hidden = btnProxima.hidden = !comSetas;
+    btnAnterior.hidden = btnProxima.hidden = !temMudancas();
+  }
+  /** Há para onde ir com Ctrl+↑/↓ e F7: as mudanças do editor, editando; as da leitura, lendo. */
+  function temMudancas(): boolean {
+    return editor ? (trechosEditando?.length ?? 0) > 0 : textoLido() !== null && vista.inicios.length > 0;
   }
   function pintar(): void {
     const texto = textoLido();
@@ -290,7 +297,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     btnPasta.hidden = leitura?.tipo !== 'binario';
     msgTexto.textContent = erro ?? (leitura?.tipo === 'binario' ? 'Este arquivo não é texto e não dá para mostrar aqui.'
       : leitura?.tipo === 'ausente' ? 'Este arquivo não existe mais.' : leitura === null ? 'Carregando…' : '');
-    if (texto) desenharLinhas(); else { folha.replaceChildren(); regua.replaceChildren(); vista = { linhas: [], inicios: [] }; }
+    if (texto) desenharLinhas(); else { folha.replaceChildren(); vista = { linhas: [], inicios: [] }; regua.marcar([], { altura: ALTURA, margem: MARGEM }); }
     pintarCab();
     desfazerUi.atualizar();
     aoMudarRodape();
@@ -327,15 +334,23 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     if (!esperar && r.dados.tipo === 'texto' && r.dados.git === 'lendo') void carregar(true);
   }
 
-  function irParaTrecho(passo: 1 | -1): void {
-    if (editor) { editor.irParaMudanca(passo); return; }
+  /** `repetida`: pela tecla segurada; um aperto novo (ou um clique) avisa de novo quando já está na ponta. */
+  function irParaTrecho(passo: 1 | -1, repetida = false): void {
+    if (editor) { editor.irParaMudanca(passo, repetida); return; }
     const visivel = (linha: number): boolean => {
       const y = MARGEM + linha * ALTURA;
       return y >= rolagem.scrollTop && y + ALTURA <= rolagem.scrollTop + rolagem.clientHeight;
     };
+    if (vista.inicios.length === 0) return;
     const ref = marcada !== null && visivel(marcada) ? marcada : Math.floor((rolagem.scrollTop - MARGEM) / ALTURA) - (passo > 0 ? 1 : -1);
     const i = trechoVizinho(vista.inicios, ref, passo);
-    if (i === null) return;
+    if (i === null) { // não dá a volta: diz que chegou ao fim (uma vez, mesmo com a tecla segurada)
+      const texto = passo > 0 ? 'Última mudança.' : 'Primeira mudança.';
+      if (!repetida || texto !== limite) avisar(texto);
+      limite = texto;
+      return;
+    }
+    limite = '';
     const linha = vista.inicios[i]!;
     rolagem.scrollTop = Math.max(0, MARGEM + linha * ALTURA - rolagem.clientHeight / 3);
     encherAVista();
@@ -352,7 +367,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   /** O que dá para desfazer agora: arquivo mudado desde o commit, com os trechos à vista, editável e sem editar. */
   function dadosDoDesfazer(): { vista: Vista; trechos: readonly Trecho[] } | null {
     const l = textoLido();
-    if (!l || editor || desfazendo || !mostrar || l.marca !== 'M' || l.git !== 'sim' || !l.trechos || l.versao === null || l.bloqueio) return null;
+    if (!l || editor || desfazendo || l.marca !== 'M' || l.git !== 'sim' || !l.trechos || l.versao === null || l.bloqueio) return null;
     if (vista.inicios.length !== l.trechos.length) return null; // trechos que não batem com o texto
     return { vista, trechos: l.trechos };
   }
@@ -540,7 +555,6 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     if (btnEditar.getAttribute('aria-disabled') === 'true') { avisar(btnEditar.title, 'info'); return; }
     void (editor ? desligarEdicao() : ligarEdicao());
   });
-  btnMudancas.addEventListener('click', () => { mostrar = !mostrar; pintar(); });
   btnAnterior.addEventListener('click', () => { irParaTrecho(-1); });
   btnProxima.addEventListener('click', () => { irParaTrecho(1); });
   btnPasta.addEventListener('click', () => {
@@ -548,10 +562,10 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       () => { avisar('Não foi possível mostrar o arquivo na pasta.', 'erro'); });
   });
   secao.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || e.altKey || e.metaKey) return;
+    if (e.defaultPrevented || e.altKey || e.metaKey) return; // o editor já tratou (o F7 dele) ou não é daqui
     if (e.key === 'F7' && !e.ctrlKey && !btnProxima.hidden) {
       e.preventDefault();
-      irParaTrecho(e.shiftKey ? -1 : 1);
+      irParaTrecho(e.shiftKey ? -1 : 1, e.repeat);
       return;
     }
     // Ctrl+Z, lendo, logo depois de desfazer: traz de volta
@@ -562,7 +576,13 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       void trazerDeVolta();
     }
   });
-  rolagem.addEventListener('scroll', encherAVista, { passive: true });
+  rolagem.addEventListener('scroll', encherAVista, { passive: true }); // o polegar acompanha sozinho (regua.ts)
+  // Ctrl+Home e Ctrl+End: o começo e o fim do arquivo, como num editor (o Chromium só rola com Home e End sozinhos)
+  rolagem.addEventListener('keydown', (e) => {
+    if ((e.key !== 'Home' && e.key !== 'End') || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+    e.preventDefault();
+    rolagem.scrollTop = e.key === 'Home' ? 0 : rolagem.scrollHeight;
+  });
 
   pintar();
   return {
@@ -587,7 +607,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       const saiu = aVista && !v;
       aVista = v;
       secao.hidden = !v;
-      if (v) { encherAVista(); editor?.desenhar(); }
+      if (v) { encherAVista(); regua.pintar(); editor?.desenhar(); }
       // "Salvar sozinho" também salva ao trocar de aba
       if (saiu && edicao && opcaoSalvar.ligada()) { clearTimeout(timerSalvar); void salvarSozinho(); }
     },
@@ -597,6 +617,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       pintarAvisos();
     },
     cancelarSalvar() { clearTimeout(timerSalvar); },
+    temMudancas,
+    irParaMudanca: (passo, repetida) => { irParaTrecho(passo, repetida); },
     destruir() {
       // a tela vai embora com a aba editando: "Salvar sozinho" salva já; o texto não salvo fica guardado em edicoes.ts
       if (edicao && opcaoSalvar.ligada()) { clearTimeout(timerSalvar); void salvarSozinho(); }
@@ -607,6 +629,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       editor?.destruir();
       desfazerUi.destruir();
       soltarEdicoes();
+      regua.destruir();
+      pararDicas();
     },
   };
 }

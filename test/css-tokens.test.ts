@@ -86,7 +86,7 @@ test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre 
     assert.equal(corDoTexto(s), 'texto', s);
   }
   const sobreBorda = [...css.matchAll(/([^{}\n]+) \{[^}]*background(?:-color)?: var\(--borda(?:-campo)?\)/g)].map((m) => m[1]!.trim());
-  assert.deepEqual(sobreBorda, ['nav::-webkit-scrollbar-thumb', '.ab-x:hover .icone']); // nenhum dos dois tem texto
+  assert.deepEqual(sobreBorda, ['nav::-webkit-scrollbar-thumb', '.ab-x:hover .icone', '.aq-texto::-webkit-scrollbar-thumb, .ed-texto::-webkit-scrollbar-thumb']); // nenhum deles tem texto
 });
 
 test('X da aba com o mouse: é um ícone, sem texto, e tem 3:1 sobre o quadrado na cor de borda em todos os temas', () => {
@@ -163,4 +163,26 @@ test('Organizar pastas: a linha arrastada tem a barra ao lado, e os botões sem 
 test('terminal fora da vista: invisível, nunca display: none (o PTY mantém o tamanho)', () => {
   assert.match(regra('.ct-corpo[inert]'), /visibility:\s*hidden/);
   for (const m of ler('app.css').matchAll(/([^{}]*\.ct-corpo[^{}]*)\{([^{}]*)\}/g)) assert.doesNotMatch(m[2]!, /display:\s*none/, m[1]);
+});
+
+/**
+ * Rolagem sem posição: um texto só para o leitor de tela (.so-leitor, position: absolute) dentro dela fica preso a um
+ * ancestral de fora, na altura em que estaria, e quem ganha a rolagem é a página (ou #principal, que não dá para rolar de
+ * volta). Foi assim com o painel Arquivos, a lista de pastas e o Chat. Exceção só com o motivo ao lado.
+ */
+const ROLAGEM_SEM_POSICAO: Record<string, string> = {};
+
+test('toda regra que rola (overflow auto ou scroll, em qualquer eixo) também diz position', () => {
+  const faltando: string[] = [];
+  for (const f of arquivos) {
+    const css = ler(f).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, seletor, corpo] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const rola = [...corpo!.matchAll(/(?:^|[;\s])overflow(?:-[a-z]+)?\s*:\s*([^;]+)/g)].some((m) => /\b(auto|scroll)\b/.test(m[1]!));
+      if (!rola || /(?:^|[;\s])position\s*:\s*(relative|absolute|fixed|sticky)\b/.test(corpo!)) continue;
+      const s = seletor!.trim();
+      if (!(s in ROLAGEM_SEM_POSICAO)) faltando.push(`${f}: ${s}`);
+    }
+  }
+  assert.deepEqual(faltando, []);
+  for (const [s, motivo] of Object.entries(ROLAGEM_SEM_POSICAO)) assert.ok(motivo.length > 10, s);
 });

@@ -1,7 +1,7 @@
 // Painel Arquivos e aba de leitura de arquivo (src/renderer/arquivos/), com os arquivos do projeto em memória
 // (preload-falso.cjs). Nenhum arquivo de verdade é lido aqui: isso está em test/arquivos-servico.test.ts.
 const assert = require('node:assert/strict');
-const { aba, esperar, projeto, term } = require('./apoio.cjs');
+const { aba, escrever, esperar, projeto, term } = require('./apoio.cjs');
 
 const BOTAO = '.tt-arquivos';
 const PAINEL = '.aq-painel';
@@ -51,6 +51,14 @@ const ARQUIVOS = {
 const projetos = [projeto(1, 'erp-vendas'), projeto(2, 'painel-web')];
 const base = (o = {}) => ({ projetos, arquivos: ARQUIVOS, ...o });
 
+/**
+ * Rola só a árvore, o mínimo, até a linha ficar inteira à vista, como a pessoa faria com a roda do mouse. scrollIntoView
+ * rolaria também os ancestrais, e esconderia uma rolagem indevida da janela.
+ */
+const verLinha = (j, c) => j.js(`(() => { const r = document.querySelector('.aq-arvore-rolagem').getBoundingClientRect();
+  const i = document.querySelector(${JSON.stringify(LINHA(c))}).getBoundingClientRect();
+  document.querySelector('.aq-arvore-rolagem').scrollTop += i.top < r.top ? i.top - r.top : i.bottom > r.bottom ? i.bottom - r.bottom : 0; })()`);
+
 /** Ajudas de leitura da tela. */
 function aq(j) {
   return {
@@ -71,19 +79,22 @@ function aq(j) {
     atual: () => j.js(`(() => { const l = document.querySelector('${VISTA} .aq-l.atual'); return l ? [...l.parentElement.parentElement.querySelectorAll('.aq-l')].indexOf(l) : null; })()`),
     cabecalho: () => j.js(`[...document.querySelector('${VISTA} .aq-caminho').childNodes].filter((n) => !n.classList?.contains('so-leitor')).map((n) => n.textContent).join('')`),
     conta: () => j.js(`document.querySelector('${VISTA} .aq-conta').textContent`),
-    mudancas: () => j.js(`document.querySelector('${VISTA} .aq-alternar:not(.aq-editar)').getAttribute('aria-pressed')`),
     mensagem: () => j.js(`(() => { const m = document.querySelector('${VISTA} .aq-mensagem'); return m.hidden ? null : m.querySelector('p').textContent; })()`),
     notas: () => j.js(`[...document.querySelectorAll('${VISTA} .aq-nota')].map((p) => p.textContent)`),
+    /** O que foi dito só ao leitor de tela, e os avisos à vista. */
+    falas: () => j.js(`[...document.querySelectorAll('#avisos .so-leitor, #avisos .aviso')].map((a) => a.textContent)`),
     async abrirPainel() { await j.clicar(BOTAO); await j.ate(`document.querySelectorAll('.aq-item').length > 0`, 'árvore'); },
     async abrirArquivo(caminho) {
       const partes = caminho.split('/');
       for (let i = 1; i < partes.length; i++) {
         const pasta = partes.slice(0, i).join('/');
         if (await j.js(`document.querySelector('${LINHA(pasta)}').ariaExpanded`) !== 'true') {
+          await verLinha(j, pasta);
           await j.clicar(LINHA(pasta));
           await j.ate(`!!document.querySelector('${LINHA(partes.slice(0, i + 1).join('/'))}')`, `abrir ${pasta}`);
         }
       }
+      await verLinha(j, caminho);
       await j.clicar(LINHA(caminho));
       await j.ate(`!!document.querySelector('${VISTA}') && !document.querySelector('${VISTA} .aq-mensagem p').textContent.startsWith('Carregando')`, `abrir ${caminho}`);
       await j.assentar();
@@ -223,12 +234,13 @@ const cenarios = {
     assert.deepEqual((await j.pedidos()).vigiar, [[1, true]], 'vigia até o painel fechar');
   },
 
-  async 'arquivos: mudanças como no Tortoise (nova, alterada com a anterior acima, apagada), anterior e próxima, desligar'(abre) {
+  async 'arquivos: mudanças como no Tortoise (nova, alterada com a anterior acima, apagada), sempre à vista; anterior e próxima pelos botões, Ctrl+setas e F7, sem dar a volta'(abre) {
     const j = await abre([term(1, 'claude')], base());
     const a = aq(j);
     await a.abrirPainel();
     await a.abrirArquivo('src/Vendas/uPedido.pas');
-    assert.deepEqual([await a.conta(), await a.mudancas()], ['2 trechos desde o último commit', 'true']);
+    assert.equal(await a.conta(), '2 trechos desde o último commit');
+    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-alternar:not(.aq-editar), ${VISTA} [aria-pressed]:not(.aq-editar)').length`), 0, 'sem o botão "Mostrar mudanças": as marcas estão sempre lá');
     assert.deepEqual(await a.linhas(12, 29), [
       '  13   public',
       '+ 14 linha nova:     // soma os itens, já com o desconto à vista',
@@ -240,26 +252,55 @@ const cenarios = {
       '+ 28 linha nova:   if Result = 0 then',
     ]);
     assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l').length`), 215);
-    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-regua span')].map((s) => s.className)`), ['nova', 'apagada', 'alterada', 'nova']);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-regua-marcas span')].map((s) => s.className)`), ['nova', 'apagada', 'alterada', 'nova']);
     // cores: palavra-chave, comentário e tipo vêm do tema
     assert.deepEqual(await j.js(`['.sx-k', '.sx-c', '.sx-t', '.sx-n', '.sx-s'].map((c) => document.querySelector('${VISTA} ' + c)?.textContent)`),
       ['unit', '// soma os itens, já com o desconto à vista', 'TPedido', '0', "'Pedido sem itens válidos'"]);
-    // próxima e anterior, pelos botões e pelo F7
-    await j.clicar(`${VISTA} [aria-label="Próxima mudança"]`); assert.equal(await a.atual(), 13);
-    await j.clicar(`${VISTA} [aria-label="Próxima mudança"]`); assert.equal(await a.atual(), 26);
-    await j.clicar(`${VISTA} [aria-label="Próxima mudança"]`); assert.equal(await a.atual(), 13, 'dá a volta');
+    // os botões dizem a tecla, para o mouse e para o leitor de tela
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes .btn-icone')].map((b) => [b.getAttribute('aria-label'), b.title, b.getAttribute('aria-keyshortcuts')])`), [
+      ['Mudança anterior (Ctrl+↑)', 'Mudança anterior (Ctrl+↑)', 'Control+ArrowUp Shift+F7'],
+      ['Próxima mudança (Ctrl+↓)', 'Próxima mudança (Ctrl+↓)', 'Control+ArrowDown F7'],
+    ]);
+    // pelos botões; depois da última, fica nela e avisa
+    const PROXIMA = `${VISTA} .aq-proxima`;
+    await j.clicar(PROXIMA); assert.equal(await a.atual(), 13);
+    await j.clicar(PROXIMA); assert.equal(await a.atual(), 26);
+    await j.clicar(PROXIMA); assert.equal(await a.atual(), 26, 'não dá a volta');
+    assert.ok((await a.falas()).includes('Última mudança.'), JSON.stringify(await a.falas()));
+    // cada aperto de novo avisa de novo; a tecla segurada avisa uma vez só
+    const ultimas = async () => (await a.falas()).filter((f) => f === 'Última mudança.').length;
+    await j.clicar(PROXIMA); assert.equal(await a.atual(), 26);
+    assert.equal(await ultimas(), 2, 'clicou de novo');
     await j.focar(`${VISTA} .aq-texto`);
-    await j.tecla('F7'); assert.equal(await a.atual(), 26);
+    await j.segurar('Down', 3, ['control']);
+    assert.equal(await a.atual(), 26);
+    assert.equal(await ultimas(), 3, 'segurou Ctrl+↓: o primeiro aperto avisa, as repetições não');
+    await j.tecla('Down', ['control']);
+    assert.equal(await ultimas(), 4, 'soltou e apertou de novo');
+    // Ctrl+setas no texto, como o F7; antes da primeira, fica nela e avisa
+    await j.focar(`${VISTA} .aq-texto`);
+    await j.tecla('Up', ['control']); assert.equal(await a.atual(), 13);
+    assert.ok((await a.falas()).includes('Trecho 1 de 2: linha nova, linha 14.'));
+    await j.tecla('Up', ['control']); assert.equal(await a.atual(), 13);
+    assert.ok((await a.falas()).includes('Primeira mudança.'));
+    await j.tecla('Down', ['control']); assert.equal(await a.atual(), 26);
+    assert.ok((await a.falas()).includes('Trecho 2 de 2: linha alterada, linha 27.'));
     await j.tecla('F7', ['shift']); assert.equal(await a.atual(), 13);
-    assert.ok((await j.js(`[...document.querySelectorAll('#avisos .so-leitor')].map((a) => a.textContent)`)).includes('Trecho 1 de 2: linha nova, linha 14.'));
-    // desligado: só o arquivo como está
-    await j.clicar(`${VISTA} .aq-alternar:not(.aq-editar)`);
-    assert.equal(await a.mudancas(), 'false');
-    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l:is(.nova, .alterada, .apagada)').length`), 0);
-    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l').length`), 214);
-    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes .btn-icone')].map((b) => b.hidden)`), [true, true]);
-    await j.clicar(`${VISTA} .aq-alternar:not(.aq-editar)`);
-    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l.nova').length`), 3);
+    await j.tecla('F7'); assert.equal(await a.atual(), 26);
+    assert.equal(await j.js(`document.activeElement === document.querySelector('${VISTA} .aq-texto')`), true, 'o foco fica no texto');
+    // no terminal, Ctrl+setas continuam sendo da CLI
+    await j.clicar(aba('t1'));
+    await j.tecla('Down', ['control']);
+    await j.ate(`window.falso.pedidos().escrever.some(([id, d]) => id === 't1' && d === '\\x1b[1;5B')`, 'Ctrl+↓ chegou à CLI');
+    // a tecla está em Configurações › Atalhos, com as outras
+    await j.configuracoes('atalhos');
+    assert.deepEqual(await j.js(`['arquivo.mudancaAnterior', 'arquivo.proximaMudanca'].map((id) => document.querySelector('[data-acao="' + id + '"]')?.innerText.replace(/\\s+/g, ' ').trim())`).then((l) => l.map((t) => /^(Mudança anterior|Próxima mudança) no arquivo .*Ctrl.*Seta para (cima|baixo)/.test(t ?? ''))), [true, true]);
+  },
+
+  async 'arquivos: arquivo novo e arquivo sem mudança'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const a = aq(j);
+    await a.abrirPainel();
     // arquivo novo (A): todas as linhas novas
     await a.abrirArquivo('scripts/pedidos.sql');
     assert.deepEqual([await a.conta(), await a.linhas(0, 5)], ['Arquivo novo desde o último commit', [
@@ -409,6 +450,262 @@ const cenarios = {
       [['Mudanças demais para marcar linha a linha.'], 0]);
   },
 };
+
+// Projeto grande: centenas de arquivos, pastas fundas e nomes compridos, e um arquivo de milhares de linhas com mudanças
+// no começo, no meio e no fim. Entra pela página (window.falso.criarArquivos), não pela linha de comando.
+const LONGO = 'modulo-de-integracao-com-o-sistema-de-faturamento-eletronico-da-receita';
+const FUNDO = ['pacotes', 'servicos', 'fiscal', 'nfe', 'emissao', 'validacao', 'regras', 'estaduais', 'goias', 'icms', 'st', 'mva', 'ajustada', 'calculo',
+  'interno', 'substituicao-tributaria-com-margem-de-valor-agregado-ajustada'];
+const NOME_FUNDO = 'uCalculoDaSubstituicaoTributariaComMargemDeValorAgregadoAjustadaParaGoias.pas';
+const GRANDE = 'grande/uRelatorioDeVendasPorVendedorComComissaoEMetaMensal.pas';
+const LINHAS_GRANDE = 6000;
+const TRECHOS_GRANDE = [{ linha: 0, novas: 3, antigas: [] }, { linha: 2999, novas: 1, antigas: ['  antiga do meio;'] }, { linha: 5990, novas: 0, antigas: ['  apagada perto do fim;'] }];
+function projetoGrande() {
+  const mapa = {};
+  for (let m = 1; m <= 12; m++) {
+    for (let a = 1; a <= 25; a++) mapa[`${LONGO}-${String(m).padStart(2, '0')}/uUnidadeDeNegocioComNomeMuitoComprido${String(a).padStart(3, '0')}DoModulo${m}.pas`] = { texto: `unit u${a};\nend.\n`, ...(a % 7 === 0 ? { marca: 'M', trechos: [{ linha: 0, novas: 1, antigas: ['x'] }] } : {}) };
+  }
+  mapa[[...FUNDO, NOME_FUNDO].join('/')] = { texto: 'unit uCalculo;\nend.\n', marca: 'A' };
+  mapa[GRANDE] = { texto: '', gerar: { modelo: '  Total := Total + Valor[{i}]; // linha {i} do relatório\n', vezes: LINHAS_GRANDE }, marca: 'M', trechos: TRECHOS_GRANDE };
+  return mapa;
+}
+/** Medidas de rolagem: o documento, #app e cada ancestral da árvore, do texto e da lista de pastas. */
+const MEDIR_ROLAGEM = `(() => {
+  const r = [];
+  const ver = (e) => { if (!e) return; const n = e === document.scrollingElement ? 'documento' : e.id ? '#' + e.id : e.localName + '.' + [...e.classList].join('.');
+    r.push({ n, sh: e.scrollHeight, ch: e.clientHeight, sw: e.scrollWidth, cw: e.clientWidth, st: e.scrollTop, sl: e.scrollLeft }); };
+  ver(document.scrollingElement); ver(document.body);
+  const pais = new Set();
+  for (const s of ['.aq-arvore-rolagem', '.aq-vista:not([hidden]) .aq-texto', '#lateral nav']) {
+    for (let e = document.querySelector(s)?.parentElement; e && e !== document.body; e = e.parentElement) pais.add(e);
+  }
+  for (const e of pais) ver(e);
+  return r;
+})()`;
+
+/** Abre o projeto grande com o arquivo de 6.000 linhas, a pasta funda e três pastas de 25 arquivos abertas, e o texto à vista. */
+async function abrirGrande(abre, o = {}) {
+  const j = await abre([term(1, 'claude')], base(o));
+  await j.js(`window.falso.criarArquivos(1, ${JSON.stringify(projetoGrande())})`);
+  const a = aq(j);
+  await a.abrirPainel();
+  await a.abrirArquivo(GRANDE);
+  await a.abrirArquivo([...FUNDO, NOME_FUNDO].join('/'));
+  for (let i = 1; i <= 3; i++) {
+    await verLinha(j, `${LONGO}-0${i}`);
+    await j.clicar(LINHA(`${LONGO}-0${i}`));
+    await j.ate(`!document.querySelector('[aria-busy]') && !!document.querySelector('${LINHA(`${LONGO}-0${i}`)}[aria-expanded="true"]')`, `abrir ${LONGO}-0${i}`);
+  }
+  await j.clicar(ABA_ARQ);
+  await j.ate(`document.querySelectorAll('${VISTA} .aq-l').length === ${LINHAS_GRANDE + 2}`, 'todas as linhas');
+  await j.assentar();
+  return { j, a };
+}
+/** A régua da aba à vista: medidas da rolagem, o trilho, o polegar e as marcas (px a partir do alto do trilho). */
+const REGUA = `(() => {
+  const t = document.querySelector('${VISTA} .aq-texto'); const r = document.querySelector('${VISTA} .aq-regua'); const rr = r.getBoundingClientRect();
+  const p = r.querySelector('.aq-polegar'); const pr = p.getBoundingClientRect();
+  return { topo: t.scrollTop, total: t.scrollHeight, visivel: t.clientHeight, trilho: r.clientHeight, x: rr.left + rr.width / 2, y: rr.top,
+    polegar: p.hidden ? null : { inicio: pr.top - rr.top, tamanho: pr.height },
+    marcas: [...r.querySelectorAll('.aq-regua-marcas span')].map((s) => { const b = s.getBoundingClientRect(); return { tipo: s.className, inicio: b.top - rr.top, tamanho: b.height }; }) };
+})()`;
+/** O polegar esperado (o mesmo cálculo que se pede à régua, refeito aqui): mínimo de 24 px. */
+function polegarEsperado({ topo, total, visivel, trilho }) {
+  const tamanho = Math.min(trilho, Math.max(24, (visivel / total) * trilho));
+  return { inicio: (trilho - tamanho) * Math.min(1, Math.max(0, topo / (total - visivel))), tamanho };
+}
+/**
+ * Espera a rolagem do texto satisfazer `ok`, desenhando quadros: na janela oculta, o mouse e as animações do teclado só
+ * andam quando ela desenha (e outras janelas de teste disputam a máquina).
+ */
+async function rolou(j, ok, oQue) {
+  for (let k = 0; k < 15; k++) {
+    const t = await j.js(`document.querySelector('${VISTA} .aq-texto').scrollTop`);
+    if (ok(t)) return;
+    await j.assentar();
+  }
+  assert.fail(`não rolou: ${oQue}`);
+}
+const perto = (a, b, folga, oQue) => assert.ok(Math.abs(a - b) <= folga, `${oQue}: ${a} em vez de ${b}`);
+/** Espera a régua mostrar a rolagem atual (a janela oculta desenha devagar) e confere o polegar. */
+async function conferirPolegar(j, oQue) {
+  await j.ate(`(() => { const g = ${REGUA}; if (!g.polegar) return false; const tam = Math.min(g.trilho, Math.max(24, g.visivel / g.total * g.trilho));
+    return Math.abs(g.polegar.inicio - (g.trilho - tam) * Math.min(1, g.topo / (g.total - g.visivel))) <= 1; })()`, `polegar ${oQue}`);
+  const g = await j.js(REGUA);
+  const e = polegarEsperado(g);
+  perto(g.polegar.inicio, e.inicio, 1, `${oQue}: começo do polegar`);
+  perto(g.polegar.tamanho, e.tamanho, 1, `${oQue}: tamanho do polegar`);
+  return g;
+}
+
+Object.assign(cenarios, {
+  async 'arquivos: projeto grande e 30 pastas, na janela de 1280x800 e na mínima: a janela nunca rola, só a árvore, o texto e a lista de pastas; nomes compridos com reticências'(abre) {
+    // pastas que não cabem na barra lateral (umas 15 cabem em 1280x800): o texto para o leitor de tela de cada contador fica nela
+    const pastas = [...projetos, ...Array.from({ length: 28 }, (_v, i) => projeto(3 + i, `cliente-${String(i + 1).padStart(2, '0')}-com-um-nome-de-pasta-comprido`))];
+    for (const [largura, altura] of [[1280, 800], [900, 600]]) {
+      const { j } = await abrirGrande(abre, { largura, altura, projetos: pastas });
+      assert.equal(await j.js(`document.querySelectorAll('#lateral .nav-projeto').length`), 30);
+      const semRolar = async (quando) => {
+        const r = await j.js(MEDIR_ROLAGEM);
+        assert.equal(r.length >= 8, true, JSON.stringify(r));
+        const rolam = r.filter((x) => x.sh > x.ch || x.sw > x.cw || x.st !== 0 || x.sl !== 0);
+        assert.deepEqual(rolam, [], `${largura}x${altura}, ${quando}: a janela, #app e os ancestrais da árvore, do texto e das pastas não rolam`);
+      };
+      const conferir = async (quando) => {
+        await semRolar(quando);
+        const arv = await j.js(`(() => { const a = document.querySelector('.aq-arvore-rolagem'); return [a.scrollWidth, a.clientWidth, a.scrollLeft]; })()`);
+        assert.ok(arv[0] <= arv[1] && arv[2] === 0, `${largura}x${altura}, ${quando}: a árvore não rola de lado (${arv})`);
+      };
+      await conferir('aberto');
+      // o texto até o fim, pela rolagem e pelo teclado
+      await j.js(`document.querySelector('${VISTA} .aq-texto').scrollTop = 1e9`);
+      await j.assentar();
+      await conferir('texto no fim');
+      // a roda do mouse na árvore, no texto e no menu lateral, além do fim: nada além deles rola
+      for (const s of ['.aq-arvore-rolagem', `${VISTA} .aq-texto`, '#lateral']) {
+        const m = await j.meio(s);
+        for (const d of [-4000, 4000, -4000]) { j.pagina.sendInputEvent({ type: 'mouseWheel', ...m, deltaX: 0, deltaY: d, canScroll: true }); await esperar(60); }
+      }
+      await j.assentar();
+      assert.ok(await j.js(`document.querySelector('.aq-arvore-rolagem').scrollTop > 0`), 'a roda rolou a árvore');
+      await conferir('depois da roda');
+      // o teclado na árvore até a última linha
+      await j.focar(LINHA(GRANDE));
+      await j.tecla('End');
+      await j.assentar();
+      await conferir('End na árvore');
+      // nomes compridos: cortados com reticências, inteiros na dica; nenhuma linha passa da largura, nem a mais funda
+      const nomes = await j.js(`[${JSON.stringify(LINHA(`${LONGO}-01`))}, ${JSON.stringify(LINHA([...FUNDO, NOME_FUNDO].join('/')))}].map((s) => {
+        const i = document.querySelector(s); const n = i.querySelector('.aq-nome');
+        return [i.title, n.scrollWidth > n.clientWidth, getComputedStyle(n).textOverflow, i.getBoundingClientRect().right <= document.querySelector('.aq-arvore-rolagem').getBoundingClientRect().right]; })`);
+      assert.deepEqual(nomes, [[`${LONGO}-01`, true, 'ellipsis', true], [NOME_FUNDO, true, 'ellipsis', true]]);
+      assert.equal(await j.js(`[...document.querySelectorAll('.aq-item')].filter((i) => i.scrollWidth > i.clientWidth).length`), 0);
+      assert.equal(await j.js(`document.querySelector(${JSON.stringify(LINHA([...FUNDO, NOME_FUNDO].join('/')))}).getAttribute('aria-level')`), String(FUNDO.length + 1));
+      // o texto tem um só indicador de rolagem: a régua (sem a barra do sistema na vertical)
+      assert.deepEqual(await j.js(`(() => { const t = document.querySelector('${VISTA} .aq-texto');
+        return [t.offsetWidth - t.clientWidth, document.querySelectorAll('${VISTA} .aq-regua').length, document.querySelectorAll('${VISTA} .aq-polegar:not([hidden])').length]; })()`), [0, 1, 1]);
+      // linha mais larga que a área (na janela mínima): a barra do sistema fica só na horizontal, para rolar de lado com o mouse
+      const lado = await j.js(`(() => { const t = document.querySelector('${VISTA} .aq-texto'); return [t.scrollWidth > t.clientWidth, t.offsetHeight - t.clientHeight]; })()`);
+      if (lado[0]) assert.ok(lado[1] > 0, `barra horizontal: ${lado}`);
+      if (largura === 900) assert.equal(lado[0], true, 'na janela mínima, as linhas do arquivo grande passam da largura');
+      await j.foto(`projeto-grande-${largura}x${altura}`);
+      // a lista de pastas rola sozinha, com o painel aberto e fechado
+      /**
+       * Roda na lista de pastas até ela andar. Na janela oculta a roda só anda quando ela desenha, e uma roda logo depois da
+       * de outra rolagem fica presa a ela: tenta de novo, de pouco em pouco.
+       */
+      const rolarPastas = async (d) => {
+        const m = await j.meio('#lateral nav');
+        const onde = () => j.js(`document.querySelector('#lateral nav').scrollTop`);
+        const antes = await onde();
+        for (let tentativa = 0; tentativa < 6 && (await onde()) === antes; tentativa++) {
+          j.pagina.sendInputEvent({ type: 'mouseMove', ...m });
+          await esperar(60);
+          j.pagina.sendInputEvent({ type: 'mouseWheel', ...m, deltaX: 0, deltaY: d, canScroll: true });
+          for (let k = 0; k < 3 && (await onde()) === antes; k++) await j.assentar();
+        }
+        await j.assentar();
+      };
+      await rolarPastas(-400);
+      assert.ok(await j.js(`document.querySelector('#lateral nav').scrollTop > 0`), 'a roda rolou a lista de pastas');
+      await semRolar('lista de pastas no fim');
+      if (largura === 1280) await j.foto('lateral-muitas-pastas');
+      await j.clicar(BOTAO);
+      await j.ate(`!document.querySelector('${PAINEL}')?.checkVisibility()`, 'painel fechado');
+      await j.assentar();
+      await semRolar('painel fechado');
+      await rolarPastas(400);
+      await rolarPastas(-400);
+      await semRolar('painel fechado, depois da roda nas pastas');
+      j.fechar();
+    }
+  },
+
+  async 'arquivos: a régua à direita do texto é a barra de rolagem, com as marcas das mudanças: polegar, clique, arraste, roda e teclado, sem redesenhar'(abre) {
+    const { j } = await abrirGrande(abre);
+    // as marcas no lugar das linhas: 10 px de respiro, 21 px por linha, no texto inteiro (6.002 linhas na tela)
+    let g = await conferirPolegar(j, 'no começo');
+    const altura = 20 + (LINHAS_GRANDE + 2) * 21;
+    const esperadas = [['nova', 0, 3], ['apagada', 2999, 1], ['alterada', 3000, 1], ['apagada', 5991, 1]];
+    assert.deepEqual(g.marcas.map((m) => m.tipo), esperadas.map(([t]) => t));
+    g.marcas.forEach((m, k) => {
+      const [, linha, n] = esperadas[k];
+      perto(m.inicio, Math.min(((10 + linha * 21) / altura) * g.trilho, g.trilho - 3), 1, `marca ${k}`); // a do fim fica inteira no trilho
+      assert.ok(m.tamanho >= 3 && m.tamanho <= Math.max(3, (n * 21 / altura) * g.trilho) + 1, `marca ${k}: ${m.tamanho} px`);
+    });
+    assert.ok(g.polegar.tamanho >= 24, 'polegar que dá para pegar');
+    // as marcas ficam por cima do polegar e não pegam o mouse
+    assert.deepEqual(await j.js(`(() => { const r = document.querySelector('${VISTA} .aq-regua'); const m = r.querySelector('.aq-regua-marcas');
+      return [r.getAttribute('aria-hidden'), getComputedStyle(m).pointerEvents, [...r.children].indexOf(m) > [...r.children].indexOf(r.querySelector('.aq-polegar'))]; })()`), ['true', 'none', true]);
+    // rolar não redesenha nada: nem as linhas, nem as marcas; só o polegar anda
+    await j.js(`window.__mudou = []; window.__marcas = [...document.querySelectorAll('${VISTA} .aq-regua-marcas span')];
+      new MutationObserver((ms) => { for (const m of ms) window.__mudou.push(m.type === 'attributes' ? m.target.className + ':' + m.attributeName : 'filhos'); })
+        .observe(document.querySelector('${VISTA} .aq-corpo'), { childList: true, subtree: true, attributes: true });`);
+    for (const f of [1 / 3, 1, 0]) {
+      await j.js(`(() => { const t = document.querySelector('${VISTA} .aq-texto'); t.scrollTop = ${f} * (t.scrollHeight - t.clientHeight); })()`);
+      await conferirPolegar(j, `rolado a ${f}`);
+    }
+    // clique no trilho: o polegar vai para lá, com o meio onde se clicou
+    const yClique = Math.round(g.y + g.trilho * 0.75);
+    j.apertar({ x: Math.round(g.x), y: yClique });
+    await rolou(j, (t) => t > 0, 'clique no trilho');
+    g = await conferirPolegar(j, 'clique no trilho');
+    perto(g.polegar.inicio + g.polegar.tamanho / 2, yClique - g.y, 2, 'meio do polegar no clique');
+    // arrastar o polegar (mesmo saindo da régua): rola na proporção do curso
+    const antes = g.topo;
+    const meio = { x: Math.round(g.x), y: Math.round(g.y + g.polegar.inicio + g.polegar.tamanho / 2) };
+    j.pagina.sendInputEvent({ type: 'mouseMove', ...meio });
+    j.pagina.sendInputEvent({ type: 'mouseDown', ...meio, button: 'left', clickCount: 1 });
+    for (const d of [-20, -40, -60]) { j.pagina.sendInputEvent({ type: 'mouseMove', x: meio.x - 300, y: meio.y + d, button: 'left', modifiers: ['leftButtonDown'] }); await esperar(40); }
+    await j.assentar(); // janela oculta: os movimentos do ponteiro chegam a cada quadro desenhado
+    j.pagina.sendInputEvent({ type: 'mouseUp', x: meio.x - 300, y: meio.y - 60, button: 'left', clickCount: 1 });
+    await rolou(j, (t) => t < antes, 'arraste');
+    g = await conferirPolegar(j, 'arrastado');
+    perto(g.topo, antes - 60 * (g.total - g.visivel) / (g.trilho - g.polegar.tamanho), 3 * (g.total - g.visivel) / (g.trilho - g.polegar.tamanho), 'rolagem do arraste');
+    // a roda sobre a régua rola o texto
+    const t0 = g.topo;
+    j.pagina.sendInputEvent({ type: 'mouseWheel', x: Math.round(g.x), y: Math.round(g.y + 40), deltaX: 0, deltaY: -240, canScroll: true });
+    await j.ate(`document.querySelector('${VISTA} .aq-texto').scrollTop !== ${t0}`, 'roda na régua');
+    await conferirPolegar(j, 'roda na régua');
+    // teclado no texto: Ctrl+Home, Page Down, Ctrl+End
+    await j.focar(`${VISTA} .aq-texto`);
+    await j.tecla('Home', ['control']); g = await conferirPolegar(j, 'Ctrl+Home'); assert.equal(g.topo, 0);
+    await j.tecla('PageDown');
+    await rolou(j, (t) => t > 0, 'Page Down'); // a rolagem do teclado é animada
+    await j.assentar();
+    g = await conferirPolegar(j, 'Page Down'); assert.ok(g.topo > 0);
+    await j.tecla('End', ['control']); g = await conferirPolegar(j, 'Ctrl+End');
+    perto(g.polegar.inicio + g.polegar.tamanho, g.trilho, 1, 'no fim, o polegar encosta embaixo');
+    // Ctrl+setas e F7 andam pelas mudanças, e o polegar vai junto
+    await j.tecla('Home', ['control']);
+    const a = aq(j);
+    for (const linha of [0, 2999, 5991]) { await j.tecla('Down', ['control']); assert.equal(await a.atual(), linha); }
+    g = await conferirPolegar(j, 'na última mudança');
+    assert.ok(g.topo > 0.9 * (g.total - g.visivel));
+    await j.tecla('Down', ['control']); assert.equal(await a.atual(), 5991);
+    assert.ok((await a.falas()).includes('Última mudança.'));
+    await j.tecla('F7', ['shift']); assert.equal(await a.atual(), 2999);
+    assert.deepEqual(await j.js(`window.__mudou.filter((m) => !m.startsWith('aq-polegar') && !m.startsWith('aq-l'))`), [], 'nada além do polegar (e da linha marcada) mudou');
+    assert.equal(await j.js(`[...document.querySelectorAll('${VISTA} .aq-regua-marcas span')].every((s, k) => s === window.__marcas[k])`), true);
+  },
+
+  async 'arquivos: a barra horizontal que aparece depois (linha comprida mais abaixo, desenhada aos poucos) não deixa o polegar velho'(abre) {
+    // 230 linhas: as 200 primeiras vão para a tela na hora; o resto, com a linha comprida, logo depois, sem rolar nem mudar a janela
+    const linhas = Array.from({ length: 230 }, (_v, i) => (i === 220 ? `  Texto := '${'x'.repeat(600)}';` : `  Total := Total + ${i};`));
+    const j = await abre([term(1, 'claude')], base());
+    await j.js(`window.falso.criarArquivos(1, ${JSON.stringify({ 'larga/uLarga.pas': { texto: linhas.join('\n') + '\n' } })})`);
+    const a = aq(j);
+    await a.abrirPainel();
+    await a.abrirArquivo('larga/uLarga.pas');
+    await j.ate(`document.querySelectorAll('${VISTA} .aq-l').length === 230`, 'todas as linhas');
+    await j.assentar();
+    const lado = await j.js(`(() => { const t = document.querySelector('${VISTA} .aq-texto'); return [t.scrollTop, t.scrollWidth > t.clientWidth, t.offsetHeight - t.clientHeight]; })()`);
+    assert.deepEqual([lado[0], lado[1], lado[2] > 0], [0, true, true], `barra horizontal: ${lado}`);
+    const g = await j.js(REGUA);
+    const e = polegarEsperado(g);
+    perto(g.polegar.tamanho, e.tamanho, 0.5, 'tamanho do polegar com a barra horizontal');
+  },
+});
 
 // Fotos para conferir a olho (TELA_FOTOS=<pasta>, TELA_SO="arquivos, fotos"): nada a afirmar além de a tela abrir.
 if (process.env.TELA_FOTOS) {

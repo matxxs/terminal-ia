@@ -460,6 +460,8 @@ contextBridge.exposeInMainWorld('falso', {
   demorar: (qual, ms) => { esperas[qual] = ms; },
   chat: {
     ouvintes: () => ouvintes.chat.size,
+    /** Põe (ou troca) uma conversa guardada, pela página: uma conversa grande não cabe na linha de comando da janela. */
+    conversa: (c) => { conversas.set(c.id, structuredClone(c)); },
     texto: textoChat,
     atividade: (id, atividade) => eventoChat({ tipo: 'atividade', conversaId: id, mensagemId: respondendo(id).id, atividade }),
     fim: fimChat,
@@ -516,6 +518,11 @@ contextBridge.exposeInMainWorld('falso', {
   textoArquivo: (projetoId, caminho) => { const d = doProjeto(projetoId).arquivos[caminho]; return d ? textoDe(d) : null; },
   /** O main segurou o fechar da janela (ou o sair) porque há arquivo não salvo: a página pergunta. */
   pedirParaSair: () => { for (const cb of pedidosDeSair) cb(); },
+  /** Muitos arquivos de uma vez, sem aviso da vigia (antes de abrir o painel): { caminho: dados }. Não passam pela linha de comando. */
+  criarArquivos: (projetoId, mapa) => {
+    arquivos[projetoId] ??= { git: false, escondidas: {}, arquivos: {} };
+    Object.assign(arquivos[projetoId].arquivos, mapa);
+  },
   /** Um aviso qualquer da vigia (ex.: { caminhos: null, git: false, vigia: true }). */
   avisoArquivos: (projetoId, m) => { for (const cb of ouvintes.arquivos) cb({ projetoId, ...m }); },
   /** As próximas leituras de arquivo leem o disco na hora, mas só respondem em soltarLer() (uma leitura lenta). */

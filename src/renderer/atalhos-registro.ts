@@ -10,11 +10,12 @@ import { modalAberto } from './componentes/modal.ts';
 
 export interface RegistroAtalhos {
   /**
-   * `aoAcionar` roda uma vez por tecla apertada; segurada, só repete a ação marcada com `repete`. Com `quando` devolvendo
+   * `aoAcionar` roda uma vez por tecla apertada; segurada, só repete a ação marcada com `repete` (e recebe a tecla: `repeat`
+   * diz se é a repetição de quem segura ou um aperto novo). Com `quando` devolvendo
    * false, é como se não houvesse registro: a tecla segue o caminho normal. Se duas telas registram a mesma ação, vale a
    * última. Devolve a função que desfaz o registro. Um erro em qualquer das duas vai para o console, e o teclado continua.
    */
-  registrar(id: IdAcao, aoAcionar: () => void, quando?: () => boolean): () => void;
+  registrar(id: IdAcao, aoAcionar: (tecla: KeyboardEvent) => void, quando?: () => boolean): () => void;
   mapa(): MapaAtalhos;
   /** Troca o mapa em vigor; vale já na próxima tecla. */
   definir(mapa: MapaAtalhos): void;
@@ -32,7 +33,7 @@ export interface RegistroAtalhos {
 interface Opcoes { localDoFoco: (alvo: EventTarget | null) => LocalDoFoco; bloqueado?: () => boolean }
 
 export function criarRegistro({ localDoFoco, bloqueado = () => false }: Opcoes): RegistroAtalhos {
-  interface Registro { id: IdAcao; aoAcionar: () => void; quando: () => boolean }
+  interface Registro { id: IdAcao; aoAcionar: (tecla: KeyboardEvent) => void; quando: () => boolean }
   const registros = new Map<IdAcao, Registro[]>();
   const ouvintes = new Set<() => void>();
   const suspensoes = new Set<symbol>();
@@ -75,7 +76,7 @@ export function criarRegistro({ localDoFoco, bloqueado = () => false }: Opcoes):
     }
     decididos.set(e, doApp);
     if (doApp) consumir(e);
-    if (registro) try { registro.aoAcionar(); } catch (erro) { reportError(erro); }
+    if (registro) try { registro.aoAcionar(e); } catch (erro) { reportError(erro); }
     return doApp;
   };
 

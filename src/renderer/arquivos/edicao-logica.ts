@@ -3,7 +3,9 @@
 // test/arquivos-edicao.test.ts.
 import type { Codificacao, LeituraArquivo, PedacoDesfazer, Trecho } from '../../shared/arquivos.ts';
 import { unidadesDoTrecho } from '../../shared/arquivos.ts';
+import { textoCombinacao, type Combinacao } from '../../shared/atalhos.ts';
 import type { Quebra } from '../../shared/codificar.ts';
+import { teclaAria, type TipoLinha } from './linhas-logica.ts';
 
 /** As linhas do último commit, para marcar a margem enquanto se edita; [] num arquivo novo; null: sem marcas. */
 export function referenciaDaLeitura(l: Extract<LeituraArquivo, { tipo: 'texto' }>, linhas: readonly string[]): string[] | null {
@@ -75,11 +77,26 @@ export function textoDoRodapeEditando(linguagem: string, codificacao: Codificaca
   return [linguagem, codificacao, ...(quebra ? [quebra] : []), naoSalvo ? 'não salvo' : 'salvo', 'Ctrl+S salva'].join(' · ');
 }
 
-/** A linha do trecho seguinte (passo 1) ou anterior ao cursor, dando a volta no fim; null sem trechos. */
+/** A linha do trecho seguinte (passo 1) ou anterior ao cursor; null depois do último, antes do primeiro e sem trechos. */
 export function trechoParaIr(trechos: readonly Trecho[], linhaDoCursor: number, passo: 1 | -1): number | null {
-  if (trechos.length === 0) return null;
-  if (passo > 0) return (trechos.find((t) => t.linha > linhaDoCursor) ?? trechos[0]!).linha;
-  return (trechos.findLast((t) => t.linha < linhaDoCursor) ?? trechos.at(-1)!).linha;
+  const t = passo > 0 ? trechos.find((x) => x.linha > linhaDoCursor) : trechos.findLast((x) => x.linha < linhaDoCursor);
+  return t?.linha ?? null;
+}
+
+const TIPO_DA_MARCA: Record<MarcaMargem, TipoLinha> = { '': '', '+': 'nova', '~': 'alterada', '−': 'apagada' };
+/** As marcas da margem para a régua: uma por linha do textarea (`total`, com a vazia depois da quebra do fim). */
+export function tiposDaRegua(marcas: readonly MarcaMargem[], total: number): { tipo: TipoLinha }[] {
+  return Array.from({ length: total }, (_x, i) => ({ tipo: TIPO_DA_MARCA[marcas[i] ?? ''] }));
+}
+
+/** A dica (para o leitor de tela) e o aria-keyshortcuts do editor, com as teclas de mudança em vigor (null: sem tecla). */
+export function teclasDoEditor(anterior: Combinacao | null, proxima: Combinacao | null): { aria: string; dica: string } {
+  const aria = ([[anterior, 'Shift+F7'], [proxima, 'F7']] as const).map(([c, f7]) => (c === null ? f7 : `${teclaAria(c)} ${f7}`));
+  const [a, p] = [anterior === null ? 'Shift+F7' : textoCombinacao(anterior), proxima === null ? 'F7' : textoCombinacao(proxima)];
+  return {
+    aria: ['Control+S Control+F', ...aria].join(' '),
+    dica: `Tab põe recuo e Shift+Tab tira; para sair do texto, F6. Ctrl+S salva, Ctrl+F procura, ${a} e ${p} vão à mudança anterior e à próxima (F7 também).`,
+  };
 }
 
 /** O recuo do arquivo: tab se as linhas com recuo usam mais tab; senão o menor recuo de espaços (2 a 8). */

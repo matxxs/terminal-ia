@@ -1,13 +1,17 @@
 // O editor da aba de arquivo, sem biblioteca: um textarea de verdade (seleção, IME, Ctrl+Z e Ctrl+Y do navegador, leitor de
 // tela) com o texto transparente, por cima de uma camada que repete só as linhas à vista com as cores da linguagem. Na
 // margem, o número e a marca de cada linha desde o último commit ("+", "~", "−"), refeitos enquanto se digita. Tab põe recuo
-// (F6 sai do texto), Ctrl+F procura, Ctrl+↑ e Ctrl+↓ (e F7) vão à mudança anterior e à próxima.
+// (F6 sai do texto), Ctrl+F procura, Ctrl+↑ e Ctrl+↓ (as teclas de Configurações › Atalhos) e F7 vão à mudança anterior e
+// à próxima, sem dar a volta. À direita, a régua (regua.ts) é a única barra vertical: o polegar e as marcas, como lendo.
 import type { Trecho } from '../../shared/arquivos.ts';
+import { lerTecla, mesmaCombinacao } from '../../shared/atalhos.ts';
 import { trechosDaDiferenca } from '../../shared/diff-linhas.ts';
+import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { ICONES, botao, rotular } from '../componentes/pecas.ts';
-import { achar, indentar, marcasDaMargem, trechoParaIr, unidadeDeRecuo, type MarcaMargem } from './edicao-logica.ts';
+import { achar, indentar, marcasDaMargem, teclasDoEditor, tiposDaRegua, trechoParaIr, unidadeDeRecuo, type MarcaMargem } from './edicao-logica.ts';
+import { montarRegua } from './regua.ts';
 import { colorir, type Linguagem, type Pedaco } from './sintaxe.ts';
 
 const ALTURA = 21; // px de cada linha: o line-height do textarea e das linhas da camada (.ed-texto, .ed-l)
@@ -41,7 +45,8 @@ export interface Editor {
   definirReferencia(r: readonly string[] | null): void;
   /** O arquivo sumiu ou não grava mais: o texto fica à vista para copiar, sem mudar. */
   definirSoLeitura(sim: boolean): void;
-  irParaMudanca(passo: 1 | -1): void;
+  /** `repetida`: pela tecla segurada (o aviso de ponta, "Última mudança.", não se repete). */
+  irParaMudanca(passo: 1 | -1, repetida?: boolean): void;
   /** A camada acompanha o textarea; chame ao aparecer (escondido, ele não tem tamanho). */
   desenhar(): void;
   destruir(): void;
@@ -70,6 +75,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
   let quadro = 0;
   let timerCores: ReturnType<typeof setTimeout> | undefined;
   let timerMarcas: ReturnType<typeof setTimeout> | undefined;
+  let limite = ''; // o último "Primeira/Última mudança" avisado: a tecla segurada não o repete
   let vivo = true;
   const recuo = unidadeDeRecuo(o.texto.split('\n'));
 
@@ -109,13 +115,21 @@ export function montarEditor(o: OpcoesEditor): Editor {
   ta.spellcheck = false;
   for (const [k, v] of [['autocapitalize', 'off'], ['autocomplete', 'off'], ['autocorrect', 'off']]) ta.setAttribute(k!, v!);
   ta.setAttribute('aria-label', `Texto de ${o.nome}, editando`);
-  const dica = el('p', 'so-leitor', 'Tab põe recuo e Shift+Tab tira; para sair do texto, F6. Ctrl+S salva, Ctrl+F procura, '
-    + 'Ctrl+seta para cima e Ctrl+seta para baixo vão à mudança anterior e à próxima.');
+  const dica = el('p', 'so-leitor');
   dica.id = `ed-dica-${++contador}`;
   ta.setAttribute('aria-describedby', dica.id);
-  ta.setAttribute('aria-keyshortcuts', 'Control+S Control+F Control+ArrowUp Control+ArrowDown');
+  /** A dica e o aria-keyshortcuts com as teclas de mudança em vigor (Configurações › Atalhos). */
+  function pintarTeclas(): void {
+    const mapa = atalhos.mapa();
+    const t = teclasDoEditor(mapa['arquivo.mudancaAnterior'], mapa['arquivo.proximaMudanca']);
+    dica.textContent = t.dica;
+    ta.setAttribute('aria-keyshortcuts', t.aria);
+  }
+  pintarTeclas();
+  const pararTeclas = atalhos.aoMudar(pintarTeclas);
   area.append(espelho, ta);
-  corpo.append(margem, area);
+  const regua = montarRegua(ta, ALTURA); // a barra vertical do texto: o textarea só mostra a horizontal
+  corpo.append(margem, area, regua.el);
   raiz.append(busca, corpo, dica);
 
   // ---------- o texto em linhas ----------
@@ -143,6 +157,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     const atuais = doArquivo();
     trechos = referencia === null ? null : trechosDaDiferenca(referencia, atuais);
     marcas = marcasDaMargem(atuais.length, trechos);
+    regua.marcar(tiposDaRegua(marcas, linhas.length), { altura: ALTURA, margem: MARGEM });
     o.aoMudarTrechos(trechos);
     agendar();
   }
@@ -235,9 +250,17 @@ export function montarEditor(o: OpcoesEditor): Editor {
     inserir(r.novo);
     ta.setSelectionRange(r.selIni, r.selFim);
   }
-  function irParaMudanca(passo: 1 | -1): void {
+  function irParaMudanca(passo: 1 | -1, repetida = false): void {
     if (!trechos || trechos.length === 0) { avisar(trechos ? 'Nenhuma mudança desde o último commit.' : 'Sem marcas de mudança neste arquivo.', 'fala'); return; }
-    const alvo = Math.min(trechoParaIr(trechos, linhaDe(ta.selectionStart), passo)!, linhas.length - 1);
+    const linha = trechoParaIr(trechos, linhaDe(ta.selectionStart), passo);
+    if (linha === null) { // não dá a volta: diz que chegou ao fim (uma vez, mesmo com a tecla segurada), como lendo
+      const texto = passo > 0 ? 'Última mudança.' : 'Primeira mudança.';
+      if (!repetida || texto !== limite) avisar(texto);
+      limite = texto;
+      return;
+    }
+    limite = '';
+    const alvo = Math.min(linha, linhas.length - 1);
     const pos = inicios[alvo]!;
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(pos, pos);
@@ -271,10 +294,15 @@ export function montarEditor(o: OpcoesEditor): Editor {
   ta.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
     const so = !e.ctrlKey && !e.altKey && !e.metaKey;
-    const ctrl = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
     if (e.key === 'Tab' && so && !ta.readOnly) { e.preventDefault(); tab(e.shiftKey); return; } // só leitura: Tab sai do texto
-    if (ctrl && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); irParaMudanca(e.key === 'ArrowDown' ? 1 : -1); return; }
-    if (e.key === 'F7' && so) { e.preventDefault(); irParaMudanca(e.shiftKey ? -1 : 1); }
+    if (e.key === 'F7' && so) { e.preventDefault(); irParaMudanca(e.shiftKey ? -1 : 1, e.repeat); return; }
+    // as teclas de mudança (Ctrl+↑/↓ por padrão): nos campos, o despachante de atalhos deixa Ctrl+setas para eles, então é
+    // aqui que elas viram "mudança"; outra tecla escolhida em Configurações › Atalhos chega pelo despachante (irParaMudanca)
+    const l = lerTecla(e);
+    if (l.tipo !== 'combinacao') return;
+    const mapa = atalhos.mapa();
+    const passo = mesmaCombinacao(mapa['arquivo.proximaMudanca'], l.combinacao) ? 1 : mesmaCombinacao(mapa['arquivo.mudancaAnterior'], l.combinacao) ? -1 : 0;
+    if (passo) { e.preventDefault(); irParaMudanca(passo, e.repeat); }
   });
   // Ctrl+S e Ctrl+F valem no texto e na busca
   raiz.addEventListener('keydown', (e) => {
@@ -373,6 +401,8 @@ export function montarEditor(o: OpcoesEditor): Editor {
       if (quadro) cancelAnimationFrame(quadro);
       document.removeEventListener('selectionchange', aoSelecionar);
       tamanho.disconnect();
+      regua.destruir();
+      pararTeclas();
     },
   };
 }

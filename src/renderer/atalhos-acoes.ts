@@ -17,6 +17,8 @@ export interface SituacaoTerminais {
   selecao: boolean;
   /** À vista do outro lado: num painel ou, com o foco num painel, no terminal ou em outro painel. */
   selecaoAoLado: boolean;
+  /** O foco está numa aba de arquivo que tem mudanças desde o último commit para percorrer. */
+  mudancas?: boolean;
 }
 
 export interface Situacao {
@@ -33,7 +35,7 @@ export interface Situacao {
 /** Feito pela tela de terminais. */
 export type EfeitoTerminais =
   | 'abrirMenuNovo' | 'criarIgual' | 'fechar' | 'renomear' | 'avisarNomeAutomatico' | 'proximaAba' | 'abaAnterior'
-  | 'sairProximo' | 'sairAnterior' | 'copiar' | 'colar';
+  | 'sairProximo' | 'sairAnterior' | 'copiar' | 'colar' | 'proximaMudanca' | 'mudancaAnterior';
 /** Feito pelo app, em qualquer tela. 'nada': a tecla é do app, mas não há o que fazer. */
 export type EfeitoApp = 'irAoOutroLado' | 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'novaConversa' | 'alternarLateral' | 'abrirConfiguracoes' | 'nada';
 export type Efeito = EfeitoTerminais | EfeitoApp;
@@ -41,7 +43,8 @@ export type Efeito = EfeitoTerminais | EfeitoApp;
 /** O que a tela de terminais aberta oferece aos atalhos. */
 export interface ControleTerminais {
   situacao(): SituacaoTerminais;
-  fazer: Record<EfeitoTerminais, () => void>;
+  /** `repetida`: veio da tecla segurada, não de um aperto novo. */
+  fazer: Record<EfeitoTerminais, (repetida: boolean) => void>;
   /** Foco no terminal à vista ou, sem terminais, no que abre um; com a lista ainda carregando, assim que ela chegar. */
   focar(): void;
 }
@@ -72,12 +75,14 @@ export function efeitoDoAtalho(id: IdAcao, s: Situacao): Efeito | null {
     case 'app.novaConversa': return 'novaConversa';
     case 'app.lateral': return 'alternarLateral';
     case 'app.configuracoes': return s.tela === 'configuracoes' ? 'nada' : 'abrirConfiguracoes';
+    case 'arquivo.proximaMudanca': return t?.mudancas ? 'proximaMudanca' : null;
+    case 'arquivo.mudancaAnterior': return t?.mudancas ? 'mudancaAnterior' : null;
   }
 }
 
-export function ligarAcoes(registrar: RegistroAtalhos['registrar'], situacao: () => Situacao, fazer: (e: Efeito) => void): void {
+export function ligarAcoes(registrar: RegistroAtalhos['registrar'], situacao: () => Situacao, fazer: (e: Efeito, repetida: boolean) => void): void {
   for (const { id } of ACOES) {
     const efeito = (): Efeito | null => efeitoDoAtalho(id, situacao());
-    registrar(id, () => { const e = efeito(); if (e) fazer(e); }, () => efeito() !== null);
+    registrar(id, (tecla) => { const e = efeito(); if (e) fazer(e, tecla.repeat); }, () => efeito() !== null);
   }
 }

@@ -4,8 +4,8 @@ import type { LeituraArquivo } from '../src/shared/arquivos.ts';
 import { trechosDaDiferenca } from '../src/shared/diff-linhas.ts';
 import { montarVista } from '../src/renderer/arquivos/linhas-logica.ts';
 import {
-  achar, indentar, listaDeNomes, marcasDaMargem, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, textoDoRodapeEditando,
-  trechoParaIr, unidadeDaLinha, unidadeDeRecuo,
+  achar, indentar, listaDeNomes, marcasDaMargem, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, teclasDoEditor, textoDoRodapeEditando,
+  tiposDaRegua, trechoParaIr, unidadeDaLinha, unidadeDeRecuo,
 } from '../src/renderer/arquivos/edicao-logica.ts';
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
@@ -37,7 +37,7 @@ test('margem ao editar: + nova, ~ alterada, − onde linhas saíram (na linha de
 
 test('linha da vista → trecho e unidade: a anterior da alterada é a mesma unidade dela; a apagada que sobra é outra', () => {
   const trechos = [{ linha: 1, novas: 3, antigas: ['b'] }, { linha: 5, novas: 1, antigas: ['x', 'y'] }];
-  const v = montarVista(7, trechos, true);
+  const v = montarVista(7, trechos);
   // 0 a | 1 −b | 2 ~B | 3 +n1 | 4 +n2 | 5 c | 6 −x | 7 ~X | 8 −y | 9 f
   assert.deepEqual(v.linhas.map((_l, i) => unidadeDaLinha(v.inicios, trechos, i)), [
     null, { trecho: 0, unidade: 0 }, { trecho: 0, unidade: 0 }, { trecho: 0, unidade: 1 }, { trecho: 0, unidade: 2 }, null,
@@ -61,15 +61,32 @@ test('nomes numa frase (a pergunta de remover a pasta que sumiu com arquivos nã
   assert.equal(listaDeNomes(['a', 'b', 'c', 'd', 'e', 'f', 'g']), 'a, b, c, d e mais 3');
 });
 
-test('próxima e anterior mudança a partir da linha do cursor, dando a volta', () => {
+test('próxima e anterior mudança a partir da linha do cursor, sem dar a volta (como lendo)', () => {
   const trechos = [{ linha: 2, novas: 1, antigas: [] }, { linha: 8, novas: 0, antigas: ['x'] }, { linha: 12, novas: 2, antigas: ['y'] }];
   assert.equal(trechoParaIr(trechos, 0, 1), 2);
   assert.equal(trechoParaIr(trechos, 2, 1), 8);
-  assert.equal(trechoParaIr(trechos, 12, 1), 2);
+  assert.equal(trechoParaIr(trechos, 12, 1), null, 'depois da última');
   assert.equal(trechoParaIr(trechos, 9, -1), 8);
   assert.equal(trechoParaIr(trechos, 8, -1), 2);
-  assert.equal(trechoParaIr(trechos, 1, -1), 12);
+  assert.equal(trechoParaIr(trechos, 2, -1), null, 'antes da primeira');
   assert.equal(trechoParaIr([], 1, 1), null);
+});
+
+test('régua editando: o tipo de cada linha do textarea (a vazia depois da quebra do fim também), na escala do texto', () => {
+  assert.deepEqual(tiposDaRegua(['', '+', '~', '−'], 5).map((l) => l.tipo), ['', 'nova', 'alterada', 'apagada', '']);
+  assert.deepEqual(tiposDaRegua(['+', '+'], 2).map((l) => l.tipo), ['nova', 'nova']);
+  assert.deepEqual(tiposDaRegua([], 1).map((l) => l.tipo), ['']);
+});
+
+test('as teclas de mudança do editor seguem Configurações › Atalhos; o F7 vale sempre', () => {
+  assert.deepEqual(teclasDoEditor('Ctrl+ArrowUp', 'Ctrl+ArrowDown'), {
+    aria: 'Control+S Control+F Control+ArrowUp Shift+F7 Control+ArrowDown F7',
+    dica: 'Tab põe recuo e Shift+Tab tira; para sair do texto, F6. Ctrl+S salva, Ctrl+F procura, Ctrl+Seta para cima e Ctrl+Seta para baixo vão à mudança anterior e à próxima (F7 também).',
+  });
+  assert.deepEqual(teclasDoEditor(null, 'Alt+J'), {
+    aria: 'Control+S Control+F Shift+F7 Alt+J F7',
+    dica: 'Tab põe recuo e Shift+Tab tira; para sair do texto, F6. Ctrl+S salva, Ctrl+F procura, Shift+F7 e Alt+J vão à mudança anterior e à próxima (F7 também).',
+  });
 });
 
 test('Tab indenta e Shift+Tab desindenta as linhas marcadas; sem seleção, Tab põe o recuo no cursor', () => {
