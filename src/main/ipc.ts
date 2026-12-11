@@ -25,6 +25,8 @@ const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro 
 export function registrarIpc(
   banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: () => BrowserWindow | null,
   subagentes: (FonteEstado & FonteDispensar) | null,
+  /** Depois que um projeto saiu do app (ex.: as vigias do painel Arquivos param). */
+  aoRemoverProjeto: (id: number) => void = () => {},
 ): void {
   const proteger = <A extends unknown[], R>(msg: string, fn: (...a: A) => Resp<R>) => (...a: A): Resp<R> => {
     try {
@@ -73,8 +75,11 @@ export function registrarIpc(
   });
   ipcMain.handle('projeto:adicionar', proteger('Não foi possível adicionar o projeto.', (_e: unknown, c: unknown) => adicionar(c)));
   ipcMain.handle('projeto:listar', lista(() => banco.listarProjetos()));
-  ipcMain.handle('projeto:remover', proteger('Não foi possível remover o projeto.',
-    (e: IpcMainInvokeEvent, id: unknown) => tratarRemoverProjeto(banco, gerenciador, janela(), e.sender, id)));
+  ipcMain.handle('projeto:remover', proteger('Não foi possível remover o projeto.', (e: IpcMainInvokeEvent, id: unknown) => {
+    const r = tratarRemoverProjeto(banco, gerenciador, janela(), e.sender, id);
+    if (r.ok) { try { aoRemoverProjeto(id as number); } catch { /* o projeto já saiu */ } }
+    return r;
+  }));
   // O caminho vem do banco (nunca do renderer); leitura assíncrona do .git, sem executar git.
   ipcMain.handle('projeto:ramo', async (_e, id: unknown): Promise<Resp<string | null>> => {
     try {
