@@ -5,6 +5,10 @@ const { esperar, projeto, term } = require('./apoio.cjs');
 const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro')];
 const LIGADA = { config: { 'cpu.mostrar': true } };
 const CAIXA = '#cf-cpu';
+/** A caixa da barra de baixo (a de antes; a das pastas do menu vem antes dela). */
+const OPCAO = '.cf-opcao:has(#cf-cpu)';
+/** A caixa das pastas do menu: com ela marcada, mexer só na de cima não recomeça a medição (que segue para o menu). */
+const PASTAS = '.cf-opcao:has(#cf-cpu-pastas)';
 const COMPLETA = '.tt-cpu-completa';
 const ir = (j, tela) => j.clicar(`[data-foco="nav-${tela}"]`);
 /** O texto à vista no rodapé, sem o 0 oculto que guarda o lugar de um algarismo; null se não há. */
@@ -31,12 +35,12 @@ module.exports = {
     await ir(j, 'configuracoes');
     assert.deepEqual(await j.js(`(() => { const c = document.querySelector('${CAIXA}');
       return [c.checked, c.labels[0].textContent, document.getElementById(c.getAttribute('aria-describedby')).textContent]; })()`),
-    [false, 'Mostrar consumo de CPU dos terminais', 'Aparece na barra de baixo da tela de terminais.']);
-    assert.ok((await j.caixa('.cf-opcao')).altura >= 32);
-    await j.clicar('.cf-opcao');
+    [false, 'Mostrar consumo na barra de baixo', 'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.']);
+    assert.ok((await j.caixa(OPCAO)).altura >= 32);
+    await j.clicar(OPCAO);
     assert.deepEqual([(await j.pedidos()).cpu, await gravadas(j)], [[[true, 1]], [true]]);
     await ir(j, 'terminais');
-    assert.equal(await visto(j), 'CPU: medindo…');
+    assert.equal(await visto(j), 'Computador: CPU … · RAM …', 'antes da primeira medida, a forma do Computador');
     await j.cpu({ t1: 8, t2: 4 });
     assert.equal(await visto(j), 'CPU: Claude Code 8% · Codex 4%');
     await ir(j, 'configuracoes');
@@ -53,7 +57,7 @@ module.exports = {
   async 'CPU: valores que faltam, que atrasam e de terminais que terminaram'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'comum'), term(4, 'claude')], LIGADA);
     assert.deepEqual((await j.pedidos()).cpu, [[true, 1]], 'ouve antes de ligar');
-    assert.equal(await visto(j), 'CPU: medindo…');
+    assert.equal(await visto(j), 'Computador: CPU … · RAM …');
     await j.cpu({ t1: 5.5, t3: 2 });
     assert.equal(await visto(j), 'CPU: Claude Code 6% · Codex medindo… · Terminal 2%');
     assert.equal(await j.dica('.tt-cpu'), 'Claude Code #1: 5,5%\nCodex: medindo…\nTerminal: 2%\nClaude Code #4: medindo…');
@@ -84,13 +88,13 @@ module.exports = {
     await j.clicar('[data-foco="projeto-2"]');
     assert.equal(await visto(j), 'CPU indisponível');
     assert.match(await j.dica('.tt-cpu'), /Configurações/);
-    await ir(j, 'configuracoes'); await j.clicar('.cf-opcao'); await j.clicar('.cf-opcao'); await ir(j, 'terminais');
+    await ir(j, 'configuracoes'); await j.clicar(OPCAO); await j.clicar(OPCAO); await ir(j, 'terminais');
     assert.equal(await visto(j), 'CPU: medindo…');
     await j.cpu({ t1: 8, t2: 3 });
     assert.equal(await visto(j), 'CPU: Codex 3%', 'só os terminais do projeto aberto');
     // O main recusou: o mesmo aviso, e os terminais seguem.
     await j.falhar('cpu');
-    await ir(j, 'configuracoes'); await j.clicar('.cf-opcao'); await j.clicar('.cf-opcao'); await ir(j, 'terminais');
+    await ir(j, 'configuracoes'); await j.clicar(PASTAS); await j.clicar(OPCAO); await j.clicar(OPCAO); await ir(j, 'terminais');
     assert.equal(await visto(j), 'CPU indisponível');
     await j.clicar('.ct-corpo .xterm-screen'); await j.tecla('a');
     assert.deepEqual((await j.pedidos()).escrever, [['t2', 'a']]);
@@ -98,7 +102,7 @@ module.exports = {
     j.pagina.reload();
     await pronta;
     await j.ate(`!!document.querySelector('.xterm-screen')`, 'tela de volta');
-    assert.deepEqual([(await j.pedidos()).cpu, await visto(j)], [[[true, 1]], 'CPU: medindo…']);
+    assert.deepEqual([(await j.pedidos()).cpu, await visto(j)], [[[true, 1]], 'Computador: CPU … · RAM …']);
   },
 
   async 'CPU no rodapé: o espaço dela não anda nem muda de tamanho, nenhum terminal é redimensionado, e o pedido de resposta tem a preferência'(abre) {

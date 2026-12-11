@@ -1,19 +1,20 @@
-// Serviço do Chat: conversas, respostas em andamento e os processos do Claude. O histórico do banco é a única fonte; o
-// processo só guarda o contexto enquanto vive, e qualquer processo novo recebe a conversa de novo (contexto.ts).
+// Serviço do Chat: conversas, respostas em andamento e os processos da IA que responde (Claude Code ou Codex, motor.ts). O
+// histórico do banco é a única fonte; o processo só guarda o contexto enquanto vive, e qualquer processo novo recebe a
+// conversa de novo (contexto.ts). Por isso trocar de IA no meio da conversa continua o assunto.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, statSync } from 'node:fs';
-import type { ConversaChat, EnvioChat, EventoChat, MensagemChat } from '../../shared/chat.ts';
+import path from 'node:path';
+import { IAS_CHAT, iaDoChat } from '../../shared/chat.ts';
+import type { ConversaChat, EnvioChat, EventoChat, IaChat, IasChat, MensagemChat, OpcaoIa, SituacaoIa } from '../../shared/chat.ts';
 import type { Resp } from '../../shared/api.ts';
-import { ARGUMENTOS, acharClaude, ambienteDoChat, lerVersao, montarComando, versaoServe } from './comando.ts';
 import type { Ambiente } from './comando.ts';
 import { montarContexto } from './contexto.ts';
-import { ERRO_GENERICO, ERRO_SEM_CLAUDE, ERRO_VERSAO_ANTIGA, ERRO_VERSAO_ILEGIVEL, explicarErro } from './erros.ts';
+import { ERRO_GENERICO } from './erros.ts';
 import { tituloDaPergunta } from './historico.ts';
 import type { ConversaReg, HistoricoChat } from './historico.ts';
-import { Montador } from './montador.ts';
-import { ProcessoClaude } from './processo.ts';
-import type { FimProcesso, OpcoesProcesso, ProcessoDoChat } from './processo.ts';
-import type { ItemClaude } from './protocolo.ts';
+import { motorClaude, motorCodex } from './motor.ts';
+import type { ItemDoChat, MontadorDoChat, Motor, TrocasClaude, TrocasCodex } from './motor.ts';
+import type { FimProcesso, ProcessoDoChat } from './processo.ts';
 
 export const MAX_PROCESSOS = 3;
 
@@ -40,24 +41,27 @@ const TEMPOS: Tempos = { ocioso: 5 * 60_000, parar: 3_000, gravar: 2_000, fechar
 /** Relógio de silêncio que toca com este atraso: o computador dormiu. */
 const ATRASO_DE_SONO = 5_000;
 
-export interface OpcoesChat {
+export interface OpcoesChat extends TrocasClaude {
   historico: HistoricoChat;
   /** Pasta de trabalho dos processos: neutra e vazia. */
   pasta: string;
   emitir: (e: EventoChat) => void;
-  /** Daqui para baixo, só os testes mudam. */
+  /** Quem responde, escolhido em Configurações: lido a cada pergunta. Sem isto, o Claude. */
+  escolha?: { ler(): IaChat; gravar(ia: IaChat): void };
+  /** Onde o Codex grava os bancos dele (CODEX_SQLITE_HOME). Sem isto, ao lado da pasta de trabalho. */
+  pastaCodex?: string;
+  /** Daqui para baixo, só os testes mudam (os do Claude vêm de TrocasClaude). */
   env?: Ambiente;
-  acharClaude?: (env: Ambiente) => string | null;
-  comando?: typeof montarComando;
-  lerVersao?: typeof lerVersao;
-  criarProcesso?: (o: OpcoesProcesso) => ProcessoDoChat;
+  codex?: TrocasCodex;
   tempos?: Tempos;
 }
 
 /** Resposta em andamento. */
 interface Turno {
   resposta: MensagemChat;
-  montador: Montador;
+  /** Quem responde esta pergunta: o escolhido quando ela foi enviada. */
+  motor: Motor;
+  montador: MontadorDoChat;
   /** A pergunta já foi para o processo. */
   enviada: boolean;
   /** Repete a pergunta num processo novo. Só enquanto ela está com um processo reaproveitado que ainda não disse nada. */
@@ -75,6 +79,8 @@ interface Ativa {
   conversa: ConversaReg;
   turno: Turno | null;
   processo: ProcessoDoChat | null;
+  /** De quem é o processo. */
+  motor: Motor | null;
   relogioOcioso: NodeJS.Timeout | null;
   /** Ordem do último uso: o menor é o parado há mais tempo. */
   uso: number;
@@ -88,10 +94,18 @@ const RESPONDENDO = falha('Espere a resposta terminar ou clique em Parar.');
 const LOTADO = falha('Três conversas já estão respondendo. Espere uma terminar ou pare uma delas e envie de novo.');
 
 const limpar = (r: NodeJS.Timeout | null): null => { if (r) clearTimeout(r); return null; };
+/** As respostas do Claude não levam `ia`, como as de antes da escolha. */
+const daIa = (ia: IaChat): Pick<MensagemChat, 'ia'> => (ia === 'claude' ? {} : { ia });
+function semIa(m: MensagemChat): MensagemChat {
+  const { ia, ...resto } = m;
+  void ia;
+  return resto;
+}
+type Verificacao = { caminho: string } | { motivo: string; situacao: SituacaoIa };
 
 export class ServicoChat {
   private o: OpcoesChat;
-  private env: Ambiente;
+  private motores: Record<IaChat, Motor>;
   private tempos: Tempos;
   private ativas = new Map<string, Ativa>();
   private vivos = new Set<ProcessoDoChat>();
@@ -99,7 +113,8 @@ export class ServicoChat {
   private esperandoVaga = 0;
   /** Respostas prontas que o banco recusou: valem no lugar do que está gravado até a gravação dar certo. */
   private naoSalvas = new Map<string, MensagemChat>();
-  private versaoBoa: string | null = null;
+  /** Por IA, o arquivo cuja versão já foi conferida. */
+  private versaoBoa = new Map<IaChat, string>();
   /** Leituras da versão em andamento, pelo arquivo: quem pergunta junto espera a mesma. */
   private versoes = new Map<string, Promise<string | null>>();
   private desistir = new AbortController();
@@ -109,16 +124,52 @@ export class ServicoChat {
 
   constructor(o: OpcoesChat) {
     this.o = o;
-    this.env = ambienteDoChat(o.env ?? process.env);
+    const env = o.env ?? process.env;
+    this.motores = {
+      claude: motorClaude(env, o),
+      codex: motorCodex(env, o.pastaCodex ?? path.join(path.dirname(o.pasta), `${path.basename(o.pasta)}-codex`), o.codex),
+    };
     this.tempos = o.tempos ?? TEMPOS;
     try { o.historico.pararInterrompidas(); } catch { /* o app abre mesmo assim */ }
   }
 
   // ---- consultas
 
+  /** Da IA escolhida. */
   async disponivel(): Promise<Resp<{ disponivel: boolean; motivo: string | null }>> {
-    const v = await this.verificarClaude();
+    const v = await this.verificar(this.escolhido());
     return ok('motivo' in v ? { disponivel: false, motivo: v.motivo } : { disponivel: true, motivo: null });
+  }
+
+  /** A escolhida e a situação de cada uma neste computador. */
+  async ias(): Promise<Resp<IasChat>> {
+    const opcoes = await Promise.all(IAS_CHAT.map((ia) => this.situacao(ia)));
+    return ok({ escolhida: this.escolhido().ia, opcoes });
+  }
+
+  /** Vale a partir da próxima pergunta. A que não está pronta é recusada, com o motivo. */
+  async escolher(ia: IaChat): Promise<Resp<IasChat>> {
+    const s = await this.situacao(ia);
+    if (s.situacao !== 'pronta') return falha(s.motivo ?? ERRO_GENERICO);
+    try {
+      this.o.escolha?.gravar(ia);
+    } catch {
+      return falha('Não foi possível salvar a escolha.');
+    }
+    return this.ias();
+  }
+
+  private escolhido(): Motor {
+    try {
+      return this.motores[iaDoChat(this.o.escolha?.ler())];
+    } catch {
+      return this.motores.claude; // banco que não lê: o padrão
+    }
+  }
+
+  private async situacao(ia: IaChat): Promise<OpcaoIa> {
+    const v = await this.verificar(this.motores[ia]);
+    return 'motivo' in v ? { ia, situacao: v.situacao, motivo: v.motivo } : { ia, situacao: 'pronta', motivo: null };
   }
 
   /** Com texto, uma busca por vez: a mais nova derruba a anterior. */
@@ -151,7 +202,8 @@ export class ServicoChat {
   // ---- ações
 
   async enviar(id: string | null, texto: string): Promise<Resp<EnvioChat>> {
-    const v = await this.verificarClaude();
+    const motor = this.escolhido();
+    const v = await this.verificar(motor);
     // Daqui ao fim não há espera: dois envios juntos não passam os dois pelas conferências.
     const conversa = id === null ? null : this.o.historico.obter(id);
     const recusa = id !== null && !conversa ? NAO_ENCONTRADA : this.recusar(id, v);
@@ -161,7 +213,7 @@ export class ServicoChat {
       : { id: randomUUID(), titulo: tituloDaPergunta(texto), criadaEm: agora, atualizadaEm: agora };
     const comum = { conversaId: c.id, erro: null, criadaEm: agora };
     const pergunta: MensagemChat = { ...comum, id: randomUUID(), papel: 'pessoa', texto, estado: 'completa' };
-    const resposta: MensagemChat = { ...comum, id: randomUUID(), papel: 'claude', texto: '', estado: 'escrevendo' };
+    const resposta: MensagemChat = { ...comum, id: randomUUID(), papel: 'claude', texto: '', estado: 'escrevendo', ...daIa(motor.ia) };
     let anteriores: MensagemChat[] = [];
     try {
       if (conversa) {
@@ -173,12 +225,13 @@ export class ServicoChat {
     } catch {
       return falha('Não foi possível salvar a pergunta.');
     }
-    return ok(this.comecar(c, pergunta, resposta, anteriores, v.caminho));
+    return ok(this.comecar(c, pergunta, resposta, anteriores, motor, v.caminho));
   }
 
-  /** Sempre num processo novo: o vivo já conhece a pergunta e a resposta que não serviu. */
+  /** Sempre num processo novo: o vivo já conhece a pergunta e a resposta que não serviu. Responde a IA escolhida agora. */
   async tentarDeNovo(id: string): Promise<Resp<EnvioChat>> {
-    const v = await this.verificarClaude();
+    const motor = this.escolhido();
+    const v = await this.verificar(motor);
     const conversa = this.o.historico.obter(id);
     const recusa = conversa ? this.recusar(id, v) : NAO_ENCONTRADA;
     if (recusa || !conversa || 'motivo' in v) return recusa ?? SAINDO;
@@ -189,7 +242,7 @@ export class ServicoChat {
       return falha('Não há resposta para tentar de novo.');
     }
     const agora = Date.now();
-    const resposta: MensagemChat = { ...ultima, texto: '', estado: 'escrevendo', erro: null, criadaEm: agora };
+    const resposta: MensagemChat = { ...semIa(ultima), texto: '', estado: 'escrevendo', erro: null, criadaEm: agora, ...daIa(motor.ia) };
     try {
       this.o.historico.refazer(resposta);
     } catch {
@@ -198,7 +251,7 @@ export class ServicoChat {
     this.naoSalvas.delete(resposta.id);
     const a = this.ativas.get(id);
     if (a) this.soltar(a);
-    return ok(this.comecar({ ...conversa, atualizadaEm: agora }, pergunta, resposta, todas.slice(0, -2), v.caminho));
+    return ok(this.comecar({ ...conversa, atualizadaEm: agora }, pergunta, resposta, todas.slice(0, -2), motor, v.caminho));
   }
 
   parar(id: string): Resp<null> {
@@ -267,9 +320,11 @@ export class ServicoChat {
     return [...this.ativas.values()].filter((a) => a.turno).length >= MAX_PROCESSOS ? LOTADO : null;
   }
 
-  private comecar(c: ConversaReg, pergunta: MensagemChat, resposta: MensagemChat, anteriores: MensagemChat[], caminho: string): EnvioChat {
-    const a: Ativa = this.ativas.get(c.id) ?? { conversa: c, turno: null, processo: null, relogioOcioso: null, uso: 0 };
-    const t: Turno = { resposta, montador: new Montador(), enviada: false, repetir: null, parar: false, relogioParar: null, relogioGravar: null, relogioSilencio: null, previsto: Infinity };
+  private comecar(c: ConversaReg, pergunta: MensagemChat, resposta: MensagemChat, anteriores: MensagemChat[], motor: Motor, caminho: string): EnvioChat {
+    const a: Ativa = this.ativas.get(c.id) ?? { conversa: c, turno: null, processo: null, motor: null, relogioOcioso: null, uso: 0 };
+    // O processo vivo de outra IA não viu as respostas desta: a conversa vai inteira, como contexto, para um processo novo.
+    if (a.processo && a.motor !== motor) this.soltar(a);
+    const t: Turno = { resposta, motor, montador: motor.novoMontador(), enviada: false, repetir: null, parar: false, relogioParar: null, relogioGravar: null, relogioSilencio: null, previsto: Infinity };
     this.ativas.set(c.id, a);
     a.conversa = c;
     a.turno = t;
@@ -307,7 +362,7 @@ export class ServicoChat {
       // Sem espera entre achar a vaga e abrir o processo: outra pergunta na fila tomaria a mesma vaga.
       if (a.turno !== t) return; // parada, apagada ou app saindo
       contexto = montarContexto(anteriores);
-      this.abrirProcesso(a, caminho);
+      this.abrirProcesso(a, t.motor, caminho);
     }
     t.enviada = true;
     t.montador.ultimoSinal = Date.now();
@@ -332,7 +387,7 @@ export class ServicoChat {
       return;
     }
     this.soltar(a);
-    this.concluir(a, t, 'erro', explicarErro(t.montador.desistir()));
+    this.concluir(a, t, 'erro', t.motor.explicar(t.montador.desistir()));
   }
 
   private limite(t: Turno): number {
@@ -340,7 +395,7 @@ export class ServicoChat {
     return t.montador.atividade?.tipo === 'pesquisando' ? this.tempos.pesquisa : this.tempos.silencio;
   }
 
-  private aoItem(a: Ativa, i: ItemClaude): void {
+  private aoItem(a: Ativa, i: ItemDoChat): void {
     const t = a.turno;
     if (!t?.enviada) return;
     t.repetir = null;
@@ -362,7 +417,7 @@ export class ServicoChat {
       this.concluir(a, t, 'parada', null);
     } else {
       this.soltar(a); // depois de um erro, a próxima pergunta começa num processo novo
-      this.concluir(a, t, 'erro', explicarErro(fim));
+      this.concluir(a, t, 'erro', t.motor.explicar(fim));
     }
   }
 
@@ -396,7 +451,8 @@ export class ServicoChat {
     if (t.montador.atividade) this.emitir({ tipo: 'atividade', conversaId: mensagem.conversaId, mensagemId: mensagem.id, atividade: null });
     this.emitir({ tipo: 'mensagem', mensagem, salva });
     this.emitir({ tipo: 'conversa', conversa: this.comEstado(a.conversa) });
-    if (a.processo) a.relogioOcioso = setTimeout(() => this.soltar(a), this.tempos.ocioso);
+    if (a.processo && a.motor?.umaPorProcesso) this.soltar(a); // ele já está saindo; se não sair, o prazo de fechar o encerra
+    else if (a.processo) a.relogioOcioso = setTimeout(() => this.soltar(a), this.tempos.ocioso);
     else this.esquecer(a);
   }
 
@@ -418,36 +474,38 @@ export class ServicoChat {
   // ---- processos
 
   /** Programa e versão. A versão boa é lembrada enquanto o arquivo não muda; a ruim é lida de novo, porque a pessoa pode atualizar. */
-  private async verificarClaude(): Promise<{ caminho: string } | { motivo: string }> {
-    if (this.saindo) return { motivo: SAINDO.erro };
-    const caminho = (this.o.acharClaude ?? acharClaude)(this.env);
-    if (!caminho) return { motivo: ERRO_SEM_CLAUDE };
+  private async verificar(m: Motor): Promise<Verificacao> {
+    if (this.saindo) return { motivo: SAINDO.erro, situacao: 'ilegivel' };
+    const caminho = m.achar(m.env);
+    if (!caminho) return { motivo: m.erros.semPrograma, situacao: 'ausente' };
     const s = statSync(caminho, { throwIfNoEntry: false });
     const arquivo = `${caminho}|${s?.mtimeMs}|${s?.size}`;
-    if (arquivo === this.versaoBoa) return { caminho };
+    if (arquivo === this.versaoBoa.get(m.ia)) return { caminho };
     try { mkdirSync(this.o.pasta, { recursive: true }); } catch { /* a leitura da versão ou a abertura do processo falha e avisa */ }
-    let leitura = this.versoes.get(arquivo);
+    const chave = `${m.ia}|${arquivo}`;
+    let leitura = this.versoes.get(chave);
     if (!leitura) {
-      leitura = (this.o.lerVersao ?? lerVersao)((this.o.comando ?? montarComando)(caminho, ['--version'], this.env), this.o.pasta, undefined, this.desistir.signal)
-        .finally(() => this.versoes.delete(arquivo));
-      this.versoes.set(arquivo, leitura);
+      leitura = m.lerVersao(m.comando(caminho, ['--version'], m.env), this.o.pasta, undefined, this.desistir.signal)
+        .finally(() => this.versoes.delete(chave));
+      this.versoes.set(chave, leitura);
     }
     const versao = await leitura;
-    if (versao === null) return { motivo: ERRO_VERSAO_ILEGIVEL };
-    if (!versaoServe(versao)) return { motivo: ERRO_VERSAO_ANTIGA };
-    this.versaoBoa = arquivo;
+    if (versao === null) return { motivo: m.erros.versaoIlegivel, situacao: 'ilegivel' };
+    if (!m.versaoServe(versao)) return { motivo: m.erros.versaoAntiga, situacao: 'antiga' };
+    this.versaoBoa.set(m.ia, arquivo);
     return { caminho };
   }
 
-  private abrirProcesso(a: Ativa, caminho: string): void {
+  private abrirProcesso(a: Ativa, m: Motor, caminho: string): void {
     mkdirSync(this.o.pasta, { recursive: true });
-    const criar = this.o.criarProcesso ?? ((x: OpcoesProcesso): ProcessoDoChat => new ProcessoClaude(x));
-    const p = criar({
-      comando: (this.o.comando ?? montarComando)(caminho, ARGUMENTOS, this.env), pasta: this.o.pasta, prazoFechar: this.tempos.fechar,
+    for (const d of m.pastas) mkdirSync(d, { recursive: true });
+    const p = m.criarProcesso({
+      comando: m.comando(caminho, m.argumentos, m.env), pasta: this.o.pasta, prazoFechar: this.tempos.fechar,
       aoItem: (i) => { if (a.processo === p) this.aoItem(a, i); },
       aoFim: (f) => { if (a.processo === p) this.aoFimProcesso(a, f); },
     });
     a.processo = p;
+    a.motor = m;
     this.vivos.add(p);
     void p.terminou.then(() => { this.vivos.delete(p); this.saindoProcessos.delete(p); });
   }
@@ -463,7 +521,7 @@ export class ServicoChat {
       return;
     }
     // Saiu antes de receber a pergunta: perguntar() abre outro.
-    if (t?.enviada) this.concluir(a, t, t.parar ? 'parada' : 'erro', t.parar ? null : f.opcaoDesconhecida ? ERRO_VERSAO_ANTIGA : ERRO_GENERICO);
+    if (t?.enviada) this.concluir(a, t, t.parar ? 'parada' : 'erro', t.parar ? null : t.motor.erroDaSaida(f));
     else if (!t) this.esquecer(a);
   }
 

@@ -51,6 +51,10 @@ const api: Api = {
       return () => { ipcRenderer.removeListener('chat:evento', h); };
     },
   },
+  chatIa: {
+    ler: () => ipcRenderer.invoke('chat-ia:ler'),
+    escolher: (ia) => ipcRenderer.invoke('chat-ia:escolher', ia),
+  },
   caminhoDoArquivo: (arquivo) => webUtils.getPathForFile(arquivo),
   aoEvento: (cb) => {
     const h = (_e: unknown, ev: Evento) => cb(ev);

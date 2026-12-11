@@ -7,6 +7,7 @@ import {
   corDoProjeto, iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral, textoDoLado, textoTerminais,
 } from './lateral-estado.ts';
 import { cabecaPastas, montarMenuDaPasta, type GrupoPastas } from './lateral-pastas.ts';
+import { medidorNaLinha } from './medidor.ts';
 
 export interface EstadoLateral extends GrupoPastas {
   nome: string;
@@ -227,8 +228,19 @@ export function montarLateral(estado: EstadoLateral): () => void {
         b.append(l);
       }
       if (recolhida) rotularSoIcone(b, rotuloProjetoLateral(p.nome, n, lado));
+      else {
+        // Nome comprido termina em "…": inteiro na dica só quando está cortado, conferido quando a dica vai aparecer (o nome
+        // acessível já o tem inteiro). Com a faixa de consumo, a dica é o detalhe dela, que começa pelo nome.
+        const nomeCortado = (): void => {
+          if (b.dataset.consumo !== undefined) return;
+          if (t.scrollWidth > t.clientWidth) b.title = p.nome; else b.removeAttribute('title');
+        };
+        b.addEventListener('pointerenter', nomeCortado);
+        b.addEventListener('focusin', nomeCortado);
+      }
       if (p.id === estado.projetoAtivo) b.setAttribute('aria-current', 'true');
       b.addEventListener('click', () => estado.aoEscolherProjeto(p.id));
+      medidorNaLinha(b, p.id, n);
       nav.append(b);
     }
     const abrir = document.createElement('button');

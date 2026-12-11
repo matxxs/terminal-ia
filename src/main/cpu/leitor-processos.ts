@@ -45,7 +45,10 @@ export function caminhoPowerShell(env: NodeJS.ProcessEnv = process.env): string 
 
 const inteiro = (t: string): number | null => (/^-?\d{1,17}$/.test(t) && Number.isSafeInteger(Number(t)) ? Number(t) : null);
 
-/** Valida e converte a linha de resposta "R<n> <instante> <relogio> <pid>:<ppid>:<criacao>:<cpu> ..."; null se não for isso. */
+/**
+ * Valida e converte a linha de resposta "R<n> <instante> <relogio> <pid>:<ppid>:<criacao>:<cpu>:<ram> ..."; null se não for isso.
+ * Sem o quinto campo (auxiliar de teste), o processo vem sem `ram`: memória não medida, que não é 0.
+ */
 export function analisarResposta(linha: string, n: number): Snapshot | null {
   const partes = linha.split(' ');
   if (partes.length < 4 || partes[0] !== 'R' + n || partes.length - 3 > LIMITE_PROCESSOS) return null;
@@ -55,10 +58,13 @@ export function analisarResposta(linha: string, n: number): Snapshot | null {
   const processos: Processo[] = [];
   for (let i = 3; i < partes.length; i++) {
     const c = (partes[i] ?? '').split(':');
-    if (c.length !== 4) return null;
+    if (c.length !== 4 && c.length !== 5) return null;
     const pid = inteiro(c[0]!), ppid = inteiro(c[1]!), criacao = inteiro(c[2]!), cpu = inteiro(c[3]!);
     if (pid === null || ppid === null || criacao === null || cpu === null || pid < 0 || ppid < 0 || cpu < 0) return null;
-    processos.push({ pid, ppid, criacao, cpu });
+    if (c.length === 4) { processos.push({ pid, ppid, criacao, cpu }); continue; }
+    const ram = inteiro(c[4]!);
+    if (ram === null || ram < 0) return null;
+    processos.push({ pid, ppid, criacao, cpu, ram });
   }
   return { instante, relogio, processos };
 }

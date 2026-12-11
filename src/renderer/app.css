@@ -38,13 +38,15 @@ nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px
 .marca, .rodape-lateral { flex: none; }
 .nav-secao { margin: 18px 10px 4px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .06em; color: var(--suave); }
 .nav-secao:first-of-type { margin-top: 16px; }
-.nav-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 2px 9px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; font-weight: 500; line-height: 17px; text-align: left; cursor: pointer; }
+.nav-item { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 2px 9px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; font-weight: 500; line-height: 17px; text-align: left; cursor: pointer; }
 .nav-item:focus-visible { outline-offset: 0; }
 .nav-item:hover { background: var(--lateral-hover); color: var(--texto); }
 .nav-item:is([aria-current="page"], [aria-current="true"]) { background: var(--lateral-ativo); color: var(--texto); }
 .nav-item[aria-current="page"] .icone { color: var(--acento-texto); }
 .nav-item[aria-current="true"] { padding-left: 7px; border-left: 3px solid var(--acento-texto); } /* projeto aberto */
 .nav-projeto .nav-mono { font-weight: 400; }
+/* Uma linha por pasta: nome comprido termina em "…" (inteiro na dica e no nome acessível); a linha nunca encolhe. */
+.nav-projeto > .nav-rotulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Dois projetos lado a lado: o do lado em uso tem a marca de sempre e o nome em negrito; o outro, só uma barra mais fina. */
 .nav-na-tela:not([aria-current]) { padding-left: 8px; border-left: 2px solid var(--acento-texto); }
 .nav-na-tela[aria-current="true"] .nav-mono { font-weight: 600; }
@@ -89,6 +91,33 @@ nav::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px
 .perfil { display: flex; flex-direction: column; min-width: 0; }
 .perfil-nome { font-weight: 600; font-size: var(--fs-sm); line-height: 17px; overflow-wrap: anywhere; }
 .perfil-sub { font-size: var(--fs-xs); line-height: 16px; color: var(--suave); }
+
+/* Faixa de consumo de cada pasta (componentes/medidor.ts): no lugar do ícone da pasta, só na pasta com terminal vivo e a caixa
+   das pastas marcada. Sem moldura: um trilho discreto, cheio de baixo para cima com a CPU (cinza, ou amarelo e vermelho puxados
+   para o cinza), e o número no meio, num apoio quase opaco da cor do fundo: a linha do enchimento passa atrás dele, nunca no
+   meio dos algarismos. A faixa termina onde terminava o ícone, com a mesma folga até o nome, que começa no mesmo lugar; a linha
+   não muda de altura. Contraste do número, sobre o trilho e sobre o enchimento, AA nos 12 temas (test/tela/medidor.cjs). */
+.nav-projeto[data-consumo] { padding-left: 4px; }
+.nav-projeto[data-consumo][aria-current="true"] { padding-left: 2px; } /* com a borda de 3px da pasta aberta, a faixa fica no mesmo lugar */
+.nav-projeto.nav-na-tela[data-consumo]:not([aria-current]) { padding-left: 3px; } /* idem com a borda de 2px do outro lado */
+.nav-projeto[data-consumo] > .icone { display: none; }
+.faixa { --cheio: 0; --alto-faixa: 34px; position: relative; flex: none; width: 22px; height: var(--alto-faixa); border-radius: 5px; background: color-mix(in srgb, var(--texto) 7%, transparent); color: var(--texto); overflow: hidden; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; letter-spacing: -.03em; white-space: nowrap; }
+.faixa-cheia { position: absolute; inset: auto 0 0; height: calc(var(--cheio) * 100%); overflow: hidden; background: var(--suave); color: var(--fundo); transition: height .6s ease; }
+/* Recolhida, duas cópias do número no mesmo lugar (presas embaixo, centradas pela linha): a da parte cheia, cortada nela, em
+   --fundo. Aberta, só a de fora, no apoio. Monoespaçada. */
+.faixa-num { position: absolute; inset: auto 0 0; height: var(--alto-faixa); line-height: var(--alto-faixa); text-align: center; }
+#app:not(.lateral-recolhida) .faixa-cheia > .faixa-num { display: none; }
+#app:not(.lateral-recolhida) .faixa > .faixa-num { z-index: 1; inset: auto; top: 50%; left: 50%; width: max-content; height: 15px; padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--fundo) 80%, transparent); letter-spacing: -.05em; line-height: 15px; transform: translate(-50%, -50%); }
+.faixa[data-nivel="atencao"] .faixa-cheia { background: color-mix(in srgb, var(--amarelo) 60%, var(--suave)); }
+.faixa[data-nivel="alto"] .faixa-cheia { background: color-mix(in srgb, var(--vermelho) 60%, var(--suave)); }
+.faixa[data-numero="100%"] .faixa-pct { display: none; } /* só "100%" não cabe: a dica e o nome acessível dizem tudo */
+/* Recolhida: a faixa no lugar das iniciais, embaixo do número de terminais, que nunca fica sobre ela. */
+.lateral-recolhida .nav-projeto[data-consumo] > .nav-iniciais { display: none; }
+.lateral-recolhida .faixa { --alto-faixa: 20px; position: absolute; right: 2px; bottom: 0; left: 2px; width: auto; }
+.lateral-dica { white-space: pre; } /* o detalhe da faixa tem uma linha por terminal */
+@media (prefers-reduced-motion: reduce) {
+  .faixa-cheia { transition: none; }
+}
 
 .cartao { background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); padding: 16px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--alvo-min); padding: 6px 14px; border: 1px solid var(--btn-borda); border-radius: var(--raio-btn); background: var(--btn-fundo); color: var(--suave); font: inherit; font-weight: 500; cursor: pointer; }
@@ -275,6 +304,14 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt-cpu-soma { position: absolute; top: 0; right: 0; }
 .tt-cpu-completa { position: relative; background: var(--fundo); }
 .tt-cpu-lugar { visibility: hidden; }
+/* Com o computador à vista, a CPU por IA está na dica: o texto recebe o foco do teclado (o anel fica em volta do texto que se vê)
+   e a dica aparece em cima dele. */
+.tt-cpu[tabindex] { min-width: 152px; } /* "CPU 100% · RAM 100%" inteiro */
+.tt-cpu[tabindex] > :is(.tt-cpu-soma, .tt-cpu-completa) { padding: 0 4px; border-radius: 4px; }
+.tt-cpu:focus-visible { outline: none; }
+.tt-cpu:focus-visible > :is(.tt-cpu-soma, .tt-cpu-completa) { outline: var(--foco-anel); outline-offset: -2px; }
+.tt-cpu-dica { position: fixed; z-index: 40; padding: 4px 8px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); line-height: 18px; white-space: pre; pointer-events: none; }
+.tt-cpu-dica[hidden] { display: none; }
 
 /* Terminais empilhados na mesma área. Fora da vista: inerte e invisível, nunca display: none, para cada PTY já ter o
    tamanho certo e a troca não redimensionar nada. */
@@ -532,6 +569,16 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 .cf-opcao input:checked { border-color: var(--acento); background: var(--acento); }
 .cf-opcao input:checked::before { content: ""; width: 12px; height: 12px; background: var(--sobre-acento); clip-path: polygon(14% 47%, 0 61%, 38% 96%, 100% 25%, 86% 11%, 38% 68%); }
 .cf-opcao-d { margin: 0 0 0 28px; color: var(--suave); font-size: var(--fs-sm); }
+/* IA do Chat: escolha única. A que não está pronta fica desabilitada e diz o porquê no texto. */
+.cf-ias { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.cf-opcao input[type="radio"] { border-radius: 50%; }
+.cf-opcao input[type="radio"]:checked::before { width: 8px; height: 8px; border-radius: 50%; clip-path: none; }
+.cf-opcao:has(input:disabled) { cursor: default; }
+.cf-opcao input:disabled { cursor: default; }
+.cf-ia-situacao { color: var(--suave); font-weight: 400; }
+.cf-ias + .cf-opcao-d { margin-left: 0; }
+.cf-ia-estado { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+.cf-ia-estado:empty { display: none; }
 
 /* Tela Atalhos: um cartão por grupo, uma linha por ação. relative: os textos .so-leitor (absolute) rolam com a tela. */
 .at { position: relative; max-width: 1240px; margin: 0 auto; padding-bottom: 8px; container: at / inline-size; }
@@ -648,7 +695,7 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .ch-convite { margin: auto; padding-bottom: 32px; text-align: center; }
 .ch-convite h2 { margin-bottom: 8px; font-size: var(--fs-titulo); }
 .ch-convite p { max-width: 520px; margin-inline: auto; color: var(--suave); text-wrap: balance; overflow-wrap: anywhere; }
-.ch-convite .ch-verificar { margin-top: 20px; }
+.ch-convite-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; }
 .ch-falha { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .ch-mensagens { display: flex; flex-direction: column; gap: 16px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-nome); line-height: 1.6; }
 .ch-msg { min-width: 0; }
@@ -674,10 +721,11 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .ch-erro p { min-width: 0; }
 .ch-erro .icone { margin-top: 1px; color: var(--vermelho); }
 .ch-claude > .ch-nota { margin-top: 8px; font-size: var(--fs-sm); color: var(--amarelo); }
+.ch-perdida { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
 
 .ch-rodape { anchor-name: --ch-rodape; flex: none; padding: 8px 0 20px; overflow: hidden; scrollbar-gutter: stable both-edges; }
 .ch-linha-aviso { display: flex; align-items: center; gap: 12px; }
-.ch-linha-aviso > .ch-verificar { flex: none; margin-bottom: 8px; }
+.ch-linha-aviso > :is(.ch-verificar, .ch-trocar) { flex: none; margin-bottom: 8px; }
 .ch-aviso { flex: 1; min-width: 0; padding: 0 4px 8px; font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
 .ch-aviso:empty { padding: 0; }
 .ch-aviso-erro { color: var(--vermelho); }
@@ -687,6 +735,8 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .ch-campo:focus-visible { outline: none; } /* o anel fica na caixa */
 .ch-caixa:has(:disabled) { border-style: dashed; background: transparent; cursor: default; }
 .ch-caixa > .btn { flex: none; min-height: 36px; }
+/* Quem responde a próxima pergunta, ao lado do Enviar. */
+.ch-responde { flex: none; padding-inline: 4px; font-size: var(--fs-sm); line-height: 36px; color: var(--suave); white-space: nowrap; cursor: default; }
 .ch-parar { color: var(--texto); }
 .ch-parar .icone { width: 14px; height: 14px; fill: currentColor; }
 .ch-caixa > .btn[aria-disabled="true"] { border-color: var(--borda); background: transparent; color: var(--suave); cursor: default; }

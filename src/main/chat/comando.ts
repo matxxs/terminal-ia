@@ -32,31 +32,33 @@ export function versaoServe(versao: string): boolean {
 }
 
 /** Entrada relativa do PATH (".", "bin", "C:bin", "\bin") depende da pasta atual e não vale. */
-export function acharClaude(env: Ambiente = process.env): string | null {
-  if (process.platform !== 'win32') return acharNoPath('claude', env, process.platform);
+export function acharPrograma(nome: string, env: Ambiente = process.env): string | null {
+  if (process.platform !== 'win32') return acharNoPath(nome, env, process.platform);
   const pastas = (variavel(env, 'PATH') ?? '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1'))
     .filter((d) => /^([a-z]:[\\/]|\\\\)/i.test(d));
-  return acharNoPath('claude', { PATH: pastas.join(';'), PATHEXT: '.EXE;.CMD;.BAT' }, 'win32');
+  return acharNoPath(nome, { PATH: pastas.join(';'), PATHEXT: '.EXE;.CMD;.BAT' }, 'win32');
 }
+
+export const acharClaude = (env: Ambiente = process.env): string | null => acharPrograma('claude', env);
 
 /**
  * O Node não abre .cmd direto, e o cmd.exe interpretaria caracteres do caminho (%, &, ^). Por isso o caminho vai numa
  * variável, que ele troca uma vez só, entre aspas; os argumentos são do app e recusam o que ele interpretaria.
  */
-export function montarComando(caminho: string, args: readonly string[], env: Ambiente): Comando {
+export function montarComando(caminho: string, args: readonly string[], env: Ambiente, nomeVariavel: string = 'TERMINAL_IA_CLAUDE'): Comando {
   if (!/\.(cmd|bat)$/i.test(caminho)) return { arquivo: caminho, args: [...args], literal: false, env };
   const escritos = args.map((a) => {
     if (/["%^&|<>!\r\n]|^$|\\$/.test(a)) throw new Error('Argumento que o cmd.exe interpretaria.');
     return /^[\w.,:-]+$/.test(a) ? a : `"${a}"`;
   });
   return {
-    arquivo: doSistema('cmd.exe', env), literal: true, env: { ...env, TERMINAL_IA_CLAUDE: caminho },
-    args: ['/d', '/v:off', '/s', '/c', `""%TERMINAL_IA_CLAUDE%" ${escritos.join(' ')}"`],
+    arquivo: doSistema('cmd.exe', env), literal: true, env: { ...env, [nomeVariavel]: caminho },
+    args: ['/d', '/v:off', '/s', '/c', `""%${nomeVariavel}%" ${escritos.join(' ')}"`],
   };
 }
 
 /** Variáveis que o Claude Code põe nos processos que abre: existem aqui se o app foi aberto de dentro dele. */
-const DA_SESSAO_DE_FORA = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|AI_AGENT|ELECTRON_RUN_AS_NODE|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|(CHILD|SESSION|MESSAGING|STARTER)_.*))$/i;
+export const DA_SESSAO_DE_FORA = /^(CLAUDECODE|CLAUDE_PID|CLAUDE_EFFORT|AI_AGENT|ELECTRON_RUN_AS_NODE|CLAUDE_CODE_(ENTRYPOINT|EXECPATH|(CHILD|SESSION|MESSAGING|STARTER)_.*))$/i;
 
 export function ambienteDoChat(env: Ambiente = process.env): Ambiente {
   const limpo = Object.fromEntries(Object.entries(env).filter(([k]) => !DA_SESSAO_DE_FORA.test(k)));

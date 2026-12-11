@@ -2,7 +2,7 @@
 // cada teste tem a sua janela, que nunca aparece. Nunca mande teclas de copiar, recortar ou colar: a área de transferência é a do usuário.
 const { app, BrowserWindow } = require('electron');
 const assert = require('node:assert/strict');
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
 const PASTA = process.env.TELA_PASTA;
@@ -128,6 +128,8 @@ async function abrir(terminais, {
     /** O que foi "copiado": a área de transferência dos testes fica na própria página (ver preload-falso.cjs). */
     copiados: () => js('window.copiados'),
     cpu: (porTerminal) => js(`window.falso.medir(${JSON.stringify(porTerminal)})`),
+    /** Medida inteira, como a do main: `m` com porTerminal, ramPorTerminal, projetoPorTerminal e computador. */
+    consumo: ({ porTerminal, ...extra }) => js(`window.falso.medir(${JSON.stringify(porTerminal)}, ${JSON.stringify(extra)})`),
     falhar: (qual, sim = true) => js(`window.falso.falhar('${qual}', ${sim})`),
     dica: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).title`),
     focar: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).focus()`),
@@ -145,6 +147,14 @@ async function abrir(terminais, {
     menu: () => js(`(() => { const m = document.querySelector('.menu:popover-open');
       return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.firstChild.textContent); })()`),
     fechar: () => w.destroy(),
+    /** Com TELA_FOTOS (uma pasta), grava a janela inteira em <pasta>/<nome>.png, para olhar; sem ela, não faz nada. */
+    async foto(nome) {
+      const pasta = process.env.TELA_FOTOS;
+      if (!pasta) return;
+      await j.assentar();
+      mkdirSync(pasta, { recursive: true });
+      writeFileSync(path.join(pasta, `${nome}.png`), (await capturar()).toPNG());
+    },
   };
   await w.loadFile(path.join(PASTA, 'renderer', 'index.html'));
   // Com dois projetos lado a lado, quem chama diz quantos xterms a tela abre.

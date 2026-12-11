@@ -65,8 +65,8 @@ export class HistoricoChat {
 
   private inserir(m: MensagemChat): void {
     this.db
-      .prepare('INSERT INTO chat_mensagens(id, conversa_id, papel, texto, estado, erro, criada_em) VALUES(?, ?, ?, ?, ?, ?, ?)')
-      .run(m.id, m.conversaId, m.papel, m.texto, m.estado, m.erro, m.criadaEm);
+      .prepare('INSERT INTO chat_mensagens(id, conversa_id, papel, texto, estado, erro, criada_em, ia) VALUES(?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(m.id, m.conversaId, m.papel, m.texto, m.estado, m.erro, m.criadaEm, m.ia ?? null);
   }
 
   private marcarHora(conversaId: string, hora: number): void {
@@ -103,8 +103,8 @@ export class HistoricoChat {
   /** Só atualiza: resposta de conversa apagada não volta. */
   gravarResposta(m: MensagemChat): void {
     this.db
-      .prepare('UPDATE chat_mensagens SET texto = ?, estado = ?, erro = ?, criada_em = ? WHERE id = ?')
-      .run(m.texto, m.estado, m.erro, m.criadaEm, m.id);
+      .prepare('UPDATE chat_mensagens SET texto = ?, estado = ?, erro = ?, criada_em = ?, ia = ? WHERE id = ?')
+      .run(m.texto, m.estado, m.erro, m.criadaEm, m.ia ?? null, m.id);
   }
 
   listar(): ConversaReg[] {
@@ -148,11 +148,13 @@ export class HistoricoChat {
 
   mensagens(conversaId: string): MensagemChat[] {
     const linhas = this.db
-      .prepare(`SELECT id, conversa_id AS conversaId, papel, texto, estado, erro, criada_em AS criadaEm
+      .prepare(`SELECT id, conversa_id AS conversaId, papel, texto, estado, erro, criada_em AS criadaEm, ia
         FROM chat_mensagens WHERE conversa_id = ? ORDER BY ordem`)
-      .all(conversaId) as unknown as MensagemChat[];
+      .all(conversaId) as unknown as (Omit<MensagemChat, 'ia'> & { ia: string | null })[];
     return linhas.map((m) => ({
       id: m.id, conversaId: m.conversaId, papel: m.papel, texto: m.texto, estado: m.estado, erro: m.erro, criadaEm: Number(m.criadaEm),
+      // Nulo (o Claude, ou gravado pela versão 3) e o que esta versão não conhece ficam sem `ia`: valem o Claude.
+      ...(m.papel === 'claude' && m.ia === 'codex' && { ia: m.ia }),
     }));
   }
 

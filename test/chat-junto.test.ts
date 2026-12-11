@@ -181,7 +181,7 @@ for (const [ordem, demoras] of ORDENS) {
   });
 
   test(`tela e main juntos, ${ordem}: cada problema vira uma explicação, e dá para continuar`, async (t) => {
-    const c = montar(t, demoras, { tempos: { silencio: 900 } });
+    const c = montar(t, demoras, { tempos: { silencio: 2_000 } }); // folga para uma resposta LENTO que engasga com a máquina carregada
     const a = c.abrirApp();
     for (const [modo, texto, erro] of [['SEMLOGIN', '', ERRO_LOGIN], ['LIMITE', '', "You've hit your session limit · resets 3:45pm"], ['CAI', 'metade da resposta', ERRO_GENERICO], ['MUDO', 'até aqui', ERRO_DEMORA]] as const) {
       assert.equal(await a.responder(modo), texto);

@@ -78,7 +78,7 @@ test('memória de um terminal que não está mais na lista é ignorada', () => {
   const b = snap(13, [p(100, 4, 1, 2), p(200, 100, 2, 3)]);
   const r = calcularCpu(a, b, [{ id: 't1', pid: 100 }], NUCLEOS)!;
   const c = calcularCpu(a, b, [{ id: 't2', pid: 999 }], NUCLEOS, r.membros);
-  assert.deepEqual(c?.cpu, { t2: 0 });
+  assert.deepEqual(c?.cpu, {}, 't2 não leva nada de t1 (e, sem a própria raiz na leitura, fica de fora)');
 });
 
 test('ciclos de pai não travam nem contam duas vezes', () => {
@@ -107,9 +107,16 @@ test('dois terminais com o mesmo pid: o primeiro leva, o outro fica com zero', (
   assert.equal(r?.cpu.y, 0);
 });
 
-test('raiz que não existe mais dá zero', () => {
+test('raiz que não está na leitura fica de fora (não é um 0 medido); com um órfão herdado dela, conta o órfão', () => {
   const r = calcularCpu(snap(10, [p(100, 4, 1, 1)]), snap(13, [p(100, 4, 1, 2)]), [{ id: 't', pid: 777 }], NUCLEOS);
-  assert.deepEqual(r?.cpu, { t: 0 });
+  assert.deepEqual([r?.cpu, r?.membros.get('t')?.size], [{}, 0]);
+  const comRam = calcularCpu(snap(10, [{ ...p(100, 4, 1, 1), ram: 5 }]), snap(13, [{ ...p(100, 4, 1, 2), ram: 5 }]),
+    [{ id: 'x', pid: 100 }, { id: 't', pid: 777 }], NUCLEOS);
+  assert.deepEqual(Object.keys(comRam?.ram ?? {}), ['x']);
+  const antes = snap(10, [p(777, 4, 1, 1), p(800, 777, 2, 1)]);
+  const herdado = calcularCpu(snap(7, [p(777, 4, 1, 1), p(800, 777, 2, 1)]), antes, [{ id: 't', pid: 777 }], NUCLEOS)!;
+  const r2 = calcularCpu(antes, snap(13, [p(800, 777, 2, 2.2)]), [{ id: 't', pid: 777 }], NUCLEOS, herdado.membros);
+  assert.ok(Math.abs((r2?.cpu.t ?? -1) - (1.2 / 3 / 4) * 100) < 1e-9);
 });
 
 test('relógio que volta, ou intervalo perto de zero, não dá resultado', () => {
@@ -137,7 +144,9 @@ test('nunca NaN, negativo ou acima de 100', () => {
     { pid: NaN, ppid: 1, criacao: 1, cpu: 1 }, { pid: 100, ppid: 4, criacao: NaN, cpu: 5 },
     { pid: 101, ppid: 100, criacao: 1000 * S + 2 * S, cpu: Infinity }, p(100, 4, 1, -5)] };
   const r2 = calcularCpu(a, sujo, [{ id: 't', pid: 100 }], NUCLEOS);
-  assert.ok(r2 && valido(r2.cpu.t ?? NaN));
+  // As duas entradas do pid 100 são inválidas: a raiz não está na leitura e o terminal fica de fora, em vez de um número.
+  assert.ok(r2 && !Object.values(r2.cpu).some((v) => !valido(v)));
+  assert.equal(r2.cpu.t, undefined);
   for (const n of [0, -3, NaN, 1.5]) {
     const r3 = calcularCpu(a, b, [{ id: 't', pid: 100 }], n);
     assert.ok(r3 && valido(r3.cpu.t ?? NaN));

@@ -531,7 +531,8 @@ const testes = {
   },
 };
 
-Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./lados.cjs'), require('./pastas.cjs'));
+Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./chat-ias.cjs'), require('./lados.cjs'),
+  require('./medidor.cjs'), require('./pastas.cjs'));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
