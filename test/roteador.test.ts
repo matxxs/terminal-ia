@@ -1,12 +1,49 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aoMudarTela, guardarSaida, irPara, podeSair } from '../src/renderer/roteador.ts';
+import { SECOES, TELAS, aoMudarTela, guardarSaida, irPara, podeSair, secaoConfiguracoes } from '../src/renderer/roteador.ts';
 
 (globalThis as { document?: unknown }).document = { getElementById: () => null };
 const vistas: string[] = [];
 aoMudarTela((t) => vistas.push(t));
 const zerar = (): void => { vistas.length = 0; guardarSaida(null); };
 const esperar = (): Promise<void> => new Promise((r) => { setImmediate(r); });
+
+// Antes dos outros: "a primeira vez" só existe uma vez por janela.
+test('Configurações abre em Conta na primeira vez e, depois, na última seção usada', () => {
+  zerar();
+  irPara('configuracoes');
+  assert.deepEqual([vistas, secaoConfiguracoes()], [['configuracoes'], 'conta']);
+  irPara('configuracoes', 'parametros');
+  irPara('inicio');
+  irPara('configuracoes');
+  assert.deepEqual([vistas, secaoConfiguracoes()], [['configuracoes', 'configuracoes', 'inicio', 'configuracoes'], 'parametros']);
+  irPara('configuracoes', 'conta'); // o nome no rodapé do menu
+  assert.equal(secaoConfiguracoes(), 'conta');
+});
+
+test('Aparência e Atalhos eram telas: os endereços antigos levam à seção deles em Configurações', () => {
+  zerar();
+  irPara('aparencia');
+  assert.deepEqual([vistas, secaoConfiguracoes()], [['configuracoes'], 'tema']);
+  irPara('atalhos');
+  assert.deepEqual([vistas, secaoConfiguracoes()], [['configuracoes', 'configuracoes'], 'atalhos']);
+});
+
+test('"Uso e custos" saiu do roteador, e Aparência e Atalhos são seções de Configurações, na ordem do menu dela', () => {
+  assert.deepEqual(TELAS, ['inicio', 'chat', 'terminais', 'orquestrar', 'memoria', 'permissoes', 'clis', 'configuracoes']);
+  assert.deepEqual(SECOES, ['conta', 'tema', 'atalhos', 'parametros']);
+});
+
+test('quem fica na tela (a pergunta de sair respondida "ficar") não muda a seção lembrada', async () => {
+  zerar();
+  irPara('configuracoes', 'tema');
+  guardarSaida(async () => false);
+  irPara('configuracoes', 'atalhos');
+  await esperar();
+  irPara('aparencia');
+  await esperar();
+  assert.deepEqual([vistas, secaoConfiguracoes()], [['configuracoes'], 'tema']);
+});
 
 test('sem guarda, a troca de tela é na hora', () => {
   zerar();

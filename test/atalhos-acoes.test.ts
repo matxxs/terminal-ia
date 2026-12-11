@@ -21,7 +21,7 @@ test('tela de terminais, com o foco no terminal: todas as ações agem', () => {
 });
 
 test('outras telas: só novo terminal, que vai à tela de terminais, e as ações do app; as outras teclas seguem', () => {
-  for (const tela of ['inicio', 'chat', 'aparencia', 'atalhos'] satisfies Tela[]) {
+  for (const tela of ['inicio', 'chat'] satisfies Tela[]) {
     assert.deepEqual(todos({ tela, projeto: true, copiaComCtrlC: false, terminais: null }), { ...DO_APP, 'terminal.novo': 'irParaNovo' }, tela);
   }
 });
@@ -94,7 +94,7 @@ test('ir para o outro projeto: só com dois à vista na tela de terminais, de qu
     assert.equal(efeitoDoAtalho('projeto.outro', naTela({ foco })), null, foco);
   }
   assert.equal(efeitoDoAtalho('projeto.outro', { ...naTela({ vista: null, vivo: false }), doisLados: true }), 'irAoOutroLado', 'lado sem terminais');
-  for (const tela of ['inicio', 'configuracoes', 'aparencia'] satisfies Tela[]) {
+  for (const tela of ['inicio', 'configuracoes', 'chat'] satisfies Tela[]) {
     assert.equal(efeitoDoAtalho('projeto.outro', { tela, projeto: true, copiaComCtrlC: false, terminais: null, doisLados: true }), null, tela);
   }
 });

@@ -1,28 +1,113 @@
+// Tela Configurações: o título e, ao lado do conteúdo, o menu interno com as quatro seções (Conta | Tema, Atalhos |
+// Parâmetros). Uma seção por vez fica montada; Tema e Atalhos são as telas de antes, inteiras (aparencia.ts e atalhos.ts).
 import { validarNome } from '../../shared/nome.ts';
+import { indiceDaTecla } from '../a11y.ts';
+import { lembrarSecao, podeSair, secaoConfiguracoes, type Secao } from '../roteador.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
 import { opcaoPaineis } from '../opcao-paineis.ts';
+import { montarAparencia, type ContextoAparencia } from './aparencia.ts';
+import { montarAtalhos } from './atalhos.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
 import { blocoIaDoChat } from './ia-do-chat.ts';
 
-export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'> & {
-  ladoALado: boolean;
+/** `nomeSalvo` e `ladoALado` são lidos a cada vez que a seção deles abre: quem chama os entrega como getters. */
+export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'> & ContextoAparencia & {
+  readonly ladoALado: boolean;
   /** Muda na hora; se não gravar, quem chama avisa, e vale até fechar o app. */
   aoMudarLadoALado: (ligada: boolean) => void;
 };
 
-export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoes): void {
-  const secao = el('section', 'cf');
-  secao.setAttribute('aria-labelledby', 'cf-titulo');
+const ROTULOS: Readonly<Record<Secao, string>> = { conta: 'Conta', tema: 'Tema', atalhos: 'Atalhos', parametros: 'Parâmetros' };
+/** O menu interno, de cima para baixo; entre um grupo e o outro, uma linha. */
+const GRUPOS: readonly (readonly Secao[])[] = [['conta'], ['tema', 'atalhos'], ['parametros']];
+
+/** Monta a seção na área e devolve a limpeza dela (Tema solta a pergunta de sair; Atalhos, a escuta das teclas). */
+const MONTAR: Readonly<Record<Secao, (area: HTMLElement, ctx: ContextoConfiguracoes) => (() => void) | null>> = {
+  conta: (area, ctx) => { area.replaceChildren(secaoSimples('conta', blocoNome(ctx))); return null; },
+  tema: (area, ctx) => montarAparencia(area, ctx),
+  atalhos: (area) => montarAtalhos(area),
+  parametros: (area, ctx) => { area.replaceChildren(secaoSimples('parametros', blocoTerminais(ctx), blocoIaDoChat())); return null; },
+};
+
+/** Abre na seção lembrada pelo roteador (a última usada, ou a que pediram). Devolve a limpeza da seção à vista. */
+export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoes): () => void {
+  const tela = el('section', 'cf');
+  tela.setAttribute('aria-labelledby', 'cf-titulo');
   const h1 = el('h1', undefined, 'Configurações');
   h1.id = 'cf-titulo';
   const textos = el('div', 'tela-textos');
   textos.append(h1, el('p', 'tela-sub', 'Ajuste o app do seu jeito. Tudo fica guardado neste computador.'));
   const cabeca = el('header', 'tela-cabeca');
   cabeca.append(textos);
-  secao.append(cabeca, blocoNome(ctx), blocoTerminais(ctx), blocoIaDoChat());
-  raiz.replaceChildren(secao);
+
+  const menu = el('nav', 'cf-menu');
+  menu.setAttribute('aria-label', 'Seções de Configurações');
+  const botoes = new Map<Secao, HTMLButtonElement>();
+  GRUPOS.forEach((grupo, i) => {
+    if (i > 0) menu.append(el('hr', 'cf-menu-linha'));
+    for (const s of grupo) {
+      const b = el('button', 'cf-menu-item', ROTULOS[s]);
+      b.type = 'button';
+      b.dataset.secao = s;
+      b.addEventListener('click', () => { void abrir(s); });
+      botoes.set(s, b);
+      menu.append(b);
+    }
+  });
+  // Setas, Home e End levam o foco de um item a outro (Tab também passa por todos); Enter e Espaço abrem.
+  menu.addEventListener('keydown', (ev) => {
+    const lista = [...botoes.values()];
+    const i = lista.indexOf(ev.target as HTMLButtonElement);
+    if (i < 0 || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+    const destino = indiceDaTecla(ev.key, i, lista.length);
+    if (destino === null) return;
+    ev.preventDefault();
+    lista[destino]!.focus();
+  });
+
+  const conteudo = el('div', 'cf-conteudo');
+  const corpo = el('div', 'cf-corpo');
+  corpo.append(menu, conteudo);
+  tela.append(cabeca, corpo);
+  raiz.replaceChildren(tela);
+
+  let atual: Secao | null = null;
+  let limpar: (() => void) | null = null;
+  function mostrar(s: Secao): void {
+    limpar?.();
+    limpar = null;
+    atual = s;
+    lembrarSecao(s);
+    for (const [x, b] of botoes) {
+      if (x === s) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    }
+    limpar = MONTAR[s](conteudo, ctx);
+    raiz.scrollTop = 0; // a seção nova começa do alto, com o menu à vista
+  }
+  /** Com o editor de tema mudado, pergunta antes ("Sair sem salvar?"); quem fica continua na seção de antes. */
+  async function abrir(s: Secao): Promise<void> {
+    if (s === atual) return;
+    if (!(await podeSair()) || !tela.isConnected) return;
+    mostrar(s);
+  }
+  mostrar(secaoConfiguracoes());
+  return () => { limpar?.(); limpar = null; };
+}
+
+/** Seção sem ação no cabeçalho: só o título, como o de Tema e o de Atalhos. */
+function secaoSimples(s: 'conta' | 'parametros', ...blocos: HTMLElement[]): HTMLElement {
+  const secao = el('section', 'cf-secao');
+  secao.setAttribute('aria-labelledby', `cf-${s}-titulo`);
+  const h2 = el('h2', undefined, ROTULOS[s]);
+  h2.id = `cf-${s}-titulo`;
+  const textos = el('div', 'tela-textos');
+  textos.append(h2);
+  const cabeca = el('header', 'tela-cabeca');
+  cabeca.append(textos);
+  secao.append(cabeca, ...blocos);
+  return secao;
 }
 
 function opcao(id: string, rotulo: string, descricao: string, ligada: boolean, aoMudar: (caixa: HTMLInputElement) => void): HTMLElement {
@@ -44,14 +129,14 @@ function opcao(id: string, rotulo: string, descricao: string, ligada: boolean, a
 function blocoTerminais(ctx: ContextoConfiguracoes): HTMLElement {
   const bloco = el('section', 'ap-cartao cf-bloco');
   bloco.setAttribute('aria-labelledby', 'cf-terminais-t');
-  const h2 = el('h2', 'cf-bloco-t', 'Terminais');
-  h2.id = 'cf-terminais-t';
+  const h3 = el('h3', 'cf-bloco-t', 'Terminais');
+  h3.id = 'cf-terminais-t';
   // As duas caixas de consumo são independentes; com as duas desmarcadas nada é medido.
   const consumo = (definir: (v: boolean) => Promise<string | null>) => (caixa: HTMLInputElement): void => {
     void definir(caixa.checked).then((erro) => { if (erro) avisar(erro, 'erro'); });
   };
   bloco.append(
-    h2,
+    h3,
     opcao('cf-cpu-pastas', 'Mostrar consumo nas pastas do menu',
       'Uma faixa com a CPU no lugar do ícone da pasta; a RAM e cada terminal aparecem passando o mouse.',
       cpu.consumo().ligada, consumo((v) => cpu.definirPastas(v))),
@@ -75,8 +160,8 @@ function blocoTerminais(ctx: ContextoConfiguracoes): HTMLElement {
 function blocoNome(ctx: ContextoConfiguracoes): HTMLElement {
   const bloco = el('section', 'ap-cartao cf-bloco');
   bloco.setAttribute('aria-labelledby', 'cf-nome-t');
-  const h2 = el('h2', 'cf-bloco-t', 'Seu nome');
-  h2.id = 'cf-nome-t';
+  const h3 = el('h3', 'cf-bloco-t', 'Seu nome');
+  h3.id = 'cf-nome-t';
   const form = el('form', 'bv-form');
   form.noValidate = true;
   const rotulo = el('label', undefined, 'Nome');
@@ -95,7 +180,7 @@ function blocoNome(ctx: ContextoConfiguracoes): HTMLElement {
   erro.id = 'cf-nome-erro';
   erro.setAttribute('role', 'alert');
   form.append(rotulo, linha, erro);
-  bloco.append(h2, el('p', 'tela-sub', 'Aparece na saudação, no menu lateral e como autor dos temas que você criar.'), form);
+  bloco.append(h3, el('p', 'tela-sub', 'Aparece na saudação, no menu lateral e como autor dos temas que você criar.'), form);
 
   const mostrarErro = (msg: string): void => {
     erro.textContent = msg;

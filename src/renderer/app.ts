@@ -12,8 +12,7 @@ import { atalhos } from './atalhos-registro.ts';
 import { cpu } from './cpu-estado.ts';
 import { opcaoPaineis } from './opcao-paineis.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
-import { montarAparencia, salvarConfig } from './telas/aparencia.ts';
-import { montarAtalhos } from './telas/atalhos.ts';
+import { salvarConfig } from './telas/aparencia.ts';
 import { montarChat, novaConversa } from './telas/chat.ts';
 import { montarConfiguracoes } from './telas/configuracoes.ts';
 import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
@@ -24,13 +23,12 @@ import { montarLados, type TelaLados } from './telas/lados.ts';
 import type { Projeto } from '../main/db.ts';
 
 const TITULOS: Record<Tela, string> = {
-  inicio: 'Início', chat: 'Chat', terminais: 'Terminais', aparencia: 'Aparência e temas', orquestrar: 'Orquestrar',
-  memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', uso: 'Uso e custos',
-  atalhos: 'Atalhos', configuracoes: 'Configurações',
+  inicio: 'Início', chat: 'Chat', terminais: 'Terminais', orquestrar: 'Orquestrar',
+  memoria: 'Memória e conhecimento', permissoes: 'Permissões', clis: 'CLIs e modelos', configuracoes: 'Configurações',
 };
 
 type Boas = Parameters<typeof montarBoasVindas>[2];
-interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void; aparencia: (raiz: HTMLElement) => () => void; configuracoes: (raiz: HTMLElement) => void }
+interface Montadores { boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void; configuracoes: (raiz: HTMLElement) => () => void }
 
 // Limpeza da tela atual (a de terminais solta xterm e assinaturas; os PTYs seguem vivos no main).
 let limparTela: (() => void) | null = null;
@@ -42,9 +40,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   if (tela === 'inicio') { montarBoasVindas(principal, m.aoConcluir, m.boasVindas()); return; }
   if (tela === 'chat') { limparTela = montarChat(principal); return; }
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
-  if (tela === 'aparencia') { limparTela = m.aparencia(principal); return; }
-  if (tela === 'atalhos') { limparTela = montarAtalhos(principal); return; }
-  if (tela === 'configuracoes') { m.configuracoes(principal); return; }
+  if (tela === 'configuracoes') { limparTela = m.configuracoes(principal); return; } // Tema e Atalhos são seções dela
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
   principal.replaceChildren(h);
@@ -221,15 +217,13 @@ async function iniciar(): Promise<void> {
     },
     aoRemoverProjeto: removerRecente,
   });
-  const aparencia = (raiz: HTMLElement): (() => void) =>
-    montarAparencia(raiz, { nomeUsuario: () => nome, temas: () => temas, aoMudarTemas: (t) => { temas = t; } });
-  const configuracoes = (raiz: HTMLElement): void => {
-    montarConfiguracoes(raiz, {
-      nomeSalvo: nome, aoSalvarNome: (n) => { nome = n; redesenhar(); },
-      ladoALado: lados.vista().ligada,
-      aoMudarLadoALado: (ligada) => { lados.mudar(ligada ? ligar(lados.vista(), projetos, contagem) : desligar(lados.vista())); redesenhar(); },
-    });
-  };
+  // Getters: cada seção lê o valor da hora em que abre.
+  const configuracoes = (raiz: HTMLElement): (() => void) => montarConfiguracoes(raiz, {
+    get nomeSalvo() { return nome; }, aoSalvarNome: (n) => { nome = n; redesenhar(); },
+    get ladoALado() { return lados.vista().ligada; },
+    aoMudarLadoALado: (ligada) => { lados.mudar(ligada ? ligar(lados.vista(), projetos, contagem) : desligar(lados.vista())); redesenhar(); },
+    nomeUsuario: () => nome, temas: () => temas, aoMudarTemas: (t) => { temas = t; },
+  });
   const contextoDe = (projeto: Projeto): ContextoTerminais => ({
     aoMudarQuantidade: (n) => {
       if (contagem[projeto.id] === n) return;
@@ -262,7 +256,7 @@ async function iniciar(): Promise<void> {
   aoMudarTela((t) => { tela = t; });
   aoMudarTela((t) => {
     if (t === 'terminais' && telaLados) { telaLados.pintar(); return; } // já aberta: os dois lados continuam como estão
-    desenharTela(t, { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, aparencia, configuracoes });
+    desenharTela(t, { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, configuracoes });
   });
   if (lidos.descartados > 0) avisar(`${lidos.descartados} tema(s) importado(s) inválido(s) foram ignorados.`);
   irPara(nome === '' ? 'inicio' : 'terminais');
