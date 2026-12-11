@@ -136,7 +136,9 @@ export function montarLateral(estado: EstadoLateral): () => void {
     const r = alvo.getBoundingClientRect();
     dica.textContent = alvo.title;
     dica.style.top = `${Math.round(r.top + r.height / 2)}px`;
-    dica.style.left = `${Math.round(r.right + 8)}px`;
+    // No título de PASTAS os botões ficam lado a lado: a dica vai para a borda da barra, sem cobrir o vizinho.
+    const fim = alvo.closest('.nav-grupo') ? raiz.getBoundingClientRect().right : r.right;
+    dica.style.left = `${Math.round(fim + 8)}px`;
     dica.hidden = false;
   });
   raiz.addEventListener('focusout', esconderDica);

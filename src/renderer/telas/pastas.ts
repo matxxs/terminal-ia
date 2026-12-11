@@ -52,7 +52,8 @@ export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas
   cabeca.append(textos, porNome);
   const lista = el('ol', 'og-lista');
   lista.setAttribute('aria-label', 'Pastas, na ordem do menu');
-  const vazio = el('p', 'og-vazio', 'Nenhuma pasta no app. Para adicionar uma, use o "+" ao lado de PASTAS, no menu.');
+  // Vale com a barra aberta (o "+" ao lado de PASTAS) e recolhida (o "+" depois das pastas).
+  const vazio = el('p', 'og-vazio', 'Nenhuma pasta no app. Para abrir uma, use o "+" do menu (Abrir pasta…).');
   secao.append(cabeca, lista, vazio);
   raiz.replaceChildren(secao);
 
@@ -81,7 +82,20 @@ export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas
     (alvo ?? porNome).focus();
   }
 
-  function linha(p: Projeto, i: number, total: number): HTMLElement {
+  /**
+   * ↑ na primeira linha e ↓ na última não fazem nada: pela posição de agora, também no meio de um arraste. Na ponta, o botão
+   * continua recebendo o foco (que não se perde quando a pasta chega lá).
+   */
+  function marcarPontas(): void {
+    const marcar = (b: Element | null, ponta: boolean): void => { if (ponta) b?.setAttribute('aria-disabled', 'true'); else b?.removeAttribute('aria-disabled'); };
+    const linhas = [...lista.children];
+    linhas.forEach((l, i) => {
+      marcar(l.querySelector('[data-foco^="og-subir-"]'), i === 0);
+      marcar(l.querySelector('[data-foco^="og-descer-"]'), i === linhas.length - 1);
+    });
+  }
+
+  function linha(p: Projeto): HTMLElement {
     const li = el('li', 'og-linha');
     li.dataset.id = String(p.id);
     const alca = el('span', 'og-alca');
@@ -96,9 +110,6 @@ export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas
     subir.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp');
     const descer = botaoIcone(ICONES.descer, `Descer ${p.nome}`, 'Descer (Alt+↓)', `og-descer-${p.id}`);
     descer.setAttribute('aria-keyshortcuts', 'Alt+ArrowDown');
-    // Na ponta, o botão continua recebendo o foco (que não se perde quando a pasta chega lá), mas não faz nada.
-    if (i === 0) subir.setAttribute('aria-disabled', 'true');
-    if (i === total - 1) descer.setAttribute('aria-disabled', 'true');
     subir.addEventListener('click', () => { mover(p.id, -1); });
     descer.addEventListener('click', () => { mover(p.id, 1); });
     const tirar = el('button', 'btn og-remover', 'Remover do app…');
@@ -127,8 +138,10 @@ export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas
       const de = linhas.indexOf(li);
       const meios = linhas.map((l) => { const r = l.getBoundingClientRect(); return r.top + r.height / 2; });
       const para = destinoDoArraste(meios, de, e.clientY);
+      if (para === de) return;
       if (para > de) li.before(...linhas.slice(de + 1, para + 1));
-      else if (para < de) li.after(...linhas.slice(para, de));
+      else li.after(...linhas.slice(para, de));
+      marcarPontas();
     });
     alca.addEventListener('pointerup', () => { soltar(true); });
     alca.addEventListener('pointercancel', () => { soltar(false); });
@@ -174,7 +187,8 @@ export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas
     // Redesenhar troca as linhas: o foco volta ao mesmo botão na linha nova.
     const comFoco = document.activeElement;
     const focoAntes = comFoco instanceof HTMLElement && lista.contains(comFoco) ? comFoco.dataset.foco : undefined;
-    lista.replaceChildren(...pastas.map((p, i) => linha(p, i, pastas.length)));
+    lista.replaceChildren(...pastas.map(linha));
+    marcarPontas();
     lista.hidden = pastas.length === 0;
     vazio.hidden = pastas.length > 0;
     if (pastas.length < 2) porNome.setAttribute('aria-disabled', 'true'); else porNome.removeAttribute('aria-disabled');

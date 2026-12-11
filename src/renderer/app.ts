@@ -157,7 +157,8 @@ async function iniciar(): Promise<void> {
     let r: Resp<null>;
     try { r = await window.api.projetos.remover(id); } catch { r = { ok: false, erro: 'Não foi possível remover o projeto.' }; }
     if (!r.ok) { avisar(r.erro, 'erro'); return false; }
-    try { projetos = pastas.ordenar(await window.api.projetos.listar()); } catch { projetos = projetos.filter((p) => p.id !== id); }
+    // Sem reler do banco: sem ordem gravada, ele lista pela usada por último, e as outras pastas mudariam de lugar no menu.
+    projetos = projetos.filter((p) => p.id !== id);
     estado.projetos = projetos;
     delete contagem[id];
     pastas.esquecer(id);

@@ -64,13 +64,14 @@ async function noMenu(j, texto) {
   j.apertar(p); await esperar(150);
 }
 
-/** Leva a linha pela alça até a altura `y` da janela, em passos, e solta; com `esc`, aperta Esc antes de soltar. */
-async function arrastar(j, id, y, { esc = false } = {}) {
+/** Leva a linha pela alça até a altura `y` da janela, em passos, e solta; com `esc`, aperta Esc antes de soltar. `durante` roda antes de soltar. */
+async function arrastar(j, id, y, { esc = false, durante = async () => {} } = {}) {
   const a = await j.meio(`${LINHA(id)} .og-alca`);
   const enviar = (type, yy, extra = {}) => j.pagina.sendInputEvent({ type, x: a.x, y: Math.round(yy), ...extra });
   enviar('mouseMove', a.y);
   enviar('mouseDown', a.y, { button: 'left', clickCount: 1 });
   for (let i = 1; i <= 8; i++) { enviar('mouseMove', a.y + ((y - a.y) * i) / 8, { modifiers: ['leftButtonDown'] }); await esperar(40); }
+  await durante();
   if (esc) await j.tecla('Escape');
   enviar('mouseUp', y, { button: 'left', clickCount: 1 });
   await esperar(150);
@@ -83,6 +84,13 @@ const cenarios = {
     assert.deepEqual([await p.aberto(), await p.menu(), await p.secoes()], ['true', ['exemplo', 'outro', 'terceiro'], ['PASTAS', 'EM exemplo', 'MINHA CONTA']]);
     assert.equal(await j.js(`document.querySelector('#lateral .nav-abrir')`), null, 'o "+" do título toma o lugar de "Abrir pasta…"');
     for (const s of [GRUPO, MAIS, ORGANIZAR]) { const c = await j.caixa(s); assert.ok(c.largura >= 32 && c.altura >= 32, s); }
+    // A dica do "+" (com a tecla) aparece com o foco do teclado na borda da barra, sem cobrir o "⋯"; a do "⋯", também ali.
+    await j.focar(GRUPO); await j.tecla('Tab');
+    const dica = async () => [await j.js(`(() => { const d = document.querySelector('.lateral-dica'); return d.hidden ? null : d.textContent; })()`),
+      Math.round((await j.caixa('.lateral-dica')).x - (await j.caixa('#lateral')).direita), (await j.caixa('.lateral-dica')).x >= (await j.caixa(ORGANIZAR)).direita];
+    assert.deepEqual(await dica(), ['Abrir pasta… (Ctrl+Shift+O)', 8, true]);
+    await j.tecla('Tab');
+    assert.deepEqual(await dica(), ['Organizar pastas', 8, true]);
     await j.clicar(GRUPO);
     assert.deepEqual([await p.aberto(), await p.menu(), await p.secoes(), await j.foco()], ['false', [], ['PASTAS', 'EM exemplo', 'MINHA CONTA'], 'PASTAS']);
     await j.tecla('Enter');
@@ -118,6 +126,8 @@ const cenarios = {
     await j.clicar(ORGANIZAR);
     assert.deepEqual([await p.titulo(), await p.linhas(), await j.js(`document.querySelector('${ORGANIZAR}').getAttribute('aria-current')`)],
       ['Organizar pastas', ['exemplo', 'outro', 'terceiro'], 'page']);
+    const alvos = await j.js(`[...document.querySelectorAll('.og-linha :is(.btn-icone, .og-remover), .og-por-nome')].map((b) => { const r = b.getBoundingClientRect(); return Math.min(r.width, r.height); })`);
+    assert.ok(alvos.length === 10 && alvos.every((m) => m >= 32), `alvos de pelo menos 32px: ${alvos}`);
     await j.clicar(`${LINHA(1)} [aria-label="Descer exemplo"]`);
     assert.deepEqual([await p.linhas(), await p.menu(), await j.foco(), await p.falas()],
       [['outro', 'exemplo', 'terceiro'], ['outro', 'exemplo', 'terceiro'], 'Descer exemplo', ['exemplo, 2 de 3']]);
@@ -132,9 +142,15 @@ const cenarios = {
     assert.deepEqual([await p.linhas(), await p.focoEm(), (await p.falas()).at(-1)], [['terceiro', 'outro', 'exemplo'], 'og-remover-3', 'terceiro, 1 de 3']);
     assert.equal(await j.js(`document.activeElement.matches(':focus-visible')`), true, 'o anel de foco continua no botão depois de a linha mudar de lugar');
     assert.deepEqual(await p.ordens(), [[2, 1, 3], [2, 3, 1], [3, 2, 1]]);
-    // Arrastar pela alça: a linha anda junto com o ponteiro, e a ordem vale ao soltar.
+    // Arrastar pela alça: a linha anda junto com o ponteiro, e a ordem vale ao soltar. Ainda arrastando, ↑ e ↓ já dizem
+    // qual pasta está em cada ponta.
+    const pontas = () => j.js(`[...document.querySelectorAll('.og-linha')].map((l) => [l.querySelector('.og-nome').textContent,
+      ...[...l.querySelectorAll('.btn-icone')].map((b) => b.getAttribute('aria-disabled') === 'true')])`);
     const topo = (await j.caixa(LINHA(3))).y;
-    await arrastar(j, 1, topo + 4);
+    let arrastando = null;
+    // assentar: a janela oculta só entrega os movimentos do ponteiro quando desenha.
+    await arrastar(j, 1, topo + 4, { durante: async () => { await j.assentar(); arrastando = [await pontas(), (await p.ordens()).length]; } });
+    assert.deepEqual(arrastando, [[['exemplo', true, false], ['terceiro', false, false], ['outro', false, true]], 3]);
     assert.deepEqual([await p.linhas(), await p.menu(), (await p.ordens()).at(-1), (await p.falas()).at(-1)],
       [['exemplo', 'terceiro', 'outro'], ['exemplo', 'terceiro', 'outro'], [1, 3, 2], 'exemplo, 1 de 3']);
     // Esc no meio do arraste: volta para onde estava, e nada é gravado.
@@ -159,6 +175,13 @@ const cenarios = {
     await k.clicar(ORGANIZAR);
     assert.equal(await k.js(`document.querySelector('.og-por-nome').getAttribute('aria-disabled')`), 'true');
     assert.deepEqual(await k.js(`[...document.querySelectorAll('.og-linha .btn-icone')].map((b) => b.getAttribute('aria-disabled'))`), ['true', 'true']);
+    // Sem pasta nenhuma, o texto diz onde abrir uma, e vale também com a barra recolhida (o "+" fica depois das pastas).
+    await k.clicar('.lateral-alternar'); await k.assentar();
+    await k.clicar(`${LINHA(1)} .og-remover`); await k.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta'); await k.clicar(SIM);
+    await k.ate(`!document.querySelector('.og-vazio').hidden`, 'a tela sem pastas');
+    assert.deepEqual(await k.js(`[document.querySelector('.og-vazio').textContent, document.activeElement.dataset.foco,
+      document.querySelector('#lateral .nav-abrir')?.getAttribute('aria-label')]`),
+    ['Nenhuma pasta no app. Para abrir uma, use o "+" do menu (Abrir pasta…).', 'og-por-nome', 'Abrir pasta…']);
     k.fechar();
   },
 
@@ -205,17 +228,24 @@ const cenarios = {
   async 'pastas, remover pelo menu e pela tela: sempre pergunta (foco em Cancelar); Cancelar não muda nada; Remover tira a pasta e o foco vai à de baixo'(abre) {
     const j = await abre(tres(), { projetos, config: { 'pastas.ordem': [1, 2, 3] } });
     const p = pt(j);
+    // O main não removeu: avisa, e nada muda: nem o menu, nem a ordem gravada, nem o projeto aberto.
+    await j.falhar('remover');
+    await j.clicar(PASTA(1), 'right'); await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
+    await j.ate(`document.querySelectorAll('.aviso').length > 0`, 'o aviso');
+    assert.deepEqual([await j.avisos(), (await j.pedidos()).remover, await p.menu(), await p.ordens(), await p.projetoAberto(), await p.secoes()],
+      [['Falhou.'], [1], ['exemplo', 'outro', 'terceiro'], [], 'exemplo', ['PASTAS', 'EM exemplo', 'MINHA CONTA']]);
+    await j.falhar('remover', false);
     // Pelo menu lateral.
     await j.clicar(PASTA(2), 'right'); await j.tecla('Enter'); await p.esperarPergunta();
     assert.deepEqual([await p.pergunta(), await j.foco()], [['Remover "outro" do Terminal IA?', 'A pasta e os arquivos dela continuam no seu computador.',
       'O terminal aberto nela será fechado, e a aba salva dessa pasta some.'], 'Cancelar']);
     await j.tecla('Enter');
-    assert.deepEqual([await j.modal(), (await j.pedidos()).remover, await p.menu(), await p.focoEm()], [null, [], ['exemplo', 'outro', 'terceiro'], 'projeto-2']);
+    assert.deepEqual([await j.modal(), (await j.pedidos()).remover, await p.menu(), await p.focoEm()], [null, [1], ['exemplo', 'outro', 'terceiro'], 'projeto-2']);
     await j.clicar(PASTA(2), 'right'); await j.tecla('Enter'); await p.esperarPergunta();
     await j.clicar(SIM);
     await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu do menu');
     assert.deepEqual([(await j.pedidos()).remover, await p.menu(), await p.ordens(), await p.focoEm(), (await j.pedidos()).fechar, await p.projetoAberto()],
-      [[2], ['exemplo', 'terceiro'], [[1, 3]], 'projeto-3', [], 'exemplo']);
+      [[1, 2], ['exemplo', 'terceiro'], [[1, 3]], 'projeto-3', [], 'exemplo']);
     // Pela tela "Organizar pastas", com a pasta aberta: a tela continua, e o menu fica sem projeto.
     await j.clicar(ORGANIZAR);
     await j.clicar(`${LINHA(1)} .og-remover`); await p.esperarPergunta();
@@ -228,11 +258,31 @@ const cenarios = {
     await j.ate(`!document.querySelector('${LINHA(1)}')`, 'exemplo saiu da tela');
     assert.deepEqual([await p.linhas(), await p.menu(), await p.titulo(), await p.focoEm(), await p.secoes()],
       [['terceiro'], ['terceiro'], 'Organizar pastas', 'og-remover-3', ['PASTAS', 'NO PROJETO', 'MINHA CONTA']]);
-    // Não removeu (o main falhou): avisa, e nada muda.
-    await j.falhar('remover');
-    await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
-    await j.ate(`document.querySelectorAll('.aviso').length > 0`, 'o aviso');
-    assert.deepEqual([await j.avisos(), await p.linhas(), await p.menu()], [['Falhou.'], ['terceiro'], ['terceiro']]);
+  },
+
+  async 'pastas, remover sem ordem gravada: as outras pastas ficam onde estavam no menu, e nada é gravado'(abre) {
+    const j = await abre(tres(), { projetos });
+    const p = pt(j);
+    await j.clicar(PASTA(3)); // abrir marca o uso: o banco passa a listar "terceiro" primeiro
+    await j.ate(`document.querySelector('.tt-rodape p')?.textContent === 'terceiro'`, 'terceiro aberta');
+    await j.clicar(PASTA(2), 'right'); await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
+    await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu');
+    assert.deepEqual([await p.menu(), await p.ordens(), await p.projetoAberto()], [['exemplo', 'terceiro'], [], 'terceiro']);
+  },
+
+  async 'pastas, remover pela tela Organizar o projeto em uso, com dois lado a lado: a vista perde só ele, e os terminais mostram o outro'(abre) {
+    const j = await abre(tres(), { projetos, config: ligada([1, 2], 1), xterms: 3 });
+    const p = pt(j);
+    await p.pronto(3);
+    assert.deepEqual(await p.lados(), ['exemplo', 'outro em uso']);
+    await j.clicar(ORGANIZAR);
+    await j.clicar(`${LINHA(2)} .og-remover`); await p.esperarPergunta(); await j.clicar(SIM);
+    await j.ate(`!document.querySelector('${LINHA(2)}')`, 'outro saiu da tela');
+    assert.deepEqual([await p.titulo(), await p.secoes(), await p.menu()], ['Organizar pastas', ['PASTAS', 'EM exemplo', 'MINHA CONTA'], ['exemplo', 'terceiro']]);
+    await j.clicar('[data-foco="nav-terminais"]');
+    await p.pronto(2);
+    const vistas = (await j.pedidos()).salvar.filter(([k]) => k === 'projetos.lados').map(([, v]) => v.ids);
+    assert.deepEqual([await p.lados(), await p.projetoAberto(), vistas.at(-1)], [['exemplo em uso'], 'exemplo', [1]]);
   },
 
   async 'pastas, remover pelo "⋯" do projeto: Cancelar volta ao "⋯"; Remover fecha os terminais e, sozinho na tela, vai para o Início'(abre) {

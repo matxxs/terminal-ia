@@ -776,11 +776,13 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .og-nome { font-family: var(--fonte-mono); font-size: var(--fs-md); overflow-wrap: anywhere; }
 .og-caminho { font-family: var(--fonte-mono); font-size: var(--fs-xs); color: var(--suave); overflow-wrap: anywhere; }
 .og-linha > .btn-icone:hover { background: var(--principal); color: var(--texto); }
-.og-linha > .btn-icone[aria-disabled="true"] { opacity: .45; cursor: default; }
-.og-linha > .btn-icone[aria-disabled="true"]:hover { background: transparent; color: var(--suave); }
+/* Sem efeito (↑ na primeira, ↓ na última, ordenar com uma pasta só): borda tracejada, como os outros botões sem efeito do app. */
+.og-linha > .btn-icone[aria-disabled="true"] { border-style: dashed; border-color: var(--btn-borda); color: var(--tenue); cursor: default; }
+.og-linha > .btn-icone[aria-disabled="true"]:hover { background: transparent; color: var(--tenue); }
 .og-remover { min-height: 36px; margin-left: 6px; font-size: var(--fs-sm); }
 .og-por-nome { min-height: 36px; font-size: var(--fs-sm); }
-.og-por-nome[aria-disabled="true"] { border-color: color-mix(in srgb, var(--btn-borda) 55%, transparent); background: var(--principal); color: var(--tenue); cursor: default; }
+.og-por-nome[aria-disabled="true"] { border-style: dashed; background: transparent; color: var(--tenue); cursor: default; }
+.og-por-nome[aria-disabled="true"]:hover { background: transparent; color: var(--tenue); }
 .og-arrastando { background: var(--lateral-ativo); box-shadow: inset 3px 0 var(--acento-texto); }
 .og-arrastando .og-alca { cursor: grabbing; }
 .og-vazio { margin: 0; color: var(--suave); }
