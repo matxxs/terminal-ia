@@ -115,7 +115,7 @@ const ruins = (j, raiz) => j.js(`(() => {
   }
   return ruins;
 })()`);
-const TEMAS = ['grafite', 'claro', 'dracula', 'nord', 'tokyo-night', 'catppuccin-mocha', 'one-dark', 'gruvbox-dark', 'solarized-dark',
+const TEMAS = ['classico', 'grafite', 'claro', 'dracula', 'nord', 'tokyo-night', 'catppuccin-mocha', 'one-dark', 'gruvbox-dark', 'solarized-dark',
   'solarized-light', 'github-light', 'catppuccin-latte'];
 
 const cenarios = {
@@ -420,7 +420,7 @@ const cenarios = {
 };
 
 Object.assign(cenarios, {
-  async 'edição: botões, avisos, busca e margem com textos de 12px ou mais e contraste AA nos 12 temas'(abre) {
+  async 'edição: botões, avisos, busca e margem com textos de 12px ou mais e contraste AA nos 13 temas'(abre) {
     let j = null;
     for (const tema of TEMAS) {
       j?.fechar(); // a última, quem roda fecha

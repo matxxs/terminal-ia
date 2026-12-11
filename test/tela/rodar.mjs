@@ -11,9 +11,9 @@ import { construirRenderer } from '../../scripts/build.mjs';
 
 // 420 s antes dos painéis de subagente (+180 s), do Chat (+480 s), de lado a lado (+160 s: os 19 cenários levam 82 s)
 // das IAs do Chat (+50 s: os 10 cenários levam uns 20 s), de organizar e remover pastas (+170 s: os 13 levam uns 85 s)
-// do menu interno de Configurações (+40 s: os 8 levam uns 25 s), do painel Arquivos (+60 s: os 9 levam uns 25 s) e do terminal de
-// administrador (+30 s: os 4 levam uns 15 s).
-const LIMITE_MS = 1_590_000;
+// do menu interno de Configurações (+40 s: os 8 levam uns 25 s), do painel Arquivos (+60 s: os 9 levam uns 25 s), do terminal de
+// administrador (+30 s: os 4 levam uns 15 s) e da edição de arquivos (+150 s: os 8 levam uns 75 s, com a construção).
+const LIMITE_MS = 1_740_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.
