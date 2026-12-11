@@ -2,6 +2,7 @@ import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli 
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
 import type { Codificacao, FormatoGravar, LeituraArquivo, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
+import type { EstadoAtualizacao, EventoAtualizacao, ResultadoInstalar, SituacaoAtualizacao } from './atualizacao.ts';
 
 /** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'cancelado': a pessoa recusou a
  * confirmação do Windows; 'mudou': o arquivo no disco não é mais o que a aba leu, e nada foi gravado; 'codificacao': o arquivo
@@ -110,5 +111,19 @@ export interface Api {
     /** O main segurou um fechar ou sair: pergunte sobre os não salvos e chame podeSair() se a pessoa não voltar. */
     aoPedirParaSair(cb: () => void): () => void;
   };
+  /**
+   * Atualização automática (shared/atualizacao.ts), só no app instalado. Assine aoEvento antes de pedir estado(): a
+   * situação segue os eventos com aplicarEvento.
+   */
+  atualizacao: {
+    estado(): Promise<Resp<EstadoAtualizacao>>;
+    /** O botão "Procurar atualização"; no npm start e no portátil volta com o motivo. */
+    procurar(): Promise<Resp<SituacaoAtualizacao>>;
+    /** "Reiniciar agora". Com terminais rodando e confirmado false, volta { terminaisVivos } sem instalar: pergunte e chame com true. */
+    instalar(confirmado: boolean): Promise<Resp<ResultadoInstalar>>;
+    aoEvento(cb: (e: EventoAtualizacao) => void): () => void;
+  };
+  /** Pastas trazidas do Terminal IA 0.1 nesta abertura (para o aviso); a segunda pergunta já volta 0. */
+  importacao: { pendente(): Promise<Resp<number>> };
 }
 declare global { interface Window { api: Api } }

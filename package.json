@@ -1,5 +1,5 @@
 {
-  "name": "terminal-ia-v2",
+  "name": "terminal-ia",
   "version": "0.2.0",
   "description": "Terminal IA",
   "author": "Altis Sistemas",
@@ -17,11 +17,13 @@
     "test:tela": "node test/tela/rodar.mjs",
     "typecheck": "tsc --noEmit",
     "icone": "node scripts/gerar-icone.mjs",
-    "dist": "node scripts/build.mjs --limpo && electron-builder --win",
-    "dist:portable": "node scripts/build.mjs --limpo && electron-builder --win portable"
+    "dist": "node scripts/build.mjs --limpo && electron-builder --win --publish never",
+    "dist:portable": "node scripts/build.mjs --limpo && electron-builder --win portable --publish never",
+    "publicar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publicar.ps1"
   },
   "dependencies": {
-    "@lydell/node-pty": "1.2.0-beta.18"
+    "@lydell/node-pty": "1.2.0-beta.18",
+    "electron-updater": "6.8.11"
   },
   "devDependencies": {
     "@fontsource/inter": "5.3.1",
@@ -84,6 +86,11 @@
     "portable": {
       "artifactName": "TerminalIA-${version}-portable.exe"
     },
-    "publish": null
+    "publish": {
+      "provider": "github",
+      "owner": "matxxs",
+      "repo": "terminal-ia",
+      "releaseType": "release"
+    }
   }
 }

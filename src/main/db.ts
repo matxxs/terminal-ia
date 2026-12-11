@@ -120,6 +120,27 @@ export class Banco {
     return { id: Number(r.id), caminho: r.caminho, nome: r.nome, ultimoUso: Number(r.ultimoUso) };
   }
 
+  /** Pasta com nome e último uso dados (a importação do 0.1); a que já existe fica como está. Verdadeiro se entrou. */
+  inserirProjetoSeNovo(caminho: string, nome: string, ultimoUso: number): boolean {
+    const r = this.db
+      .prepare('INSERT INTO projetos(caminho, nome, ultimo_uso) VALUES(?, ?, ?) ON CONFLICT(caminho) DO NOTHING')
+      .run(caminho, nome, ultimoUso);
+    return Number(r.changes) > 0;
+  }
+
+  /** Tudo o que `fn` grava, ou nada se ela lançar. */
+  emTransacao<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const r = fn();
+      this.db.exec('COMMIT');
+      return r;
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch { /* transação já desfeita */ }
+      throw e;
+    }
+  }
+
   listarProjetos(): Projeto[] {
     const rows = this.db
       .prepare('SELECT id, caminho, nome, ultimo_uso AS ultimoUso FROM projetos ORDER BY ultimo_uso DESC, id DESC')

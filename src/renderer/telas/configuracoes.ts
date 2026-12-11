@@ -1,5 +1,5 @@
-// Tela Configurações: o título e, ao lado do conteúdo, o menu interno com as quatro seções (Conta | Tema, Atalhos |
-// Parâmetros). Uma seção por vez fica montada; Tema e Atalhos são as telas de antes, inteiras (aparencia.ts e atalhos.ts).
+// Tela Configurações: o título e, ao lado do conteúdo, o menu interno com as cinco seções (Conta | Tema, Atalhos |
+// Parâmetros | Sobre). Uma seção por vez fica montada; Tema e Atalhos são as telas de antes, inteiras (aparencia.ts e atalhos.ts).
 import { validarNome } from '../../shared/nome.ts';
 import { indiceDaTecla } from '../a11y.ts';
 import { lembrarSecao, podeSair, secaoConfiguracoes, type Secao } from '../roteador.ts';
@@ -12,6 +12,7 @@ import { montarAparencia, type ContextoAparencia } from './aparencia.ts';
 import { montarAtalhos } from './atalhos.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
 import { blocoIaDoChat } from './ia-do-chat.ts';
+import { blocoSobre } from './sobre.ts';
 
 /** `nomeSalvo` e `ladoALado` são lidos a cada vez que a seção deles abre: quem chama os entrega como getters. */
 export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSalvarNome'> & ContextoAparencia & {
@@ -20,9 +21,9 @@ export type ContextoConfiguracoes = Pick<ContextoBoasVindas, 'nomeSalvo' | 'aoSa
   aoMudarLadoALado: (ligada: boolean) => void;
 };
 
-const ROTULOS: Readonly<Record<Secao, string>> = { conta: 'Conta', tema: 'Tema', atalhos: 'Atalhos', parametros: 'Parâmetros' };
+const ROTULOS: Readonly<Record<Secao, string>> = { conta: 'Conta', tema: 'Tema', atalhos: 'Atalhos', parametros: 'Parâmetros', sobre: 'Sobre' };
 /** O menu interno, de cima para baixo; entre um grupo e o outro, uma linha. */
-const GRUPOS: readonly (readonly Secao[])[] = [['conta'], ['tema', 'atalhos'], ['parametros']];
+const GRUPOS: readonly (readonly Secao[])[] = [['conta'], ['tema', 'atalhos'], ['parametros'], ['sobre']];
 
 /** Monta a seção na área e devolve a limpeza dela (Tema solta a pergunta de sair; Atalhos, a escuta das teclas). */
 const MONTAR: Readonly<Record<Secao, (area: HTMLElement, ctx: ContextoConfiguracoes) => (() => void) | null>> = {
@@ -33,6 +34,7 @@ const MONTAR: Readonly<Record<Secao, (area: HTMLElement, ctx: ContextoConfigurac
     area.replaceChildren(secaoSimples('parametros', blocoTerminais(ctx), blocoArquivos(), blocoIaDoChat()));
     return null;
   },
+  sobre: (area) => { const b = blocoSobre(); area.replaceChildren(secaoSimples('sobre', b.raiz)); return b.limpar; },
 };
 
 /** Abre na seção lembrada pelo roteador (a última usada, ou a que pediram). Devolve a limpeza da seção à vista. */
@@ -101,7 +103,7 @@ export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoe
 }
 
 /** Seção sem ação no cabeçalho: só o título, como o de Tema e o de Atalhos. */
-function secaoSimples(s: 'conta' | 'parametros', ...blocos: HTMLElement[]): HTMLElement {
+function secaoSimples(s: 'conta' | 'parametros' | 'sobre', ...blocos: HTMLElement[]): HTMLElement {
   const secao = el('section', 'cf-secao');
   secao.setAttribute('aria-labelledby', `cf-${s}-titulo`);
   const h2 = el('h2', undefined, ROTULOS[s]);

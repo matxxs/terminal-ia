@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api, MedidaCpu } from '../shared/api.ts';
 import { dadosSubagenteValidos } from '../shared/eventos.ts';
 import { mudancaValida } from '../shared/arquivos.ts';
+import { eventoAtualizacaoValido } from '../shared/atualizacao.ts';
 import type { EventoChat } from '../shared/chat.ts';
 import type { Evento } from '../shared/eventos.ts';
 
@@ -100,6 +101,17 @@ const api: Api = {
       return () => { ipcRenderer.removeListener('arquivos:antesDeSair', h); };
     },
   },
+  atualizacao: {
+    estado: () => ipcRenderer.invoke('atualizacao:estado'),
+    procurar: () => ipcRenderer.invoke('atualizacao:procurar'),
+    instalar: (confirmado) => ipcRenderer.invoke('atualizacao:instalar', confirmado),
+    aoEvento: (cb) => {
+      const h = (_e: unknown, ev: unknown) => { if (eventoAtualizacaoValido(ev)) cb(ev); };
+      ipcRenderer.on('atualizacao:evento', h);
+      return () => { ipcRenderer.removeListener('atualizacao:evento', h); };
+    },
+  },
+  importacao: { pendente: () => ipcRenderer.invoke('importacao:pendente') },
 };
 
 contextBridge.exposeInMainWorld('api', api);

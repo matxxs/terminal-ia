@@ -18,6 +18,9 @@ import { opcaoPaineis } from './opcao-paineis.ts';
 import { listaDeNomes } from './arquivos/edicao-logica.ts';
 import { esquecerEdicoesDoProjeto, instalarSaida, naoSalvosDoProjeto, podeFecharProjeto } from './arquivos/edicoes.ts';
 import { opcaoSalvar } from './arquivos/opcao-salvar.ts';
+import { atualizacao } from './atualizacao-estado.ts';
+import { ligarAvisoAtualizacao } from './componentes/aviso-atualizacao.ts';
+import { avisoImportacao } from '../shared/atualizacao.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { salvarConfig } from './telas/aparencia.ts';
 import { montarChat, novaConversa } from './telas/chat.ts';
@@ -91,7 +94,9 @@ async function iniciar(): Promise<void> {
   await cpu.iniciar(); // só lê a opção: não espera a medição
   await opcaoPaineis.iniciar();
   await opcaoSalvar.iniciar();
-  instalarSaida(); // fechar a janela ou sair com arquivo editado e não salvo: pergunta antes
+  instalarSaida(); // fechar a janela, sair ou instalar a atualização com arquivo editado e não salvo: pergunta antes
+  ligarAvisoAtualizacao(atualizacao); // antes do estado: se a versão nova já estava baixada, o cartão aparece
+  await atualizacao.iniciar();
   document.addEventListener('visibilitychange', () => { if (document.hidden) cpu.esquecer(); });
 
   const estado = {
@@ -366,6 +371,15 @@ async function iniciar(): Promise<void> {
   irPara(nome === '' ? 'inicio' : 'terminais');
   // irPara move o foco para #principal; no primeiro uso, o campo de nome é o destino seguinte.
   if (nome === '') document.getElementById('bv-nome')?.focus();
+  void avisarPastasDo01();
+}
+
+/** Uma vez, na abertura em que o main trouxe as pastas do Terminal IA 0.1 (main/importacao-01.ts). */
+async function avisarPastasDo01(): Promise<void> {
+  try {
+    const r = await window.api.importacao.pendente();
+    if (r.ok && r.dados > 0) avisar(avisoImportacao(r.dados));
+  } catch { /* sem o aviso */ }
 }
 
 // Falha ao carregar os dados iniciais: a tela não fica em branco; explica e oferece recarregar.
