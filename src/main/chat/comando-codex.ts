@@ -35,6 +35,13 @@ export const ARGUMENTOS_CODEX: readonly string[] = [
   '-',
 ];
 
+const INSTRUCAO_AVULSA_CODEX = 'Você escreve a mensagem de um commit git a partir das mudanças que recebe. Responda só com a mensagem. '
+  + 'Você não usa ferramentas: não lê nem altera arquivos, não executa comandos e não pesquisa na internet.';
+
+/** A pergunta avulsa (a mensagem do commit): como a do Chat, mas sem a pesquisa na internet e com a instrução dela. */
+export const ARGUMENTOS_AVULSOS_CODEX: readonly string[] = ARGUMENTOS_CODEX.map((a) => (a === 'web_search=live' ? 'web_search=disabled'
+  : a === `developer_instructions=${INSTRUCAO_CODEX}` ? `developer_instructions=${INSTRUCAO_AVULSA_CODEX}` : a));
+
 /** A medida: os nomes das opções desligadas mudam de uma versão para outra. */
 export const VERSAO_MINIMA_CODEX = '0.175.0';
 

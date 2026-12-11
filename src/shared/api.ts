@@ -2,15 +2,19 @@ import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli 
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
 import type { Codificacao, FormatoGravar, LeituraArquivo, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
+import type { ApiGit } from './git.ts';
 import type { EstadoAtualizacao, EventoAtualizacao, ResultadoInstalar, SituacaoAtualizacao } from './atualizacao.ts';
 
-/** Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'cancelado': a pessoa recusou a
- * confirmação do Windows; 'mudou': o arquivo no disco não é mais o que a aba leu, e nada foi gravado; 'codificacao': o arquivo
- * só ASCII ganhou um acento e a pessoa precisa escolher o formato, e nada foi gravado). */
+/**
+ * Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'cancelado': a pessoa recusou a
+ * confirmação do Windows, ou parou a sugestão da mensagem do commit; 'mudou': o arquivo no disco não é mais o que a aba leu, e
+ * nada foi gravado; 'codificacao': o arquivo só ASCII ganhou um acento e a pessoa precisa escolher o formato, e nada foi gravado).
+ */
 export type CodigoErro = 'inexistente' | 'cancelado' | 'mudou' | 'codificacao';
 /** O que gravar, desfazer e trazer de volta devolvem: a versão nova e o formato em que o arquivo ficou. */
 export interface Gravado { versao: string; codificacao: Codificacao }
-export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro };
+/** `detalhe`: o texto original de quem falhou (o git), para mostrar abaixo do resumo em `erro`. */
+export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro; detalhe?: string };
 export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
 /**
  * Texto recente e estado do terminal, lidos no mesmo instante no main. `estado`: último emitido
@@ -111,6 +115,8 @@ export interface Api {
     /** O main segurou um fechar ou sair: pergunte sobre os não salvos e chame podeSair() se a pessoa não voltar. */
     aoPedirParaSair(cb: () => void): () => void;
   };
+  /** Painel Commit, menu do ramo e junção (shared/git.ts). Erros com o resumo em `erro` e o texto do git em `detalhe`. */
+  git: ApiGit;
   /**
    * Atualização automática (shared/atualizacao.ts), só no app instalado. Assine aoEvento antes de pedir estado(): a
    * situação segue os eventos com aplicarEvento.

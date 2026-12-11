@@ -151,9 +151,15 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const arq = montarArquivos({
     projetoId: projeto.id, prefixo: lugar.prefixo, colocar: (e) => { pilha.append(e); }, mostrar: (id, f) => { mostrar(id, f); },
     aoMudarAbas: () => { atualizar(); },
+    abrirTerminal: (reg) => { receberTerminal(reg); },
+    aoMudarRepositorio: (repositorio) => {
+      // No git, o ramo é o botão do menu do ramo; fora dele, só o texto. Um de cada vez: o texto do rodapé é o que se vê.
+      ramo.replaceChildren(repositorio ? arq.ramo : ramoTexto);
+      if (repositorio) ramo.hidden = false;
+    },
   });
   const faixa = el('div', 'tt-barra');
-  faixa.append(barra.el, btnNovo, menuNovo, arq.botao, btnProjeto, menuProjeto);
+  faixa.append(barra.el, btnNovo, menuNovo, arq.botao, arq.botaoCommit, btnProjeto, menuProjeto);
   // Dicas com as teclas configuradas.
   const teclaRenomear = el('span', 'menu-tecla');
   itemRenomear.append(teclaRenomear);
@@ -177,7 +183,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const opcoesVazio = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
   cartao.append(h2, el('p', 'tt-vazio-texto', 'Escolha o que abrir na pasta do projeto.'), ...opcoesVazio.botoes);
   vazio.append(cartao);
-  area.append(pilha, vazio, arq.painel);
+  area.append(pilha, vazio, arq.painel, arq.painelCommit);
 
   // Faltando espaço, o nome do projeto e o ramo encolhem; as contagens ficam sempre inteiras.
   const rodape = el('footer', 'tt-rodape');
@@ -185,6 +191,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   nomeProjeto.title = projeto.nome;
   const ramo = el('p', 'tt-encolhe'); // preenchido quando o main responder
   ramo.hidden = true;
+  const ramoTexto = el('span');
+  ramo.append(ramoTexto);
   const total = el('p', '', 'Carregando terminais…');
   const trabalhando = el('p');
   const pedindo = el('p', 'tt-pedindo');
@@ -200,7 +208,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     });
   }
 
-  secao.append(titulo, faixa, area, rodape);
+  secao.append(titulo, faixa, area, rodape, arq.menuRamo); // o menu do ramo do rodapé fica fora dele (git-tela.ts)
   lugar.colocar(secao);
 
   function podeRenomear(id: string | null): id is string {
@@ -374,6 +382,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     segurarFoco(); // se ele estava numa opção da tela sem terminais, ela acabou de sumir
   }
 
+  /** Terminal que o main já criou por outro caminho (o painel Commit, em "Resolver com o Claude"): entra e fica à vista. */
+  function receberTerminal(reg: TerminalReg): void {
+    if (reg.tipo === 'claude') subagentes.aposCriar(reg.id);
+    if (!montada) { avisarQuantidade(); return; }
+    adicionar(reg, true);
+    mostrar(reg.id, true);
+  }
+
   /** Abre o PowerShell ou o Prompt de Comando elevados, numa janela do Windows; o app não os acompanha depois. */
   async function abrirAdm(shell: ShellAdm): Promise<void> {
     if (abrindoAdm) { avisar('Aguarde: a confirmação do Windows ainda está aberta.'); return; }
@@ -511,8 +527,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     let r: Resp<string | null> | null = null;
     try { r = await api.projetos.ramo(projeto.id); } catch { r = null; }
     if (!montada) return;
-    ramo.textContent = textoRamo(r);
-    ramo.title = ramo.textContent; // inteiro (até 80 caracteres) quando o CSS corta com reticências
+    ramoTexto.textContent = textoRamo(r);
+    ramoTexto.title = ramoTexto.textContent; // inteiro (até 80 caracteres) quando o CSS corta com reticências
     ramo.hidden = false;
   })();
 

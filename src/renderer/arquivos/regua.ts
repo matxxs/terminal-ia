@@ -9,6 +9,8 @@ export interface Regua {
   el: HTMLElement;
   /** As marcas: o tipo de cada linha do texto rolado, com `altura` px por linha e `margem` px de respiro em cima e embaixo. */
   marcar(linhas: readonly { tipo: TipoLinha }[], g: { altura: number; margem: number }): void;
+  /** As marcas já em faixas (a classe e a fração do trilho): as partes de cada ramo num arquivo com conflito. */
+  marcarFaixas(faixas: readonly { tipo: string; inicio: number; tamanho: number }[]): void;
   /** O polegar acompanha a rolagem (já pinta sozinho ao rolar e ao mudar de tamanho; chame ao aparecer). */
   pintar(): void;
   destruir(): void;
@@ -64,17 +66,20 @@ export function montarRegua(rolagem: HTMLElement, linha: number): Regua {
   tamanhos.observe(regua); // a altura do trilho
   tamanhos.observe(rolagem); // a barra horizontal que aparece depois (linha comprida desenhada aos poucos) muda a parte à vista
 
+  function marcarFaixas(faixas: readonly { tipo: string; inicio: number; tamanho: number }[]): void {
+    marcas.replaceChildren(...faixas.map((f) => {
+      const s = el('span', f.tipo);
+      s.style.top = `min(${(f.inicio * 100).toFixed(4)}%, 100% - 3px)`; // a marca mínima (3 px) do fim não passa do trilho
+      s.style.height = `${(f.tamanho * 100).toFixed(4)}%`;
+      return s;
+    }));
+    pintar();
+  }
+
   return {
     el: regua,
-    marcar(linhas, g) {
-      marcas.replaceChildren(...faixasDaRegua(linhas, g).map((f) => {
-        const s = el('span', f.tipo);
-        s.style.top = `min(${(f.inicio * 100).toFixed(4)}%, 100% - 3px)`; // a marca mínima (3 px) do fim não passa do trilho
-        s.style.height = `${(f.tamanho * 100).toFixed(4)}%`;
-        return s;
-      }));
-      pintar();
-    },
+    marcar(linhas, g) { marcarFaixas(faixasDaRegua(linhas, g)); },
+    marcarFaixas,
     pintar,
     destruir() { tamanhos.disconnect(); rolagem.removeEventListener('scroll', pintar); },
   };

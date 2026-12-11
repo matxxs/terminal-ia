@@ -460,7 +460,56 @@ Publicar manda a versão para todos os apps instalados em até 4 horas. Este ens
 - [ ] (Opcional, o caminho inteiro do atualizador) Com o 0.1.9 instalado de novo, troque o conteúdo de `<pasta de instalação>\resources\app-update.yml` por `provider: generic`, `url: http://localhost:8080/` e `updaterCacheDirName: terminal-ia-updater` (uma chave por linha), sirva a pasta `pacote\` nesse endereço (por exemplo, `npx http-server pacote -p 8080`) e abra o 0.1.9.
   Esperado: ele acha a versão nova, baixa, avisa e, ao reiniciar, instala e abre a versão nova, com o mesmo resultado dos itens acima. O `app-update.yml` da versão instalada volta a apontar para o GitHub (vem no pacote).
 
-## 25. Desfazer um trecho e editar o arquivo
+## 25. Painel Commit, ramos e junção
+
+Use um repositório de teste com servidor de verdade (um repositório novo no GitHub ou no servidor da empresa, só para isto), nunca o ramo principal de um projeto real: aqui você vai enviar commits e criar ramos. O app usa o git e o login que já estão no computador; ele nunca pede senha.
+
+- [ ] Abra o repositório de teste, mude três arquivos em pastas diferentes, crie um arquivo novo e apague outro. Olhe a barra das abas e a barra de baixo; depois abra uma pasta sem git.
+  Esperado: logo depois do botão do painel Arquivos há um botão só com o ícone do commit (um círculo cortado por uma linha), com "5" no canto; a dica diz "Commit". Na barra de baixo, o ramo virou um botão com "main ↓0 ↑0" (ou as contas certas). Na pasta sem git o botão não existe e o ramo volta a ser só texto.
+- [ ] Clique no botão Commit; depois no botão do painel Arquivos; depois de novo no Commit. Saia do app e abra de novo.
+  Esperado: o painel "Commit" abre no lugar do Arquivos, nunca os dois juntos; ao reabrir, volta o que estava aberto. Ao abrir, o app busca novidades do servidor: um commit feito no servidor aparece em "↓" sem você clicar em nada (o botão de recarregar faz o mesmo na hora). A árvore "Mudanças (5)" mostra as mesmas pastas e as mesmas letras que o TortoiseGit (M alterado, A novo, D apagado), tudo marcado.
+- [ ] Desmarque um arquivo dentro de uma pasta; marque a pasta de novo; desmarque tudo e clique no botão de commit; marque dois arquivos e clique sem escrever mensagem.
+  Esperado: a pasta em parte mostra "−"; marcá-la põe tudo de dentro. Sem nada marcado o botão diz "Marque o que vai no commit" e não faz nada; sem mensagem, o app pede a mensagem e põe o foco nela.
+- [ ] Clique em "Sugerir a mensagem com a IA" (o Chat precisa estar com o Claude ou o Codex prontos). Depois faça o commit de só dois arquivos e rode `git log -1 --stat` e `git status` num terminal.
+  Esperado: a mensagem aparece em português, sobre o que mudou nos arquivos marcados, com "Sugerida pelo Claude" (ou Codex); nada foi para o commit antes do seu clique. O commit tem só os dois arquivos; os outros continuam mudados e voltam marcados no painel.
+- [ ] Clique no nome de um arquivo mudado e no de um apagado.
+  Esperado: abre a aba de leitura com as mudanças marcadas, como no painel Arquivos; o apagado diz que o arquivo não existe mais.
+- [ ] Clique em "Enviar" (a seta para cima). Crie um ramo pelo menu do ramo ("main ▾" ou o ramo da barra de baixo) e envie de novo.
+  Esperado: antes de enviar o app pergunta "Enviar N commits para origin/main?"; no ramo novo pergunta "Publicar o ramo <nome> em origin?". O commit aparece no servidor. Se o git pedir login, pode aparecer a janela de login do próprio git (Git Credential Manager); sem ela, o app mostra a mensagem do git e diz para fazer o login uma vez pelo git (por exemplo, `git push` num terminal). O app nunca pede nem guarda senha.
+- [ ] No servidor (pela página do GitHub, por exemplo), faça um commit no ramo; no app, faça outro commit local no mesmo ramo e clique em "Puxar".
+  Esperado: "Seu ramo e o do servidor mudaram. Juntar agora?". "Agora não" não muda nada; "Juntar" faz uma junção normal (confira com `git log --graph --oneline -5`): nada de rebase, nada de histórico reescrito. Sem commit local, "Puxar" só avança o ramo.
+- [ ] Com um arquivo mudado e sem commit, peça "Trocar de ramo…" no menu do ramo.
+  Esperado: o app avisa que há mudanças sem commit e não troca. Sem mudanças, a lista mostra os ramos daqui e os que só existem no servidor, e a troca funciona.
+- [ ] Crie um conflito de verdade: mude a mesma linha de um `.pas` em dois ramos, faça o commit nos dois e use "Juntar outro ramo em main…".
+  Esperado: o painel diz "A junção parou: 1 arquivo com conflito" e "Nada foi perdido". O arquivo tem "C". Abra-o: cada lado está marcado e com nome ("o seu: main", "o que chega: <ramo>"), e as marcas aparecem na barra de rolagem. "Concluir a junção" não funciona enquanto houver "C".
+- [ ] Clique em "Resolver com o Claude" (ou o nome da IA do Chat).
+  Esperado: abre um terminal novo dessa IA no projeto, com o pedido já escrito, explicando a junção e pedindo para não fazer commit. Quando ela termina (o arquivo fica sem as marcas `<<<<<<<`, `=======`, `>>>>>>>`), o arquivo passa a "✓ pronto" sozinho em um ou dois segundos, e "Concluir a junção" faz o commit da junção. Confira com `git log -1` que ela não fez commit por conta própria.
+- [ ] Repita o conflito e use "Desfazer a junção".
+  Esperado: o app pergunta antes; ao confirmar, os arquivos voltam a como estavam antes da junção (`git status` limpo).
+- [ ] Junção com conflito de uma imagem (mude o mesmo `.png` nos dois ramos) e de um arquivo apagado num ramo e mudado no outro.
+  Esperado: os dois ficam com "C" (nunca "✓ pronto" sozinhos), com "binário — escolha um lado" e "apagado de um lado" embaixo do nome. "Escolher…" mostra "Ficar com a versão de main" e "Ficar com a de <ramo>" (na imagem) e "Manter o arquivo" e "Apagar o arquivo" (no apagado). Depois de escolher, a linha fica "✓ pronto"; "Concluir a junção" só funciona com os dois escolhidos. Confira com `git show --stat HEAD` que a imagem é a escolhida.
+- [ ] Na junção com conflito de texto, tire as marcas de um arquivo só em parte e rode `git add` nele por um terminal; clique em "Concluir a junção".
+  Esperado: o app recusa e diz qual arquivo e qual linha ainda têm marcas de conflito; a junção continua parada.
+- [ ] Junte um ramo que traz um `.md` com um título sublinhado por `=======` (uma linha só com sete "=") e um conflito em outro arquivo; resolva o conflito e clique em "Concluir a junção".
+  Esperado: o app recusa, diz o `.md` e a linha do título, e explica que, se a linha faz parte do arquivo, a junção se conclui pelo terminal com `git commit`. Pelo terminal, o commit da junção funciona.
+- [ ] Rode `git rm --cached` num arquivo e `git init` numa subpasta com um arquivo dentro; abra o painel Commit.
+  Esperado: as duas linhas aparecem sem caixinha de marcar, com "tirado do git — faça o commit pelo terminal" e "repositório dentro da pasta" embaixo do nome; clicar nelas não marca nada, e o commit do resto funciona.
+- [ ] Mude um arquivo, rode `git add` nele, mude de novo e abra o painel Commit.
+  Esperado: com ele marcado aparece "Arquivos marcados entram inteiros, como estão na pasta."; desmarcado, a nota some.
+- [ ] Escreva uma mensagem e clique em "Sugerir a mensagem com a IA"; depois, clique de novo enquanto a IA escreve.
+  Esperado: a sua mensagem fica no campo e a sugestão aparece ao lado, com "Usar a sugestão". Enquanto a IA escreve, o botão diz "Parar a sugestão"; clicar para a IA e mostra "Sugestão parada.". Logo depois, "Sugerir a mensagem com a IA" funciona de novo, sem dizer que já há uma pergunta em andamento.
+- [ ] Antes de liberar: uma sugestão de commit real com o Claude e com o Codex, conferindo que a resposta vem e nenhuma ferramenta roda.
+  Esperado: com cada uma das duas IAs no Chat, a mensagem sugerida aparece; no histórico da IA (ou na saída dela), nenhuma ferramenta foi usada (nada de ler arquivo, rodar comando ou pesquisar na internet).
+- [ ] Num repositório de teste, ponha no commit um arquivo chamado `aux.txt` por um terminal (`git -c core.protectNTFS=false update-index --add --cacheinfo 100644,<hash de um blob>,aux.txt` e `git commit`), mude outro arquivo e abra o painel Commit.
+  Esperado: antes do botão aparece "Há 1 arquivo com nome que o Windows não aceita neste repositório; um commit pelo painel o apagaria. Faça este commit pelo terminal (git add e git commit, sem nomes de arquivo)."; o botão diz "Commit só pelo terminal" e não faz nada (o leitor de tela lê o aviso junto com o botão). `git ls-tree HEAD` continua com `aux.txt`. Tirado o arquivo pelo terminal (`git rm --cached aux.txt` e um commit), o botão volta.
+- [ ] Rode `git checkout --detach` num terminal, faça um commit por ele e volte ao painel: tente um commit pelo app; depois troque para main pelo menu do ramo.
+  Esperado: o app recusa o commit e pede para criar um ramo antes. Ao trocar para main, uma janela avisa que 1 commit ficou para trás, com o hash e o comando `git branch nome-do-ramo <hash>` para guardá-lo.
+- [ ] Num repositório sem "origin" e com dois servidores (`git remote rename origin servidor` e `git remote add backup <url>`), crie um ramo e envie.
+  Esperado: o app pergunta em qual servidor publicar e publica só nele.
+- [ ] Use só o teclado e o leitor de tela (NVDA ou Narrador): `Tab` até o botão Commit; setas e `Espaço` na árvore; `Enter` num arquivo; `F6` entre o painel e o terminal. Faça o mesmo na janela mínima e em dois temas (um escuro e o Claro).
+  Esperado: o foco aparece sempre. O leitor fala "Commit, 5 arquivos mudados", o estado da caixa em cada linha (marcado, não marcado ou parcialmente marcado), e "alterado"/"novo"/"apagado". Na janela mínima só a parte de dentro do painel rola; a janela do app nunca rola. Tudo se lê bem nos dois temas.
+
+## 26. Desfazer um trecho e editar o arquivo
 
 Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravação no TortoiseGit ("Diff" e "Check for modifications").
 

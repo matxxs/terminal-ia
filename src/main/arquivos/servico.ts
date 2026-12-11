@@ -557,6 +557,12 @@ export function criarServicoArquivos(d: DepsArquivos) {
       for (const k of [...desfeitos.keys()]) if (k.startsWith(`${id}\0`)) desfeitos.delete(k);
       for (const k of [...reais.keys()]) if (k.startsWith(`${id}\0`)) reais.delete(k);
     },
+    /** O git do app mudou arquivos ou o ramo (commit, puxar, trocar…): as marcas guardadas ficam velhas e quem vigia é avisado. */
+    gitMudou(id: number): void {
+      const g = status.get(id);
+      if (g) { g.velho = true; g.geracao++; }
+      avisarDonos(id, { projetoId: id, caminhos: null, git: true });
+    },
     /** Quantas vigias estão abertas (para os testes). */
     vigiando: (): number[] => [...vigias.keys()].filter((id) => vigias.get(id)!.observador !== null),
     parar(): void { for (const id of [...vigias.keys()]) fecharVigia(id); status.clear(); },

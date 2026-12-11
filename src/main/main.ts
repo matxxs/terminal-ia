@@ -11,7 +11,10 @@ import { mensagemFalhaInicio, tituloFalhaInicio } from './falha-inicio.ts';
 import { identidade } from './identidade.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
-import { criarCallbacks, registrarIpc } from './ipc.ts';
+import { criarCallbacks, criarTerminal, registrarIpc } from './ipc.ts';
+import { criarRodarGit, type RodarGit } from './git/executor.ts';
+import { registrarIpcGit } from './git/ipc.ts';
+import { criarServicoGit } from './git/servico.ts';
 import { criarBandeja } from './bandeja.ts';
 import { criarSaida } from './saida.ts';
 import { registrarIpcChat, registrarIpcIasChat } from './chat/ipc.ts';
@@ -162,6 +165,22 @@ if (!app.requestSingleInstanceLock()) {
     registrarIpc(b, g, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
     registrarIpcArquivos(ipcMain, arq, () => win, naoSalvos);
     registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
+    // Painel Commit e menu do ramo: o mesmo git do PATH, com o login da pessoa; a sugestão e o "Resolver" usam a IA do Chat.
+    let rodarGit: RodarGit | null | undefined;
+    const servicoGit = criarServicoGit({
+      rodar: () => {
+        if (rodarGit === undefined) { const c = acharGit(); rodarGit = c ? criarRodarGit(c) : null; }
+        return rodarGit;
+      },
+      pastaDoProjeto: (id) => b.listarProjetos().find((p) => p.id === id)?.caminho ?? null,
+      aoMudar: (id) => { arq.gitMudou(id); },
+      perguntarIa: (texto) => (chat ? chat.perguntarAvulso(texto) : Promise.resolve({ ok: false, erro: 'O Chat ainda não está pronto.' })),
+      cancelarIa: () => { chat?.cancelarAvulso(); },
+    });
+    registrarIpcGit(ipcMain, servicoGit, () => win, {
+      iaDoChat: () => iaDoChat(b.obterConfig<unknown>(CHAVE_IA_CHAT, 'claude')),
+      abrirTerminal: (id, tipo, pedido) => criarTerminal(b, g, id, tipo, pedido),
+    });
     cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null,
       projetoDe: (id) => b.obterTerminal(id)?.projetoId ?? null });
     const c = new ServicoChat({

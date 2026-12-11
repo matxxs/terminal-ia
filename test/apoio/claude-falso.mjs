@@ -26,6 +26,12 @@ if (args[0] === '--version') {
   await prender(connect);
   writeFileSync(join(pasta, 'args.json'), JSON.stringify({ args, cwd: process.cwd(), env: Object.keys(process.env) }));
   if (process.env.FALSO_SEM_OPCAO) { console.error("error: unknown option '--safe-mode'"); process.exit(1); }
+  // --tools pede um valor (vazio desliga todas): só a forma documentada, `--tools ""`, em dois argumentos.
+  const iTools = args.indexOf('--tools');
+  if (args.some((a) => a.startsWith('--tools=')) || (iTools >= 0 && (iTools + 1 >= args.length || /^-/.test(args[iTools + 1])))) {
+    console.error("error: option '--tools <tools...>' argument missing");
+    process.exit(1);
+  }
   conversar();
 }
 

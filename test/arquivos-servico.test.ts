@@ -462,3 +462,18 @@ test('IPC: só a página da janela do app; projeto, caminho e argumentos conferi
   pagina.emit('destroyed');
   assert.deepEqual(s.vigiando(), []);
 });
+
+test('o git do app mudou o projeto (commit, puxar, trocar de ramo): as marcas são relidas e quem vigia é avisado', async () => {
+  const chamadas: string[] = [];
+  const v = vigiaFalsa();
+  const { s } = servico({ observar: v.observar, esperaMs: 40, git: () => gitEm(REPO, chamadas) });
+  const a = donoFalso();
+  await s.vigiar(a.dono, 1, true);
+  await s.listar(1, '', true);
+  s.gitMudou(1);
+  s.gitMudou(7); // sem vigia: ninguém a avisar
+  assert.deepEqual(a.recebidas, [{ projetoId: 1, caminhos: null, git: true }]);
+  await s.listar(1, '', true);
+  assert.equal(chamadas.filter((c) => c === STATUS).length, 2, 'o status guardado ficou velho');
+  await s.vigiar(a.dono, 1, false);
+});

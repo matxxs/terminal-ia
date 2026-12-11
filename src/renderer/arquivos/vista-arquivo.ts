@@ -26,6 +26,7 @@ import { ESPERA_SALVAR_MS, opcaoSalvar } from './opcao-salvar.ts';
 import { TEXTO_SEM_VIGIA } from './painel.ts';
 import { montarRegua } from './regua.ts';
 import { colorir, linguagemDoArquivo, SEM_LINGUAGEM, type Pedaco } from './sintaxe.ts';
+import { faixasDoConflito, marcarConflitos, textoDosConflitos, type Conflitos, type NomesConflito } from '../git/conflito-logica.ts';
 
 const ALTURA = 21; // px de cada linha: igual ao line-height do CSS (.aq-l)
 const MARGEM = 10; // px de respiro acima da primeira linha (padding de .aq-linhas)
@@ -62,9 +63,14 @@ const BOTOES: readonly [string, IdAcao, string][] = [
   ['Mudança anterior', 'arquivo.mudancaAnterior', 'Shift+F7'], ['Próxima mudança', 'arquivo.proximaMudanca', 'F7'],
 ];
 
-export function montarVistaArquivo(projetoId: number, id: string, caminho: string, aoMudarRodape: () => void): VistaArquivo {
+/**
+ * `conflito`: numa junção parada (painel Commit), os nomes dos dois ramos; com eles, um arquivo com marcas de conflito mostra
+ * a parte de cada ramo marcada e com nome, no lugar das mudanças desde o último commit.
+ */
+export function montarVistaArquivo(projetoId: number, id: string, caminho: string, aoMudarRodape: () => void, conflito?: () => NomesConflito | null): VistaArquivo {
   const api = window.api;
   const { pastas, nome } = partesDoTitulo(caminho);
+  let cf: Conflitos | null = null; // as partes de cada ramo, num arquivo com conflito
   let leitura: LeituraArquivo | null = null;
   let erro: string | null = null;
   let atuais: string[] = [];
@@ -158,11 +164,12 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
 
   // ---------- linhas ----------
   function linhaDom(l: LinhaVista): HTMLElement {
-    const d = el('div', l.tipo ? `aq-l ${l.tipo}` : 'aq-l');
+    const parte = cf && l.atual !== null ? cf.partes[l.atual] ?? null : null;
+    const d = el('div', parte ? `aq-l cj cj-${parte.parte}` : l.tipo ? `aq-l ${l.tipo}` : 'aq-l');
     const n = el('span', 'aq-n', l.atual === null ? '' : String(l.atual + 1));
     n.setAttribute('aria-hidden', 'true');
     d.append(n);
-    const leitor = leitorDe(l);
+    const leitor = parte ? parte.leitor : leitorDe(l);
     if (leitor) d.append(el('span', 'so-leitor', `${leitor}: `));
     const c = el('span', 'aq-c');
     if (l.atual === null) c.textContent = l.antiga ?? '';
@@ -172,6 +179,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       }
     }
     d.append(c);
+    if (parte?.rotulo) d.append(el('span', 'cj-rotulo', parte.rotulo)); // de quem é a parte que começa aqui
     return d;
   }
   function encherBloco(b: number): void {
@@ -224,7 +232,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   function desenharLinhas(): void {
     const lugar = lugarDeLeitura();
     const l = textoLido();
-    vista = montarVista(atuais.length, l?.trechos ?? null);
+    // com conflito: o arquivo como está, e os trechos são os conflitos
+    vista = cf ? { linhas: montarVista(atuais.length, null).linhas, inicios: cf.inicios } : montarVista(atuais.length, l?.trechos ?? null);
     clearTimeout(timerEncher);
     cheios = new Set();
     marcada = null;
@@ -237,7 +246,10 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     folha.replaceChildren(...blocos);
     voltarAo(lugar);
     encherAVista();
-    regua.marcar(vista.linhas, { altura: ALTURA, margem: MARGEM }); // onde estão as mudanças, na mesma escala do polegar
+    // marcas: onde estão as mudanças no arquivo todo (com conflito, as partes de cada ramo), na mesma escala do polegar
+    const geometria = { altura: ALTURA, margem: MARGEM };
+    if (cf) regua.marcarFaixas(faixasDoConflito(cf.partes, geometria).map((f) => ({ ...f, tipo: `cj-${f.tipo}` })));
+    else regua.marcar(vista.linhas, geometria);
     desfazerUi.marcarTrecho(null);
   }
 
@@ -271,7 +283,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     const editando = editor !== null;
     const contagem = editando
       ? (trechosEditando === null ? null : textoDosTrechos(texto?.marca === 'A' ? 'A' : 'M', trechosEditando))
-      : texto ? textoDosTrechos(texto.marca, texto.trechos) : null;
+      : cf ? textoDosConflitos(cf.inicios.length) : texto ? textoDosTrechos(texto.marca, texto.trechos) : null;
     const podeEditar = texto !== null && texto.versao !== null && texto.bloqueio === null;
     const lendoGit = texto !== null && texto.versao === null && texto.bloqueio === null && texto.git === 'lendo';
     btnEditar.hidden = texto === null && !editando;
@@ -291,6 +303,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   }
   function pintar(): void {
     const texto = textoLido();
+    const nomes = texto ? conflito?.() ?? null : null;
+    cf = nomes ? marcarConflitos(atuais, nomes) : null; // a contagem dos conflitos fica no topo (pintarCab)
     pintarAvisos();
     corpo.hidden = texto === null || editor !== null;
     caixaEditor.hidden = editor === null;
@@ -346,7 +360,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     const ref = marcada !== null && visivel(marcada) ? marcada : Math.floor((rolagem.scrollTop - MARGEM) / ALTURA) - (passo > 0 ? 1 : -1);
     const i = trechoVizinho(vista.inicios, ref, passo);
     if (i === null) { // não dá a volta: diz que chegou ao fim (uma vez, mesmo com a tecla segurada)
-      const texto = passo > 0 ? 'Última mudança.' : 'Primeira mudança.';
+      const texto = cf ? (passo > 0 ? 'Último conflito.' : 'Primeiro conflito.') : passo > 0 ? 'Última mudança.' : 'Primeira mudança.';
       if (!repetida || texto !== limite) avisar(texto);
       limite = texto;
       return;
@@ -358,6 +372,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     marcar(linha);
     desfazerUi.marcarTrecho(i);
     const l = vista.linhas[linha]!;
+    if (cf) { avisar(`Conflito ${i + 1} de ${vista.inicios.length}, linha ${linha + 1}.`, 'fala'); return; }
     const tipo = l.anteriorDe !== null ? LEITOR.alterada : l.tipo ? LEITOR[l.tipo] : '';
     // a linha alterada vem logo depois da versão anterior: o número dela diz onde se está no arquivo
     const n = (l.atual ?? vista.linhas[linha + 1]?.atual ?? null);

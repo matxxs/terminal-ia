@@ -54,7 +54,9 @@ test('montarComando: .exe direto; .cmd pelo cmd.exe do Windows, com o caminho fo
   // /d: sem os comandos de AutoRun que a pessoa ou outro programa pôs no registro; /v:off: "!" é só texto.
   assert.deepEqual(cmd.args, ['/d', '/v:off', '/s', '/c', '""%TERMINAL_IA_CLAUDE%" -p "com espaço""']);
   assert.equal(cmd.env.TERMINAL_IA_CLAUDE, 'C:\\a & b\\%PATH%\\claude.cmd');
-  for (const ruim of ['a"b', 'a%b', 'a&b', 'a\nb', '', 'a|b', 'a^b', 'a!b', 'a>b']) assert.throws(() => montarComando('C:\\x\\claude.cmd', [ruim], {}), /cmd\.exe/, JSON.stringify(ruim));
+  for (const ruim of ['a"b', 'a%b', 'a&b', 'a\nb', 'a|b', 'a^b', 'a!b', 'a>b']) assert.throws(() => montarComando('C:\\x\\claude.cmd', [ruim], {}), /cmd\.exe/, JSON.stringify(ruim));
+  // O argumento vazio (`--tools ""`) vai como "": o claude.cmd o repassa ao node como um argumento vazio.
+  assert.equal(montarComando('C:\\x\\claude.cmd', ['--tools', '', '-p'], {}).args.at(-1), '""%TERMINAL_IA_CLAUDE%" --tools "" -p"');
 });
 
 test('ambiente: mantém o login da pessoa, tira a sessão do Claude que abriu o app e desliga memória e conectores', () => {
