@@ -160,11 +160,34 @@ test('git de verdade: arquivo em conflito só ASCII que ganha acento: o HEAD dec
   assert.deepEqual([...lerBytes(path.join(r.pasta, 'conf.xyz'))], [0x63, 0x61, 0x66, 0xe9, 0x0a]);
 });
 
-test('conflito sem o arquivo na pasta (DD, UD) não conta na pasta nem em "Só alterados"; os que existem contam', () => {
+test('conflito sem o arquivo na pasta (só o DD) não conta na pasta nem em "Só alterados"; os que existem contam', () => {
+  // só o DD (apagado dos dois lados) não existe na pasta: o UD (apagado só por eles) fica com a nossa versão
   const saida = ['DD src/a/ambos.pas', 'UD src/a/nosso.pas', 'DU src/a/deles.pas', 'UU src/a/dois.pas', 'AA src/b/novo.pas', ''].join('\0');
   const marcas = interpretarStatus(saida, '');
-  assert.deepEqual([...marcas].map(([c, i]) => `${c} ${i.marca}`), ['src/a/deles.pas C', 'src/a/dois.pas C', 'src/b/novo.pas C']);
-  assert.deepEqual([...pastasComMudancas([...marcas].map(([c, i]) => [c, i.marca] as const))].map(([p, m]) => `${p} ${m.contagem}`).sort(), ['src 3', 'src/a 2', 'src/b 1']);
+  assert.deepEqual([...marcas].map(([c, i]) => `${c} ${i.marca}`), ['src/a/nosso.pas C', 'src/a/deles.pas C', 'src/a/dois.pas C', 'src/b/novo.pas C']);
+  assert.deepEqual([...pastasComMudancas([...marcas].map(([c, i]) => [c, i.marca] as const))].map(([p, m]) => `${p} ${m.contagem}`).sort(), ['src 4', 'src/a 3', 'src/b 1']);
+});
+
+test('git de verdade: DD (apagado dos dois lados) fica de fora; UD e DU, que existem na pasta, contam', COM_GIT, async (t) => {
+  const r = montarRepos(t);
+  const corpo = (n: string): string => Array.from({ length: 20 }, (_v, i) => `${n} linha ${i}`).join('\n') + '\n';
+  r.escrever(r.pasta, 'p/dd.txt', corpo('dd')); r.escrever(r.pasta, 'p/ud.txt', 'ud\n'); r.escrever(r.pasta, 'p/du.txt', 'du\n');
+  r.git(r.pasta, 'add', '-A'); r.git(r.pasta, 'commit', '-qm', 'base');
+  r.git(r.pasta, 'switch', '-qc', 'feat');
+  r.git(r.pasta, 'mv', 'p/dd.txt', 'p/dd-feat.txt'); r.git(r.pasta, 'rm', '-q', 'p/ud.txt'); r.escrever(r.pasta, 'p/du.txt', 'du feat\n');
+  r.git(r.pasta, 'add', '-A'); r.git(r.pasta, 'commit', '-qm', 'feat');
+  r.git(r.pasta, 'switch', '-q', 'main');
+  r.git(r.pasta, 'mv', 'p/dd.txt', 'p/dd-main.txt'); r.escrever(r.pasta, 'p/ud.txt', 'ud main\n'); r.git(r.pasta, 'rm', '-q', 'p/du.txt');
+  r.git(r.pasta, 'add', '-A'); r.git(r.pasta, 'commit', '-qm', 'main');
+  try { r.git(r.pasta, 'merge', 'feat'); } catch { /* conflitos */ }
+  const bruto = r.git(r.pasta, 'status', '--porcelain=v1');
+  assert.match(bruto, /^DD p\/dd\.txt$/m); assert.match(bruto, /^UD p\/ud\.txt$/m); assert.match(bruto, /^DU p\/du\.txt$/m);
+  const st = await lerStatus(criarExecutorGit(GIT!, [], 20_000, r.env), r.pasta);
+  assert.ok(st && st !== 'demorou');
+  assert.equal(st.marcas.has('p/dd.txt'), false, 'DD: o arquivo não existe na pasta');
+  assert.equal(st.marcas.get('p/ud.txt')?.marca, 'C');
+  assert.equal(st.marcas.get('p/du.txt')?.marca, 'C');
+  assert.equal(st.pastas.get('p')?.contagem, [...st.marcas.keys()].filter((c) => c.startsWith('p/')).length);
 });
 
 test('Só alterados sem repositório (ou sem git): lista vazia com o estado, para a tela esconder o botão', async () => {
