@@ -404,7 +404,9 @@ export function montarEditor(o: OpcoesEditor): Editor {
   ta.addEventListener('beforeinput', (e) => {
     // desfazer do navegador (um passo deste editor que ainda está na pilha da página): nunca mexe neste texto
     if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); return; }
-    selAntes ??= selecao(); // o navegador faz: o input registra o passo
+    // o navegador faz: o input registra o passo. A seleção é a de agora a cada tecla: um beforeinput sem input (Backspace no
+    // começo do texto) não deixa a dele para a mudança seguinte
+    if (!e.isComposing) selAntes = selecao(); // compondo: a do começo da composição (compositionstart)
   });
   ta.addEventListener('input', (e) => {
     passosNativos = true;
@@ -416,6 +418,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     if (!ev.isComposing) registrar(tipoDaVez ?? tipoDoInput(ev.inputType ?? ''));
     mudou(onde);
   });
+  ta.addEventListener('compositionstart', () => { selAntes = selecao(); });
   ta.addEventListener('compositionend', () => { registrar('digitar'); });
 
   // ---------- o Ctrl+Z dos outros campos ----------

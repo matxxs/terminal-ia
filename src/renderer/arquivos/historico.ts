@@ -7,7 +7,7 @@
 /** Seleção do textarea: [selectionStart, selectionEnd]. */
 export type Selecao = readonly [number, number];
 export type TipoMudanca = 'digitar' | 'apagarAntes' | 'apagarDepois' | 'outro';
-/** O que o editor faz para desfazer ou refazer: ta.setRangeText(texto, inicio, fim) e a seleção. */
+/** O que o editor faz para desfazer ou refazer: troca [inicio, fim) por `texto` (editor.ts: trocar, pelo navegador) e põe a seleção. */
 export interface Troca { inicio: number; fim: number; texto: string; selecao: Selecao }
 
 /** Como na digitação do VS Code: o primeiro espaço (ou quebra) separa a palavra de antes; a palavra depois dele vai junto. */

@@ -175,9 +175,10 @@ function palavraAntes(texto: string, p: number): number {
   return i;
 }
 /**
- * Até onde Ctrl+Delete apaga a partir do cursor `p`, como o deleteWordRight do VS Code (whitespaceHeuristics): espaço depois do
- * cursor, só os espaços (mesmo um); no fim da linha, a quebra e o recuo da de baixo até a primeira palavra dela (só a quebra
- * se ela é vazia ou só espaços); senão, o resto da palavra (a pontuação é uma palavra à parte).
+ * Até onde Ctrl+Delete apaga a partir do cursor `p`, como o deleteWordRight do VS Code 1.150 (whitespaceHeuristics): espaço
+ * depois do cursor, só os espaços (mesmo um); no fim da linha, a quebra e os espaços e tabs do começo da de baixo (até a
+ * primeira palavra dela; se ela só tem espaços, todos eles; se é vazia, só a quebra); senão, o resto da palavra (a pontuação
+ * é uma palavra à parte).
  */
 function palavraDepois(texto: string, p: number): number {
   let i = p;
@@ -186,7 +187,7 @@ function palavraDepois(texto: string, p: number): number {
   if (texto[p] === '\n') {
     i = p + 1;
     while (i < texto.length && ehEspaco(texto[i])) i++;
-    return i < texto.length && texto[i] !== '\n' ? i : p + 1;
+    return i;
   }
   const k = classe(texto[p]!);
   while (i < texto.length && texto[i] !== '\n' && !ehEspaco(texto[i]) && classe(texto[i]!) === k) i++;

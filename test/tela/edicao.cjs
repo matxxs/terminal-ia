@@ -829,6 +829,31 @@ Object.assign(cenarios, {
     assert.equal(await e.valor(), original);
   },
 
+  // Achado da revisão: o Backspace no começo do texto não apaga nada (o navegador manda o beforeinput e nenhum input), e a
+  // seleção dele ficava guardada para a mudança seguinte: o Ctrl+Z da digitação levava o cursor ao começo e rolava ao topo.
+  async 'edição: o Backspace que não apaga nada (no começo do texto) não fica para a digitação seguinte: Ctrl+Z volta o cursor para onde se digitou'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    await e.editar();
+    const original = await e.valor();
+    const selecao = () => j.js(`(() => { const t = document.querySelector('${TEXTO}'); return [t.selectionStart, t.selectionEnd]; })()`);
+    assert.deepEqual(await selecao(), [0, 0]);
+    await j.tecla('Backspace');
+    assert.equal(await e.valor(), original, 'nada a apagar');
+    for (let i = 0; i < 20; i++) await j.tecla('Down');
+    await j.tecla('End');
+    const [onde] = await selecao();
+    assert.equal(await e.cursor(), 20);
+    await j.js(`document.querySelector('${TEXTO}').scrollTop = 100`);
+    await e.digitar('ab');
+    assert.equal(await e.valor(), original.slice(0, onde) + 'ab' + original.slice(onde));
+    await j.tecla('Z', ['control']);
+    assert.equal(await e.valor(), original);
+    assert.deepEqual(await selecao(), [onde, onde], 'o cursor volta para onde se digitou, não para o começo');
+    assert.equal(await j.js(`document.querySelector('${TEXTO}').scrollTop`), 100, 'e o texto não rola para o topo');
+  },
+
   // Achado da revisão: com a busca aberta, cada tecla no texto refazia a busca e selecionava o achado, e a tecla seguinte o
   // trocava (digitar "a", "b" no começo com "Pedido" na busca dava "aunit ub;"). Agora a busca se refaz sem mexer no cursor
   // nem na seleção; só Enter, Shift+Enter e os botões vão ao achado.

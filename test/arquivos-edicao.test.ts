@@ -133,7 +133,10 @@ test('faixaDaPalavra: Ctrl+Delete como no VS Code (cursorWordOperations, deleteW
   assert.equal(depois('foo\n    bar', 3), 'foobar', 'no fim da linha: junta com a de baixo e tira o recuo dela');
   assert.equal(depois('foo\nbar', 3), 'foobar');
   assert.equal(depois('foo\n\nbar', 3), 'foo\nbar', 'a de baixo vazia: só a quebra');
-  assert.equal(depois('foo\n   \nbar', 3), 'foo   \nbar', 'a de baixo só com espaços: só a quebra');
+  assert.equal(depois('foo\n   \nbar', 3), 'foo\nbar', 'a de baixo só com espaços: a quebra e os espaços dela');
+  assert.equal(depois('foo\n\t \nbar', 3), 'foo\nbar', 'tabs também');
+  assert.equal(depois('foo\n  ', 3), 'foo', 'a última linha só com espaços: até o fim do texto');
+  assert.equal(depois('foo\n', 3), 'foo', 'a quebra do fim');
   assert.equal(depois('foo bar', 0), ' bar');
   assert.equal(depois('foo.bar', 2), 'fo.bar', 'do meio da palavra até o fim dela');
   assert.equal(depois('foo.bar', 3), 'foobar', 'a pontuação é uma palavra à parte');
