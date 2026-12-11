@@ -577,7 +577,7 @@ Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravaç�
 
 Use um projeto grande de verdade, com git, e algumas mudanças espalhadas em pastas fundas (um alterado, um novo).
 - [ ] Abra o painel Arquivos com as pastas fechadas. Siga, pelas pastas coloridas e pelos números (`src ● 3`), até cada arquivo alterado.
-  Esperado: cada pasta no caminho mostra a cor da mudança mais importante que tem dentro (conflito vermelho, alterado amarelo, novo verde) e quantos arquivos mudados há; o número bate com o do painel Commit; pasta sem mudança fica como era.
+  Esperado: cada pasta no caminho mostra a cor da mudança mais importante que tem dentro (conflito vermelho, alterado amarelo, novo verde) e quantos arquivos mudados há; o número bate com o do painel Commit, sem contar os arquivos apagados nem os de repositórios aninhados, que o painel Arquivos não mostra; pasta sem mudança fica como era.
 - [ ] Com um leitor de tela, pare numa pasta com mudança dentro.
   Esperado: lê o nome e "3 arquivos mudados dentro" (singular: "1 arquivo mudado dentro"), sem ler a bolinha.
 - [ ] Clique em "Só alterados" (ou Tab até ele e `Enter`/`Espaço`).

@@ -372,7 +372,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
   async function commitDoMudado(id: number, raiz: string, relativo: string): Promise<Uint8Array | null> {
     const git = await gitEsperando(id, raiz);
     const info = git.estado === 'sim' ? git.st.marcas.get(relativo) : undefined;
-    if (git.estado !== 'sim' || info?.marca !== 'M') return null;
+    if (git.estado !== 'sim' || (info?.marca !== 'M' && info?.marca !== 'C')) return null;
     const antes = await doCommit(raiz, git.st, relativo, info);
     return antes instanceof Uint8Array ? antes : null;
   }

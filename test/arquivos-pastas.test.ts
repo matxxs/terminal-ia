@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ListaAlterados, MarcaGit } from '../src/shared/arquivos.ts';
 import { aparecePeloPainel, pastasComMudancas, textoMudadosDentro } from '../src/shared/arquivos.ts';
-import { criarExecutorGit, lerStatus } from '../src/main/arquivos/git-status.ts';
+import { criarExecutorGit, interpretarStatus, lerStatus } from '../src/main/arquivos/git-status.ts';
 import { listarPasta } from '../src/main/arquivos/listar.ts';
 import { criarServicoArquivos } from '../src/main/arquivos/servico.ts';
 import { arvoreDeAlterados, type LinhaArvore } from '../src/renderer/arquivos/arvore-logica.ts';
@@ -135,6 +135,36 @@ test('git de verdade: pasta fechada com arquivo alterado três níveis abaixo le
     { caminho: 'a/b/c/fundo.pas', marca: 'M' }, { caminho: 'a/b/c/novo.pas', marca: 'A' }, { caminho: 'conf.txt', marca: 'C' },
   ]);
   assert.deepEqual([d.cortado, d.git, d.pastas.a], [false, 'sim', { marca: 'M', contagem: 2 }]);
+});
+
+test('git de verdade: arquivo em conflito só ASCII que ganha acento: o HEAD decide a codificação (Windows-1252), sem perguntar', COM_GIT, async (t) => {
+  const r = montarRepos(t);
+  const { writeFileSync: gravarBytes, readFileSync: lerBytes } = await import('node:fs');
+  gravarBytes(path.join(r.pasta, 'conf.xyz'), Buffer.from('base\n'));
+  r.git(r.pasta, 'add', '-A'); r.git(r.pasta, 'commit', '-qm', 'base');
+  r.git(r.pasta, 'switch', '-qc', 'feat');
+  gravarBytes(path.join(r.pasta, 'conf.xyz'), Buffer.from('feat\n'));
+  r.git(r.pasta, 'commit', '-qam', 'feat');
+  r.git(r.pasta, 'switch', '-q', 'main');
+  gravarBytes(path.join(r.pasta, 'conf.xyz'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a])); // "café" em Windows-1252, no HEAD
+  r.git(r.pasta, 'commit', '-qam', 'main');
+  try { r.git(r.pasta, 'merge', 'feat'); } catch { /* conflito */ }
+  gravarBytes(path.join(r.pasta, 'conf.xyz'), Buffer.from('cafe\n')); // resolvido à mão, ainda só ASCII e ainda em conflito
+  const git = criarExecutorGit(GIT!, [], 20_000, r.env);
+  const s = criarServicoArquivos({ caminhoDoProjeto: () => r.pasta, git: () => git, mostrarNaPasta: () => {} });
+  const lido = await s.ler(1, 'conf.xyz', true);
+  assert.ok(lido.ok && lido.dados.tipo === 'texto' && lido.dados.marca === 'C' && lido.dados.versao !== null);
+  const g = await s.gravar(1, 'conf.xyz', 'café\n', lido.dados.versao, { lida: 'ASCII', escolha: null });
+  assert.ok(g.ok, JSON.stringify(g));
+  assert.equal(g.dados.codificacao, 'Windows-1252');
+  assert.deepEqual([...lerBytes(path.join(r.pasta, 'conf.xyz'))], [0x63, 0x61, 0x66, 0xe9, 0x0a]);
+});
+
+test('conflito sem o arquivo na pasta (DD, UD) não conta na pasta nem em "Só alterados"; os que existem contam', () => {
+  const saida = ['DD src/a/ambos.pas', 'UD src/a/nosso.pas', 'DU src/a/deles.pas', 'UU src/a/dois.pas', 'AA src/b/novo.pas', ''].join('\0');
+  const marcas = interpretarStatus(saida, '');
+  assert.deepEqual([...marcas].map(([c, i]) => `${c} ${i.marca}`), ['src/a/deles.pas C', 'src/a/dois.pas C', 'src/b/novo.pas C']);
+  assert.deepEqual([...pastasComMudancas([...marcas].map(([c, i]) => [c, i.marca] as const))].map(([p, m]) => `${p} ${m.contagem}`).sort(), ['src 3', 'src/a 2', 'src/b 1']);
 });
 
 test('Só alterados sem repositório (ou sem git): lista vazia com o estado, para a tela esconder o botão', async () => {

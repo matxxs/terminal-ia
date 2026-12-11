@@ -96,7 +96,8 @@ export function interpretarStatus(saida: string, prefixo: string): Map<string, I
     const caminho = e.slice(3);
     const origem = xy[0] === 'R' || xy[0] === 'C' ? (partes[++i] ?? null) : null;
     const marca = marcaDoStatus(xy);
-    if (!marca || !caminho.startsWith(prefixo) || caminho.endsWith('/')) continue;
+    // conflito de arquivo que não existe na pasta (DD, UD): fica só no painel Commit
+    if (!marca || (marca === 'C' && xy[1] === 'D') || !caminho.startsWith(prefixo) || caminho.endsWith('/')) continue;
     r.set(caminho.slice(prefixo.length), { marca, origem: xy[0] === 'R' ? origem : null });
   }
   return r;
