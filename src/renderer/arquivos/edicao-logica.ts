@@ -174,50 +174,94 @@ function palavraAntes(texto: string, p: number): number {
   while (i > 0 && texto[i - 1] !== '\n' && !ehEspaco(texto[i - 1]) && classe(texto[i - 1]!) === k) i--;
   return i;
 }
-/** Onde Ctrl+Delete leva o cursor `p`, como palavraAntes para a frente. */
+/**
+ * Até onde Ctrl+Delete apaga a partir do cursor `p`, como o deleteWordRight do VS Code (whitespaceHeuristics): espaço depois do
+ * cursor, só os espaços (mesmo um); no fim da linha, a quebra e o recuo da de baixo até a primeira palavra dela (só a quebra
+ * se ela é vazia ou só espaços); senão, o resto da palavra (a pontuação é uma palavra à parte).
+ */
 function palavraDepois(texto: string, p: number): number {
-  if (texto[p] === '\n') return p + 1;
   let i = p;
   while (i < texto.length && ehEspaco(texto[i])) i++;
-  if (i - p >= 2 || i === texto.length || texto[i] === '\n') return i;
-  const k = classe(texto[i]!);
+  if (i > p) return i;
+  if (texto[p] === '\n') {
+    i = p + 1;
+    while (i < texto.length && ehEspaco(texto[i])) i++;
+    return i < texto.length && texto[i] !== '\n' ? i : p + 1;
+  }
+  const k = classe(texto[p]!);
   while (i < texto.length && texto[i] !== '\n' && !ehEspaco(texto[i]) && classe(texto[i]!) === k) i++;
   return i;
 }
-const letras = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-/** O começo da letra inteira antes de `p` (um emoji, ou a letra com o acento à parte, é uma letra só). */
-function letraAntes(texto: string, p: number): number {
-  const de = Math.max(0, p - 32);
-  let r = de;
-  for (const s of letras.segment(texto.slice(de, p))) r = de + s.index;
-  return r;
-}
-function letraDepois(texto: string, p: number): number {
-  const s = letras.segment(texto.slice(p, p + 32))[Symbol.iterator]().next();
-  return p + (s.done ? 1 : s.value.segment.length);
+/**
+ * Ctrl+Backspace (`deleteWordBackward`) e Ctrl+Delete (`deleteWordForward`) sem seleção: a faixa [de, ate) que sai, como no
+ * VS Code, para o navegador apagar. null: nada a tirar (começo ou fim do texto). undefined: o navegador faz como ele faz (com
+ * seleção, tira a seleção; outro tipo).
+ */
+export function faixaDaPalavra(tipo: string, texto: string, ini: number, fim: number): readonly [number, number] | null | undefined {
+  if (ini !== fim) return undefined;
+  if (tipo === 'deleteWordBackward') return ini === 0 ? null : [palavraAntes(texto, ini), ini];
+  if (tipo === 'deleteWordForward') return ini >= texto.length ? null : [ini, palavraDepois(texto, ini)];
+  return undefined;
 }
 
 /**
- * O que um `beforeinput` do editor faz no texto (`ini`…`fim`: a seleção), para o editor aplicar ele mesmo, sem passo na pilha
- * de desfazer do navegador (ela é uma só para a página, e o passo do editor por cima prenderia o Ctrl+Z dos outros campos).
- * null: nada muda (Backspace no começo). undefined: o editor não aplica este tipo, e o navegador faz (composição, soltar
- * texto arrastado, correção ortográfica, ou o evento sem o texto).
+ * Como o editor põe um texto no lugar da seleção pelo navegador, que só refaz a linha mexida (o setRangeText refaz o texto
+ * todo: centenas de ms num arquivo de 20.000 linhas). Várias linhas vão como o colar do navegador (insertHTML com o texto
+ * escapado: um nó de texto só, de uma vez), não como digitar (o insertText faz uma linha por vez). O insertHTML perde o NUL:
+ * com ele, o texto todo ("direto").
  */
-export function edicaoDoInput(tipo: string, dado: string | null, texto: string, ini: number, fim: number): TrocaNoTexto | null | undefined {
-  const naSelecao = (t: string): TrocaNoTexto | null => (ini === fim && t === '' ? null : { inicio: ini, fim, texto: t });
-  const tirar = (a: number, b: number): TrocaNoTexto | null => (a === b ? null : { inicio: a, fim: b, texto: '' });
-  switch (tipo) {
-    case 'insertText': case 'insertFromPaste': case 'insertFromPasteAsQuotation':
-      return dado === null ? undefined : naSelecao(dado.replace(/\r\n?/g, '\n')); // o textarea só guarda \n
-    case 'insertLineBreak': case 'insertParagraph': return naSelecao('\n');
-    case 'deleteContent': return naSelecao('');
+export type JeitoDeTrocar = 'apagar' | 'digitar' | 'colar' | 'direto';
+export function jeitoDeTrocar(texto: string): JeitoDeTrocar {
+  if (texto === '') return 'apagar';
+  if (texto.includes('\0')) return 'direto';
+  return texto.includes('\n') ? 'colar' : 'digitar';
+}
+export const escaparHtml = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Uma troca no texto: em `inicio`, `antes` saiu e `depois` entrou (historico.ts: diferenca). */
+export interface Diferenca { inicio: number; antes: string; depois: string }
+
+/** A linha do caractere `pos`, pelos começos de linha (busca binária). */
+export function linhaDoPos(inicios: readonly number[], pos: number): number {
+  let a = 0, b = inicios.length - 1;
+  while (a < b) { const m = (a + b + 1) >> 1; if (inicios[m]! <= pos) a = m; else b = m - 1; }
+  return a;
+}
+
+/** `arr.splice(de, quantos, ...novos)`, também com muitos (o spread estoura a pilha com dezenas de milhares). */
+export function substituir<T>(arr: T[], de: number, quantos: number, novos: readonly T[]): void {
+  if (novos.length < 10_000) { arr.splice(de, quantos, ...novos); return; }
+  const resto = arr.splice(de + quantos);
+  arr.length = de;
+  for (const lista of [novos, resto]) for (let i = 0; i < lista.length; i += 10_000) arr.push(...lista.slice(i, i + 10_000));
+}
+
+/**
+ * A troca `d` nas linhas do texto e nos começos delas, no lugar: só as linhas tocadas se refazem (as de baixo só andam).
+ * Devolve a primeira linha tocada, quantas saíram e quantas entraram, para o que é de cada linha (as cores) andar junto.
+ */
+export function trocarNasLinhas(linhas: string[], inicios: number[], d: Diferenca): { linha: number; saiu: number; entrou: number } {
+  const fimAntigo = d.inicio + d.antes.length;
+  const l0 = linhaDoPos(inicios, d.inicio);
+  const l1 = linhaDoPos(inicios, fimAntigo);
+  const novas = (linhas[l0]!.slice(0, d.inicio - inicios[l0]!) + d.depois + linhas[l1]!.slice(fimAntigo - inicios[l1]!)).split('\n');
+  const comecos = new Array<number>(novas.length);
+  let p = inicios[l0]!;
+  for (let k = 0; k < novas.length; k++) { comecos[k] = p; p += novas[k]!.length + 1; }
+  substituir(linhas, l0, l1 - l0 + 1, novas);
+  substituir(inicios, l0, l1 - l0 + 1, comecos);
+  const delta = d.depois.length - d.antes.length;
+  if (delta) for (let i = l0 + novas.length; i < inicios.length; i++) inicios[i]! += delta;
+  return { linha: l0, saiu: l1 - l0 + 1, entrou: novas.length };
+}
+
+/** Os achados da busca depois da troca `d`: os de antes ficam, os de depois andam junto, e o que a troca tocou sai. */
+export function moverAchados(achados: readonly (readonly [number, number])[], d: Diferenca): [number, number][] {
+  const fimAntigo = d.inicio + d.antes.length, delta = d.depois.length - d.antes.length;
+  const r: [number, number][] = [];
+  for (const [a, b] of achados) {
+    if (b <= d.inicio) r.push([a, b]);
+    else if (a >= fimAntigo) r.push([a + delta, b + delta]);
   }
-  if (ini !== fim && /^delete(Content|Word)(Backward|Forward)$/.test(tipo)) return naSelecao(''); // com seleção: a seleção
-  switch (tipo) {
-    case 'deleteContentBackward': return ini === 0 ? null : tirar(letraAntes(texto, ini), ini);
-    case 'deleteContentForward': return ini >= texto.length ? null : tirar(ini, letraDepois(texto, ini));
-    case 'deleteWordBackward': return ini === 0 ? null : tirar(palavraAntes(texto, ini), ini);
-    case 'deleteWordForward': return ini >= texto.length ? null : tirar(ini, palavraDepois(texto, ini));
-    default: return undefined;
-  }
+  return r;
 }

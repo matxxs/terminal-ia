@@ -48,10 +48,16 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
   trocar o texto (o que veio do disco, "Ficar com a do disco", descartar e ligar "Editar" de novo) também, então Ctrl+Z
   traz de volta o texto de antes. Ctrl+Z depois do Ctrl+S volta para antes do salvar ("não salvo" de novo). O desfazer
   dura enquanto a aba do arquivo estiver aberta, mesmo com "Editar" desligado ou a tela indo e voltando.
-- O editor faz ele mesmo o que se digita, apaga (Backspace, Delete, Ctrl+Backspace e Ctrl+Delete por palavra, como no
-  VS Code), Enter, colar e recortar: nenhum passo dele fica na pilha de desfazer do navegador. O Chromium manda o desfazer
-  ao dono do passo de cima, e um passo do editor ali prenderia o Ctrl+Z da mensagem do commit, do Chat e de todo outro
-  campo, mesmo com o editor escondido. Ficam com o navegador a composição (IME) e o texto arrastado e soltado.
+- Digitar, apagar (Backspace, Delete), Enter, colar e recortar são do navegador, que só refaz a linha mexida: a tecla
+  custa o mesmo que num campo de texto comum, em arquivo de qualquer tamanho. Ctrl+Backspace e Ctrl+Delete apagam por
+  palavra como no VS Code (o editor diz a faixa, o navegador apaga; cada um é um passo do desfazer). Tab, Ctrl+Z e Ctrl+Y
+  do editor também passam pelo navegador. Arrastar e soltar texto não edita: a janela recusa todo soltar.
+- Esses passos também ficam na pilha de desfazer do navegador, uma só para a página, e o Chromium manda o desfazer ao dono
+  do passo de cima: o Ctrl+Z da mensagem do commit, do Chat e de todo outro campo pararia neles, mesmo com o editor
+  escondido. Por isso, quando um Ctrl+Z ou Ctrl+Y vai para outro campo e o editor deixou passos ali, ele os solta (tira o
+  texto da página e o põe de volta, com a seleção e a rolagem de antes): cerca de 70 ms num arquivo de 5.000 linhas e
+  0,3 s num de 20.000, só no primeiro Ctrl+Z ou Ctrl+Y fora do editor depois de digitar nele. O desfazer do arquivo não
+  muda.
 - Arquivo com conflito (junção parada), editando: a margem, a régua, o topo ("N conflitos neste arquivo") e Ctrl+↓/↑
   seguem os conflitos que o texto ainda tem, como lendo; sem a última marca, voltam aos trechos desde o último commit.
 - Não salvo: a aba troca o X por uma bolinha (`aria-label` "não salvo").

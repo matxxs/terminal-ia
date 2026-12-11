@@ -548,7 +548,15 @@ Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravaç�
 - [ ] Em "Configurações" > "Atalhos", veja o grupo "No editor de arquivo" e busque "refazer" e "ctrl z".
   Esperado: `Ctrl+S`, `Ctrl+Z`, `Ctrl+Y` ou `Ctrl+Shift+Z` e `Ctrl+F`, "Fixas, como no VS Code", sem "Alterar". Mesmo com outro atalho do app em `Ctrl+S`, dentro do editor `Ctrl+S` salva.
 - [ ] Escreva na mensagem do painel Commit, digite no editor (inclusive `Ctrl+V`, `Ctrl+X`, `Ctrl+Backspace`, `Enter`), volte à mensagem e use `Ctrl+Z`. Repita com a aba do terminal à vista no lugar do editor, e na busca do editor (`Ctrl+F`). Depois digite no editor, vá ao Chat, escreva e use `Ctrl+Z`.
-  Esperado: `Ctrl+Z` desfaz o que se digitou na mensagem (na busca, no Chat); o texto do arquivo não muda. No editor, `Ctrl+Z` desfaz o que se digitou nele.
+  Esperado: `Ctrl+Z` desfaz o que se digitou na mensagem (na busca, no Chat); o texto do arquivo não muda, nem o cursor e a rolagem dele. No editor, `Ctrl+Z` desfaz o que se digitou nele.
+- [ ] Com o teclado ABNT2, digite no editor "ação" e "é" com as teclas de acento (`~` e `´`, depois a letra). Vá à mensagem do painel Commit, escreva e use `Ctrl+Z`.
+  Esperado: no editor sai "ação" e "é", sem acento sobrando nem letra a mais; `Ctrl+Z` no editor tira a palavra inteira. Na mensagem, `Ctrl+Z` desfaz o que se escreveu nela, e o editor não muda.
+- [ ] Abra um arquivo de 20.000 linhas, clique em "Editar" e digite rápido, segure uma letra, `Backspace`, `Delete` e `Enter` no meio dele.
+  Esperado: as letras aparecem sem atraso, como num arquivo pequeno; ao soltar a tecla, nada continua a ser escrito.
+- [ ] No VS Code e no editor, com o cursor em `foo| bar` use `Ctrl+Delete`; no fim de uma linha seguida de outra recuada (`foo|` e `    bar`), `Ctrl+Delete`; e em `foo bar|`, `Ctrl+Backspace`.
+  Esperado: o mesmo nos dois: só os espaços somem (`foobar`); as linhas se juntam sem o recuo (`foobar`); a palavra `bar` some. Cada um é um `Ctrl+Z`.
+- [ ] Com a busca (`Ctrl+F`) aberta e um achado marcado, clique no texto e digite uma palavra.
+  Esperado: entra o que se digitou, no lugar do cursor; o achado não é trocado nem selecionado. A contagem se refaz; `Enter` e os botões da busca levam ao achado.
 - [ ] Numa junção parada, abra o arquivo com conflito pelo painel Commit, use `Ctrl+↓`, `Ctrl+↑` e `F7` lendo; depois "Editar", resolva um conflito à mão e depois o outro.
   Esperado: lendo, "Conflito 1 de 2" e "Último conflito." (uma vez com a tecla segurada). Editando, as partes de cada ramo ficam marcadas, o topo diz "2 conflitos neste arquivo", depois "1 conflito"; sem marcas, volta a contar os trechos desde o último commit.
 

@@ -793,32 +793,77 @@ Object.assign(cenarios, {
     assert.equal(await e.valor(), disco, 'nada a desfazer');
   },
 
-  async 'edição: apagar, Ctrl+Backspace e Ctrl+Delete como no VS Code, Enter, colar e recortar são feitos pelo editor, e Ctrl+Z os desfaz'(abre) {
+  // Digitar, apagar e Enter são do navegador (rápidos: só a linha mexida se refaz, e não o arquivo todo a cada tecla); colar e
+  // recortar também, mas não são mandados aqui (a área de transferência é a do usuário). Ctrl+Backspace e Ctrl+Delete: o editor
+  // diz a faixa, como no VS Code, e o navegador apaga.
+  async 'edição: digitar, apagar e Enter são do navegador; Ctrl+Backspace e Ctrl+Delete como no VS Code; Ctrl+Z desfaz cada um'(abre) {
     const j = await abre([term(1, 'claude')], base());
     const e = ed(j);
     const original = (await e.disco()).replace(/\r\n/g, '\n');
     const comeco = async () => (await e.valor()).slice(0, 16);
     await e.abrir();
     await e.editar();
+    await j.js(`(() => { window.__entradas = []; document.addEventListener('beforeinput', (ev) => {
+      if (ev.target.matches('.ed-texto')) window.__entradas.push(ev.inputType + (ev.defaultPrevented ? ' (editor)' : '')); }); })()`);
     await e.digitar('ab cd');
     assert.equal(await comeco(), 'ab cdunit uPedid');
     await j.tecla('Backspace', ['control']); assert.equal(await comeco(), 'ab unit uPedido;', 'Ctrl+Backspace: a palavra');
     await j.tecla('Backspace'); assert.equal(await comeco(), 'abunit uPedido;\n');
     await j.tecla('Delete'); assert.equal(await comeco(), 'abnit uPedido;\n\n');
-    await j.tecla('Delete', ['control']); assert.equal(await comeco(), 'ab uPedido;\n\nint', 'Ctrl+Delete: a palavra, sem o espaço depois');
-    await j.tecla('Enter'); assert.equal(await comeco(), 'ab\n uPedido;\n\nin');
-    // colar e recortar por eventos criados na página (a área de transferência de verdade não é usada)
-    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); t.setSelectionRange(0, 2); const d = new DataTransfer(); d.setData('text/plain', 'um\\r\\ndois');
-      t.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); })()`);
-    assert.equal(await comeco(), 'um\ndois\n uPedido', 'colar: as quebras do Windows viram uma só');
-    const recortado = await j.js(`(() => { const t = document.querySelector('${TEXTO}'); t.setSelectionRange(0, 3); const d = new DataTransfer();
-      t.dispatchEvent(new ClipboardEvent('cut', { clipboardData: d, bubbles: true, cancelable: true })); return d.getData('text/plain'); })()`);
-    assert.deepEqual([recortado, await comeco()], ['um\n', 'dois\n uPedido;\n\n'], 'recortar: o texto vai para a área de transferência e sai do editor');
+    await j.tecla('Delete', ['control']); assert.equal(await comeco(), 'ab uPedido;\n\nint', 'Ctrl+Delete: o resto da palavra');
+    await j.tecla('Delete', ['control']); assert.equal(await comeco(), 'abuPedido;\n\ninte', 'Ctrl+Delete com espaço depois do cursor: só o espaço');
+    await j.tecla('Enter'); assert.equal(await comeco(), 'ab\nuPedido;\n\nint');
+    assert.deepEqual(await j.js('window.__entradas'), ['insertText', 'insertText', 'insertText', 'insertText', 'insertText',
+      'deleteContentBackward', 'deleteContentForward', 'insertLineBreak'],
+    'o navegador faz o que se digita e apaga, sem o editor cancelar (Ctrl+Backspace e Ctrl+Delete: no keydown, o editor diz a faixa)');
+    assert.equal(await j.js(`document.queryCommandEnabled('undo')`), true, 'a edição foi do navegador (o setRangeText não deixa passo)');
+    // no fim da linha, Ctrl+Delete junta a de baixo e tira o recuo dela (como no VS Code)
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); const p = t.value.indexOf('uses') + 4; t.setSelectionRange(p, p); })()`);
+    await j.tecla('Delete', ['control']);
+    assert.match(await e.valor(), /\nusesSystem\.SysUtils, System\.Classes, uConexao;\n/);
     // Ctrl+Z desfaz cada um, na ordem, até o texto do disco
-    await j.tecla('Z', ['control']); assert.equal(await comeco(), 'um\ndois\n uPedido');
-    await j.tecla('Z', ['control']); assert.equal(await comeco(), 'ab\n uPedido;\n\nin');
+    await j.tecla('Z', ['control']); assert.match(await e.valor(), /\nuses\n {2}System\.SysUtils/);
+    await j.tecla('Z', ['control']); assert.equal(await comeco(), 'abuPedido;\n\ninte');
+    await j.tecla('Z', ['control']); assert.equal(await comeco(), 'ab uPedido;\n\nint');
     for (let i = 0; i < 12 && (await e.valor()) !== original; i++) await j.tecla('Z', ['control']);
     assert.equal(await e.valor(), original);
+  },
+
+  // Achado da revisão: com a busca aberta, cada tecla no texto refazia a busca e selecionava o achado, e a tecla seguinte o
+  // trocava (digitar "a", "b" no começo com "Pedido" na busca dava "aunit ub;"). Agora a busca se refaz sem mexer no cursor
+  // nem na seleção; só Enter, Shift+Enter e os botões vão ao achado.
+  async 'edição: com a busca aberta, o que se digita entra como foi digitado; a busca se refaz sem mexer no cursor, e só Enter e os botões vão ao achado'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    await e.editar();
+    const original = await e.valor();
+    const conta = () => j.js(`document.querySelector('${VISTA} .ed-busca-conta').textContent`);
+    const selecao = () => j.js(`(() => { const t = document.querySelector('${TEXTO}'); return [t.selectionStart, t.selectionEnd]; })()`);
+    await j.tecla('F', ['control']);
+    await j.ate(`document.activeElement?.matches('.ed-busca-campo')`, 'busca');
+    await e.digitar('Pedido');
+    const total = Number((await conta()).split(' de ')[1]);
+    assert.ok(total > 2, await conta());
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); t.focus(); t.setSelectionRange(0, 0); })()`);
+    await e.digitar('ab');
+    assert.equal(await e.valor(), 'ab' + original, 'o que se digitou, e nada mais');
+    assert.deepEqual(await selecao(), [2, 2], 'o cursor fica depois do que se digitou');
+    // um achado novo entra na conta, sem a busca pular para ele
+    await e.digitar('Pedido ');
+    assert.equal(await e.valor(), 'abPedido ' + original);
+    await j.ate(`document.querySelector('${VISTA} .ed-busca-conta').textContent.endsWith(' de ${total + 1}')`, 'a conta refeita');
+    assert.deepEqual(await selecao(), [9, 9]);
+    await esperar(500);
+    assert.deepEqual(await selecao(), [9, 9], 'nem depois da pausa');
+    // Enter na busca vai ao achado (o seleciona); o botão de próximo também
+    await j.focar('.ed-busca-campo');
+    await j.tecla('Enter');
+    const [a, b] = await selecao();
+    assert.equal((await e.valor()).slice(a, b).toLowerCase(), 'pedido', 'Enter seleciona o achado');
+    await j.clicar(`${VISTA} .ed-busca button:nth-of-type(2)`);
+    const [c, d] = await selecao();
+    assert.ok(c !== a && (await e.valor()).slice(c, d).toLowerCase() === 'pedido', 'o botão Próximo também');
   },
 });
 

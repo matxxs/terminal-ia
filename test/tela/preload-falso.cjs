@@ -4,11 +4,15 @@ const { contextBridge } = require('electron');
 
 // Antes de qualquer script da página: copiar, recortar e colar nunca chegam à área de transferência de verdade, que é a do
 // usuário. Nem pelo execCommand (o que o app usa), nem por navigator.clipboard. O que seria copiado fica em window.copiados.
+// Os outros comandos do execCommand (os de editar o texto, que o editor de arquivo usa: insertText, delete…) não passam pela
+// área de transferência e vão ao do navegador.
 contextBridge.executeInMainWorld({
   func: () => {
     window.copiados = [];
     window.copiarFalha = false;
-    const comando = (nome) => {
+    const doNavegador = Document.prototype.execCommand;
+    const comando = function (nome, ...resto) {
+      if (!/^(copy|cut|paste)$/i.test(String(nome))) return doNavegador.call(this, nome, ...resto);
       if (window.copiarFalha) return false;
       const e = new ClipboardEvent(nome, { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
       (document.activeElement ?? document.body).dispatchEvent(e);

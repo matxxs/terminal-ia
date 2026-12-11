@@ -722,7 +722,10 @@ const cenarios = {
   },
 
   async 'edição: Ctrl+Z na mensagem do commit, na busca do editor e no Chat desfaz o que se digitou ali, com o editor à vista ou escondido'(abre) {
-    const j = await abre([term(1, 'claude')], base());
+    // um uPedido.pas comprido, para o editor rolar
+    const meio = Array.from({ length: 200 }, (_v, i) => `  FNumero := FNumero + ${i};`).join('\r\n');
+    const pedido = { texto: `unit uPedido;\r\n\r\ninterface\r\n\r\n${meio}\r\nend.\r\n`, marca: 'M', trechos: [{ linha: 2, novas: 1, antigas: ['implementation'] }] };
+    const j = await abre([term(1, 'claude')], base({ arquivos: { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': pedido } } } }));
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
     await abrirPainel(j);
     await j.clicar(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`);
@@ -733,13 +736,21 @@ const cenarios = {
     await j.ate(`document.activeElement?.matches('${TEXTO}')`, 'editor');
     const valor = (sel) => j.js(`document.querySelector('${sel}').value`);
     const digitar = async (t) => { for (const c of t) await j.tecla(c); };
-    // a mensagem, e o editor depois: Ctrl+Z na mensagem desfaz a mensagem, e o arquivo não muda
+    /** O cursor (seleção) e a rolagem do editor. */
+    const vista = () => j.js(`(() => { const t = document.querySelector('${TEXTO}'); return [t.selectionStart, t.selectionEnd, t.scrollTop, t.scrollLeft]; })()`);
+    // a mensagem, e o editor depois (no meio do arquivo): Ctrl+Z na mensagem desfaz a mensagem; o arquivo, o cursor e a
+    // rolagem do editor não mudam (para soltar o Ctrl+Z dos outros campos, o editor tira o textarea da página e o põe de volta)
     await j.focar(MSG); await digitar('abc');
-    await j.focar(TEXTO); await digitar('xy');
+    await j.focar(TEXTO);
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); const p = t.value.split('\\n').slice(0, 120).join('\\n').length + 1;
+      t.setSelectionRange(p, p); t.scrollTop = 10 + 110 * 21; })()`);
+    await digitar('xy');
     const editado = await valor(TEXTO);
-    assert.ok(editado.startsWith('xyunit uPedido;'), editado);
+    assert.ok(editado.split('\n')[120].startsWith('xy'), editado.split('\n')[120]);
+    const noMeio = await vista();
+    assert.ok(noMeio[2] > 2000, `rolado: ${noMeio}`);
     await j.focar(MSG); await j.tecla('Z', ['control']);
-    assert.deepEqual([await valor(MSG), await valor(TEXTO)], ['', editado], 'mensagem, com o editor à vista');
+    assert.deepEqual([await valor(MSG), await valor(TEXTO), await vista()], ['', editado, noMeio], 'mensagem, com o editor à vista');
     // a busca do editor (Ctrl+F), o mesmo
     await j.focar(TEXTO); await j.tecla('F', ['control']);
     await j.ate(`document.activeElement?.matches('.ed-busca-campo')`, 'busca');
@@ -747,22 +758,30 @@ const cenarios = {
     await j.js(`(() => { const t = document.querySelector('${TEXTO}'); t.focus(); t.setSelectionRange(0, 0); })()`);
     await digitar('w');
     const comBusca = await valor(TEXTO);
+    assert.ok(comBusca.startsWith('wunit uPedido;'), 'com a busca aberta, a letra entra como foi digitada');
     // (a cada letra a busca marca o achado no editor, e o navegador junta as letras em passos conforme o tempo: sai o fim)
     await j.focar('.ed-busca-campo'); await j.tecla('Z', ['control']);
     const busca = await valor('.ed-busca-campo');
     assert.ok(busca.length < 3 && 'ped'.startsWith(busca), `busca do editor: ${busca}`);
     assert.equal(await valor(TEXTO), comBusca, 'busca do editor: o arquivo não muda');
-    // com o editor escondido (o terminal à vista), o mesmo
+    // com o editor escondido (o terminal à vista), o mesmo; ao voltar, o cursor e a rolagem são os de antes
     await j.focar(MSG); await digitar('def');
-    await j.focar(TEXTO); await digitar('k');
+    await j.focar(TEXTO);
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); const p = t.value.indexOf('\\n'); t.setSelectionRange(p, p); })()`);
+    await digitar('k');
     const escondido = await valor(TEXTO);
+    await j.js(`document.querySelector('${TEXTO}').scrollTop = 2000`);
+    await j.ate(`document.querySelector('${TEXTO}').scrollTop === 2000`, 'rolado');
+    const antesDeEsconder = await vista();
     await j.clicar(aba('t1'));
     await j.ate(`!document.querySelector('${TEXTO}').checkVisibility()`, 'editor escondido');
     await j.focar(MSG); await j.tecla('Z', ['control']);
     assert.deepEqual([await valor(MSG), await valor(TEXTO)], ['', escondido], 'mensagem, com o editor escondido');
-    // o Chat: outra tela (o editor sai da página enquanto ela está à vista); Ctrl+Z no campo dele desfaz o que se digitou ali
     await j.clicar('.ab-item-arquivo .ab-aba');
     await j.ate(`document.querySelector('${TEXTO}')?.checkVisibility()`, 'editor de volta');
+    await j.ate(`document.querySelector('${TEXTO}').scrollTop === ${antesDeEsconder[2]}`, `a rolagem de antes: ${antesDeEsconder}`);
+    assert.deepEqual(await vista(), antesDeEsconder);
+    // o Chat: outra tela (o editor sai da página enquanto ela está à vista); Ctrl+Z no campo dele desfaz o que se digitou ali
     await j.focar(TEXTO); await digitar('m');
     const comChat = await valor(TEXTO);
     await j.clicar('[data-foco="nav-chat"]');
@@ -773,8 +792,8 @@ const cenarios = {
     await j.clicar('[data-foco="projeto-1"]');
     await j.ate(`document.querySelector('${TEXTO}')?.checkVisibility()`, 'editor de volta');
     assert.equal(await valor(TEXTO), comChat, 'o Ctrl+Z do Chat não mexeu no arquivo');
-    // e o Ctrl+Z do editor continua sendo dele: tira o que se digitou nele por último ("k" e "m", por cima do achado que a
-    // busca marcou ao desfazer), e volta ao texto de depois do "w"
+    // e o Ctrl+Z do editor continua sendo dele: tira o que se digitou nele por último ("k" e "m", no fim da primeira linha),
+    // e volta ao texto de depois do "w"
     await j.focar(TEXTO); await j.tecla('Z', ['control']);
     assert.equal(await valor(TEXTO), comBusca);
   },
