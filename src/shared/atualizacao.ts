@@ -28,8 +28,11 @@ export interface EstadoAtualizacao {
   situacao: SituacaoAtualizacao;
 }
 
-/** 'atualizacao:instalar' com terminais rodando e sem a confirmação: a tela pergunta e chama de novo com true. */
-export type ResultadoInstalar = { instalando: true } | { terminaisVivos: number };
+/**
+ * 'atualizacao:instalar'. terminaisVivos: sem a confirmação, com terminais rodando; a tela pergunta e chama de novo com
+ * true. segurado: outra guarda da saída (arquivos não salvos) está perguntando, e instala depois se a pessoa deixar.
+ */
+export type ResultadoInstalar = { instalando: true } | { terminaisVivos: number } | { segurado: true };
 
 export const ERRO_PROCURAR = 'Não foi possível procurar atualização. Confira a internet e tente de novo.';
 export const ERRO_INSTALAR = 'Não foi possível instalar a atualização agora. Tente de novo.';

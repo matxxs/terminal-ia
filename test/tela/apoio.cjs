@@ -32,14 +32,14 @@ function usaTransferencia(keyCode, modifiers) {
 
 async function abrir(terminais, {
   projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], tema = 'grafite', demoras = {}, largura = 1280,
-  altura = 800, config = {}, xterms = null, lembrar = false, chat = {}, desenhar = false, arquivos = {},
+  altura = 800, config = {}, xterms = null, lembrar = false, chat = {}, desenhar = false, arquivos = {}, atualizacao = {}, importadas = 0,
 } = {}) {
   // desenhar: todos os quadros, como numa janela à vista, para medir tempo. A oculta desenha um por segundo, e a página espera por ele.
   const w = new BrowserWindow({
     width: largura, height: altura, useContentSize: true, show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, offscreen: desenhar,
-      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, lembrar, chat, arquivos, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
+      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, lembrar, chat, arquivos, atualizacao, importadas, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
     },
   });
   const pagina = w.webContents;
@@ -147,7 +147,7 @@ async function abrir(terminais, {
     menu: () => js(`(() => { const m = document.querySelector('.menu:popover-open');
       return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.firstChild.textContent); })()`),
     /**
-     * Configurações, pelo menu lateral, na seção do menu interno dela: 'conta', 'tema', 'atalhos' ou 'parametros'. Aparência e
+     * Configurações, pelo menu lateral, na seção do menu interno dela: 'conta', 'tema', 'atalhos', 'parametros' ou 'sobre'. Aparência e
      * temas e Atalhos, que eram telas, são as seções 'tema' e 'atalhos'; as caixas de antes estão em 'parametros'.
      */
     async configuracoes(secao) {
@@ -174,4 +174,19 @@ async function abrir(terminais, {
   return j;
 }
 
-module.exports = { abrir, aba, escrever, esperar, MAIS, projeto, PROJETO, term, X };
+/** Na página, o que não passa: texto com contraste abaixo de 4,5:1 ou menor que 12px. */
+const ruins = (j, raiz) => j.js(`(() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true });
+  const cor = (c, sobre) => { g.clearRect(0, 0, 1, 1); if (sobre) { g.fillStyle = 'rgb(' + sobre.join() + ')'; g.fillRect(0, 0, 1, 1); } g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; };
+  const fundo = (e) => { const pilha = []; for (let p = e; p; p = p.parentElement) pilha.unshift(getComputedStyle(p).backgroundColor); return pilha.reduce((s, c) => cor(c, s).slice(0, 3), [255, 255, 255]); };
+  const lum = (c) => { const [r, v, b] = c.map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * v + .0722 * b; };
+  const ruins = [];
+  for (const e of document.querySelectorAll(${JSON.stringify(raiz)})) {
+    if (!e.checkVisibility() || e.closest('.so-leitor') || ![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
+    const s = getComputedStyle(e), f = fundo(e), [a, b] = [lum(cor(s.color, f).slice(0, 3)), lum(f)].sort((x, y) => y - x), razao = (a + .05) / (b + .05);
+    if (razao < 4.5 || parseFloat(s.fontSize) < 12) ruins.push(e.className + '|' + e.textContent.slice(0, 20) + ' ' + razao.toFixed(2) + ' ' + s.fontSize);
+  }
+  return ruins;
+})()`);
+
+module.exports = { abrir, aba, escrever, esperar, MAIS, projeto, PROJETO, ruins, term, X };

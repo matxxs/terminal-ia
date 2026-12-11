@@ -177,10 +177,21 @@ export interface ReceptorIpc { handle(canal: string, fn: (e: { sender: unknown }
 export interface JanelaAtualizacao { isDestroyed(): boolean; webContents: unknown }
 
 /**
+ * Guarda de saída que pode segurar a instalação (ex.: arquivos não salvos): verdadeiro se segurou, e aí ela chama
+ * `continuar` quando a pessoa deixar; falso se não há o que segurar.
+ */
+export type SegurarSaida = (continuar: () => void) => boolean;
+
+/**
  * atualizacao:estado e atualizacao:procurar, sem argumentos; atualizacao:instalar(confirmado). Com terminais rodando e sem
  * a confirmação, instalar devolve quantos são, e a tela pergunta antes de chamar de novo com true.
+ *
+ * As guardas da saída rodam ANTES do quitAndInstall, nunca num before-quit: o instalador do NSIS que ele abre fecha o app
+ * à força. Ordem: a pergunta dos terminais (na tela), depois `segurar`, depois o instalador.
  */
-export function registrarIpcAtualizacao(ipc: ReceptorIpc, a: Atualizador, janela: () => JanelaAtualizacao | null, vivos: () => number): void {
+export function registrarIpcAtualizacao(
+  ipc: ReceptorIpc, a: Atualizador, janela: () => JanelaAtualizacao | null, vivos: () => number, segurar: SegurarSaida = () => false,
+): void {
   const canal = (nome: string, erro: string, fn: (...args: unknown[]) => Resp<unknown> | Promise<Resp<unknown>>): void => {
     ipc.handle(`atualizacao:${nome}`, async (e, ...args) => {
       try {
@@ -202,6 +213,7 @@ export function registrarIpcAtualizacao(ipc: ReceptorIpc, a: Atualizador, janela
       const n = vivos();
       if (n > 0) return ok({ terminaisVivos: n });
     }
+    if (segurar(() => { a.instalar(); })) return ok({ segurado: true }); // o erro, se houver, fica no log
     const r = a.instalar();
     return r.ok ? ok({ instalando: true }) : r;
   });

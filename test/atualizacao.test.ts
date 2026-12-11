@@ -174,12 +174,12 @@ test('instalar: só com a versão pronta, chama quitAndInstall(true, true) uma v
 // ---- canais
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;
-function canais(vivos = 0) {
+function canais(vivos = 0, segurar?: (continuar: () => void) => boolean) {
   const m = montar();
   const handlers = new Map<string, Handler>();
   const pagina = {};
   let janela: { isDestroyed(): boolean; webContents: unknown } | null = { isDestroyed: () => false, webContents: pagina };
-  registrarIpcAtualizacao({ handle: (c, fn) => { handlers.set(c, fn); } }, m.a, () => janela, () => vivos);
+  registrarIpcAtualizacao({ handle: (c, fn) => { handlers.set(c, fn); } }, m.a, () => janela, () => vivos, segurar);
   const chamar = (canal: string, ...args: unknown[]): Promise<unknown> => Promise.resolve(handlers.get(canal)!({ sender: pagina }, ...args));
   return { m, handlers, pagina, chamar, trocarJanela: (j: typeof janela) => { janela = j; } };
 }
@@ -219,6 +219,30 @@ test('canal instalar: com terminais rodando pede a confirmação antes; confirma
   s.m.u.roteiro = c.m.u.roteiro;
   await s.chamar('atualizacao:procurar');
   assert.deepEqual(await s.chamar('atualizacao:instalar', false), { ok: true, dados: { instalando: true } }, 'sem terminal rodando não pergunta');
+});
+
+test('canal instalar: as guardas de saída (arquivos não salvos) vêm antes do instalador, que fecha o app à força', async () => {
+  const pronta = async (u: { emit(e: string, i: unknown): unknown }) => { u.emit('update-available', { version: '0.2.1' }); u.emit('update-downloaded', { version: '0.2.1' }); return {}; };
+  const ordem: string[] = [];
+  let continuar: (() => void) | null = null;
+  const c = canais(1, (fn) => { ordem.push('guarda'); continuar = fn; return true; });
+  c.m.u.roteiro = pronta;
+  c.m.u.quitAndInstall = (...args: unknown[]) => { ordem.push(`instalar ${JSON.stringify(args)}`); };
+  await c.chamar('atualizacao:procurar');
+  assert.deepEqual(await c.chamar('atualizacao:instalar', false), { ok: true, dados: { terminaisVivos: 1 } });
+  assert.deepEqual(ordem, [], 'a pergunta dos terminais vem antes até da guarda');
+  assert.deepEqual(await c.chamar('atualizacao:instalar', true), { ok: true, dados: { segurado: true } });
+  assert.deepEqual(ordem, ['guarda'], 'segurado: não instala ainda');
+  continuar!();
+  assert.deepEqual(ordem, ['guarda', 'instalar [true,true]'], 'a pessoa resolveu os arquivos: aí instala');
+
+  const livre: string[] = [];
+  const s = canais(0, () => { livre.push('guarda'); return false; });
+  s.m.u.roteiro = pronta;
+  s.m.u.quitAndInstall = () => { livre.push('instalar'); };
+  await s.chamar('atualizacao:procurar');
+  assert.deepEqual(await s.chamar('atualizacao:instalar', false), { ok: true, dados: { instalando: true } });
+  assert.deepEqual(livre, ['guarda', 'instalar'], 'nada a segurar: instala na hora, depois da guarda');
 });
 
 test('canal com erro inesperado devolve só o texto do canal', async () => {

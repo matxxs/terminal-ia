@@ -21,10 +21,10 @@ contextBridge.executeInMainWorld({
   },
 });
 
-const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
+const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {}, atualizacao = {}, importadas = 0 } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [] };
-const esperas = { adm: 0, detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [], atualizacao: [] };
+const esperas = { adm: 0, detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, procurar: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set() };
 const subagentes = []; // em andamento, como os guarda src/main/subagentes/central.ts
@@ -208,7 +208,38 @@ const apiArquivos = {
   aoMudar: ouvir(ouvintes.arquivos),
 };
 
+// Atualização automática, como o main: atualizacao = { modo, versao, situacao } (npm start parado, se nada vier). Os eventos só
+// chegam quando o teste manda (window.falso.atualizacao.evento), e a próxima procura responde o que ele disser (responder).
+const situacaoAtualizacao = { versao: '0.2.0', modo: 'desenvolvimento', situacao: { fase: 'parada' }, ...atualizacao };
+const MOTIVO_DESLIGADA = { desenvolvimento: 'A atualização automática só funciona no app instalado.', portatil: 'No portátil, baixe a versão nova nas releases do GitHub.' };
+const ouvintesAtualizacao = new Set(); // fora de `ouvintes`: a página assina uma vez ao abrir e não solta
+let respostaProcura = null;
+let pastasImportadas = importadas;
+const apiAtualizacao = {
+  estado: async () => ok(structuredClone(situacaoAtualizacao)),
+  procurar: async () => {
+    pedidos.atualizacao.push(['procurar']);
+    await demora('procurar');
+    if (situacaoAtualizacao.modo !== 'instalado') return { ok: false, erro: MOTIVO_DESLIGADA[situacaoAtualizacao.modo] };
+    const r = respostaProcura ?? ok(situacaoAtualizacao.situacao);
+    respostaProcura = null;
+    if (r.ok) situacaoAtualizacao.situacao = r.dados;
+    return structuredClone(r);
+  },
+  // Como o main: terminal que não encerrou está rodando, e sem a confirmação ele só diz quantos são.
+  instalar: async (confirmado) => {
+    pedidos.atualizacao.push(['instalar', confirmado]);
+    if (situacaoAtualizacao.situacao.fase !== 'pronta') return { ok: false, erro: 'Nenhuma atualização pronta para instalar.' };
+    const vivos = terminais.filter((t) => t.estado !== 'encerrado').length;
+    if (!confirmado && vivos > 0) return ok({ terminaisVivos: vivos });
+    return ok({ instalando: true });
+  },
+  aoEvento: (cb) => { ouvintesAtualizacao.add(cb); return () => { ouvintesAtualizacao.delete(cb); }; },
+};
+
 contextBridge.exposeInMainWorld('api', {
+  atualizacao: apiAtualizacao,
+  importacao: { pendente: async () => { const n = pastasImportadas; pastasImportadas = 0; return ok(n); } },
   arquivos: apiArquivos,
   config: {
     obter: async (chave, padrao) => config[chave] ?? padrao,
@@ -374,4 +405,10 @@ contextBridge.exposeInMainWorld('falso', {
   },
   /** Um aviso qualquer da vigia (ex.: { caminhos: null, git: false, vigia: true }). */
   avisoArquivos: (projetoId, m) => { for (const cb of ouvintes.arquivos) cb({ projetoId, ...m }); },
+  atualizacao: {
+    /** O main mandou este evento; `situacao`: como fica a dele depois (o que instalar e procurar passam a ver). */
+    evento: (e, situacao) => { if (situacao) situacaoAtualizacao.situacao = situacao; for (const cb of ouvintesAtualizacao) cb(structuredClone(e)); },
+    /** O que a próxima procura devolve ({ ok, dados | erro }). */
+    responder: (r) => { respostaProcura = r; },
+  },
 });

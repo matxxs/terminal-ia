@@ -581,7 +581,19 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 .cf-ias + .cf-opcao-d { margin-left: 0; }
 .cf-ia-estado { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
 .cf-ia-estado:empty { display: none; }
-/* Menu interno de Configurações (Conta | Tema, Atalhos | Parâmetros), à esquerda da seção aberta; sem largura para os dois,
+/* Sobre: versão, "Procurar atualização" e a linha da situação (o erro tem o texto dele, não só a cor). */
+.sb-versao { margin: -6px 0 0; color: var(--suave); }
+.sb-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.sb-acoes [hidden] { display: none; }
+.sb-situacao { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+.sb-situacao:empty { display: none; }
+.sb-situacao[data-fase="erro"] { color: var(--vermelho); }
+/* Avisos da atualização: o "Baixando" fica até acabar; o "Atualização pronta" tem botões, então recebe o clique. */
+.av-pronta { display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
+.av-pronta p { margin: 0; }
+.av-pronta-t { font-weight: 600; }
+.av-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+/* Menu interno de Configurações (Conta | Tema, Atalhos | Parâmetros | Sobre), à esquerda da seção aberta; sem largura para os dois,
    numa linha em cima dela. A seção à vista tem a barra de acento e o negrito, não só outro fundo. */
 .cf { container: cf / inline-size; }
 .cf-corpo { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 28px; align-items: start; }
