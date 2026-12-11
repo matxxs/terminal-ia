@@ -173,6 +173,10 @@ Function un.onUninstSuccess
     Return
   ${EndIf}
   SetShellVarContext current
+  ; Sem a pasta do usuário, "$APPDATA\terminal-ia" viraria "\terminal-ia", na raiz do disco: não apaga nada.
+  ${If} $APPDATA == ""
+    Return
+  ${EndIf}
   RMDir /r "$APPDATA\terminal-ia-v2"
   RMDir /r "$APPDATA\terminal-ia"
 FunctionEnd

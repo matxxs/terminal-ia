@@ -72,9 +72,16 @@ test('apagar tudo: só as duas pastas por extenso, só depois de a pessoa escolh
     pos(/\$\{GetOptions\} \$R0 "\/KEEP_APP_DATA" \$R1\n\s+\$\{IfNot\} \$\{Errors\}\n\s+Return/),
   ];
   for (const g of guardas) assert.ok(g < apagar, 'a guarda vem antes de apagar');
-  assert.match(fim, /SetShellVarContext current\n\s+RMDir/);
+  // $APPDATA vazio viraria "\terminal-ia", na raiz do disco: depois de escolher o contexto do usuário, confere e não apaga.
+  assert.match(fim, /SetShellVarContext current\n\s+\$\{If\} \$APPDATA == ""\n\s+Return\n\s+\$\{EndIf\}\n\s+RMDir \/r "\$APPDATA\\terminal-ia-v2"/);
   // "apagar" só é escolhido pela página, que não roda em silêncio.
   assert.deepEqual([...codigo.matchAll(/StrCpy \$AcaoDesinstalar "(\w+)"/g)].map((m) => m[1]), ['apagar', 'manter', 'reparar']);
+});
+
+test('o electron-builder não apaga dados sozinho: deleteAppDataOnUninstall nunca ligado', () => {
+  // Ligado, ele apagaria $APPDATA\${APP_PACKAGE_NAME}, que agora é terminal-ia (a pasta do 0.1), e não a terminal-ia-v2.
+  assert.notEqual(pacote.build.nsis.deleteAppDataOnUninstall, true);
+  assert.equal(JSON.parse(ler('package.json')).name, 'terminal-ia');
 });
 
 test('as pastas que o desinstalador apaga são as que o app usa: a de dados do v2 (main.ts) e a do 0.1 (importação)', () => {
