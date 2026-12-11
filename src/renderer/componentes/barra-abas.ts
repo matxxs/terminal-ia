@@ -14,8 +14,11 @@ export interface GanchosBarra {
   aoRenomear: (id: string) => void;
 }
 
-/** Aba de leitura de um arquivo do projeto (painel Arquivos): fica depois das dos terminais. */
-export interface AbaArquivo { id: string; nome: string; caminho: string }
+/**
+ * Aba de um arquivo do projeto (painel Arquivos): fica depois das dos terminais. `estado`: lendo (o padrão), editando, ou
+ * editado e não salvo (o X vira um ponto, como no Visual Studio).
+ */
+export interface AbaArquivo { id: string; nome: string; caminho: string; estado?: 'lendo' | 'editando' | 'nao-salvo' }
 export const ICONE_ARQUIVO = 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6';
 
 export interface BarraAbas {
@@ -101,15 +104,25 @@ export function montarBarra(rotuladaPor: string, ganchos: GanchosBarra): BarraAb
     nome.dir = 'auto';
     aba.append(logo, nome);
     const x = botao('ab-x', '', ICONES.fechar);
+    const ponto = el('span', 'ab-ponto');
+    ponto.setAttribute('aria-hidden', 'true');
+    x.append(ponto);
     item.append(aba, x);
     return { el: item, aba, x, status: null, inicio: el('span'), nome, numero: el('span'), pintado: '' };
   };
   const pintarArquivo = (i: Item, a: AbaArquivo): void => {
-    if (i.pintado === a.caminho) return;
-    i.pintado = a.caminho;
-    i.aba.setAttribute('aria-label', `${a.nome}, só leitura`);
-    i.aba.title = `${a.caminho} (só leitura)`;
-    rotular(i.x, `Fechar ${a.nome}`);
+    const estado = a.estado ?? 'lendo';
+    const chave = `${estado}\0${a.caminho}`;
+    if (i.pintado === chave) return;
+    i.pintado = chave;
+    const sobre = { lendo: 'só leitura', editando: 'editando', 'nao-salvo': 'não salvo' }[estado];
+    i.aba.setAttribute('aria-label', `${a.nome}, ${sobre}`);
+    i.aba.title = `${a.caminho} (${sobre})`;
+    i.el.classList.toggle('ab-nao-salvo', estado === 'nao-salvo');
+    if (estado === 'nao-salvo') {
+      i.x.setAttribute('aria-label', `Fechar ${a.nome}, não salvo`);
+      i.x.title = 'Não salvo';
+    } else rotular(i.x, `Fechar ${a.nome}`);
     i.nome.textContent = a.nome;
   };
 

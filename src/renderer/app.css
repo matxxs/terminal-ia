@@ -939,3 +939,67 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .aq-regua > .apagada { background: var(--dif-marca-apagado); }
 .aq-mensagem { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; color: var(--suave); text-align: center; }
 .aq-mensagem p { max-width: 46ch; margin: 0; }
+
+/* Editar e desfazer na aba de arquivo. A vista nunca rola inteira: só o texto rola, dentro dela. */
+.aq-vista { position: relative; overflow: hidden; }
+.aq-editar .icone { visibility: visible; }
+.aq-editar[aria-disabled="true"], .aq-editar[aria-disabled="true"]:hover { background: transparent; color: var(--tenue); cursor: default; }
+.aq-nota-forte { box-shadow: inset 3px 0 var(--dif-marca-alterado); }
+.aq-nota-btn { min-height: var(--alvo-min); margin-left: 8px; padding: 4px 10px; font-size: var(--fs-xs); }
+.aq-desfazer { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 6px; height: var(--alvo-min); padding: 0 10px; border: 0; border-radius: var(--raio-btn); background: var(--painel); box-shadow: inset 0 0 0 1px var(--btn-borda); color: var(--texto); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
+.aq-desfazer .icone { width: 14px; height: 14px; stroke-width: 2; }
+.aq-desfazer:hover { background: var(--principal); }
+.aq-selecao { position: absolute; z-index: 2; display: flex; padding: 4px; border-radius: var(--raio-btn); background: var(--painel); box-shadow: inset 0 0 0 1px var(--btn-borda); }
+.aq-selecao .aq-desfazer { position: static; background: var(--lateral-ativo); box-shadow: none; }
+.aq-selecao .aq-desfazer:hover { background: var(--principal); }
+.aq-fora { visibility: hidden; }
+.aq-desfeito { position: absolute; right: 16px; bottom: 12px; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; border-radius: var(--raio); background: var(--painel); box-shadow: inset 0 0 0 1px var(--btn-borda); color: var(--texto); font-size: var(--fs-sm); }
+.aq-desfeito-t { margin: 0; }
+.aq-desfeito .btn { font-size: var(--fs-sm); }
+.aq-desfeito .icone { width: 14px; height: 14px; }
+.aq-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ed { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ed-busca { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--borda); background: var(--painel); }
+.ed-busca-campo { flex: 0 1 320px; min-width: 120px; height: var(--alvo-min); font-size: var(--fs-sm); }
+.ed-busca-campo::placeholder { color: var(--tenue); opacity: 1; }
+.ed-busca-conta { min-width: 10ch; margin: 0 4px; color: var(--suave); font-size: var(--fs-xs); white-space: nowrap; }
+.ed-corpo { flex: 1; min-height: 0; display: flex; overflow: hidden; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); line-height: 21px; tab-size: 4; }
+.ed-margem { position: relative; flex: none; width: 52px; overflow: hidden; color: var(--linha-num); user-select: none; }
+.ed-camada { position: absolute; top: 0; left: 0; right: 0; }
+.ed-n { position: absolute; left: 0; right: 0; height: 21px; padding-right: 16px; text-align: right; }
+.ed-n.ed-atual { color: var(--texto); }
+.ed-n:is(.nova, .alterada, .apagada) { color: var(--suave); }
+.ed-n:is(.nova, .alterada, .apagada)::after { position: absolute; right: 4px; font-weight: 600; }
+.ed-n.nova { background: var(--dif-novo); }
+.ed-n.alterada { background: var(--dif-alterado); }
+.ed-n.nova::after { content: "+" / ""; color: var(--dif-marca-novo); }
+.ed-n.alterada::after { content: "~" / ""; color: var(--dif-marca-alterado); }
+.ed-n.apagada::after { content: "−" / ""; color: var(--dif-marca-apagado); }
+.ed-area { position: relative; flex: 1; min-width: 0; }
+.ed-espelho { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.ed-l { position: absolute; left: 0; height: 21px; min-width: 100%; padding: 0 100vw 0 4px; white-space: pre; }
+.ed-l.nova { background: var(--dif-novo); }
+.ed-l.alterada { background: var(--dif-alterado); }
+.ed-l.ed-atual { box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--texto) 6%, transparent); }
+.ed-espelho :is(.sx-k, .sx-s, .sx-c, .sx-n, .sx-t) { font-weight: inherit; font-style: normal; } /* a camada tem de ter a largura do texto */
+.ed-achado { border-radius: 2px; background: var(--acento-suave); color: var(--texto); box-shadow: inset 0 0 0 1px var(--acento-texto); }
+.ed-achado-atual { background: var(--acento-forte); color: var(--texto); }
+.ed-achado > span { color: var(--texto); } /* sobre a mancha de acento, só --texto tem contraste garantido */
+.ed-medida { position: absolute; top: 0; left: 0; visibility: hidden; white-space: pre; }
+.ed-texto { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 10px 24px 10px 4px; border: 0; border-radius: 0; resize: none; overflow: auto; background: transparent; color: transparent; caret-color: var(--texto); font: inherit; line-height: 21px; tab-size: 4; white-space: pre; overflow-wrap: normal; }
+.ed-texto:focus-visible { outline: var(--foco-anel); outline-offset: -2px; }
+.ed-texto::selection { background: color-mix(in srgb, var(--acento) 45%, transparent); color: transparent; }
+.ed-versoes { max-height: 50vh; margin-top: 12px; overflow: auto; border: 1px solid var(--borda); border-radius: var(--raio-btn); }
+.ed-versoes-nota { margin: 8px 12px; color: var(--suave); font-size: var(--fs-sm); }
+.ed-versao + .ed-versao { border-top: 1px solid var(--borda); }
+.ed-versao-t { margin: 8px 12px 4px; font-size: var(--fs-sm); font-weight: 600; }
+.ed-versao-lado { padding: 0 12px 8px; }
+.ed-versao-quem { margin: 0 0 2px; color: var(--suave); font-size: var(--fs-xs); }
+.ed-versao-linhas { margin: 0; padding: 4px 8px; overflow-x: auto; border-radius: 4px; font-family: var(--fonte-mono); font-size: var(--fs-xs); line-height: 1.5; white-space: pre; }
+.ed-disco .ed-versao-linhas { background: var(--dif-apagado); }
+.ed-minha .ed-versao-linhas { background: var(--dif-novo); }
+/* aba de arquivo não salvo: o X vira um ponto (o X volta sob o mouse e no foco) */
+.ab-ponto { display: none; width: 8px; height: 8px; border-radius: 50%; background: var(--texto); }
+.ab-nao-salvo > .ab-x { visibility: visible; }
+.ab-nao-salvo > .ab-x:not(:hover, :focus-visible) .icone { display: none; }
+.ab-nao-salvo > .ab-x:not(:hover, :focus-visible) .ab-ponto { display: block; }

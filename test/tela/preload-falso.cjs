@@ -23,7 +23,7 @@ contextBridge.executeInMainWorld({
 
 const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0 };
 const esperas = { detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set() };
@@ -194,19 +194,133 @@ const apiArquivos = {
     const d = p.arquivos[caminho];
     if (!d) return ok({ tipo: 'ausente' });
     if (d.binario) return ok({ tipo: 'binario', bytesTotal: d.binario });
+    if (d.head !== undefined && !d.marcasFeitas) refazerMarcas(d);
     const texto = textoDe(d);
     const linhas = texto.split(/\r\n|\n/).length - (/\n$/.test(texto) ? 1 : 0);
     const git = gitDe(p, esperar);
     const marca = git === 'sim' ? d.marca ?? null : null;
     const trechos = d.demais ? null : d.trechos ?? (marca === 'A' ? [{ linha: 0, novas: linhas, antigas: [] }] : null);
+    // como o main: a versão (hash) só vai para o arquivo que dá para editar; o bloqueio diz por que não dá
+    const bloqueio = d.bloqueio ? BLOQUEIOS[d.bloqueio] : d.cortado ? BLOQUEIOS.grande : null;
+    const edicao = { versao: bloqueio ? null : versaoDe(texto), quebra: /\r\n/.test(texto) ? 'CRLF' : /\n/.test(texto) ? 'LF' : null, bloqueio };
     // como o main: sem esperar, o arquivo alterado vem sem a comparação, que precisa do git
-    if (p.gitDevagar && !esperar && marca === 'M') return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: null, git: 'lendo', demais: false });
-    return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: marca ? trechos : null, git, demais: !!d.demais });
+    if (p.gitDevagar && !esperar && marca === 'M') return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: null, git: 'lendo', demais: false, ...edicao });
+    return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: marca ? trechos : null, git, demais: !!d.demais, ...edicao });
   },
   mostrarNaPasta: async (projetoId, caminho) => { pedidos.mostrarNaPasta.push([projetoId, caminho]); return ok(null); },
   vigiar: async (projetoId, ligar) => { pedidos.vigiar.push([projetoId, ligar]); return ok(ligar && !doProjeto(projetoId).semVigia); },
   aoMudar: ouvir(ouvintes.arquivos),
+  gravar: async (projetoId, caminho, texto, versao) => {
+    pedidos.gravar.push([projetoId, caminho, texto, versao]);
+    await demora('gravar');
+    return gravarNoFalso(projetoId, caminho, versao, (_atual, quebra) => texto.replace(/\n/g, quebra));
+  },
+  desfazer: async (projetoId, caminho, versao, pedacos) => {
+    pedidos.desfazer.push([projetoId, caminho, versao, pedacos]);
+    await demora('desfazer');
+    const d = doProjeto(projetoId).arquivos[caminho];
+    const r = gravarNoFalso(projetoId, caminho, versao, (atual, quebra) => {
+      const mesmos = pedacos.every((x) => (d.trechos ?? []).some((t) => JSON.stringify(t) === JSON.stringify(x.trecho)));
+      if (d.marca !== 'M' || !mesmos) return null;
+      return desfazerNasLinhas(linhasDe(atual), pedacos).map((l) => l + quebra).join('');
+    }, 'As mudanças do arquivo não são mais as que estavam marcadas.');
+    if (r.ok) desfeitos.set(`${projetoId}\0${caminho}`, { antes: antesDoUltimo, depois: r.dados.versao });
+    return r;
+  },
+  trazerDeVolta: async (projetoId, caminho, versao) => {
+    pedidos.trazerDeVolta.push([projetoId, caminho, versao]);
+    const s = desfeitos.get(`${projetoId}\0${caminho}`);
+    if (!s || s.depois !== versao) return { ok: false, erro: 'Não há o que trazer de volta.' };
+    desfeitos.delete(`${projetoId}\0${caminho}`);
+    return gravarNoFalso(projetoId, caminho, versao, () => s.antes);
+  },
+  naoSalvos: async (quantos) => { pedidos.naoSalvos.push(quantos); return ok(null); },
+  podeSair: async () => { pedidos.podeSair++; return ok(null); },
+  aoPedirParaSair: (cb) => { pedidosDeSair.add(cb); return () => { pedidosDeSair.delete(cb); }; },
 };
+
+// ---------- edição (etapa 2): gravar no lugar, como o main, conferindo a versão (o hash do texto) ----------
+const BLOQUEIOS = {
+  grande: 'Não dá para editar nem desfazer mudanças: o app abriu só o começo deste arquivo, que é grande.',
+  formato: 'Não dá para editar nem desfazer mudanças: o formato deste arquivo não volta igual ao ser gravado.',
+  'so-leitura': 'Não dá para editar nem desfazer mudanças: o arquivo está marcado como somente leitura no Windows.',
+};
+/** 64 dígitos hexadecimais, como o sha256 do main (aqui basta mudar quando o texto muda). */
+const versaoDe = (t) => {
+  let h = '';
+  for (let s = 0; s < 8; s++) {
+    let x = (0x811c9dc5 ^ (s * 0x9e3779b9)) >>> 0;
+    for (let i = 0; i < t.length; i++) { x ^= t.charCodeAt(i); x = Math.imul(x, 0x01000193); }
+    h += (x >>> 0).toString(16).padStart(8, '0');
+  }
+  return h;
+};
+const linhasDe = (t) => { const l = t.split(/\r\n|\n/); if (l.at(-1) === '') l.pop(); return l; };
+/** Trechos de `a` (o commit) para `b` (agora), pela maior subsequência comum: como os do main para textos pequenos. */
+function trechosEntre(a, b) {
+  const n = a.length, m = b.length;
+  const c = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) c[i][j] = a[i] === b[j] ? c[i + 1][j + 1] + 1 : Math.max(c[i + 1][j], c[i][j + 1]);
+  const r = [];
+  let i = 0, j = 0, t = null;
+  const fechar = () => { if (t) { r.push(t); t = null; } };
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) { fechar(); i++; j++; continue; }
+    t ??= { linha: j, novas: 0, antigas: [] };
+    if (j < m && (i >= n || c[i][j + 1] >= c[i + 1][j])) { t.novas++; j++; } else { t.antigas.push(a[i]); i++; }
+  }
+  fechar();
+  return r;
+}
+/**
+ * `head`: o texto do último commit (texto, ou { texto, gerar } como o do arquivo); com ele, a marca e os trechos acompanham
+ * o que foi gravado.
+ */
+function refazerMarcas(d) {
+  if (d.head === undefined) return;
+  d.marcasFeitas = true;
+  const head = typeof d.head === 'string' ? d.head : textoDe(d.head);
+  const agora = textoDe(d);
+  if (agora === head) { delete d.marca; delete d.trechos; return; }
+  d.marca = 'M';
+  d.trechos = trechosEntre(linhasDe(head), linhasDe(agora));
+}
+function desfazerNasLinhas(linhas, pedacos) {
+  const r = [...linhas];
+  for (const { trecho: t, unidades } of [...pedacos].sort((a, b) => b.trecho.linha - a.trecho.linha)) {
+    const n = Math.max(t.novas, t.antigas.length);
+    const marcadas = new Set(unidades ?? Array.from({ length: n }, (_v, i) => i));
+    const pares = Math.min(t.novas, t.antigas.length);
+    const bloco = [];
+    for (let u = 0; u < n; u++) {
+      if (u < pares) bloco.push(marcadas.has(u) ? t.antigas[u] : r[t.linha + u]);
+      else if (t.novas > t.antigas.length) { if (!marcadas.has(u)) bloco.push(r[t.linha + u]); }
+      else if (marcadas.has(u)) bloco.push(t.antigas[u]);
+    }
+    r.splice(t.linha, t.novas, ...bloco);
+  }
+  return r;
+}
+const desfeitos = new Map();
+const pedidosDeSair = new Set();
+let antesDoUltimo = '';
+/** Confere a versão e grava o que `fazer` devolver (null: recusa com `recusa`); a vigia avisa logo depois, como no main. */
+function gravarNoFalso(projetoId, caminho, versao, fazer, recusa) {
+  if (falhas.has('gravar')) return erro;
+  const d = doProjeto(projetoId).arquivos[caminho];
+  if (!d || d.binario) return { ok: false, erro: 'Esse arquivo não existe mais.' };
+  if (d.bloqueio || d.cortado) return { ok: false, erro: d.bloqueio === 'so-leitura' ? 'O arquivo está marcado como somente leitura no Windows.' : 'Este arquivo não pode ser editado no app.' };
+  const atual = textoDe(d);
+  if (versaoDe(atual) !== versao) return { ok: false, erro: 'O arquivo mudou no disco depois que foi aberto.', codigo: 'mudou' };
+  const novo = fazer(atual, /\r\n/.test(atual) ? '\r\n' : '\n');
+  if (novo === null) return { ok: false, erro: recusa, codigo: 'mudou' };
+  antesDoUltimo = atual;
+  d.texto = novo;
+  delete d.gerar;
+  refazerMarcas(d);
+  setTimeout(() => { for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [caminho], git: false }); }, 30);
+  return ok({ versao: versaoDe(novo) });
+}
 
 contextBridge.exposeInMainWorld('api', {
   arquivos: apiArquivos,
@@ -364,6 +478,10 @@ contextBridge.exposeInMainWorld('falso', {
     for (const c of Object.keys(arquivos[projetoId]?.arquivos ?? {})) if (c.startsWith(`${pasta}/`)) delete arquivos[projetoId].arquivos[c];
     for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [pasta], git: false });
   },
+  /** O texto de um arquivo agora (como está no "disco" falso). */
+  textoArquivo: (projetoId, caminho) => { const d = doProjeto(projetoId).arquivos[caminho]; return d ? textoDe(d) : null; },
+  /** O main segurou o fechar da janela (ou o sair) porque há arquivo não salvo: a página pergunta. */
+  pedirParaSair: () => { for (const cb of pedidosDeSair) cb(); },
   /** Um aviso qualquer da vigia (ex.: { caminhos: null, git: false, vigia: true }). */
   avisoArquivos: (projetoId, m) => { for (const cb of ouvintes.arquivos) cb({ projetoId, ...m }); },
 });

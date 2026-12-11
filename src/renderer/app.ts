@@ -15,6 +15,8 @@ import { ligarAcoes, type ControleTerminais, type EfeitoApp, type EfeitoTerminai
 import { atalhos } from './atalhos-registro.ts';
 import { cpu } from './cpu-estado.ts';
 import { opcaoPaineis } from './opcao-paineis.ts';
+import { esquecerEdicoesDoProjeto, instalarSaida, podeFecharProjeto } from './arquivos/edicoes.ts';
+import { opcaoSalvar } from './arquivos/opcao-salvar.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { salvarConfig } from './telas/aparencia.ts';
 import { montarChat, novaConversa } from './telas/chat.ts';
@@ -87,6 +89,8 @@ async function iniciar(): Promise<void> {
   atalhos.definir(mapaEfetivo(await window.api.config.obter<unknown>(CHAVE_ATALHOS, {})));
   await cpu.iniciar(); // só lê a opção: não espera a medição
   await opcaoPaineis.iniciar();
+  await opcaoSalvar.iniciar();
+  instalarSaida(); // fechar a janela ou sair com arquivo editado e não salvo: pergunta antes
   document.addEventListener('visibilitychange', () => { if (document.hidden) cpu.esquecer(); });
 
   const estado = {
@@ -186,6 +190,7 @@ async function iniciar(): Promise<void> {
       const estados = await Promise.all(terminais.map((t) => window.api.terminais.reproduzir(t.id).then((x) => x.estado, () => null)));
       const pergunta = perguntaRemover(p.nome, terminais.length, estados.filter((e) => e === 'ocupado').length);
       if (!(await confirmar({ ...pergunta, sim: 'Remover' }))) return false;
+      if (!(await podeFecharProjeto(id))) return false; // arquivo editado e não salvo: a pessoa salva, descarta ou volta
       if (!(await tirarDoApp(id, terminais))) return false;
       if (lados.vista().ids.includes(id)) {
         if (tela === 'terminais') tirarDaVista(id); else lados.mudar(tirar(lados.vista(), id));
@@ -219,6 +224,12 @@ async function iniciar(): Promise<void> {
     telaLados?.pintar(levarFoco);
     naTelaAntes = naTela().join();
     redesenhar();
+  }
+  /** "Fechar projeto": com arquivo editado e não salvo, pergunta antes; a pessoa pode voltar e o projeto fica. */
+  async function fecharProjeto(id: number): Promise<void> {
+    if (!(await podeFecharProjeto(id))) return;
+    esquecerEdicoesDoProjeto(id);
+    tirarDaVista(id);
   }
   function tirarDaVista(id: number): void {
     const nova = tirar(lados.vista(), id);
@@ -300,7 +311,7 @@ async function iniciar(): Promise<void> {
       contagem[projeto.id] = n;
       redesenhar();
     },
-    aoFecharProjeto: () => { tirarDaVista(projeto.id); },
+    aoFecharProjeto: () => { void fecharProjeto(projeto.id); },
     aoRemoverProjeto: () => { void removerPasta(projeto.id); },
   });
   const organizar = (raiz: HTMLElement): (() => void) => {
@@ -321,7 +332,7 @@ async function iniciar(): Promise<void> {
         projeto: (id) => projetos.find((p) => p.id === id)!,
         contexto: contextoDe,
         aoUsar: (id, levarFoco) => { mostrarVista(usar(lados.vista(), id), levarFoco); },
-        aoTirar: tirarDaVista,
+        aoTirar: (id) => { void fecharProjeto(id); },
         aoMoverDivisoria: (proporcao) => { lados.mudar({ ...lados.vista(), proporcao }, false); telaLados?.pintar(); },
         aoSoltarDivisoria: () => { lados.gravar(); },
         aoTrocarControle: (c) => { terminaisAbertos = c; },

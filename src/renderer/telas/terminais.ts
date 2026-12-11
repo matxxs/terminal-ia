@@ -146,6 +146,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const pilha = el('div', 'tt-pilha');
   const arq = montarArquivos({
     projetoId: projeto.id, prefixo: lugar.prefixo, colocar: (e) => { pilha.append(e); }, mostrar: (id, f) => { mostrar(id, f); },
+    aoMudarAbas: () => { atualizar(); },
   });
   const faixa = el('div', 'tt-barra');
   faixa.append(barra.el, btnNovo, menuNovo, arq.botao, btnProjeto, menuProjeto);
@@ -207,15 +208,19 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   }
 
   function fechar(id: string): void {
-    if (arq.ehArquivo(id)) { fecharArquivo(id); return; }
+    if (arq.ehArquivo(id)) { void fecharArquivo(id); return; }
     void terminais.get(id)?.pedirFechar().then(segurarFoco);
   }
 
-  /** Aba de arquivo: fecha na hora (não há o que confirmar), e a vizinha aparece como ao fechar um terminal. */
-  function fecharArquivo(id: string): void {
+  /**
+   * Aba de arquivo: editada e não salva, pergunta antes ("Salvar as alterações em…?"); senão fecha na hora. A vizinha
+   * aparece como ao fechar um terminal.
+   */
+  async function fecharArquivo(id: string): Promise<void> {
     const ativo = document.activeElement;
     const naAba = barra.contem(id, ativo);
     const perdido = naAba || arq.contem(ativo) || focoPerdido();
+    if (!(await arq.podeFechar(id)) || !arq.ehArquivo(id)) return; // a pessoa voltou (ou a aba já fechou)
     const atual = abaVista();
     const seguinte = atual === null ? null : vistaAposFechar(todasAbas(), atual, id);
     arq.fechar(id);

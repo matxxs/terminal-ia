@@ -71,7 +71,7 @@ function aq(j) {
     atual: () => j.js(`(() => { const l = document.querySelector('${VISTA} .aq-l.atual'); return l ? [...l.parentElement.parentElement.querySelectorAll('.aq-l')].indexOf(l) : null; })()`),
     cabecalho: () => j.js(`[...document.querySelector('${VISTA} .aq-caminho').childNodes].filter((n) => !n.classList?.contains('so-leitor')).map((n) => n.textContent).join('')`),
     conta: () => j.js(`document.querySelector('${VISTA} .aq-conta').textContent`),
-    mudancas: () => j.js(`document.querySelector('${VISTA} .aq-alternar').getAttribute('aria-pressed')`),
+    mudancas: () => j.js(`document.querySelector('${VISTA} .aq-alternar:not(.aq-editar)').getAttribute('aria-pressed')`),
     mensagem: () => j.js(`(() => { const m = document.querySelector('${VISTA} .aq-mensagem'); return m.hidden ? null : m.querySelector('p').textContent; })()`),
     notas: () => j.js(`[...document.querySelectorAll('${VISTA} .aq-nota')].map((p) => p.textContent)`),
     async abrirPainel() { await j.clicar(BOTAO); await j.ate(`document.querySelectorAll('.aq-item').length > 0`, 'árvore'); },
@@ -253,12 +253,12 @@ const cenarios = {
     await j.tecla('F7', ['shift']); assert.equal(await a.atual(), 13);
     assert.ok((await j.js(`[...document.querySelectorAll('#avisos .so-leitor')].map((a) => a.textContent)`)).includes('Trecho 1 de 2: linha nova, linha 14.'));
     // desligado: só o arquivo como está
-    await j.clicar(`${VISTA} .aq-alternar`);
+    await j.clicar(`${VISTA} .aq-alternar:not(.aq-editar)`);
     assert.equal(await a.mudancas(), 'false');
     assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l:is(.nova, .alterada, .apagada)').length`), 0);
     assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l').length`), 214);
     assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes .btn-icone')].map((b) => b.hidden)`), [true, true]);
-    await j.clicar(`${VISTA} .aq-alternar`);
+    await j.clicar(`${VISTA} .aq-alternar:not(.aq-editar)`);
     assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l.nova').length`), 3);
     // arquivo novo (A): todas as linhas novas
     await a.abrirArquivo('scripts/pedidos.sql');
@@ -266,9 +266,9 @@ const cenarios = {
       '+  1 linha nova: alter table pedidos add desconto_vista number(5,2);',
       "+  2 linha nova: comment on column pedidos.desconto_vista is '%';",
     ]]);
-    // sem marca: nem botão, nem contagem
+    // sem marca: nem botões de mudança, nem contagem (só "Editar")
     await a.abrirArquivo('src/Vendas/uCliente.pas');
-    assert.equal(await j.js(`document.querySelector('${VISTA} .aq-acoes').hidden`), true);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .aq-acoes > :not([hidden])')].map((e) => e.textContent)`), ['Editar']);
   },
 
   async 'arquivos: binário com "Mostrar na pasta", arquivo grande avisa até onde foi, e o texto se seleciona'(abre) {
@@ -281,7 +281,8 @@ const cenarios = {
     await j.clicar(`${VISTA} .aq-mensagem .btn`);
     assert.deepEqual((await j.pedidos()).mostrarNaPasta, [[1, 'logo.png']]);
     await a.abrirArquivo('dados/grande.sql');
-    assert.deepEqual(await a.notas(), ['Arquivo grande: aqui está só o começo, até a linha 10.240 (1.023 KB de 3,4 MB).']);
+    assert.deepEqual(await a.notas(), ['Arquivo grande: aqui está só o começo, até a linha 10.240 (1.023 KB de 3,4 MB).',
+      'Não dá para editar nem desfazer mudanças: o app abriu só o começo deste arquivo, que é grande.']);
     assert.match(await j.rodape(), /SQL · UTF-8 · só leitura · 10\.240 linhas$/);
     // as linhas entram aos poucos, mas todas chegam, e o fim se alcança rolando
     await j.ate(`document.querySelectorAll('${VISTA} .aq-l').length === 10240`, 'todas as linhas');

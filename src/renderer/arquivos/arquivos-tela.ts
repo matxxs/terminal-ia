@@ -3,6 +3,7 @@
 // terminal); só o painel aberto ou fechado de cada projeto é lembrado entre aberturas, na chave `arquivos.painel`.
 import type { AbaArquivo } from '../componentes/barra-abas.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
+import { aoMudarEdicoes, edicaoDe, esquecerEdicao, esquecerEdicoesDoProjeto, naoSalvo, podeFechar } from './edicoes.ts';
 import { montarPainel } from './painel.ts';
 import { montarVistaArquivo, type VistaArquivo } from './vista-arquivo.ts';
 
@@ -31,6 +32,7 @@ function salvarComPainel(): void {
 /** O projeto saiu do app: as abas de arquivo dele e o painel lembrado vão junto. */
 export function esquecerArquivos(id: number): void {
   memorias.delete(id);
+  esquecerEdicoesDoProjeto(id); // quem tira o projeto já perguntou (podeFecharProjeto)
   if (comPainel?.delete(id)) salvarComPainel();
 }
 
@@ -41,6 +43,8 @@ export interface GanchosArquivos {
   colocar(el: HTMLElement): void;
   /** Mostra uma aba (de arquivo ou de terminal) como a barra faz: a tela chama mostrar() daqui e repinta a barra. */
   mostrar(id: string, levarFoco: boolean): void;
+  /** Uma aba de arquivo passou a editar, ficou não salva ou foi salva: a barra se repinta. */
+  aoMudarAbas(): void;
 }
 
 export interface ArquivosDaTela {
@@ -55,6 +59,8 @@ export interface ArquivosDaTela {
   ehArquivo(id: string): boolean;
   mostrar(id: string): void;
   esconder(): void;
+  /** Antes de fechar a aba: se ela tem texto não salvo, pergunta (ou, com "Salvar sozinho", salva). false: não fechar. */
+  podeFechar(id: string): Promise<boolean>;
   fechar(id: string): void;
   focar(): void;
   /** O elemento está na aba de arquivo à vista. */
@@ -155,6 +161,19 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     if (abrir && e.detail === 0) painel.focar(); // pelo teclado: o painel não fica do outro lado do terminal
   });
 
+  /** O estado de cada aba de arquivo (lendo, editando, não salvo): a barra só se repinta quando algum muda. */
+  const estadoDe = (caminho: string): NonNullable<AbaArquivo['estado']> => {
+    const e = edicaoDe(g.projetoId, caminho);
+    return !e?.editando ? 'lendo' : naoSalvo(e) ? 'nao-salvo' : 'editando';
+  };
+  let estados = '';
+  const pararEdicoes = aoMudarEdicoes(() => {
+    const agora = [...vistas.values()].map((v) => estadoDe(v.caminho)).join();
+    if (agora === estados || !vivo) return;
+    estados = agora;
+    g.aoMudarAbas();
+  });
+
   const pararMudancas = api.arquivos.aoMudar((m) => {
     if (m.projetoId !== g.projetoId) return;
     if (m.vigia !== undefined) definirSemVigia(!m.vigia);
@@ -185,7 +204,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     rodape,
     pronto,
     vista: () => emVista,
-    abas: () => [...vistas].map(([id, v]) => ({ id, nome: v.caminho.split('/').at(-1)!, caminho: v.caminho })),
+    abas: () => [...vistas].map(([id, v]) => ({ id, nome: v.caminho.split('/').at(-1)!, caminho: v.caminho, estado: estadoDe(v.caminho) })),
     ehArquivo: (id) => vistas.has(id),
     mostrar(id) {
       if (!vistas.has(id)) return;
@@ -197,6 +216,14 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       if (emVista === null) return;
       emVista = null;
       sincronizar();
+    },
+    async podeFechar(id) {
+      const v = vistas.get(id);
+      const e = v ? edicaoDe(g.projetoId, v.caminho) : undefined;
+      if (!e) return true;
+      if (!(await podeFechar(e))) return false;
+      esquecerEdicao(e);
+      return true;
     },
     fechar(id) {
       const v = vistas.get(id);
@@ -219,6 +246,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       lembrar();
       vivo = false;
       pararMudancas();
+      pararEdicoes();
       painel.destruir();
       for (const v of vistas.values()) v.destruir();
       if (vigiando) { vigiando = false; void api.arquivos.vigiar(g.projetoId, false).catch(() => {}); }

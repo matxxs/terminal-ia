@@ -89,22 +89,26 @@ const testes = {
     assert.deepEqual(await titulos(j), ['H2 Conta', 'H3 Seu nome']);
     assert.deepEqual(await j.js(`[document.getElementById('cf-nome').labels[0].textContent, document.getElementById('cf-nome').value, document.querySelectorAll('.cf-conteudo input').length]`), ['Nome', 'Teste', 1]);
     await j.clicar('.cf-menu [data-secao="parametros"]');
-    assert.deepEqual(await titulos(j), ['H2 Parâmetros', 'H3 Terminais', 'H3 IA do Chat']);
+    assert.deepEqual(await titulos(j), ['H2 Parâmetros', 'H3 Terminais', 'H3 Arquivos', 'H3 IA do Chat']);
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-conteudo input')].map((c) => [c.id, c.type])`), [
-      ['cf-cpu-pastas', 'checkbox'], ['cf-cpu', 'checkbox'], ['cf-paineis', 'checkbox'], ['cf-lados', 'checkbox'], ['cf-ia-claude', 'radio'], ['cf-ia-codex', 'radio'],
+      ['cf-cpu-pastas', 'checkbox'], ['cf-cpu', 'checkbox'], ['cf-paineis', 'checkbox'], ['cf-lados', 'checkbox'], ['cf-salvar-sozinho', 'checkbox'],
+      ['cf-ia-claude', 'radio'], ['cf-ia-codex', 'radio'],
     ]);
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-conteudo input[type="checkbox"]')].map((c) => [c.labels[0].textContent, document.getElementById(c.getAttribute('aria-describedby')).textContent])`), [
       ['Mostrar consumo nas pastas do menu', 'Uma faixa com a CPU no lugar do ícone da pasta; a RAM e cada terminal aparecem passando o mouse.'],
       ['Mostrar consumo na barra de baixo', 'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.'],
       ['Abrir painéis dos subagentes do Claude', 'Vale para os próximos terminais do Claude que você abrir.'],
       ['Mostrar dois projetos lado a lado', 'Na tela de terminais, clique em outro projeto no menu para abrir ao lado.'],
+      ['Salvar sozinho os arquivos editados', 'Grava o arquivo um segundo depois que você para de digitar e ao trocar de aba. Desmarcado, você salva com Ctrl+S e o app pergunta antes de fechar um arquivo não salvo.'],
     ]);
+    assert.equal(await j.js(`document.getElementById('cf-salvar-sozinho').closest('.cf-bloco').getAttribute('aria-labelledby')`), 'cf-arquivos-t');
     // Cada caixa ainda grava a sua opção, também depois de sair de Parâmetros e voltar.
-    for (const id of ['cf-cpu-pastas', 'cf-cpu', 'cf-paineis', 'cf-lados']) await j.clicar(`label:has(#${id})`);
+    const CAIXAS = ['cf-cpu-pastas', 'cf-cpu', 'cf-paineis', 'cf-lados', 'cf-salvar-sozinho'];
+    for (const id of CAIXAS) await j.clicar(`label:has(#${id})`);
     await j.clicar('.cf-menu [data-secao="conta"]'); await j.clicar('.cf-menu [data-secao="parametros"]');
-    assert.deepEqual(await j.js(`['cf-cpu-pastas', 'cf-cpu', 'cf-paineis', 'cf-lados'].map((id) => document.getElementById(id).checked)`), [true, true, false, true]);
+    assert.deepEqual(await j.js(`${JSON.stringify(CAIXAS)}.map((id) => document.getElementById(id).checked)`), [true, true, false, true, true]);
     const gravadas = new Set((await j.pedidos()).salvar.map(([k]) => k));
-    assert.deepEqual(['cpu.pastas', 'cpu.mostrar', 'subagentes.paineis', 'projetos.ladoALado'].filter((k) => !gravadas.has(k)), []);
+    assert.deepEqual(['cpu.pastas', 'cpu.mostrar', 'subagentes.paineis', 'projetos.ladoALado', 'arquivos.salvarSozinho'].filter((k) => !gravadas.has(k)), []);
   },
 
   async 'Configurações pelo teclado: Tab chega ao menu, setas, Home e End andam, Enter e Espaço abrem, e o foco fica no item'(abre) {

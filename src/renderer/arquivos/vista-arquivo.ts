@@ -1,15 +1,24 @@
-// Aba de leitura de um arquivo do projeto: o caminho, o texto com número de linha e cores da linguagem, e as mudanças
-// desde o último commit como no TortoiseGit. Só leitura: dá para selecionar e copiar, nada edita. Cada linha tem a mesma
-// altura, então a posição de cada uma se calcula; as linhas entram no DOM em blocos, primeiro os que estão à vista.
-import type { LeituraArquivo } from '../../shared/arquivos.ts';
+// Aba de um arquivo do projeto: o caminho, o texto com número de linha e cores da linguagem, e as mudanças desde o último
+// commit como no TortoiseGit. Lendo, dá para selecionar, copiar e desfazer um trecho mudado (ou as linhas marcadas); com
+// "Editar" ligado, o texto vira um editor (editor.ts) e Ctrl+S salva. Cada linha tem a mesma altura, então a posição de
+// cada uma se calcula; as linhas entram no DOM em blocos, primeiro os que estão à vista.
+import type { LeituraArquivo, PedacoDesfazer, Trecho } from '../../shared/arquivos.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { idDaAba, idDoCorpo } from '../componentes/barra-abas.ts';
-import { el, icone } from '../componentes/dom.ts';
+import { el } from '../componentes/dom.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
+import { ICONE_DESFAZER, montarDesfazer } from './desfazer-ui.ts';
+import { referenciaDaLeitura, textoDoRodapeEditando } from './edicao-logica.ts';
+import {
+  aoLerDoDisco, aoMudarEdicoes, comecarEdicao, edicaoDe, esquecerEdicao, naoSalvo, notificar, podeFechar, resolverConflito, salvar,
+  salvarResolvendo, type Edicao,
+} from './edicoes.ts';
+import { montarEditor, type Editor } from './editor.ts';
 import {
   avisosDaLeitura, faixasDaRegua, LEITOR, leitorDe, montarVista, partesDoTitulo, tamanho, textoDoRodape, textoDosTrechos, trechoVizinho,
   type LinhaVista, type Vista,
 } from './linhas-logica.ts';
+import { ESPERA_SALVAR_MS, opcaoSalvar } from './opcao-salvar.ts';
 import { TEXTO_SEM_VIGIA } from './painel.ts';
 import { colorir, linguagemDoArquivo, SEM_LINGUAGEM, type Pedaco } from './sintaxe.ts';
 
@@ -19,7 +28,11 @@ const BLOCO = 200;
 const ICONE_CERTO = 'M5 12l5 5 9-10';
 const ICONE_CIMA = 'M6 15l6-6 6 6';
 const ICONE_BAIXO = 'M6 9l6 6 6-6';
+const ICONE_LAPIS = 'M4 20h4L19 9l-4-4L4 16z';
 const CLASSE_SX = { '': '', k: 'sx-k', s: 'sx-s', c: 'sx-c', n: 'sx-n', t: 'sx-t' } as const;
+/** Quanto o aviso "Trecho desfeito" fica (parado enquanto o mouse ou o foco está nele). */
+const TEMPO_DESFEITO_MS = 8000;
+const MUDOU_EDITANDO = 'O arquivo mudou no disco depois que você começou a editar. Nada foi gravado por cima: Ctrl+S mostra as duas versões para escolher.';
 
 export interface VistaArquivo {
   el: HTMLElement;
@@ -50,7 +63,16 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   let pedido = 0;
   let timerEncher: ReturnType<typeof setTimeout> | undefined;
   let semVigia = false;
+  let aVista = false;
   let vivo = true;
+  // editando
+  let edicao: Edicao | null = null;
+  let editor: Editor | null = null;
+  let trechosEditando: Trecho[] | null = null;
+  let timerSalvar: ReturnType<typeof setTimeout> | undefined;
+  // desfazer, lendo
+  let desfazendo = false;
+  let desfeito: { versao: string; timer: ReturnType<typeof setTimeout> | undefined } | null = null;
 
   const secao = el('section', 'aq-vista');
   secao.id = idDoCorpo(id);
@@ -59,7 +81,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   secao.tabIndex = -1; // recebe o foco quando não há texto nem botão (carregando, apagado)
   secao.hidden = true;
 
-  // Topo: caminho e, para arquivo mudado desde o último commit, as mudanças.
+  // Topo: caminho, "Editar" e, para arquivo mudado desde o último commit, as mudanças.
   const cab = el('div', 'aq-cab');
   const titulo = el('p', 'aq-caminho');
   titulo.title = caminho;
@@ -70,6 +92,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   }
   titulo.append(el('strong', '', nome));
   const acoes = el('div', 'aq-acoes');
+  const btnEditar = botao('aq-alternar aq-editar', 'Editar', ICONE_LAPIS);
+  btnEditar.setAttribute('aria-pressed', 'false');
   const btnMudancas = botao('aq-alternar', 'Mostrar mudanças', ICONE_CERTO);
   btnMudancas.setAttribute('aria-pressed', 'true');
   const conta = el('p', 'aq-conta');
@@ -81,7 +105,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   rotular(btnProxima, 'Próxima mudança');
   btnProxima.title = 'Próxima mudança (F7)';
   btnProxima.setAttribute('aria-keyshortcuts', 'F7');
-  acoes.append(btnMudancas, conta, btnAnterior, btnProxima);
+  acoes.append(btnEditar, btnMudancas, conta, btnAnterior, btnProxima);
   cab.append(titulo, acoes);
 
   const avisos = el('div', 'aq-avisos');
@@ -95,11 +119,25 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
   const regua = el('div', 'aq-regua');
   regua.setAttribute('aria-hidden', 'true');
   corpo.append(rolagem, regua);
+  const caixaEditor = el('div', 'aq-editor');
+  caixaEditor.hidden = true;
   const mensagem = el('div', 'aq-mensagem');
   const msgTexto = el('p');
   const btnPasta = botao('btn', 'Mostrar na pasta');
   mensagem.append(msgTexto, btnPasta);
-  secao.append(cab, avisos, corpo, mensagem);
+  // "Trecho desfeito", com o botão que traz de volta
+  const desfeitoBarra = el('div', 'aq-desfeito');
+  desfeitoBarra.setAttribute('role', 'status');
+  const desfeitoTexto = el('p', 'aq-desfeito-t');
+  const btnTrazer = botao('btn', 'Desfazer', ICONE_DESFAZER);
+  rotular(btnTrazer, 'Desfazer: traz de volta o que estava antes (Ctrl+Z)');
+  btnTrazer.setAttribute('aria-keyshortcuts', 'Control+Z');
+  desfeitoBarra.append(desfeitoTexto, btnTrazer);
+  desfeitoBarra.hidden = true;
+  secao.append(cab, avisos, corpo, caixaEditor, mensagem, desfeitoBarra);
+
+  const textoLido = (): Extract<LeituraArquivo, { tipo: 'texto' }> | null => (leitura?.tipo === 'texto' ? leitura : null);
+  const linguagem = () => linguagemDoArquivo(nome, atuais[0] ?? '');
 
   // ---------- linhas ----------
   function linhaDom(l: LinhaVista): HTMLElement {
@@ -144,6 +182,12 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     const b = blocos[Math.floor(linha / BLOCO)];
     b?.children[linha % BLOCO]?.classList.add('atual');
   }
+  /** A linha (em vista.linhas) de um elemento .aq-l. */
+  function linhaDoElemento(linha: Element): number | null {
+    const b = linha.parentElement ? blocos.indexOf(linha.parentElement) : -1;
+    if (b < 0) return null;
+    return b * BLOCO + Array.prototype.indexOf.call(linha.parentElement!.children, linha);
+  }
 
   /** A linha do arquivo no alto da tela e quantos px dela já subiram: o lugar para voltar depois de reler. */
   function lugarDeLeitura(): { atual: number; resto: number } | null {
@@ -162,7 +206,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
 
   function desenharLinhas(): void {
     const lugar = lugarDeLeitura();
-    const l = leitura?.tipo === 'texto' ? leitura : null;
+    const l = textoLido();
     vista = montarVista(atuais.length, l?.trechos ?? null, mostrar);
     clearTimeout(timerEncher);
     cheios = new Set();
@@ -185,54 +229,85 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       return s;
     }));
     regua.hidden = faixas.length === 0;
-    btnAnterior.hidden = btnProxima.hidden = !mostrar || vista.inicios.length === 0;
+    desfazerUi.marcarTrecho(null);
   }
 
   function pintarAvisos(): void {
-    const texto = leitura?.tipo === 'texto' ? leitura : null;
+    const texto = textoLido();
     const notas = [...(semVigia ? [TEXTO_SEM_VIGIA] : []), ...(texto ? avisosDaLeitura(texto, atuais.length) : [])];
-    avisos.replaceChildren(...notas.map((a) => el('p', 'aq-nota', a)));
+    const els = notas.map((a) => el('p', 'aq-nota', a));
+    if (editor && edicao?.mudouNoDisco) {
+      const p = el('p', 'aq-nota aq-nota-forte', MUDOU_EDITANDO);
+      const b = botao('btn aq-nota-btn', 'Ver as duas versões');
+      b.addEventListener('click', () => { if (edicao) void resolverConflito(edicao); });
+      p.append(' ', b);
+      els.push(p);
+    }
+    avisos.replaceChildren(...els);
+  }
+  /** O topo: "Editar", a contagem e as setas (com as mudanças de agora, editando). */
+  function pintarCab(): void {
+    const texto = textoLido();
+    const editando = editor !== null;
+    const contagem = editando
+      ? (trechosEditando === null ? null : textoDosTrechos(texto?.marca === 'A' ? 'A' : 'M', trechosEditando))
+      : texto ? textoDosTrechos(texto.marca, texto.trechos) : null;
+    const podeEditar = texto !== null && texto.versao !== null && texto.bloqueio === null;
+    btnEditar.hidden = texto === null;
+    btnEditar.setAttribute('aria-pressed', String(editando));
+    btnEditar.lastChild!.textContent = editando ? 'Editando' : 'Editar';
+    btnEditar.setAttribute('aria-disabled', String(!podeEditar && !editando));
+    btnEditar.title = podeEditar || editando ? (editando ? 'Parar de editar (Ctrl+S salva)' : 'Editar o arquivo (Ctrl+S salva)')
+      : texto?.bloqueio ?? 'Este arquivo não pode ser editado no app.';
+    acoes.hidden = texto === null;
+    conta.hidden = contagem === null;
+    conta.textContent = contagem ?? '';
+    btnMudancas.hidden = editando || texto?.trechos == null;
+    btnMudancas.setAttribute('aria-pressed', String(mostrar));
+    const comSetas = editando ? (trechosEditando?.length ?? 0) > 0 : mostrar && vista.inicios.length > 0;
+    btnAnterior.hidden = btnProxima.hidden = !comSetas;
   }
   function pintar(): void {
-    const texto = leitura?.tipo === 'texto' ? leitura : null;
-    const contagem = texto ? textoDosTrechos(texto.marca, texto.trechos) : null;
-    acoes.hidden = contagem === null;
-    btnMudancas.hidden = texto?.trechos == null;
-    conta.textContent = contagem ?? '';
-    btnMudancas.setAttribute('aria-pressed', String(mostrar));
+    const texto = textoLido();
     pintarAvisos();
-    corpo.hidden = texto === null;
+    corpo.hidden = texto === null || editor !== null;
+    caixaEditor.hidden = editor === null;
     mensagem.hidden = texto !== null;
     btnPasta.hidden = leitura?.tipo !== 'binario';
     msgTexto.textContent = erro ?? (leitura?.tipo === 'binario' ? 'Este arquivo não é texto e não dá para mostrar aqui.'
       : leitura?.tipo === 'ausente' ? 'Este arquivo não existe mais.' : leitura === null ? 'Carregando…' : '');
     if (texto) desenharLinhas(); else { folha.replaceChildren(); regua.replaceChildren(); vista = { linhas: [], inicios: [] }; }
+    pintarCab();
+    desfazerUi.atualizar();
     aoMudarRodape();
   }
 
   /** Lê o arquivo; sem `esperar`, o texto vem na hora e, se as mudanças dependem do git, uma segunda leitura espera por ele. */
   async function carregar(esperar = false): Promise<void> {
     const meu = ++pedido;
+    if (edicao?.salvando) await edicao.salvando.catch(() => {}); // o que o próprio app gravou não é "mudou no disco"
     let r: Awaited<ReturnType<typeof api.arquivos.ler>>;
     try { r = await api.arquivos.ler(projetoId, caminho, esperar); } catch { r = { ok: false, erro: 'Não foi possível ler o arquivo.' }; }
     if (!vivo || meu !== pedido) return;
     if (!r.ok) { erro = r.erro; leitura = null; pintar(); return; }
     erro = null;
-    const antes = leitura?.tipo === 'texto' ? leitura.texto : null;
+    const antes = textoLido()?.texto ?? null;
     leitura = r.dados;
     if (r.dados.tipo === 'texto') {
       if (r.dados.texto !== antes) { // o mesmo texto (só as mudanças chegaram): as cores já estão prontas
         const linhas = r.dados.texto.split(/\r\n|\n|\r/);
         if (linhas.length > 0 && linhas.at(-1) === '') linhas.pop(); // a quebra do fim não é uma linha a mais
         atuais = linhas;
-        cores = colorir(atuais, linguagemDoArquivo(nome, atuais[0] ?? ''));
+        cores = colorir(atuais, linguagem());
       }
     } else { atuais = []; cores = []; }
+    sincronizarEdicao();
     pintar();
     if (!esperar && r.dados.tipo === 'texto' && r.dados.git === 'lendo') void carregar(true);
   }
 
   function irParaTrecho(passo: 1 | -1): void {
+    if (editor) { editor.irParaMudanca(passo); return; }
     const visivel = (linha: number): boolean => {
       const y = MARGEM + linha * ALTURA;
       return y >= rolagem.scrollTop && y + ALTURA <= rolagem.scrollTop + rolagem.clientHeight;
@@ -244,6 +319,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     rolagem.scrollTop = Math.max(0, MARGEM + linha * ALTURA - rolagem.clientHeight / 3);
     encherAVista();
     marcar(linha);
+    desfazerUi.marcarTrecho(i);
     const l = vista.linhas[linha]!;
     const tipo = l.anteriorDe !== null ? LEITOR.alterada : l.tipo ? LEITOR[l.tipo] : '';
     // a linha alterada vem logo depois da versão anterior: o número dela diz onde se está no arquivo
@@ -251,6 +327,179 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     avisar(`Trecho ${i + 1} de ${vista.inicios.length}: ${tipo}${n === null ? '' : `, linha ${n + 1}`}.`, 'fala');
   }
 
+  // ---------- desfazer um trecho ou as linhas marcadas (lendo) ----------
+  /** O que dá para desfazer agora: arquivo mudado desde o commit, com os trechos à vista, editável e sem editar. */
+  function dadosDoDesfazer(): { vista: Vista; trechos: readonly Trecho[] } | null {
+    const l = textoLido();
+    if (!l || editor || desfazendo || !mostrar || l.marca !== 'M' || l.git !== 'sim' || !l.trechos || l.versao === null || l.bloqueio) return null;
+    if (vista.inicios.length !== l.trechos.length) return null; // trechos que não batem com o texto
+    return { vista, trechos: l.trechos };
+  }
+  const desfazerUi = montarDesfazer({
+    rolagem, folha, sobre: secao, dados: dadosDoDesfazer, linhaDoElemento,
+    desfazer: (p, n) => { void desfazer(p, n); },
+  });
+  async function desfazer(pedacos: PedacoDesfazer[], quantas: number): Promise<void> {
+    const l = textoLido();
+    if (!l || l.versao === null || desfazendo) return;
+    desfazendo = true;
+    let r: Awaited<ReturnType<typeof api.arquivos.desfazer>>;
+    try { r = await api.arquivos.desfazer(projetoId, caminho, l.versao, pedacos); } catch { r = { ok: false, erro: 'Não foi possível desfazer.' }; }
+    desfazendo = false;
+    if (!vivo) return;
+    if (!r.ok) {
+      avisar(r.codigo === 'mudou' ? `${r.erro} O texto foi lido de novo; confira e tente outra vez.` : r.erro, 'erro');
+      void carregar();
+      return;
+    }
+    const inteiro = pedacos.length === 1 && pedacos[0]!.unidades === null;
+    mostrarDesfeito(r.dados.versao, inteiro ? 'Trecho desfeito' : quantas === 1 ? 'Linha desfeita' : `${quantas} linhas desfeitas`);
+    rolagem.focus({ preventScroll: true });
+    await carregar();
+  }
+  function mostrarDesfeito(versao: string, texto: string): void {
+    if (desfeito) clearTimeout(desfeito.timer);
+    desfeito = { versao, timer: undefined };
+    desfeitoTexto.textContent = `${texto}.`;
+    desfeitoBarra.hidden = false;
+    contarDesfeito();
+  }
+  function contarDesfeito(): void {
+    if (!desfeito) return;
+    clearTimeout(desfeito.timer);
+    if (desfeitoBarra.matches(':hover') || desfeitoBarra.contains(document.activeElement)) return;
+    desfeito.timer = setTimeout(esconderDesfeito, TEMPO_DESFEITO_MS);
+  }
+  function esconderDesfeito(): void {
+    if (desfeito) clearTimeout(desfeito.timer);
+    desfeito = null;
+    const tinhaFoco = desfeitoBarra.contains(document.activeElement);
+    desfeitoBarra.hidden = true;
+    if (tinhaFoco) rolagem.focus({ preventScroll: true });
+  }
+  async function trazerDeVolta(): Promise<void> {
+    if (!desfeito) return;
+    const versao = desfeito.versao;
+    esconderDesfeito();
+    let r: Awaited<ReturnType<typeof api.arquivos.trazerDeVolta>>;
+    try { r = await api.arquivos.trazerDeVolta(projetoId, caminho, versao); } catch { r = { ok: false, erro: 'Não foi possível trazer de volta.' }; }
+    if (!vivo) return;
+    if (!r.ok) avisar(r.erro, 'erro'); else avisar('O que estava antes voltou.', 'fala');
+    await carregar();
+  }
+  desfeitoBarra.addEventListener('mouseenter', contarDesfeito);
+  desfeitoBarra.addEventListener('mouseleave', contarDesfeito);
+  desfeitoBarra.addEventListener('focusin', contarDesfeito);
+  desfeitoBarra.addEventListener('focusout', () => { setTimeout(contarDesfeito, 0); });
+  btnTrazer.addEventListener('click', () => { void trazerDeVolta(); });
+
+  // ---------- editar ----------
+  /** Abre ou fecha o editor conforme a edição guardada (que vive fora da vista: a tela vai e volta). */
+  let sincronizando = false;
+  function sincronizarEdicao(): void {
+    if (sincronizando) return; // aoLerDoDisco avisa os ouvintes, e esta vista é um deles
+    sincronizando = true;
+    try {
+      const e = edicaoDe(projetoId, caminho) ?? null;
+      const l = textoLido();
+      edicao = e;
+      if (e && e.editando && l && l.versao !== null && !l.bloqueio) {
+        const novo = editor === null;
+        const ed = editor ?? abrirEditor(e, l);
+        if (aoLerDoDisco(e, l) === 'trocou' && ed.texto() !== e.texto) ed.definirTexto(e.texto);
+        if (!novo) ed.definirReferencia(referenciaDaLeitura(l, atuais));
+      } else if (editor) fecharEditor();
+    } finally { sincronizando = false; }
+  }
+  function abrirEditor(e: Edicao, l: Extract<LeituraArquivo, { tipo: 'texto' }>): Editor {
+    desfazerUi.marcarTrecho(null);
+    document.getSelection()?.removeAllRanges();
+    const ed = montarEditor({
+      nome,
+      texto: e.texto,
+      linguagem: linguagem(),
+      referencia: referenciaDaLeitura(l, atuais),
+      aoMudar: (t) => {
+        if (!edicao) return;
+        edicao.texto = t;
+        notificar();
+        agendarSalvar();
+      },
+      aoSalvar: () => { void salvarAgora(); },
+      aoMudarTrechos: (t) => { trechosEditando = t; if (editor) pintarCab(); },
+    });
+    editor = ed;
+    caixaEditor.replaceChildren(ed.el);
+    caixaEditor.hidden = false;
+    corpo.hidden = true;
+    ed.desenhar();
+    return ed;
+  }
+  function fecharEditor(): void {
+    clearTimeout(timerSalvar);
+    const tinhaFoco = caixaEditor.contains(document.activeElement);
+    editor?.destruir();
+    editor = null;
+    trechosEditando = null;
+    caixaEditor.replaceChildren();
+    caixaEditor.hidden = true;
+    if (tinhaFoco) btnEditar.focus();
+  }
+  async function ligarEdicao(): Promise<void> {
+    const l = textoLido();
+    if (!l) return;
+    if (l.versao === null || l.bloqueio) { avisar(l.bloqueio ?? 'Este arquivo não pode ser editado no app.', 'erro'); return; }
+    if (desfeito) esconderDesfeito();
+    comecarEdicao(projetoId, caminho, l); // a vista se abre pelo aviso de mudança (aoMudarEdicoes)
+    editor?.focar();
+  }
+  async function desligarEdicao(): Promise<void> {
+    const e = edicao;
+    if (!e) { sincronizarEdicao(); pintar(); return; }
+    clearTimeout(timerSalvar);
+    if (!(await podeFechar(e))) { editor?.focar(); return; }
+    esquecerEdicao(e);
+    await carregar();
+  }
+  async function salvarAgora(): Promise<void> {
+    if (!edicao) return;
+    clearTimeout(timerSalvar);
+    const e = edicao;
+    const tinha = naoSalvo(e);
+    if (await salvarResolvendo(e)) {
+      if (tinha) avisar(`${nome} salvo.`, 'fala');
+      if (vivo) { pintarAvisos(); aoMudarRodape(); }
+    }
+    if (vivo && editor && document.activeElement === document.body) editor.focar();
+  }
+  /** "Salvar sozinho": um segundo depois da última tecla. Com o disco mudado, espera a pessoa escolher a versão. */
+  function agendarSalvar(): void {
+    clearTimeout(timerSalvar);
+    if (!opcaoSalvar.ligada()) return;
+    timerSalvar = setTimeout(() => { void salvarSozinho(); }, ESPERA_SALVAR_MS);
+  }
+  async function salvarSozinho(): Promise<void> {
+    const e = edicao;
+    if (!e || !naoSalvo(e) || e.mudouNoDisco || !opcaoSalvar.ligada()) return;
+    if ((await salvar(e)) === 'mudou' && vivo) pintarAvisos();
+  }
+  const soltarEdicoes = aoMudarEdicoes(() => {
+    if (!vivo) return;
+    const antes = editor;
+    const e = edicaoDe(projetoId, caminho) ?? null;
+    if ((e?.editando ?? false) !== (editor !== null) || e !== edicao) {
+      sincronizarEdicao();
+      if (antes !== editor) { pintar(); if (editor && aVista) editor.focar(); return; }
+    }
+    if (editor && e && editor.texto() !== e.texto) editor.definirTexto(e.texto); // descartou, ou ficou com a do disco
+    pintarAvisos();
+    aoMudarRodape();
+  });
+
+  btnEditar.addEventListener('click', () => {
+    if (btnEditar.getAttribute('aria-disabled') === 'true') { avisar(btnEditar.title, 'info'); return; }
+    void (editor ? desligarEdicao() : ligarEdicao());
+  });
   btnMudancas.addEventListener('click', () => { mostrar = !mostrar; pintar(); });
   btnAnterior.addEventListener('click', () => { irParaTrecho(-1); });
   btnProxima.addEventListener('click', () => { irParaTrecho(1); });
@@ -259,9 +508,19 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       () => { avisar('Não foi possível mostrar o arquivo na pasta.', 'erro'); });
   });
   secao.addEventListener('keydown', (e) => {
-    if (e.key !== 'F7' || e.ctrlKey || e.altKey || e.metaKey || btnProxima.hidden) return;
-    e.preventDefault();
-    irParaTrecho(e.shiftKey ? -1 : 1);
+    if (e.defaultPrevented || e.altKey || e.metaKey) return;
+    if (e.key === 'F7' && !e.ctrlKey && !btnProxima.hidden) {
+      e.preventDefault();
+      irParaTrecho(e.shiftKey ? -1 : 1);
+      return;
+    }
+    // Ctrl+Z, lendo, logo depois de desfazer: traz de volta
+    const alvo = e.target instanceof HTMLElement ? e.target : null;
+    const emCampo = alvo?.matches('input, textarea, [contenteditable="true"]') ?? false;
+    if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z' && desfeito && !editor && !emCampo) {
+      e.preventDefault();
+      void trazerDeVolta();
+    }
   });
   rolagem.addEventListener('scroll', encherAVista, { passive: true });
 
@@ -271,24 +530,42 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     caminho,
     carregar: () => carregar(),
     rodape() {
-      if (leitura?.tipo === 'texto') return textoDoRodape(linguagemDoArquivo(nome, atuais[0] ?? '')?.nome ?? SEM_LINGUAGEM, leitura.codificacao, atuais.length);
+      if (editor && edicao) {
+        return textoDoRodapeEditando(linguagem()?.nome ?? SEM_LINGUAGEM, edicao.codificacao, edicao.quebra, naoSalvo(edicao));
+      }
+      if (leitura?.tipo === 'texto') return textoDoRodape(linguagem()?.nome ?? SEM_LINGUAGEM, leitura.codificacao, atuais.length);
       if (leitura?.tipo === 'binario') return `Não é texto · ${tamanho(leitura.bytesTotal)}`;
       return null;
     },
     focar() {
-      if (!corpo.hidden) rolagem.focus({ preventScroll: true });
+      if (editor) editor.focar();
+      else if (!corpo.hidden) rolagem.focus({ preventScroll: true });
       else if (!btnPasta.hidden) btnPasta.focus();
       else secao.focus();
     },
     definirAVista(v) {
+      const saiu = aVista && !v;
+      aVista = v;
       secao.hidden = !v;
-      if (v) encherAVista();
+      if (v) { encherAVista(); editor?.desenhar(); }
+      // "Salvar sozinho" também salva ao trocar de aba
+      if (saiu && edicao && opcaoSalvar.ligada()) { clearTimeout(timerSalvar); void salvarSozinho(); }
     },
     definirSemVigia(sem) {
       if (sem === semVigia) return;
       semVigia = sem;
       pintarAvisos();
     },
-    destruir() { vivo = false; clearTimeout(timerEncher); },
+    destruir() {
+      // a tela vai embora com a aba editando: "Salvar sozinho" salva já; o texto não salvo fica guardado em edicoes.ts
+      if (edicao && opcaoSalvar.ligada()) { clearTimeout(timerSalvar); void salvarSozinho(); }
+      vivo = false;
+      clearTimeout(timerEncher);
+      clearTimeout(timerSalvar);
+      if (desfeito) clearTimeout(desfeito.timer);
+      editor?.destruir();
+      desfazerUi.destruir();
+      soltarEdicoes();
+    },
   };
 }
