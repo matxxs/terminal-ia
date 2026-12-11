@@ -38,7 +38,7 @@ export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoe
   const h1 = el('h1', undefined, 'Configurações');
   h1.id = 'cf-titulo';
   const textos = el('div', 'tela-textos');
-  textos.append(h1, el('p', 'tela-sub', 'Ajuste o app do seu jeito. Tudo fica guardado neste computador.'));
+  textos.append(h1); // sem frase aqui: cada seção tem a sua, e na janela pequena o conteúdo sobe
   const cabeca = el('header', 'tela-cabeca');
   cabeca.append(textos);
 

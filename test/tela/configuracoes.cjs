@@ -200,6 +200,9 @@ const testes = {
     const j = await abre([term(1, 'claude')], { projetos, largura: 884, altura: 561 });
     for (const secao of ['conta', 'tema', 'atalhos', 'parametros']) {
       await j.configuracoes(secao);
+      // Em cima, só o título "Configurações" (sem frase) e o menu; a frase que explica é a da seção.
+      assert.deepEqual(await j.js(`[...document.querySelector('.cf > .tela-cabeca').querySelectorAll('h1, p')].map((e) => e.tagName + ' ' + e.textContent)`),
+        ['H1 Configurações'], secao);
       const [menu, conteudo] = [await j.caixa('.cf-menu'), await j.caixa('.cf-conteudo')];
       assert.ok(menu.baixo <= conteudo.y && menu.altura <= 60, `${secao}: ${JSON.stringify([menu, conteudo])}`);
       assert.deepEqual(await j.js(`(() => { const p = document.getElementById('principal'); return [p.scrollWidth <= p.clientWidth,
