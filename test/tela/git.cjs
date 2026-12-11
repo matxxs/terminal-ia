@@ -57,7 +57,7 @@ const base = (o = {}, g = {}) => ({ projetos, arquivos: ARQS, git: { 1: estado(g
 const falas = (j) => j.js(`[...document.querySelectorAll('#avisos .so-leitor, #avisos .aviso')].map((a) => a.textContent)`);
 /** Junção parada com uPedido.pas em conflito (CONFLITO2), aberto pelo painel Commit. */
 async function abreConflitos(abre) {
-  const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO2, marca: 'M', trechos: [] } } } };
+  const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO2, marca: 'C', trechos: [] } } } };
   const j = await abre([term(1, 'claude')], base({ arquivos }, { juncao: JUNCAO, mudancas: [] }));
   await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
   await j.clicar(BOTAO);
@@ -913,7 +913,7 @@ const cenarios = {
       assert.deepEqual(await pequenos(j, '.menu:popover-open [role="menuitem"]'), [], `${tema}: itens do menu`);
       await j.tecla('Escape');
       // junção parada e o arquivo com conflito
-      await j.js(`window.falso.criarArquivos(1, { 'src/Vendas/uPedido.pas': { texto: ${JSON.stringify(CONFLITO)}, marca: 'M', trechos: [] } })`);
+      await j.js(`window.falso.criarArquivos(1, { 'src/Vendas/uPedido.pas': { texto: ${JSON.stringify(CONFLITO)}, marca: 'C', trechos: [] } })`);
       await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify({ ...JUNCAO, conflitos: [...JUNCAO.conflitos, BINARIO, APAGADO, SUBMODULO] })} })`);
       await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção');
       await j.clicar('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');

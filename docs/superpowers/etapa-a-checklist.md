@@ -588,6 +588,8 @@ Use um projeto grande de verdade, com git, e algumas mudanças espalhadas em pas
   Esperado: lê o nome e "3 arquivos mudados dentro" (singular: "1 arquivo mudado dentro"), sem ler a bolinha.
 - [ ] Clique em "Só alterados" (ou Tab até ele e `Enter`/`Espaço`).
   Esperado: a árvore mostra só as pastas que levam aos mudados e esses arquivos, já abertos; o botão mostra um visto e o foco aparece. Digite um nome no filtro: ele vale junto. Sem nada mudado, a árvore diz "Nenhum arquivo mudado.". Desligue: a árvore volta com as pastas que estavam abertas.
+- [ ] Com "Só alterados" ligado, numa pasta aberta use `←`, de novo `←`, depois `→`, `Enter` e `Espaço`; clique numa pasta. Desligue o botão e ligue de novo.
+  Esperado: como na árvore normal: `←` fecha a pasta (e, fechada, vai à pasta de cima), `→` e `Enter` abrem, `Espaço` e o clique abrem e fecham; o leitor diz "recolhido"/"expandido". Desligado, a árvore normal volta exatamente como estava; ligado de novo, as pastas que você fechou ali continuam fechadas.
 - [ ] Feche e abra o app; abra a pasta de um projeto sem git.
   Esperado: "Só alterados" volta como ficou; sem git o botão não aparece.
 - [ ] Faça uma junção com conflito (painel Commit) e olhe a árvore.

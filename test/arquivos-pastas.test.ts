@@ -91,6 +91,19 @@ test('Só alterados junto com o filtro por nome: ficam os arquivos que combinam 
   assert.deepEqual(ver(arvoreDeAlterados([], {}, '')), []);
 });
 
+test('Só alterados: a pasta que a pessoa fechou fica fechada (aria-expanded falso), sem o que tem dentro; as outras seguem abertas', () => {
+  const l = arvoreDeAlterados(ALT, PASTAS, '', new Set(['src/Vendas', 'docs']));
+  assert.deepEqual(ver(l), ['docs/ C1', 'src/ M3', '  Vendas/ M2', '  uMain.pas M', 'raiz.txt A']);
+  assert.deepEqual(l.filter((x) => x.pasta).map((x) => [x.caminho, x.aberta]), [['docs', false], ['src', true], ['src/Vendas', false]]);
+  // a de dentro de uma fechada continua lembrada: abrir a de fora a mostra fechada como estava
+  const r = arvoreDeAlterados(ALT, PASTAS, '', new Set(['src/Vendas/Pedidos', 'src']));
+  assert.deepEqual(ver(r), ['docs/ C1', '  Leia-me.md C', 'src/ M3', 'raiz.txt A']);
+  assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, '', new Set(['src/Vendas/Pedidos']))),
+    ['docs/ C1', '  Leia-me.md C', 'src/ M3', '  Vendas/ M2', '    Pedidos/ M1', '    uPedido.pas A', '  uMain.pas M', 'raiz.txt A']);
+  // com o filtro também
+  assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'PEDIDO', new Set(['src/Vendas']))), ['src/ M3', '  Vendas/ M2']);
+});
+
 // ---------- git de verdade ----------
 const COM_GIT = { skip: GIT ? false : 'sem git no PATH', timeout: 120_000 };
 

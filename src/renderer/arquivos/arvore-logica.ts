@@ -105,11 +105,15 @@ export function fecharPasta(abertas: Set<string>, caminho: string): void {
 }
 
 /**
- * A árvore do botão "Só alterados": só as pastas que levam a arquivos mudados e esses arquivos, tudo aberto. Com `filtro`, só
- * os arquivos cujo nome o tem (sem diferenciar maiúsculas e acentos) e o caminho até eles. `pastas`: o que cada pasta leva,
- * contado sobre todos os mudados (o filtro não muda os números da pasta).
+ * A árvore do botão "Só alterados": só as pastas que levam a arquivos mudados e esses arquivos, abertas a não ser as que a
+ * pessoa fechou (`fechadas`, à parte das pastas abertas da árvore normal: desligar o botão a devolve como estava). Com
+ * `filtro`, só os arquivos cujo nome o tem (sem diferenciar maiúsculas e acentos) e o caminho até eles. `pastas`: o que cada
+ * pasta leva, contado sobre todos os mudados (o filtro não muda os números da pasta).
  */
-export function arvoreDeAlterados(itens: readonly { caminho: string; marca: MarcaGit }[], pastas: Readonly<Record<string, MudadosDaPasta>>, filtro: string): LinhaArvore[] {
+export function arvoreDeAlterados(
+  itens: readonly { caminho: string; marca: MarcaGit }[], pastas: Readonly<Record<string, MudadosDaPasta>>, filtro: string,
+  fechadas: ReadonlySet<string> = new Set(),
+): LinhaArvore[] {
   const alvo = semAcento(filtro.trim());
   const filhos = new Map<string, { nome: string; pasta: boolean; marca: MarcaGit | null }[]>();
   const vistas = new Set<string>();
@@ -134,8 +138,9 @@ export function arvoreDeAlterados(itens: readonly { caminho: string; marca: Marc
     const entradas = ordenarEntradas(filhos.get(pasta) ?? []);
     entradas.forEach((e, i) => {
       const caminho = juntarCaminho(pasta, e.nome);
-      r.push({ caminho, nome: e.nome, nivel, pasta: e.pasta, aberta: e.pasta, marca: e.marca, mudados: e.pasta ? pastas[caminho] ?? null : null, carregando: false, posicao: i + 1, irmaos: entradas.length });
-      if (e.pasta) descer(caminho, nivel + 1);
+      const aberta = e.pasta && !fechadas.has(caminho);
+      r.push({ caminho, nome: e.nome, nivel, pasta: e.pasta, aberta, marca: e.marca, mudados: e.pasta ? pastas[caminho] ?? null : null, carregando: false, posicao: i + 1, irmaos: entradas.length });
+      if (aberta) descer(caminho, nivel + 1);
     });
   };
   descer('', 1);

@@ -842,6 +842,55 @@ Object.assign(cenarios, {
     assert.deepEqual(await salvos(j), [['arquivos.soAlterados', true], ['arquivos.soAlterados', false]]);
   },
 
+  async 'arquivos: em "Só alterados", as pastas abrem e fecham como na árvore normal (←, →, Enter, Espaço e clique), sem mexer nas pastas abertas dela'(abre) {
+    const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
+    const a = aq(j);
+    await a.abrirPainel();
+    await j.clicar(LINHA('docs')); // na árvore normal, "docs" aberta e "app" fechada
+    await j.ate(`!!document.querySelector('${LINHA('docs/Leia-me.md')}')`, 'docs aberta');
+    const normal = await arvoreComContagem(j);
+    await j.clicar(SO_ALT);
+    await j.ate(`!!document.querySelector('${LINHA('app/src/Vendas/uPedido.pas')}')`, 'só alterados');
+    const tudo = ['v app ● 1', '  v src ● 1', '    v Vendas ● 1', '      uPedido.pas M', 'v docs ● 2', '  Leia-me.md C', '  Outro.md A', 'novo.txt A'];
+    assert.deepEqual(await arvoreComContagem(j), tudo);
+    // ← fecha a pasta aberta (o foco fica nela); ← de novo vai à pasta de cima; ← nela a fecha
+    await j.focar(LINHA('app/src/Vendas'));
+    await j.tecla('Left');
+    await j.ate(`document.querySelector('${LINHA('app/src/Vendas')}').ariaExpanded === 'false'`, 'Vendas fechada');
+    assert.deepEqual([await arvoreComContagem(j), await a.focado()],
+      [['v app ● 1', '  v src ● 1', '    > Vendas ● 1', 'v docs ● 2', '  Leia-me.md C', '  Outro.md A', 'novo.txt A'], 'app/src/Vendas']);
+    await j.tecla('Left');
+    assert.deepEqual([await a.focado(), await j.js(`document.querySelector('${LINHA('app/src')}').ariaExpanded`)], ['app/src', 'true']);
+    await j.tecla('Left');
+    await j.ate(`document.querySelector('${LINHA('app/src')}').ariaExpanded === 'false'`, 'src fechada');
+    assert.deepEqual(await arvoreComContagem(j), ['v app ● 1', '  > src ● 1', 'v docs ● 2', '  Leia-me.md C', '  Outro.md A', 'novo.txt A']);
+    // → abre, e a de dentro volta como a pessoa a deixou (fechada)
+    await j.tecla('Right');
+    await j.ate(`document.querySelector('${LINHA('app/src')}').ariaExpanded === 'true'`, 'src aberta');
+    assert.deepEqual(await arvoreComContagem(j), ['v app ● 1', '  v src ● 1', '    > Vendas ● 1', 'v docs ● 2', '  Leia-me.md C', '  Outro.md A', 'novo.txt A']);
+    // Enter e Espaço na pasta abrem e fecham
+    await j.tecla('Down'); assert.equal(await a.focado(), 'app/src/Vendas');
+    await j.tecla('Enter');
+    await j.ate(`!!document.querySelector('${LINHA('app/src/Vendas/uPedido.pas')}')`, 'Enter abriu');
+    assert.deepEqual([await arvoreComContagem(j), await a.focado()], [tudo, 'app/src/Vendas']);
+    await j.tecla('Space');
+    await j.ate(`document.querySelector('${LINHA('app/src/Vendas')}').ariaExpanded === 'false'`, 'Espaço fechou');
+    await j.tecla('Space');
+    await j.ate(`document.querySelector('${LINHA('app/src/Vendas')}').ariaExpanded === 'true'`, 'Espaço abriu');
+    // o clique também
+    await j.clicar(LINHA('docs'));
+    await j.ate(`document.querySelector('${LINHA('docs')}').ariaExpanded === 'false'`, 'clique fechou');
+    assert.deepEqual(await arvoreComContagem(j), ['v app ● 1', '  v src ● 1', '    v Vendas ● 1', '      uPedido.pas M', '> docs ● 2', 'novo.txt A']);
+    assert.equal(await a.focado(), 'docs');
+    // desligar devolve a árvore normal como estava ("docs" aberta lá); ligar de novo, "docs" continua fechada aqui
+    await j.clicar(SO_ALT);
+    await j.ate(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed') === 'false' && !!document.querySelector('${LINHA('sobras')}')`, 'desligado');
+    assert.deepEqual(await arvoreComContagem(j), normal);
+    await j.clicar(SO_ALT);
+    await j.ate(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed') === 'true' && !!document.querySelector('${LINHA('app/src/Vendas/uPedido.pas')}')`, 'ligado de novo');
+    assert.deepEqual(await arvoreComContagem(j), ['v app ● 1', '  v src ● 1', '    v Vendas ● 1', '      uPedido.pas M', '> docs ● 2', 'novo.txt A']);
+  },
+
   async 'arquivos: "Só alterados" abre pelo teclado (Tab e Enter ou Espaço), lembra a opção e diz quando não há mudança; sem git, o botão some'(abre) {
     const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
     const a = aq(j);

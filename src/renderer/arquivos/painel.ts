@@ -72,6 +72,8 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   let erroAlt: string | null = null;
   let pedidoAlt = 0;
   let tocouSoAlt = false;
+  /** As pastas que a pessoa fechou em "Só alterados" (lá elas começam abertas); à parte de `o.abertas`, da árvore normal. */
+  const fechadasAlt = new Set<string>();
   let vivo = true;
 
   const painel = el('aside', 'aq-painel');
@@ -247,10 +249,10 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
 
   // ---------- só alterados ----------
   const modoAlt = (): boolean => soAlt && listas.get('')?.git !== 'nao';
-  /** A árvore dos arquivos mudados, no lugar da árvore da pasta (como o resultado do filtro: sem abrir nem fechar pasta). */
+  /** A árvore dos arquivos mudados, no lugar da árvore da pasta; as pastas abrem e fecham como na árvore normal. */
   function arvoreAlterados(): NonNullable<typeof resultado> {
     if (!alterados) return { itens: [], incompleto: false };
-    return { itens: arvoreDeAlterados(alterados.itens, alterados.pastas, filtro), incompleto: alterados.cortado };
+    return { itens: arvoreDeAlterados(alterados.itens, alterados.pastas, filtro, fechadasAlt), incompleto: alterados.cortado };
   }
   function textoDosAlterados(): string {
     if (erroAlt) return erroAlt;
@@ -305,6 +307,13 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     const l = linhas[acao.indice];
     if (!l) return;
     focado = l.caminho;
+    if ((acao.tipo === 'abrir' || acao.tipo === 'fechar') && modoAlt()) {
+      // "Só alterados": a lista já tem tudo; abrir e fechar só mexem nas pastas fechadas dela
+      if (acao.tipo === 'abrir') fechadasAlt.delete(l.caminho); else fechadasAlt.add(l.caminho);
+      resultado = arvoreAlterados();
+      pintar();
+      return;
+    }
     if (acao.tipo === 'abrir' && !resultado) { void abrirPasta(l.caminho); return; }
     if (acao.tipo === 'fechar' && !resultado) { fecharPasta(o.abertas, l.caminho); pintar(); return; }
     if (acao.tipo === 'ativar') { o.aoAbrirArquivo(l.caminho, fixa, true); return; }
