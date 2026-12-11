@@ -49,7 +49,7 @@ pasta não é alterada. Nada é enviado para fora do computador, a não ser o qu
 
 ```powershell
 npm install
-npm start          # compila e abre o app ("Terminal IA v2", sem atualização automática)
+npm start          # compila e abre o app ("Terminal IA", sem atualização automática)
 npm test           # testes (node --test)
 npm run typecheck
 npm run test:tela  # testes das telas no Electron

@@ -16,6 +16,22 @@ import { montarComandoCodex } from '../../src/main/chat/comando-codex.ts';
 const FALSO = fileURLToPath(new URL('./claude-falso.mjs', import.meta.url));
 const FALSO_CODEX = fileURLToPath(new URL('./codex-falso.mjs', import.meta.url));
 const AMOSTRAS_CODEX = fileURLToPath(new URL('./codex-real/', import.meta.url));
+/**
+ * Muda o limite de silêncio de um serviço já em uso e refaz o relógio das respostas em andamento. O relógio de silêncio começa
+ * quando a pergunta sai, e a partida de um processo novo conta nele: com a máquina carregada, um limite curto desde o início
+ * dá "demorou demais" antes de o Claude falso dizer qualquer coisa. Os testes deixam o limite folgado, esperam o sinal de vida
+ * (o texto ou a atividade que prova que o processo já respondeu) e só então o encurtam, para o silêncio que vem depois.
+ */
+export function mudarSilencio(servico: unknown, ms: number): void {
+  const s = servico as { tempos: { silencio: number }; ativas: Map<string, { turno: unknown }>; vigiar(a: unknown, t: unknown): void };
+  s.tempos.silencio = ms;
+  for (const a of s.ativas.values()) if (a.turno) s.vigiar(a, a.turno);
+}
+/** Espera o serviço entrar no pedido sem stream da conversa (o primeiro sinal de vida depois do texto interrompido): o limite dele vale. */
+export function semStreamDe(servico: unknown, conversaId: string): Promise<void> {
+  const s = servico as { ativas: Map<string, { turno: { montador: { semStream: boolean } } | null }> };
+  return ate(() => s.ativas.get(conversaId)?.turno?.montador.semStream === true, 'pedido sem stream');
+}
 export const espera = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
 
 export async function ate(condicao: () => boolean, oque: string, limite = 10_000): Promise<void> {
@@ -113,7 +129,7 @@ export function montarCena(t: TestContext, jeito: Jeito, env: Ambiente = {}, pro
     for (const s of ligacoes) s.destroy(); // quem ainda estiver vivo sai sozinho
     await new Promise((r) => { servidor.close(r); });
     await espera(50);
-    rmSync(base, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 });
+    rmSync(base, { recursive: true, force: true, maxRetries: 100, retryDelay: 100 });
   });
   const semClaude = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|NODE_|CODEX|OPENAI)/i.test(k)));
   // Só o node (para o claude.cmd e o codex.cmd) e o Windows: o Claude e o Codex da pessoa não podem estar ao alcance de um teste.

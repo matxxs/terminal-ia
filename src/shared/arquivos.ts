@@ -82,7 +82,8 @@ export const LIMITE_RESULTADOS = 200;
 export const MAX_FILTRO = 200;
 export const MAX_CAMINHO = 2048;
 
-const RESERVADO = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(\..*)?$/i;
+/** Nome reservado, com ou sem espaços antes da extensão: "aux .txt" é o AUX para o Windows e o git o recusa. */
+const RESERVADO = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$) *(\..*)?$/i;
 
 /**
  * Partes de um caminho dentro do projeto, como a tela manda ("src/Vendas/uPedido.pas"; "" é a pasta do projeto), ou null se

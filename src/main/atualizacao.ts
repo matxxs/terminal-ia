@@ -32,6 +32,11 @@ export interface OpcoesAtualizador {
   carregar: () => AutoUpdater;
   enviar: (e: EventoAtualizacao) => void;
   log: LogAtualizacao;
+  /**
+   * A instalação não aconteceu (o quitAndInstall lançou, ou o electron-updater avisou do erro depois dele). Quem encerrou o
+   * Chat para instalar o religa aqui: sem isso ele ficaria fora do ar até reabrir o app.
+   */
+  aoFalharInstalacao?: () => void;
   /** setInterval, nos testes um falso. */
   repetir?: (fn: () => void, ms: number) => { unref(): unknown };
 }
@@ -70,6 +75,10 @@ export function criarAtualizador(o: OpcoesAtualizador): Atualizador {
     try { o.enviar(e); } catch { /* a janela pode já ter fechado */ }
   };
 
+  const falhouInstalacao = (): void => {
+    try { o.aoFalharInstalacao?.(); } catch (erro) { o.log.error(`[atualizacao] ${texto(erro)}`); }
+  };
+
   function obter(): AutoUpdater {
     if (updater) return updater;
     const u = o.carregar();
@@ -96,7 +105,9 @@ export function criarAtualizador(o: OpcoesAtualizador): Atualizador {
       o.log.error(`[atualizacao] ${texto(erro)}`);
       // A instalação que falha depois do quitAndInstall também chega aqui (BaseUpdater.install → dispatchError): sem isto
       // "Reiniciar agora" não faria mais nada até reabrir o app. A versão baixada continua pronta.
+      const eraInstalacao = instalando;
       instalando = false;
+      if (eraInstalacao) falhouInstalacao();
       const mostrar = pedida;
       pedida = false;
       emitir({ tipo: 'erro', erro: mostrar ? ERRO_PROCURAR : null });
@@ -155,6 +166,7 @@ export function criarAtualizador(o: OpcoesAtualizador): Atualizador {
       } catch (erro) {
         instalando = false;
         o.log.error(`[atualizacao] ${texto(erro)}`);
+        falhouInstalacao();
         return falha(ERRO_INSTALAR);
       }
       return ok(null);

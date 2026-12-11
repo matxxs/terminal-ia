@@ -64,6 +64,11 @@ export interface EstadoGit {
    * caminhos refaz o índice a partir do HEAD, e o git do Windows grava esses arquivos como apagados.
    */
   recusados: number;
+  /**
+   * Os nomes do HEAD não puderam ser conferidos (git ls-tree falhou: clone parcial, tempo esgotado). O painel mostra tudo, mas o
+   * commit pelo painel é recusado (TEXTO_NOMES_NAO_CONFERIDOS): desconhecido nunca vale como "sem nomes inválidos".
+   */
+  nomesNaoConferidos?: true;
   juncao: Juncao | null;
 }
 export type EstadoRepo = EstadoGit | { repositorio: false };
@@ -105,6 +110,8 @@ export const textoArquivos = (n: number): string => plural(n, 'arquivo', 'arquiv
 /** A recusa do commit pelo painel (no main) e o aviso dela no painel: o mesmo texto. */
 export const textoNomesInvalidos = (n: number): string => `Há ${textoArquivos(n)} com nome que o Windows não aceita neste repositório; `
   + `um commit pelo painel ${n === 1 ? 'o' : 'os'} apagaria. Faça este commit pelo terminal (git add e git commit, sem nomes de arquivo).`;
+/** A recusa quando os nomes do repositório não puderam ser conferidos, e a nota dela no painel: o mesmo texto. */
+export const TEXTO_NOMES_NAO_CONFERIDOS = 'Não deu para conferir os nomes dos arquivos deste repositório; faça este commit pelo terminal.';
 
 /** O que a tela usa do git. Todas as respostas de erro trazem o resumo em `erro` e o texto do git em `detalhe`. */
 export interface ApiGit {

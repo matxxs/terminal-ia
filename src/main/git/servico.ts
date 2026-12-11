@@ -9,7 +9,7 @@ import type { Resp } from '../../shared/api.ts';
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 import type { IaChat } from '../../shared/chat.ts';
 import {
-  ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, textoArquivos, textoCommits, textoNomesInvalidos,
+  ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, textoArquivos, textoCommits, textoNomesInvalidos, TEXTO_NOMES_NAO_CONFERIDOS,
   type ArquivoConflito, type EscolhaConflito, type EstadoGit, type EstadoRepo, type Feito, type ListaRamos, type MarcaMudanca, type Mudanca,
   type MudancaFixa, type Puxado, type Sugestao, type TipoConflito,
 } from '../../shared/git.ts';
@@ -399,13 +399,16 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     return { chega: chega ?? 'o outro ramo', conflitos };
   }
 
-  /** Os nomes que o Windows não aceita no commit `cabeca` (git ls-tree uma vez por commit e por repositório). */
-  async function invalidosNoCommit(c: Contexto, cabeca: string | null): Promise<string[]> {
+  /**
+   * Os nomes que o Windows não aceita no commit `cabeca` (git ls-tree uma vez por commit e por repositório). null: não deu para
+   * conferir (clone parcial, tempo esgotado): "desconhecido" nunca vale como "sem nomes inválidos", e a falha não fica guardada.
+   */
+  async function invalidosNoCommit(c: Contexto, cabeca: string | null): Promise<string[] | null> {
     if (!cabeca) return [];
     const guardado = invalidosDoHead.get(c.topo);
     if (guardado?.cabeca === cabeca) return guardado.nomes;
     const r = await git(GIT.arvore(cabeca), c);
-    if (!r.ok) falhou('estado', r);
+    if (!r.ok) return null;
     const nomes = nomesInvalidos(r.saida);
     invalidosDoHead.set(c.topo, { cabeca, nomes });
     return nomes;
@@ -418,12 +421,14 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     if (cabeca === null) lembrados.delete(c.topo);
     const juncao = cabeca === null ? null : await lerJuncao(c, cabeca, status.servidor);
     // Os do HEAD (do repositório inteiro) e os mudados na pasta do projeto. Os mudados fora dela, só o commit confere (statusRepo).
-    const invalidos = new Set([...status.invalidos, ...await invalidosNoCommit(c, status.cabeca)]);
+    const doHead = await invalidosNoCommit(c, status.cabeca);
+    const invalidos = new Set([...status.invalidos, ...(doHead ?? [])]);
     const estado: EstadoGit = {
       repositorio: true, ramo: status.ramo, servidor: status.servidor, temRemoto: remotos.length > 0, remotos,
       puxar: status.puxar, enviar: status.enviar, mudancas: status.mudancas.map(({ naoAcompanhado: _, ...m }) => m),
       cortado: status.cortado, recusados: invalidos.size, juncao,
     };
+    if (doHead === null) estado.nomesNaoConferidos = true;
     return { estado, status };
   }
 
@@ -569,8 +574,10 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     // Por isso conta o repositório inteiro: o status de tudo (o índice) e os nomes do HEAD.
     const doRepo = await git(GIT.statusRepo(), c);
     if (!doRepo.ok) falhou('estado', doRepo);
-    const invalidos = new Set([...interpretarStatus(doRepo.saida, '').invalidos, ...await invalidosNoCommit(c, status.cabeca)]);
+    const doHead = await invalidosNoCommit(c, status.cabeca);
+    const invalidos = new Set([...interpretarStatus(doRepo.saida, '').invalidos, ...(doHead ?? [])]);
     if (invalidos.size > 0) recusar(textoNomesInvalidos(invalidos.size));
+    if (doHead === null) recusar(TEXTO_NOMES_NAO_CONFERIDOS);
     const escolhidas = conferirCaminhos(caminhos, status.mudancas);
     await comTemporaria(async (tmp) => {
       const arquivoMensagem = path.join(tmp, 'mensagem.txt');

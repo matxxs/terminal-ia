@@ -179,6 +179,8 @@ if (!app.requestSingleInstanceLock()) {
       carregar: () => require('electron-updater').autoUpdater,
       enviar: (e) => { const w = win; if (w && !w.isDestroyed()) w.webContents.send('atualizacao:evento', e); },
       log: criarLogEmArquivo(path.join(app.getPath('userData'), 'logs', 'atualizacao.log')),
+      // O instalador que falhou depois de o Chat encerrar: ele volta sem reabrir o app.
+      aoFalharInstalacao: () => { c.retomar(); },
     });
     // As guardas da saída entram aqui, no 5º argumento (ex.: arquivos não salvos): o instalador fecha o app à força. O 6º
     // encerra o Chat (com o limite de tempo dele) depois das guardas e antes do instalador, para o taskkill não o cortar.

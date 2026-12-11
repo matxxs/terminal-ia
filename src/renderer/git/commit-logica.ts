@@ -3,7 +3,7 @@
 // do ramo e da junção. Testado em test/git-commit-logica.test.ts.
 import { ordenarEntradas, type EntradaPasta, type ListaPasta } from '../../shared/arquivos.ts';
 import {
-  textoArquivos, textoCommits, textoNomesInvalidos, type ArquivoConflito, type EscolhaConflito, type EstadoGit, type MarcaMudanca, type Mudanca, type MudancaFixa,
+  textoArquivos, textoCommits, textoNomesInvalidos, TEXTO_NOMES_NAO_CONFERIDOS, type ArquivoConflito, type EscolhaConflito, type EstadoGit, type MarcaMudanca, type Mudanca, type MudancaFixa,
   type TipoConflito,
 } from '../../shared/git.ts';
 import { juntarCaminho, linhasVisiveis, type LinhaArvore } from '../arquivos/arvore-logica.ts';
@@ -105,6 +105,15 @@ export const temParcialMarcado = (mudancas: readonly Mudanca[], fora: ReadonlySe
 
 /** O aviso, antes do botão, de que o commit pelo painel apagaria os arquivos com nome que o Windows não aceita (o texto da recusa do main). */
 export const textoRecusados = (n: number): string => textoNomesInvalidos(n);
+/**
+ * A nota antes do botão do commit: os nomes que o Windows não aceita, ou (sem nenhum conhecido) o aviso de que os nomes do
+ * repositório não puderam ser conferidos. Vazia quando o commit pelo painel é seguro.
+ */
+export const textoDaNotaDoCommit = (e: Pick<EstadoGit, 'recusados' | 'nomesNaoConferidos'>): string =>
+  e.recusados > 0 ? textoRecusados(e.recusados) : e.nomesNaoConferidos ? TEXTO_NOMES_NAO_CONFERIDOS : '';
+/** O commit pelo painel fica parado: há nome que o Windows não aceita, ou os nomes não puderam ser conferidos. */
+export const commitBloqueado = (e: Pick<EstadoGit, 'recusados' | 'nomesNaoConferidos'> | null | undefined): boolean =>
+  !!e && (e.recusados > 0 || e.nomesNaoConferidos === true);
 /** O botão do commit, parado, quando há nome que o Windows não aceita no repositório. */
 export const TEXTO_COMMIT_BLOQUEADO = 'Commit só pelo terminal';
 
