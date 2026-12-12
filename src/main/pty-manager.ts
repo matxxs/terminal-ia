@@ -335,8 +335,11 @@ export class GerenciadorPty {
     this.nomes?.esquecer(id);
     this.pararMonitores(e);
     this.avisarFim(id, e);
+    // Vivo ou já terminado: no Windows o PTY cujo processo terminou sozinho segura o ConPTY (um conhost, um Worker e os pipes)
+    // até alguém chamar kill(). Só fechar a aba (ou o app saindo, por encerrarTodos) libera: a aba encerrada fica na tela até a
+    // pessoa fechar. Já marcada como fechada, a saída que o kill() ainda gerar não avisa nada.
     try {
-      if (e.vivo) e.pty?.kill();
+      e.pty?.kill();
     } catch {
       /* ignora */
     }

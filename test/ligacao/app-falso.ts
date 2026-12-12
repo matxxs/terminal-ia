@@ -24,31 +24,6 @@ const VERSAO = (requireDoRepo('../../package.json') as { version: string }).vers
 type Carregar = (pedido: string, pai: { filename?: string } | undefined, ...resto: unknown[]) => unknown;
 const modulo = Module as unknown as { _load: Carregar };
 
-/** Só o que liberarPtyTerminado usa do agente do node-pty no Windows (campos internos dele, por isso todos opcionais). */
-interface AgentePty {
-  exitCode?: number;
-  _pty?: number;
-  _useConptyDll?: boolean;
-  _ptyNative?: { kill(pty: number | undefined, dll: boolean | undefined): void };
-  _conoutSocketWorker?: { _isDisposed?: boolean; dispose(): void };
-  _inSocket?: { destroy(): void };
-  _outSocket?: { destroy(): void };
-}
-
-/**
- * node-pty no Windows: o PTY cujo processo terminou sozinho continua com o ConPTY (um conhost), um Worker e os pipes até alguém
- * chamar kill(), e o main só chama kill() no terminal vivo (pty-manager.ts); sem isto o processo do teste nunca termina.
- * Depois de o app sair, fecha o ConPTY desse PTY como o kill() do node-pty fecha, sem a parte que encerra processos pela lista
- * de pids do console: o processo já terminou, e nenhum pid é encerrado aqui.
- */
-function liberarPtyTerminado(p: unknown): void {
-  const a = (p as { _agent?: AgentePty } | null)?._agent;
-  if (!a || a.exitCode === undefined || a._conoutSocketWorker?._isDisposed !== false) return; // vivo, ou o kill() já limpou
-  const passos = [() => a._ptyNative?.kill(a._pty, a._useConptyDll), () => a._conoutSocketWorker?.dispose(),
-    () => a._inSocket?.destroy(), () => a._outSocket?.destroy()];
-  for (const passo of passos) try { passo(); } catch { /* já fechado */ }
-}
-
 export interface Construido { pasta: string; apagar(): Promise<void> }
 export async function construirApp(): Promise<Construido> {
   const pasta = realpathSync(mkdtempSync(path.join(TEMPORARIAS, 'ligacao build '))); // o require usa o caminho real
@@ -184,12 +159,6 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     processos.push(p);
     return p;
   }) as typeof childProcess.spawn;
-  // Cada PTY que o main abre, para a limpeza do fim (liberarPtyTerminado).
-  const ptys: unknown[] = [];
-  const nodePty = requireDoRepo('@lydell/node-pty') as { spawn: (...a: unknown[]) => unknown };
-  const ptyAnotado = Object.defineProperty({
-    ...nodePty, spawn: (...a: unknown[]) => { const p = nodePty.spawn(...a); ptys.push(p); return p; },
-  }, '__esModule', { value: true });
 
   // ---- troca do ambiente e carga ----
   const envAntes = { ...process.env };
@@ -220,7 +189,6 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
       await Promise.race([saida, new Promise((r) => setTimeout(r, 15_000))]); // o Chat encerra antes dos outros passos
       await new Promise((r) => setTimeout(r, 100)); // a saída dos processos chega depois do banco fechado e não pode lançar
     } finally {
-      for (const p of ptys) liberarPtyTerminado(p);
       modulo._load = carregarAntes;
       console.warn = warnAntes;
       trocarEnv(envAntes);
@@ -239,7 +207,6 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
         assert.ok(o.autoUpdater, 'o main carregou o electron-updater sem ser o app instalado');
         return { autoUpdater: o.autoUpdater };
       }
-      if (pedido === '@lydell/node-pty') return ptyAnotado;
       // Os pacotes externos ao bundle estão no repositório, e não ao lado da pasta temporária.
       if (pedido.startsWith('@')) return requireDoRepo(requireDoRepo.resolve(pedido));
     }

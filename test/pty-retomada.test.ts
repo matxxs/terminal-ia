@@ -13,22 +13,25 @@ const SETTINGS = 'C:/dados/hooks/claude-settings.json';
 
 /**
  * `pidPreguicoso`: como o node-pty no Windows, o pid é 0 logo depois do spawn e só aparece quando o ConPTY conecta
- * (aqui, na primeira saída). `sair(codigo)`: o processo terminou com esse código.
+ * (aqui, na primeira saída). `sair(codigo)`: o processo terminou com esse código. `mortes`: quantas vezes kill() foi chamado
+ * (cada uma dispara o onExit de novo, no próximo ciclo: o pior caso para quem ouve).
  */
 function ptyFalso(pid: number, pidPreguicoso = false) {
   let aoSair: ((e: { exitCode: number }) => void) | null = null;
   let aoDados: ((d: string) => void) | null = null;
   const escritos: string[] = [];
+  let mortes = 0;
   const pty = {
     pid: pidPreguicoso ? 0 : pid,
     onData(cb: (d: string) => void) { aoDados = cb; return { dispose() {} }; },
     onExit(cb: (e: { exitCode: number }) => void) { aoSair = cb; return { dispose() {} }; },
     write(d: string) { escritos.push(d); }, resize() {},
-    kill() { setImmediate(() => aoSair?.({ exitCode: 0 })); },
+    kill() { mortes++; setImmediate(() => aoSair?.({ exitCode: 0 })); },
   };
   return {
     pty: pty as unknown as IPty,
     escritos,
+    get mortes(): number { return mortes; },
     dados: (d: string) => { pty.pid = pid; aoDados?.(d); },
     sair: (codigo: number) => aoSair?.({ exitCode: codigo }),
   };
@@ -45,6 +48,7 @@ function montar(t: TestContext, o: Opcoes = {}) {
   const fatos: string[] = [];
   const chamadas: { arquivo: string; args: string[] | string }[] = [];
   const falsos: ReturnType<typeof ptyFalso>[] = [];
+  const encerrados: string[] = [];
   const g = new GerenciadorPty((e) => { if (e.tipo === 'terminal.estado') fatos.push(`estado ${e.terminalId} ${e.estado}`); }, () => {}, {
     resolverComando: o.resolver ?? ((tipo) => (tipo === 'comum' ? 'cmd.exe' : `C:\\bin\\${tipo}.exe`)),
     spawn: ((arquivo: string, args: string[] | string) => {
@@ -57,6 +61,7 @@ function montar(t: TestContext, o: Opcoes = {}) {
     aoSairSozinho: (id) => { fatos.push(`saiu ${id}`); },
     aoPronto: (id) => { fatos.push(`pronto ${id}`); },
     aoRetomadaFalhou: (id, linha) => { fatos.push(`falhou ${id} ${linha}`); },
+    aoTerminalEncerrado: (id) => { encerrados.push(id); },
     relogio: r.relogio,
     pidVivo: o.vivo ?? (() => true),
   });
@@ -65,7 +70,7 @@ function montar(t: TestContext, o: Opcoes = {}) {
   const abrir = (id: string, tipo: TipoCli, retomar?: string): void => {
     g.criar({ id, tipo, cwd: tmpdir(), cols: 80, rows: 24, ...(retomar === undefined ? {} : { retomar }) });
   };
-  return { g, r, fatos, chamadas, falsos, abrir };
+  return { g, r, fatos, chamadas, falsos, encerrados, abrir };
 }
 const ciclo = () => new Promise((r) => setImmediate(r));
 
@@ -269,6 +274,31 @@ test('fechar a aba e o app saindo (ou instalando uma atualização) não contam 
   n.falsos[0]!.sair(0);
   n.falsos[1]!.sair(1);
   assert.deepEqual(n.fatos.filter((f) => !f.startsWith('estado')), ['saiu x', 'falhou y null']);
+});
+
+test('fechar e encerrarTodos liberam com kill() também o PTY cujo processo já terminou, uma vez, sem nenhum aviso', async (t) => {
+  const m = montar(t);
+  m.abrir('a', 'claude'); // termina sozinho (código 0) e a pessoa fecha a aba
+  m.abrir('b', 'claude', K1); // vivo até o app sair
+  m.abrir('c', 'claude'); // cai (código 3) e fica "encerrado" até o app sair
+  const [a, b, c] = m.falsos;
+  a!.dados('conversa nova');
+  c!.dados('conversa nova');
+  a!.sair(0);
+  c!.sair(3);
+  await ciclo();
+  assert.deepEqual([a!.mortes, b!.mortes, c!.mortes], [0, 0, 0], 'o fim do processo não fecha a aba: ela fica "encerrado" na tela');
+  const fatos = [...m.fatos];
+  assert.deepEqual(fatos, ['saiu a', 'estado a encerrado', 'estado c encerrado']);
+  m.g.fechar('a');
+  await ciclo(); // o kill do PTY falso dispara o onExit de novo
+  m.g.encerrarTodos();
+  await ciclo();
+  m.g.encerrarTodos();
+  m.r.andar(20_000);
+  assert.deepEqual([a!.mortes, b!.mortes, c!.mortes], [1, 1, 1]);
+  assert.deepEqual(m.fatos, fatos, 'fechar não avisa nada: nem "saiu", nem pronto ou falha, nem estado');
+  assert.deepEqual(m.encerrados, ['a', 'c', 'b'], 'aoTerminalEncerrado uma vez por terminal: no fim de a e c, e no fechamento de b');
 });
 
 test('existe e estaVivo: o terminal desta execução existe até fechar; vivo só enquanto o processo roda', (t) => {
