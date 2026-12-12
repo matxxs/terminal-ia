@@ -13,6 +13,8 @@ const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.a
 const passo = (nome, quando = Date.now()) => { if (process.env.FAKE_PASSOS) fs.appendFileSync(process.env.FAKE_PASSOS, `${Math.round(quando)} ${nome}\n`); };
 passo('processo criado', performance.timeOrigin);
 passo(`argumentos ${JSON.stringify(process.argv.slice(2))} variável ${JSON.stringify(process.env.TERMINAL_IA_TERMINAL_ID ?? null)}`);
+// Conversas que voltam ao reabrir o app: outro Claude falso, que finge abrir, retomar e trocar de conversa.
+if (process.env.FAKE_MODO === 'sessao') { require('./claude-sessao.cjs'); return; }
 const settings = JSON.parse(fs.readFileSync(arg('--settings'), 'utf8'));
 const raiz = process.env.FAKE_RAIZ_PROJETOS;
 const fx = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, n), 'utf8'));

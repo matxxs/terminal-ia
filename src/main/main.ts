@@ -98,6 +98,8 @@ function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   // está impedindo); resolvido, o app sai
   w.on('query-session-end', (ev) => { aoFimDaSessao(naoSalvos, ev, () => { saindo = true; app.quit(); }); });
   w.on('closed', () => { if (win === w) win = null; });
+  // Windows desligando ou reiniciando: o fim dos terminais é do app, e a conversa de cada aba fica guardada para voltar.
+  w.on('session-end', () => { gerenciador.marcarSaidaDoApp(true); });
   return w;
 }
 
@@ -135,6 +137,8 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler(() => false);
     const b = new Banco(caminhoBanco());
     banco = b;
+    // Antes de a tela listar: só ficam as abas cuja conversa da IA volta (src/shared/retomada.ts). O Codex e o terminal comum saem.
+    try { b.limparAoAbrir(); } catch { console.warn('[retomada] não foi possível limpar as abas que não voltam'); }
     // Antes de a tela listar as pastas. Uma vez só; se o banco do 0.1 não abrir agora, tenta na próxima abertura.
     let importadas = importarPastas01(b, path.join(app.getPath('appData'), 'terminal-ia', 'terminal-ia.db'), Date.now(),
       (m) => console.warn(`[importacao] ${m}`))?.importadas ?? 0;
@@ -147,9 +151,17 @@ if (!app.requestSingleInstanceLock()) {
       nodeDisponivel: acharNoPath('node', process.env, process.platform) !== null,
       ligado: () => paineisLigados(b.obterConfig<unknown>(CHAVE_PAINEIS, true)),
       aoEvento: cb.aoEvento, aoDados: cb.aoDadosSubagente, log: (m) => console.warn(`[subagentes] ${m}`),
+      // Só de um terminal desta execução que ainda roda: a linha atrasada de um processo que já terminou não traz a conversa de
+      // volta. gravarConversa é só UPDATE: a linha de uma aba fechada (fora do banco) não cria nada.
+      aoConversa: (id, conversa) => { if (gerenciador?.estaVivo(id)) b.gravarConversa(id, conversa); },
     });
     subagentes = sub;
-    const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, { nomes, extrasClaude: sub.extrasClaude, aoTerminalEncerrado: sub.aoTerminalEncerrado });
+    const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, {
+      nomes, extrasClaude: sub.extrasClaude, aoTerminalEncerrado: sub.aoTerminalEncerrado,
+      // A IA terminou dentro da aba com o app aberto (código 0): a conversa dela não volta mais.
+      aoSairSozinho: (id) => { b.gravarConversa(id, null); },
+      aoPronto: cb.aoPronto, aoRetomadaFalhou: cb.aoRetomadaFalhou,
+    });
     gerenciador = g;
     // Painel Arquivos: só leitura. O git é procurado no PATH na primeira vez que faz falta (sem ele, sem marcas).
     let git: ExecutorGit | null | undefined;
@@ -197,13 +209,15 @@ if (!app.requestSingleInstanceLock()) {
       carregar: () => require('electron-updater').autoUpdater,
       enviar: (e) => { const w = win; if (w && !w.isDestroyed()) w.webContents.send('atualizacao:evento', e); },
       log: criarLogEmArquivo(path.join(app.getPath('userData'), 'logs', 'atualizacao.log')),
-      // O instalador que falhou depois de o Chat encerrar: ele volta sem reabrir o app.
-      aoFalharInstalacao: () => { c.retomar(); },
+      // O instalador que falhou depois de o Chat encerrar: ele volta sem reabrir o app, e o app não está mais saindo (a IA que
+      // termina sozinha volta a apagar a conversa).
+      aoFalharInstalacao: () => { c.retomar(); g.marcarSaidaDoApp(false); },
     });
     // O 5º argumento são as guardas da saída: com arquivo editado e não salvo, a página pergunta antes ("Salvar as alterações
-    // em…?"), e só depois de liberar o instalador abre (ele fecha o app à força). O 6º encerra o Chat (com o limite de tempo
-    // dele) depois das guardas e antes do instalador, para o taskkill não o cortar.
-    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar) => naoSalvos.segurar(continuar), () => c.encerrar());
+    // em…?"), e só depois de liberar o instalador abre (ele fecha o app à força). O 6º, depois das guardas e antes do
+    // instalador: marca a saída do app (o fim dos terminais é do instalador, e a conversa de cada aba fica guardada) e encerra
+    // o Chat (com o limite de tempo dele), para o taskkill não o cortar.
+    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar) => naoSalvos.segurar(continuar), () => { g.marcarSaidaDoApp(true); return c.encerrar(); });
     bandeja = criarBandeja(marca.nome, abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
     atualizador.iniciar();
@@ -220,6 +234,9 @@ if (!app.requestSingleInstanceLock()) {
     // sair (bandeja, janela fechada): com arquivo não salvo, espera a página perguntar e pede de novo quando ela liberar
     if (naoSalvos.segurar(() => { saindo = true; app.quit(); })) { ev.preventDefault(); saindo = false; return; }
     saindo = true;
+    // Só a saída que segue: daqui em diante o fim dos terminais é do app, e a conversa de cada aba fica guardada para voltar
+    // na próxima abertura. A segurada acima não marca nada.
+    gerenciador?.marcarSaidaDoApp(true);
   });
   app.on('will-quit', (ev) => saida.aoSair(ev));
   // Oculta na bandeja o app segue vivo; sem bandeja ou sem terminais vivos, sai ao fechar a janela.
