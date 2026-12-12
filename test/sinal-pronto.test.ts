@@ -1,0 +1,118 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { JANELA_FALHA_MS, pidVivo, SILENCIO_PRONTO_MS, SinalPronto, TETO_PRONTO_MS, temTexto, ultimaLinha } from '../src/main/sinal-pronto.ts';
+import { relogioFalso } from './apoio/relogio-falso.ts';
+
+function montar(vivo: () => boolean = () => true) {
+  const r = relogioFalso();
+  const fatos: string[] = [];
+  const s = new SinalPronto({
+    relogio: r.relogio, processoVivo: vivo,
+    aoPronto: () => { fatos.push(`pronto ${r.agora()}`); }, aoFalhou: () => { fatos.push(`falhou ${r.agora()}`); },
+  });
+  return { s, r, fatos };
+}
+
+test('tempos da spec', () => {
+  assert.deepEqual([SILENCIO_PRONTO_MS, TETO_PRONTO_MS, JANELA_FALHA_MS], [500, 15_000, 10_000]);
+});
+
+test('temTexto: as sequências do ConPTY ao abrir não contam como a CLI escrevendo', () => {
+  assert.equal(temTexto('\x1b[?9001h\x1b[?1004h'), false);
+  assert.equal(temTexto('\x1b]0;C:\\WINDOWS\\system32\\cmd.exe\x07\x1b[?25l\x1b[2J\x1b[m\x1b[H'), false);
+  assert.equal(temTexto('\r\n  \t'), false);
+  assert.equal(temTexto('\x1b[32mmensagem\x1b[0m'), true);
+});
+
+test('ultimaLinha: a última linha com texto, sem cores, cursor nem título; null sem texto; no máximo 300 caracteres', () => {
+  assert.equal(ultimaLinha('\x1b[?25l\x1b[2J\x1b[m\x1b[HNo conversation found with session ID: abc\r\n\x1b[?25h'), 'No conversation found with session ID: abc');
+  assert.equal(ultimaLinha('um\r\ndois\r\n\r\n   \r\n'), 'dois');
+  assert.equal(ultimaLinha('\x1b]0;título\x07\x1b[31mvermelho\x1b[0m'), 'vermelho');
+  assert.equal(ultimaLinha('\x1b[1;1Hprimeira\x1b[2;1Hsegunda'), 'segunda', 'o ConPTY muda de linha movendo o cursor');
+  assert.equal(ultimaLinha('a\x1b[3Cb'), 'a   b', 'e troca espaços por "anda N colunas"');
+  assert.equal(ultimaLinha('a\x07b\x00c'), 'abc');
+  assert.equal(ultimaLinha('\x1b[?9001h\x1b[?1004h'), null);
+  assert.equal(ultimaLinha(''), null);
+  assert.equal(ultimaLinha('x'.repeat(500))?.length, 300);
+});
+
+test('pronto: 500 ms de silêncio depois da primeira saída com texto; cada saída recomeça a contagem; uma vez só', () => {
+  const { s, r, fatos } = montar();
+  r.andar(1000);
+  s.saida('\x1b[?9001h\x1b[?1004h'); // o ConPTY abrindo: ainda não é a CLI
+  r.andar(600);
+  assert.deepEqual(fatos, []);
+  s.saida('mensagem 1');
+  r.andar(400);
+  s.saida('mensagem 2');
+  r.andar(499);
+  assert.deepEqual(fatos, []);
+  r.andar(1);
+  assert.deepEqual(fatos, ['pronto 2500']);
+  s.saida('mais');
+  r.andar(1000);
+  s.terminou();
+  assert.deepEqual([fatos, s.resultado], [['pronto 2500'], 'pronto']);
+});
+
+test('teto: aos 15 s sem o sinal, pronto mesmo assim (sem saída nenhuma, ou com saída sem parar)', () => {
+  const a = montar();
+  a.r.andar(14_999);
+  assert.deepEqual(a.fatos, []);
+  a.r.andar(1);
+  assert.deepEqual(a.fatos, ['pronto 15000']);
+  const b = montar();
+  for (let t = 0; t < 15_000; t += 100) { b.s.saida('x'); b.r.andar(100); }
+  assert.deepEqual(b.fatos, ['pronto 15000']);
+});
+
+test('conversa sumida: o processo termina em até 10 s sem o sinal → falhou; depois dos 10 s → pronto', () => {
+  const a = montar();
+  a.s.saida('No conversation found');
+  a.r.andar(200);
+  a.s.terminou();
+  a.r.andar(20_000);
+  assert.deepEqual([a.fatos, a.s.resultado], [['falhou 200'], 'falhou']);
+  const b = montar();
+  b.r.andar(10_000);
+  b.s.terminou();
+  assert.deepEqual(b.fatos, ['falhou 10000']);
+  const c = montar();
+  c.r.andar(10_001);
+  c.s.terminou();
+  assert.deepEqual(c.fatos, ['pronto 10001']);
+});
+
+test('Windows: com o processo já morto no fim do silêncio, quem decide é o "exit" (que chega 1 s depois)', () => {
+  let vivo = true;
+  const { s, r, fatos } = montar(() => vivo);
+  s.saida('No conversation found with session ID: x\r\n');
+  r.andar(100);
+  vivo = false;
+  r.andar(400);
+  assert.deepEqual(fatos, []);
+  r.andar(700);
+  s.terminou();
+  assert.deepEqual(fatos, ['falhou 1200']);
+});
+
+test('parar(): nada mais é avisado; quem ouve e lança não derruba', () => {
+  const { s, r, fatos } = montar();
+  s.saida('x');
+  s.parar();
+  r.andar(20_000);
+  s.terminou();
+  assert.deepEqual([fatos, s.resultado], [[], null]);
+  const t = new SinalPronto({ relogio: r.relogio, aoPronto: () => { throw new Error('x'); }, aoFalhou: () => {} });
+  assert.doesNotThrow(() => { t.saida('x'); r.andar(500); });
+  assert.equal(t.resultado, 'pronto');
+});
+
+test('pidVivo: só consulta; o próprio processo vive, um filho que já saiu não, e pid inválido conta como vivo', () => {
+  assert.equal(pidVivo(process.pid), true);
+  const filho = spawnSync(process.execPath, ['-e', '']); // nosso filho, que já terminou
+  assert.equal(typeof filho.pid, 'number');
+  assert.equal(pidVivo(filho.pid!), false);
+  for (const p of [0, -5, 1.5, Number.NaN]) assert.equal(pidVivo(p), true, String(p));
+});
