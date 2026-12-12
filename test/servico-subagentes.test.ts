@@ -160,6 +160,35 @@ test('dispensar chega à central: o registro para de ser lido e o fim ainda sai'
   } finally { m.limpar(); }
 });
 
+test('a captura das conversas que não começa, ou que não vale para um Claude, deixa uma linha [retomada] no log com o motivo', () => {
+  const casos: { extra: Partial<OpcoesServico>; comando?: string; linha: RegExp }[] = [
+    { extra: { nodeDisponivel: false }, linha: /^as conversas do Claude não ficam guardadas - Node\.js não encontrado no PATH\.$/ },
+    { extra: { nodeDisponivel: false, ligado: () => false }, linha: /^as conversas do Claude não ficam guardadas - Node\.js/ },
+    { extra: { raizProjetos: 'relativa' }, linha: /^as conversas do Claude não ficam guardadas - A pasta de projetos/ },
+    { extra: { fonteHook: join(tmpdir(), 'nao-existe-hook-xyz.cjs') }, linha: /^as conversas do Claude não ficam guardadas - Não foi possível preparar os hooks/ },
+    { extra: { shimAceitaArgumentos: false }, comando: 'C:\\x\\claude.cmd', linha: /^a conversa deste Claude não fica guardada - .*não aceita argumentos/ },
+  ];
+  for (const c of casos) {
+    const retomada: string[] = [];
+    const m = montar({ ...c.extra, logRetomada: (l) => retomada.push(l) });
+    try {
+      if (c.comando) m.servico.extrasClaude({ terminalId: 't1', comando: c.comando, cwd: m.tmp });
+      assert.equal(retomada.length, 1, `${JSON.stringify(c.extra)}: ${retomada.join('\n')}`);
+      assert.match(retomada[0]!, c.linha);
+      assert.ok(!retomada[0]!.includes(m.tmp), 'sem o caminho da pessoa');
+    } finally { m.limpar(); }
+  }
+  // Funcionando (com os painéis ou só a conversa), nada.
+  for (const ligado of [true, false]) {
+    const retomada: string[] = [];
+    const m = montar({ ligado: () => ligado, logRetomada: (l) => retomada.push(l) });
+    try {
+      assert.notEqual(m.servico.extrasClaude({ terminalId: 't1', comando: 'C:\\x\\claude.exe', cwd: m.tmp }), null);
+      assert.deepEqual(retomada, []);
+    } finally { m.limpar(); }
+  }
+});
+
 test('sem node no PATH: indisponível com motivo e o Claude abre sem extras', () => {
   const m = montar({ nodeDisponivel: false });
   try {

@@ -24,6 +24,8 @@ export interface OpcoesServico {
   intervaloLeitorMs?: number;
   shimAceitaArgumentos?: boolean;
   log?: (m: string) => void;
+  /** Por que as conversas do Claude não ficam guardadas (o main põe "[retomada]" na frente). Só log: nada muda na tela. */
+  logRetomada?: (m: string) => void;
 }
 export interface ServicoSubagentes {
   extrasClaude(ctx: ContextoLancamento): ExtrasLancamento | null;
@@ -63,14 +65,17 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
 
   // Log com limite: as 3 primeiras vezes de cada mensagem e depois só na 10ª, 100ª… (uma fila ruim não inunda o log).
   const contagem = new Map<string, number>();
-  const registrar = (mensagem: string): void => {
+  const registrar = (mensagem: string, log: ((m: string) => void) | undefined = o.log): void => {
     try {
       const chave = semDetalhe(mensagem);
       const n = (contagem.get(chave) ?? 0) + 1;
       contagem.set(chave, n);
-      if (n <= 3 || /^10+$/.test(String(n))) o.log?.(n > 3 ? `${chave} (${n} vezes)` : chave);
+      if (n <= 3 || /^10+$/.test(String(n))) log?.(n > 3 ? `${chave} (${n} vezes)` : chave);
     } catch { /* o log nunca atrapalha */ }
   };
+  // Sem o gancho do SessionStart, a aba do Claude não volta com a conversa ao reabrir o app: o log diz por quê.
+  const semCaptura = (m: string): void => { registrar(`as conversas do Claude não ficam guardadas - ${m}`, o.logRetomada); };
+  const semCapturaAqui = (m: string): void => { registrar(`a conversa deste Claude não fica guardada - ${m}`, o.logRetomada); };
 
   let central: CentralSubagentes | null = null;
   let fila: ObservadorFila | null = null;
@@ -78,7 +83,7 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
   let motivoLancamento: string | null = null; // por que o último Claude abriu sem painéis
   const limpezas = new Set<ReturnType<typeof setTimeout>>();
 
-  const falhaInicio = (m: string): void => { motivo = m; registrar(`painéis de subagente indisponíveis - ${m}`); };
+  const falhaInicio = (m: string): void => { motivo = m; registrar(`painéis de subagente indisponíveis - ${m}`); semCaptura(m); };
 
   /** Prepara os arquivos e liga a central e a fila. Pode ser repetida: só age enquanto a fila não existe. */
   const iniciar = (): void => {
@@ -133,11 +138,16 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
         const paineis = ligado();
         if (!fila) iniciar(); // uma falha passageira (pasta ocupada, antivírus) não dura até o app reiniciar
         if (!fila || !central) return null;
-        if (!ID_TERMINAL.test(ctx.terminalId)) { registrar('id de terminal inválido para os painéis de subagente'); return null; }
+        if (!ID_TERMINAL.test(ctx.terminalId)) {
+          registrar('id de terminal inválido para os painéis de subagente');
+          semCapturaAqui('id de terminal inválido');
+          return null;
+        }
         const ext = path.extname(ctx.comando).toLowerCase();
         if (!shimOk && (ext === '.cmd' || ext === '.bat')) {
           motivoLancamento = MOTIVO_SHIM_SEM_ARGUMENTOS;
           registrar(`painéis de subagente indisponíveis neste lançamento - ${MOTIVO_SHIM_SEM_ARGUMENTOS}`);
+          semCapturaAqui(MOTIVO_SHIM_SEM_ARGUMENTOS);
           return null;
         }
         // O app pode ficar dias aberto: uma limpeza ou um antivírus pode ter apagado os arquivos. Só regrava o que mudou.
@@ -145,6 +155,7 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
         if (!h.ok) {
           motivoLancamento = motivoLimpo(h.motivo);
           registrar(`painéis de subagente indisponíveis neste lançamento - ${motivoLancamento}`);
+          semCapturaAqui(motivoLancamento);
           return null;
         }
         const args = ['--settings', paineis ? h.arquivoSettings : h.arquivoSessao];
@@ -152,12 +163,14 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
         if (prepararArgumentos(ctx.comando, args) === null) {
           motivoLancamento = MOTIVO_SHIM_CAMINHO;
           registrar(`painéis de subagente indisponíveis neste lançamento - ${MOTIVO_SHIM_CAMINHO}`);
+          semCapturaAqui(MOTIVO_SHIM_CAMINHO);
           return null;
         }
         motivoLancamento = null;
         return { args, env: { [VAR_TERMINAL]: ctx.terminalId } };
       } catch (e) {
         registrar(`falha ao preparar o lançamento (código ${codigoDe(e)})`);
+        semCapturaAqui(`falha ao preparar o lançamento (código ${codigoDe(e)})`);
         return null;
       }
     },

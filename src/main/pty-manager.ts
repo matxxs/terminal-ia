@@ -297,9 +297,11 @@ export class GerenciadorPty {
 
   /** O processo terminou (o 'exit' do node-pty, uma vez por terminal): decide o que vale e avisa. */
   private aoFimDoProcesso(id: string, e: Entrada, codigo: number | undefined): void {
+    // Ainda vivo: o SessionStart que esperava na fila (um /clear logo antes do fim) é guardado (main.ts, aoConversa). Depois
+    // dele, o fimSemOApp: no código 0, apagar a conversa vem por último e vale.
+    this.avisarFim(id, e);
     e.vivo = false;
     this.pararMonitores(e);
-    this.avisarFim(id, e);
     if (e.fechado) return; // fechado pelo app: o terminal já saiu da tela e do banco
     if (this.saindoDoApp) {
       // O fim é do app (saída, atualização, Windows desligando): nem falha da retomada, nem conversa apagada.
@@ -351,10 +353,12 @@ export class GerenciadorPty {
     if (!e) return;
     e.fechado = true;
     e.sinal?.parar();
+    // Antes de sair da lista: o SessionStart que ainda esperava na fila (um /clear logo antes de fechar a aba ou sair do
+    // app) é de um terminal vivo e fica guardado (main.ts, aoConversa).
+    this.avisarFim(id, e);
     this.terminais.delete(id);
     this.nomes?.esquecer(id);
     this.pararMonitores(e);
-    this.avisarFim(id, e);
     // Só o vivo e ainda não liberado: o que já terminou foi liberado no fim do processo. Nunca um kill() depois disso, porque
     // ele procura os processos do console pelo pid guardado no spawn, que a esta altura pode ser de outro processo.
     // Limite conhecido: o node-pty só fica pronto na primeira saída do processo, e até lá guarda o kill() para depois; o

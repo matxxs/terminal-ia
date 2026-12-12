@@ -151,6 +151,7 @@ if (!app.requestSingleInstanceLock()) {
       nodeDisponivel: acharNoPath('node', process.env, process.platform) !== null,
       ligado: () => paineisLigados(b.obterConfig<unknown>(CHAVE_PAINEIS, true)),
       aoEvento: cb.aoEvento, aoDados: cb.aoDadosSubagente, log: (m) => console.warn(`[subagentes] ${m}`),
+      logRetomada: (m) => console.warn(`[retomada] ${m}`),
       // Só de um terminal desta execução que ainda roda: a linha atrasada de um processo que já terminou não traz a conversa de
       // volta. gravarConversa é só UPDATE: a linha de uma aba fechada (fora do banco) não cria nada.
       aoConversa: (id, conversa) => { if (gerenciador?.estaVivo(id)) b.gravarConversa(id, conversa); },

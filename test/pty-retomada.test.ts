@@ -42,6 +42,8 @@ interface Opcoes {
   extras?: (c: ContextoLancamento) => ExtrasLancamento | null;
   vivo?: (pid: number) => boolean;
   pidPreguicoso?: boolean;
+  /** Junto com aoTerminalEncerrado: é ali que o main lê o que ainda esperava na fila dos hooks. */
+  aoEncerrado?: (id: string) => void;
 }
 function montar(t: TestContext, o: Opcoes = {}) {
   const r = relogioFalso();
@@ -61,7 +63,7 @@ function montar(t: TestContext, o: Opcoes = {}) {
     aoSairSozinho: (id) => { fatos.push(`saiu ${id}`); },
     aoPronto: (id) => { fatos.push(`pronto ${id}`); },
     aoRetomadaFalhou: (id, linha) => { fatos.push(`falhou ${id} ${linha}`); },
-    aoTerminalEncerrado: (id) => { encerrados.push(id); },
+    aoTerminalEncerrado: (id) => { encerrados.push(id); o.aoEncerrado?.(id); },
     relogio: r.relogio,
     pidVivo: o.vivo ?? (() => true),
   });
@@ -315,6 +317,31 @@ test('o fim do processo libera o ConPTY na hora (um kill), sem aviso repetido; f
   assert.deepEqual([a!.mortes, b!.mortes, c!.mortes, d!.mortes], [1, 1, 1, 1]);
   assert.deepEqual(m.fatos, fatos, 'fechar não avisa nada: nem "saiu", nem pronto ou falha, nem estado');
   assert.deepEqual(m.encerrados, ['a', 'c', 'd', 'b'], 'aoTerminalEncerrado uma vez por terminal: no fim de a e c, ao fechar d e b');
+});
+
+test('o SessionStart que ainda esperava na fila fica guardado ao fechar a aba, ao sair do app e no fim do processo; o código 0 ainda apaga depois', async (t) => {
+  const K2 = '22222222-2222-4222-8222-222222222222';
+  // A fila dos hooks como o main a lê no fim (servico.ts, aoTerminalEncerrado), com a mesma porta de main.ts (aoConversa):
+  // só guarda a conversa de um terminal que ainda roda. Ex.: /clear e, em menos de 0,5 s, fechar a aba ou sair do app.
+  const fila = new Map<string, string>();
+  const m: ReturnType<typeof montar> = montar(t, {
+    aoEncerrado: (id) => {
+      const c = fila.get(id);
+      fila.delete(id);
+      if (c !== undefined) m.fatos.push(`${m.g.estaVivo(id) ? 'guardou' : 'recusou'} ${id} ${c}`);
+    },
+  });
+  for (const id of ['a', 'b', 'c', 'd', 'e']) { m.abrir(id, 'claude'); m.falsos.at(-1)!.dados('conversa\r\n'); fila.set(id, K2); }
+  m.g.escrever('d', '/clear\r');
+  m.g.fechar('a');
+  m.falsos[3]!.sair(1); // cai depois de a pessoa digitar: a conversa fica
+  m.falsos[4]!.sair(0); // /exit logo depois do /clear: guarda a nova e o código 0 a apaga em seguida
+  m.g.marcarSaidaDoApp(true);
+  m.g.encerrarTodos(); // b e c
+  await ciclo();
+  assert.deepEqual(m.fatos, ['guardou a K2', 'guardou d K2', 'estado d encerrado', 'guardou e K2', 'saiu e', 'estado e encerrado', 'guardou b K2', 'guardou c K2']
+    .map((f) => f.replace('K2', K2)));
+  assert.deepEqual([m.g.existe('b'), m.g.estaVivo('d'), m.g.estaVivo('e')], [false, false, false], 'depois da leitura, a porta fecha: a linha atrasada não traz nada');
 });
 
 test('existe e estaVivo: o terminal desta execução existe até fechar; vivo só enquanto o processo roda', (t) => {
