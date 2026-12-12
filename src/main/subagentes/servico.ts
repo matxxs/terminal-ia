@@ -18,6 +18,8 @@ export interface OpcoesServico {
   ligado?: () => boolean;
   aoEvento: (e: Evento) => void;
   aoDados: (d: DadosSubagente) => void;
+  /** SessionStart de um Claude aberto pelo app, com ou sem os painéis: o código da conversa daquele terminal. */
+  aoConversa?: (terminalId: string, conversa: string) => void;
   intervaloFilaMs?: number;
   intervaloLeitorMs?: number;
   shimAceitaArgumentos?: boolean;
@@ -104,6 +106,9 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
       central = c;
       const f = new ObservadorFila({
         pasta: pastaFila, intervaloMs: o.intervaloFilaMs, aoSinal: (s) => c.receber(s),
+        aoConversa: (id, conversa) => {
+          try { o.aoConversa?.(id, conversa); } catch (e) { registrar(`falha ao guardar a conversa (código ${codigoDe(e)})`); }
+        },
         aoDescartar: (m) => registrar(`linha da fila descartada (${m})`),
       });
       fila = f;
@@ -117,12 +122,15 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
     }
   };
   try { apagarFilasVelhas(pastaDaFila(o.pastaUserData)); } catch { /* pasta de dados inválida: iniciar() diz por quê */ }
-  if (ligado()) iniciar();
+  // Sempre, com ou sem os painéis: o SessionStart de cada Claude guarda o código da conversa da aba (retomada ao reabrir).
+  iniciar();
 
   return {
     extrasClaude(ctx) {
       try {
-        if (parado || !ligado()) return null; // desligada: o Claude abre como abria antes do recurso, e nada é preparado
+        if (parado) return null;
+        // Desligada: sem os painéis, mas com o gancho que guarda o código da conversa (claude-sessao.json).
+        const paineis = ligado();
         if (!fila) iniciar(); // uma falha passageira (pasta ocupada, antivírus) não dura até o app reiniciar
         if (!fila || !central) return null;
         if (!ID_TERMINAL.test(ctx.terminalId)) { registrar('id de terminal inválido para os painéis de subagente'); return null; }
@@ -139,7 +147,7 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
           registrar(`painéis de subagente indisponíveis neste lançamento - ${motivoLancamento}`);
           return null;
         }
-        const args = ['--settings', h.arquivoSettings];
+        const args = ['--settings', paineis ? h.arquivoSettings : h.arquivoSessao];
         // O gerenciador também confere: se ele recusasse, o Claude abriria sem painéis e o estado diria "disponível".
         if (prepararArgumentos(ctx.comando, args) === null) {
           motivoLancamento = MOTIVO_SHIM_CAMINHO;

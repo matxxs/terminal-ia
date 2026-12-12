@@ -88,16 +88,20 @@ test('linha na fila abre o subagente; fim do terminal fecha com motivo terminal'
   } finally { m.limpar(); }
 });
 
-test('opção desligada: nada é preparado, o Claude abre sem extras e isso não é um aviso de falha', () => {
+test('opção desligada: o Claude recebe só o gancho da conversa (claude-sessao.json), sem painéis, e isso não é um aviso de falha', () => {
   const m = montar({ ligado: () => false });
   try {
-    assert.equal(m.servico.extrasClaude({ terminalId: 't-1', comando: 'C:\\bin\\claude.exe', cwd: m.tmp }), null);
-    assert.equal(existsSync(join(m.tmp, 'dados')), false);
+    const x = m.servico.extrasClaude({ terminalId: 't-1', comando: 'C:\\bin\\claude.exe', cwd: m.tmp });
+    assert.deepEqual(x, { args: ['--settings', join(m.tmp, 'dados', 'hooks', 'claude-sessao.json')], env: { TERMINAL_IA_TERMINAL_ID: 't-1' } });
+    assert.deepEqual(Object.keys((JSON.parse(readFileSync(x!.args[1]!, 'utf8')) as { hooks: object }).hooks), ['SessionStart']);
     assert.deepEqual(m.servico.estado(), { disponivel: true, motivo: null, ativos: [] });
     assert.deepEqual(m.logs, []);
   } finally { m.limpar(); }
   const semNode = montar({ ligado: () => false, nodeDisponivel: false });
-  try { assert.equal(semNode.servico.estado().motivo, null, 'desligada, a falta do node não interessa'); } finally { semNode.limpar(); }
+  try {
+    assert.equal(semNode.servico.extrasClaude({ terminalId: 't-1', comando: 'C:\\bin\\claude.exe', cwd: semNode.tmp }), null, 'sem node, nem a conversa');
+    assert.equal(semNode.servico.estado().motivo, null, 'desligada, a falta do node não interessa');
+  } finally { semNode.limpar(); }
 });
 
 test('opção lida a cada Claude: vale para os próximos, e o que já está aberto continua com os painéis', async () => {
@@ -105,11 +109,11 @@ test('opção lida a cada Claude: vale para os próximos, e o que já está aber
   const m = montar({ ligado: () => ligado });
   try {
     const abrir = (terminalId: string) => m.servico.extrasClaude({ terminalId, comando: 'C:\\bin\\claude.exe', cwd: m.tmp });
-    assert.equal(abrir('t-1'), null);
+    assert.match(abrir('t-1')?.args[1] ?? '', /claude-sessao\.json$/);
     ligado = true;
-    assert.equal(abrir('t-2')?.args[0], '--settings');
+    assert.match(abrir('t-2')?.args[1] ?? '', /claude-settings\.json$/);
     ligado = false;
-    assert.equal(abrir('t-3'), null);
+    assert.match(abrir('t-3')?.args[1] ?? '', /claude-sessao\.json$/);
     transcriptDe(m.raiz, 's1', 'a1', []);
     appendFileSync(m.fila('t-2'), linhaFila('SubagentStart', m.raiz, 's1', 'a1'));
     await esperar(() => doAgente(m, 'a1').length === 1);

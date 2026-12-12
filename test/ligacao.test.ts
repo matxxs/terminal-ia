@@ -175,7 +175,7 @@ test('sair fechando a janela, com mais pedidos enquanto o Chat encerra: só depo
   assert.deepEqual(encerrados, ['terminal'], 'depois de sair, nada roda de novo');
 });
 
-test('opção dos painéis desligada: o próximo Claude abre como sem o recurso; um valor estranho vale ligada', NO_WINDOWS, async (t) => {
+test('opção dos painéis desligada: o próximo Claude abre só com o gancho da conversa; um valor estranho vale ligada', NO_WINDOWS, async (t) => {
   const app = await abrirApp(t, construido);
   const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
   assert.ok(projeto.ok, JSON.stringify(projeto));
@@ -188,7 +188,7 @@ test('opção dos painéis desligada: o próximo Claude abre como sem o recurso;
     await ate('o Claude começar', () => abertos().length > n, () => JSON.stringify(app.avisos));
     return abertos()[n]!.replace(/^\d+ /, '').replace(r.dados.id, 'ID');
   };
-  assert.equal(await abrir(false), 'argumentos [] variável null');
+  assert.match(await abrir(false), /^argumentos \["--settings",".+claude-sessao\.json"\] variável "ID"$/);
   assert.deepEqual(await lerEstado(app.api), { disponivel: true, motivo: null, ativos: [] }, 'sem aviso: foi a pessoa que desligou');
   assert.match(await abrir('talvez'), /^argumentos \["--settings",".+"\] variável "ID"$/);
 });

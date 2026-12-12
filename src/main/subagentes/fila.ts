@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { ID_AGENTE, ID_SESSAO, ID_TERMINAL, tipoDeAgenteValido } from '../../shared/eventos.ts';
+import { conversaValida } from '../../shared/retomada.ts';
 import type { SinalSubagente } from './sinais.ts';
 
 // Lê <userData>/hooks/fila/<terminalId>.jsonl, escrita pelo hook.cjs, e converte cada linha em SinalSubagente.
@@ -8,6 +9,7 @@ import type { SinalSubagente } from './sinais.ts';
 // porque fs.watch no Windows pode perder eventos.
 export type ResultadoFila =
   | { tipo: 'sinal'; sinal: SinalSubagente }
+  | { tipo: 'conversa'; terminalId: string; conversa: string; ts: number }
   | { tipo: 'invalido'; motivo: string };
 
 const MAX_LINHA = 64 * 1024;
@@ -23,6 +25,11 @@ export function interpretarLinhaFila(linha: string, idArquivo: string): Resultad
   const r = o as Record<string, unknown>;
   if (typeof r.ts !== 'number' || !Number.isFinite(r.ts)) return invalido('ts');
   const ts = r.ts;
+  // SessionStart: o código da conversa que o Claude desta aba abriu (início, /clear, /resume, compactação). Só UUID.
+  if (r.evento === 'SessionStart') {
+    if (!conversaValida(r.session_id)) return invalido('session_id');
+    return { tipo: 'conversa', terminalId: idArquivo, conversa: r.session_id, ts };
+  }
   if (r.evento !== 'SessionEnd' && r.evento !== 'SubagentStart' && r.evento !== 'SubagentStop') return invalido('evento');
   if (typeof r.session_id !== 'string' || !ID_SESSAO.test(r.session_id)) return invalido('session_id');
   const sessionId = r.session_id;
@@ -49,6 +56,8 @@ export function interpretarLinhaFila(linha: string, idArquivo: string): Resultad
 export interface OpcoesFila {
   pasta: string;
   aoSinal: (s: SinalSubagente) => void;
+  /** SessionStart: o código da conversa deste terminal (troca a cada /clear ou /resume). */
+  aoConversa?: (terminalId: string, conversa: string) => void;
   aoDescartar?: (motivo: string) => void;
   intervaloMs?: number;
 }
@@ -214,6 +223,10 @@ export class ObservadorFila {
   private tratarLinha(id: string, linha: string): void {
     const r = interpretarLinhaFila(linha, id);
     if (r.tipo === 'invalido') { this.descartar(r.motivo); return; }
+    if (r.tipo === 'conversa') {
+      try { this.o.aoConversa?.(r.terminalId, r.conversa); } catch { /* o consumidor não pode perder as linhas seguintes */ }
+      return;
+    }
     const chave = chaveDe(r.sinal);
     if (chave !== null) {
       if (this.vistos.has(chave)) return;
