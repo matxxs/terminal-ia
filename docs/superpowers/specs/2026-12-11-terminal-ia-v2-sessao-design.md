@@ -78,8 +78,8 @@ Volta só a aba de IA com conversa guardada:
 
 **Quando apagar**
 - **Fechar a aba:** a linha sai, como hoje.
-- **A IA termina sozinha com código 0** (por exemplo `/exit`): o main grava `conversa = NULL` e a aba aparece como "encerrado" normal.
-- **A IA termina com outro código diferente de zero:** a conversa fica guardada, a aba aparece como "encerrado" normal e nenhum aviso aparece.
+- **A IA termina sozinha com código 0** (por exemplo `/exit`): o main grava `conversa = NULL` e a aba aparece como "encerrado" normal. Na aba retomada, isso só vale depois de ela ficar pronta; antes, é conversa sumida (ver abaixo) e a conversa fica guardada.
+- **A IA termina com código diferente de zero:** a conversa fica guardada e a aba aparece como "encerrado" normal, sem aviso. Exceção: na aba retomada, sem nada digitado desde que ela abriu, aparece o aviso de conversa sumida (ver "Conversa sumida"); a conversa também fica guardada.
 - **Saída que não apaga nada:** o encerramento do processo que o próprio app causa ao sair, ao instalar uma atualização ou ao fechar aquela aba. O main distingue esse caso marcando antes de encerrar.
 
 **Abertura do app**
