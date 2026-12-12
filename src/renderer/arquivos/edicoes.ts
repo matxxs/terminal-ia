@@ -1,4 +1,5 @@
-// Os arquivos em edição, por projeto e caminho, até fechar o app: a tela de terminais vai e volta, e o texto editado fica.
+// Os arquivos em edição, por projeto e caminho, até fechar o app: a tela de terminais vai e volta, e o texto editado fica. Há
+// uma edição para cada aba fixa de arquivo que edita (a pré-visualização não edita); ela vai embora quando a aba fecha.
 // Daqui saem salvar (com a conferência de que o disco é o que foi lido), a pergunta "Salvar as alterações em <nome>?", a
 // escolha da codificação do arquivo só ASCII que ganha um acento e a escolha entre a versão do disco e a da pessoa quando
 // outro programa gravou o arquivo no meio da edição.
@@ -32,8 +33,6 @@ export interface Edicao {
   quebra: Quebra | null;
   /** O texto no editor, com "\n". */
   texto: string;
-  /** A aba está editando (o botão "Editar" ligado). */
-  editando: boolean;
   /** Outro programa gravou o arquivo depois da base: salvar vai perguntar qual versão fica. */
   mudouNoDisco: boolean;
   salvando: Promise<ResultadoSalvar> | null;
@@ -65,7 +64,7 @@ export const naoSalvosDoProjeto = (projetoId: number): string[] =>
 export const problemaDe = (e: Edicao): ProblemaSalvar | null => (e.problema && e.problema.texto === e.texto ? e.problema : null);
 
 let avisados = 0;
-/** Algo mudou (texto, salvo, editando): a aba, o rodapé e o main (que segura o fechar do app) ficam sabendo. */
+/** Algo mudou (texto, salvo, começou ou acabou a edição): a aba, o rodapé e o main (que segura o fechar do app) ficam sabendo. */
 export function notificar(): void {
   for (const f of ouvintes) { try { f(); } catch { /* um ouvinte com erro não impede os outros */ } }
   const n = quantosNaoSalvos();
@@ -78,7 +77,7 @@ export function aoMudarEdicoes(f: () => void): () => void {
   return () => { ouvintes.delete(f); };
 }
 
-/** Começa a editar (ou volta à edição guardada) a partir da leitura. */
+/** Começa a editar a partir da leitura (a aba fixa que abriu com o arquivo editável), ou volta à edição guardada. */
 export function comecarEdicao(projetoId: number, caminho: string, l: Texto): Edicao {
   const k = chave(projetoId, caminho);
   let e = edicoes.get(k);
@@ -86,12 +85,10 @@ export function comecarEdicao(projetoId: number, caminho: string, l: Texto): Edi
     const texto = comBarraN(l.texto);
     e = {
       projetoId, caminho, nome: caminho.split('/').at(-1) ?? caminho, base: { versao: l.versao!, texto }, codificacao: l.codificacao,
-      quebra: l.quebra, texto, editando: true, mudouNoDisco: false, salvando: null, resolvendo: false, geracao: 0, semSalvar: null,
-      problema: null,
+      quebra: l.quebra, texto, mudouNoDisco: false, salvando: null, resolvendo: false, geracao: 0, semSalvar: null, problema: null,
     };
     edicoes.set(k, e);
   }
-  e.editando = true;
   notificar();
   return e;
 }
@@ -129,10 +126,9 @@ export function definirSemSalvar(e: Edicao, motivo: string | null): void {
   notificar();
 }
 
-/** Para de editar e esquece o texto não salvo (a aba volta a mostrar o disco). */
+/** Esquece o texto não salvo: o editor volta ao que está no disco (e o Ctrl+Z traz o descartado de volta). */
 export function descartar(e: Edicao): void {
   e.texto = e.base.texto;
-  e.editando = false;
   e.mudouNoDisco = false;
   e.problema = null;
   e.geracao++;
@@ -372,7 +368,7 @@ async function perguntar(e: Edicao): Promise<'salvar' | 'descartar' | 'voltar'> 
 }
 
 /**
- * Antes de fechar o que mostra o arquivo (desligar "Editar", fechar a aba, o projeto ou o app). Com "Salvar sozinho", só
+ * Antes de fechar o que mostra o arquivo (a aba, o projeto ou o app). Com "Salvar sozinho", só
  * salva; sem, pergunta. true: pode fechar (salvo ou descartado); false: a pessoa voltou, e nada muda.
  */
 export async function podeFechar(e: Edicao): Promise<boolean> {

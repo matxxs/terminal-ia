@@ -150,6 +150,7 @@ const apiChatIa = {
 // Arquivos de cada projeto, em memória: { [projetoId]: { git, escondidas: { pasta: [...] }, arquivos: { caminho: dados } } }.
 // dados: { texto, codificacao?, marca?, trechos?, cortado?, demais? } ou { binario: bytes }. As pastas saem dos caminhos.
 // versao e lida: os mesmos bytes (a mesma versão) que o main passou a ler de outro jeito, e como ele lembra que os leu.
+// duvida: bytes que só o commit diz como ler (sem esperar, vêm sem versão; a demora 'arquivos.lerComGit' segura a leitura que espera).
 // Mais: gitEstado ('demorou'); gitDevagar (sem esperar, o git ainda está 'lendo'); semVigia (vigiar diz false); enormes
 // ({ pasta: total }: uma pasta com `total` arquivos, da qual o main mandaria só os 2.000 primeiros).
 const comparar = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true }).compare;
@@ -180,6 +181,8 @@ function lerAgora(projetoId, caminho, esperar) {
   const edicao = { versao: bloqueio ? null : versaoDeD(d), quebra: /\r\n/.test(texto) ? 'CRLF' : /\n/.test(texto) ? 'LF' : null, bloqueio };
   // como o main: sem esperar, o arquivo alterado vem sem a comparação, que precisa do git
   if (p.gitDevagar && !esperar && marca === 'M') return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: null, git: 'lendo', demais: false, ...edicao });
+  // como o main com bytes que só o commit diz como ler: sem esperar, o texto vem sem versão (não edita até o git responder)
+  if (d.duvida && !esperar) return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: null, marca, trechos: null, git: 'lendo', demais: false, ...edicao, versao: null });
   return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: marca ? trechos : null, git, demais: !!d.demais, ...edicao });
 }
 let lerPreso = null; // as respostas de ler esperando soltar (falso.segurarLer)
@@ -239,6 +242,7 @@ const apiArquivos = {
   },
   ler: async (projetoId, caminho, esperar = false) => {
     pedidos.ler.push(esperar ? [projetoId, caminho, true] : [projetoId, caminho]);
+    if (esperar && esperas['arquivos.lerComGit']) await demora('arquivos.lerComGit');
     const r = lerAgora(projetoId, caminho, esperar); // o disco de agora; com a leitura presa, a resposta só sai ao soltar
     if (lerPreso) await new Promise((f) => { lerPreso.push(f); });
     return r;

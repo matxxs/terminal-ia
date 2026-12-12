@@ -26,8 +26,11 @@ export interface OpcoesPainel {
   prefixo: string;
   /** Pastas abertas: o mesmo conjunto volta quando a tela é montada de novo. */
   abertas: Set<string>;
-  /** Abrir o arquivo numa aba; `teclado`: pelo Enter, e o foco vai para o texto. */
-  aoAbrirArquivo(caminho: string, teclado: boolean): void;
+  /**
+   * Abrir o arquivo numa aba, como no VS Code: um clique (ou espaço) na pré-visualização; clique duplo ou Enter, na aba fixa,
+   * que já edita (`fixa`). `focar`: o foco vai para o texto (pelo teclado e no clique duplo).
+   */
+  aoAbrirArquivo(caminho: string, fixa: boolean, focar: boolean): void;
   /** O X do painel; `teclado`: o foco estava nele. */
   aoFechar(teclado: boolean): void;
 }
@@ -69,6 +72,8 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   let erroAlt: string | null = null;
   let pedidoAlt = 0;
   let tocouSoAlt = false;
+  /** As pastas que a pessoa fechou em "Só alterados" (lá elas começam abertas); à parte de `o.abertas`, da árvore normal. */
+  const fechadasAlt = new Set<string>();
   let vivo = true;
 
   const painel = el('aside', 'aq-painel');
@@ -244,10 +249,10 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
 
   // ---------- só alterados ----------
   const modoAlt = (): boolean => soAlt && listas.get('')?.git !== 'nao';
-  /** A árvore dos arquivos mudados, no lugar da árvore da pasta (como o resultado do filtro: sem abrir nem fechar pasta). */
+  /** A árvore dos arquivos mudados, no lugar da árvore da pasta; as pastas abrem e fecham como na árvore normal. */
   function arvoreAlterados(): NonNullable<typeof resultado> {
     if (!alterados) return { itens: [], incompleto: false };
-    return { itens: arvoreDeAlterados(alterados.itens, alterados.pastas, filtro), incompleto: alterados.cortado };
+    return { itens: arvoreDeAlterados(alterados.itens, alterados.pastas, filtro, fechadasAlt), incompleto: alterados.cortado };
   }
   function textoDosAlterados(): string {
     if (erroAlt) return erroAlt;
@@ -297,13 +302,21 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     await carregar(caminho);
     if (vivo) pintar();
   }
-  function executar(acao: NonNullable<ReturnType<typeof acaoDaTecla>>, teclado: boolean): void {
+  /** `fixa`: o Enter abre o arquivo na aba fixa; o espaço, na pré-visualização. */
+  function executar(acao: NonNullable<ReturnType<typeof acaoDaTecla>>, fixa = false): void {
     const l = linhas[acao.indice];
     if (!l) return;
     focado = l.caminho;
+    if ((acao.tipo === 'abrir' || acao.tipo === 'fechar') && modoAlt()) {
+      // "Só alterados": a lista já tem tudo; abrir e fechar só mexem nas pastas fechadas dela
+      if (acao.tipo === 'abrir') fechadasAlt.delete(l.caminho); else fechadasAlt.add(l.caminho);
+      resultado = arvoreAlterados();
+      pintar();
+      return;
+    }
     if (acao.tipo === 'abrir' && !resultado) { void abrirPasta(l.caminho); return; }
     if (acao.tipo === 'fechar' && !resultado) { fecharPasta(o.abertas, l.caminho); pintar(); return; }
-    if (acao.tipo === 'ativar') { o.aoAbrirArquivo(l.caminho, teclado); return; }
+    if (acao.tipo === 'ativar') { o.aoAbrirArquivo(l.caminho, fixa, true); return; }
     moverPara(acao.indice, true);
   }
 
@@ -314,8 +327,14 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     const l = linhas[i];
     if (!l) return;
     focado = l.caminho;
-    if (l.pasta) executar({ tipo: l.aberta ? 'fechar' : 'abrir', indice: i }, false);
-    else { moverPara(i, true); o.aoAbrirArquivo(l.caminho, false); }
+    if (l.pasta) executar({ tipo: l.aberta ? 'fechar' : 'abrir', indice: i });
+    else if (e.detail < 2) { moverPara(i, true); o.aoAbrirArquivo(l.caminho, false, false); } // o segundo clique: o dblclick
+  });
+  // clique duplo no arquivo: a aba fixa, que já edita, com o foco no texto (como no VS Code)
+  arvore.addEventListener('dblclick', (e) => {
+    const item = e.target instanceof Element ? e.target.closest<HTMLElement>('.aq-item') : null;
+    const l = item ? linhas[Number(item.dataset.indice)] : undefined;
+    if (l && !l.pasta) o.aoAbrirArquivo(l.caminho, true, true);
   });
   arvore.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
@@ -325,7 +344,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     if (!acao) return;
     e.preventDefault();
     if (e.repeat && acao.tipo === 'ativar') return;
-    executar(acao, true);
+    executar(acao, e.key === 'Enter');
   });
   arvore.addEventListener('focusin', (e) => {
     const item = e.target instanceof Element ? e.target.closest<HTMLElement>('.aq-item') : null;
@@ -380,7 +399,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
       clearTimeout(timerFiltro);
       void filtrar().then(() => {
         const primeiro = resultado?.itens[0];
-        if (primeiro && resultado!.itens.length === 1) o.aoAbrirArquivo(primeiro.caminho, true);
+        if (primeiro && resultado!.itens.length === 1) o.aoAbrirArquivo(primeiro.caminho, true, true);
       });
     }
   });

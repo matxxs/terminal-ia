@@ -4,8 +4,8 @@ import type { LeituraArquivo } from '../src/shared/arquivos.ts';
 import { trechosDaDiferenca } from '../src/shared/diff-linhas.ts';
 import { montarVista } from '../src/renderer/arquivos/linhas-logica.ts';
 import {
-  achar, escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, listaDeNomes, marcasDaMargem, moverAchados, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, teclasDoEditor,
-  textoDoRodapeEditando, tiposDaRegua, trechoParaIr, trocarNasLinhas, unidadeDaLinha, unidadeDeRecuo,
+  achar, desfazTrechosEditando, escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, listaDeNomes, marcasDaMargem, moverAchados, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, teclasDoEditor,
+  textoDoRodapeEditando, tiposDaRegua, trechoDaLinha, trechoParaIr, trocaQueDesfaz, trocarNasLinhas, unidadeDaLinha, unidadeDeRecuo,
 } from '../src/renderer/arquivos/edicao-logica.ts';
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
@@ -133,7 +133,10 @@ test('faixaDaPalavra: Ctrl+Delete como no VS Code (cursorWordOperations, deleteW
   assert.equal(depois('foo\n    bar', 3), 'foobar', 'no fim da linha: junta com a de baixo e tira o recuo dela');
   assert.equal(depois('foo\nbar', 3), 'foobar');
   assert.equal(depois('foo\n\nbar', 3), 'foo\nbar', 'a de baixo vazia: só a quebra');
-  assert.equal(depois('foo\n   \nbar', 3), 'foo   \nbar', 'a de baixo só com espaços: só a quebra');
+  assert.equal(depois('foo\n   \nbar', 3), 'foo\nbar', 'a de baixo só com espaços: a quebra e os espaços dela');
+  assert.equal(depois('foo\n\t \nbar', 3), 'foo\nbar', 'tabs também');
+  assert.equal(depois('foo\n  ', 3), 'foo', 'a última linha só com espaços: até o fim do texto');
+  assert.equal(depois('foo\n', 3), 'foo', 'a quebra do fim');
   assert.equal(depois('foo bar', 0), ' bar');
   assert.equal(depois('foo.bar', 2), 'fo.bar', 'do meio da palavra até o fim dela');
   assert.equal(depois('foo.bar', 3), 'foobar', 'a pontuação é uma palavra à parte');
@@ -183,4 +186,111 @@ test('moverAchados: os achados antes da troca ficam, os depois andam junto, e o 
   assert.deepEqual(moverAchados(achados, { inicio: 11, antes: 'a', depois: '' }), [[0, 3], [19, 22]], 'a troca dentro de um achado o tira');
   assert.deepEqual(moverAchados(achados, { inicio: 3, antes: '', depois: 'q' }), [[0, 3], [11, 14], [21, 24]], 'logo depois de um achado: ele fica');
   assert.deepEqual(moverAchados(achados, { inicio: 10, antes: '', depois: 'q' }), [[0, 3], [11, 14], [21, 24]], 'logo antes: ele anda');
+});
+
+// ---------- "Desfazer este trecho" editando ----------
+const aplicarTroca = (t: string, x: { inicio: number; fim: number; texto: string }): string => t.slice(0, x.inicio) + x.texto + t.slice(x.fim);
+
+test('desfazTrechosEditando: no arquivo mudado ("M") e no sem mudança (o que se digita vira trecho); no novo ("A") esvaziaria o arquivo, e no conflito ("C") jogaria fora o que veio do outro ramo', () => {
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'M', trechos: [{ linha: 0, novas: 1, antigas: ['x'] }] })), true);
+  assert.equal(desfazTrechosEditando(leitura({})), true, 'sem mudança desde o commit: a marca é do disco ao ler, não do texto editado');
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'A', trechos: [{ linha: 0, novas: 5, antigas: [] }] })), false);
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'C' })), false, 'conflito');
+  assert.equal(desfazTrechosEditando(leitura({ git: 'nao' })), false);
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'M', git: 'nao' })), false);
+  assert.equal(desfazTrechosEditando(leitura({ git: 'lendo' })), false);
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'M', cortado: { bytesLidos: 1, bytesTotal: 2 } })), false);
+  assert.equal(desfazTrechosEditando(null), false);
+});
+
+test('trechoDaLinha: a linha nova ou alterada é do trecho dela; a linha do "−" (onde linhas saíram) também', () => {
+  const trechos = [{ linha: 1, novas: 2, antigas: ['b'] }, { linha: 5, novas: 0, antigas: ['x'] }, { linha: 7, novas: 1, antigas: ['p', 'q'] }];
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map((l) => trechoDaLinha(trechos, 9, l)), [null, 0, 0, null, null, 1, null, 2, 2]);
+  assert.equal(trechoDaLinha([{ linha: 3, novas: 0, antigas: ['fim'] }], 3, 2), 0, 'apagadas no fim: a marca fica na última linha');
+  assert.equal(trechoDaLinha(null, 3, 1), null);
+});
+
+test('trocaQueDesfaz: as linhas do trecho voltam às do último commit; o resto do texto, o fim com ou sem quebra, igual', () => {
+  const head = ['unit a;', 'interface', 'implementation', 'begin', 'end.'];
+  const agora = ['unit a;', 'interface', '// novo', 'implementation', 'BEGIN', 'end.'];
+  const texto = `${agora.join('\n')}\n`;
+  const trechos = trechosDaDiferenca(head, agora)!;
+  assert.equal(trechos.length, 2);
+  assert.equal(aplicarTroca(texto, trocaQueDesfaz(texto, texto, trechos[0]!)!), 'unit a;\ninterface\nimplementation\nBEGIN\nend.\n');
+  assert.equal(aplicarTroca(texto, trocaQueDesfaz(texto, texto, trechos[1]!)!), 'unit a;\ninterface\n// novo\nimplementation\nbegin\nend.\n');
+  // linhas que saíram voltam; no fim, sem a quebra final, continua sem
+  assert.equal(aplicarTroca('a\nc', trocaQueDesfaz('a\nc', 'a\nc', { linha: 1, novas: 0, antigas: ['b'] })!), 'a\nb\nc');
+  assert.equal(aplicarTroca('a', trocaQueDesfaz('a', 'a', { linha: 1, novas: 0, antigas: ['b', 'c'] })!), 'a\nb\nc');
+  assert.equal(aplicarTroca('a\n', trocaQueDesfaz('a\n', 'a\n', { linha: 1, novas: 0, antigas: ['b'] })!), 'a\nb\n');
+  assert.equal(aplicarTroca('a\nnovo', trocaQueDesfaz('a\nnovo', 'a\nnovo', { linha: 1, novas: 1, antigas: [] })!), 'a');
+  assert.equal(aplicarTroca('tudo novo\n', trocaQueDesfaz('tudo novo\n', 'tudo novo\n', { linha: 0, novas: 1, antigas: [] })!), '');
+  assert.equal(trocaQueDesfaz('a\n', 'a\n', { linha: 3, novas: 1, antigas: [] }), null, 'trecho que não cabe no texto');
+});
+
+test('trocaQueDesfaz: mexido depois das marcas fora do trecho, desfaz no lugar certo; mexido dentro (ou bem na borda), recusa', () => {
+  const marcado = 'a\nB\nc\nd\n'; // o trecho: B (era b)
+  const t = { linha: 1, novas: 1, antigas: ['b'] };
+  const em = (atual: string): string | null => { const x = trocaQueDesfaz(marcado, atual, t); return x ? aplicarTroca(atual, x) : null; };
+  assert.equal(em('xa\nB\nc\nd\n'), 'xa\nb\nc\nd\n', 'antes do trecho: ele anda junto');
+  assert.equal(em('a\n\nB\nc\nd\n'), 'a\n\nb\nc\nd\n', 'uma linha a mais antes');
+  assert.equal(em('a\nB\nc\ndd\n'), 'a\nb\nc\ndd\n', 'depois do trecho');
+  assert.equal(em('a\nB\n\nc\nd\n'), 'a\nb\n\nc\nd\n', 'uma linha nova logo depois dele');
+  assert.equal(em('a\nB\nxc\nd\n'), 'a\nb\nxc\nd\n', 'na linha de baixo');
+  assert.equal(em('a\nBx\nc\nd\n'), null, 'dentro do trecho');
+  assert.equal(em('a\nxB\nc\nd\n'), null, 'no começo dele');
+  assert.equal(em('a\nc\nd\n'), null, 'apagou a linha dele');
+  assert.equal(em('ab\nc\nd\n'), null, 'juntou com a de cima');
+  // onde linhas saíram (o "−"): linha posta bem ali não diz se as antigas voltam antes ou depois dela
+  const apagado = 'a\nc\n';
+  assert.equal(trocaQueDesfaz(apagado, 'a\nx\nc\n', { linha: 1, novas: 0, antigas: ['b'] }), null);
+  assert.equal(aplicarTroca('A\nc\n', trocaQueDesfaz(apagado, 'A\nc\n', { linha: 1, novas: 0, antigas: ['b'] })!), 'A\nb\nc\n');
+});
+
+test('trocaQueDesfaz: com todas as linhas apagadas (texto vazio), as do commit voltam com a quebra do fim, como o arquivo tinha', () => {
+  assert.equal(aplicarTroca('', trocaQueDesfaz('', '', { linha: 0, novas: 0, antigas: ['d'] })!), 'd\n');
+  assert.equal(aplicarTroca('', trocaQueDesfaz('', '', { linha: 0, novas: 0, antigas: ['a', 'b'] })!), 'a\nb\n');
+  assert.equal(trocaQueDesfaz('', '', { linha: 0, novas: 0, antigas: [] }), null, 'nada a desfazer');
+});
+
+test('trocaQueDesfaz ao acaso: desfazer cada trecho dá o texto de agora com aquele trecho como no commit, e anda junto com uma linha posta antes', () => {
+  // mulberry32: um gerador de verdade (o LCG com `% n` repete nos bits de baixo e dava só 5 casos)
+  let semente = 0x9e3779b9;
+  const acaso = (n: number): number => {
+    semente = (semente + 0x6d2b79f5) | 0;
+    let t = Math.imul(semente ^ (semente >>> 15), 1 | semente);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
+  };
+  const casos = new Set<string>();
+  let trechos = 0;
+  for (let caso = 0; caso < 1000; caso++) {
+    const h = Array.from({ length: acaso(8) }, () => 'abcd'[acaso(4)]!);
+    const n = [...h];
+    for (let k = acaso(4); k > 0; k--) {
+      const p = acaso(n.length + 1);
+      if (acaso(3) === 0 && n.length > 0) n.splice(Math.min(p, n.length - 1), 1);
+      else if (acaso(2) === 0 && p < n.length) n[p] = n[p]!.toUpperCase();
+      else n.splice(p, 0, 'xyz'[acaso(3)]!);
+    }
+    const quebra = acaso(2) === 0;
+    const texto = n.join('\n') + (quebra && n.length > 0 ? '\n' : '');
+    casos.add(JSON.stringify([h, n, quebra]));
+    for (const tr of trechosDaDiferenca(h, n) ?? []) {
+      trechos++;
+      const esperadas = [...n.slice(0, tr.linha), ...tr.antigas, ...n.slice(tr.linha + tr.novas)];
+      // o fim continua com ou sem a quebra; no texto vazio (tudo apagado), as linhas voltam com ela
+      const esperado = esperadas.length === 0 ? '' : esperadas.join('\n') + (quebra || n.length === 0 ? '\n' : '');
+      const x = trocaQueDesfaz(texto, texto, tr);
+      assert.ok(x, JSON.stringify({ h, n, tr }));
+      assert.equal(aplicarTroca(texto, x), esperado, JSON.stringify({ h, n, tr, quebra }));
+      // uma linha inteira posta no começo depois das marcas: a troca anda junto
+      if (tr.linha > 0 && n.length > 0) {
+        const atual = `novo\n${texto}`;
+        const y = trocaQueDesfaz(texto, atual, tr);
+        assert.ok(y, JSON.stringify({ h, n, tr, antes: true }));
+        assert.equal(aplicarTroca(atual, y), `novo\n${esperado}`, JSON.stringify({ h, n, tr, quebra, antes: true }));
+      }
+    }
+  }
+  assert.ok(casos.size > 800 && trechos > 800, `casos diferentes: ${casos.size}; trechos: ${trechos}`); // 826 e 972
 });

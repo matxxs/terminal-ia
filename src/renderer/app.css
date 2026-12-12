@@ -900,6 +900,8 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .tt-arquivos .icone { width: 18px; height: 18px; }
 .tt-barra > .tt-arquivos[aria-pressed="true"] { background: var(--lateral-ativo); box-shadow: inset 0 0 0 1px var(--btn-borda); color: var(--texto); }
 .ab-item-arquivo .ab-logo { color: var(--suave); }
+/* A pré-visualização (um clique no arquivo), como no VS Code: o nome em itálico; o nome da aba e a dica também dizem. */
+.ab-previa .ab-nome { font-style: italic; }
 .ab-aba[aria-selected="true"] .ab-logo.icone { color: var(--texto); }
 .tt-rodape > .tt-arq { margin-left: auto; padding-left: 12px; }
 
@@ -1007,12 +1009,6 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 
 /* Editar e desfazer na aba de arquivo. A vista nunca rola inteira: só o texto rola, dentro dela. */
 .aq-vista { position: relative; overflow: hidden; }
-/* "Editar": o botão que liga e desliga (aria-pressed), com o lápis sempre à vista; ligado, o fundo e o contorno dizem. */
-.aq-editar { display: inline-flex; align-items: center; gap: 8px; height: var(--alvo-min); padding: 0 12px; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font: inherit; cursor: pointer; }
-.aq-editar .icone { width: 14px; height: 14px; stroke-width: 2.4; }
-.aq-editar:hover { background: var(--principal); color: var(--texto); }
-.aq-editar[aria-pressed="true"] { background: var(--lateral-ativo); box-shadow: inset 0 0 0 1px var(--btn-borda); color: var(--texto); }
-.aq-editar[aria-disabled="true"], .aq-editar[aria-disabled="true"]:hover { background: transparent; color: var(--tenue); cursor: default; }
 .aq-nota-forte { box-shadow: inset 3px 0 var(--dif-marca-alterado); }
 .aq-nota-btn { min-height: var(--alvo-min); margin-left: 8px; padding: 4px 10px; font-size: var(--fs-xs); }
 .aq-desfazer { position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 6px; height: var(--alvo-min); padding: 0 10px; border: 0; border-radius: var(--raio-btn); background: var(--painel); box-shadow: inset 0 0 0 1px var(--btn-borda); color: var(--texto); font: inherit; font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; }
@@ -1022,6 +1018,8 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .aq-selecao .aq-desfazer { position: static; background: var(--lateral-ativo); box-shadow: none; }
 .aq-selecao .aq-desfazer:hover { background: var(--principal); }
 .aq-fora { visibility: hidden; }
+.ed-desfazer { font-family: var(--fonte-ui); line-height: normal; } /* no editor, fora do texto mono */
+.ed-desfazer[hidden] { display: none; }
 .aq-desfeito { position: absolute; right: 16px; bottom: 12px; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; border-radius: var(--raio); background: var(--painel); box-shadow: inset 0 0 0 1px var(--btn-borda); color: var(--texto); font-size: var(--fs-sm); }
 .aq-desfeito-t { margin: 0; }
 .aq-desfeito .btn { font-size: var(--fs-sm); }

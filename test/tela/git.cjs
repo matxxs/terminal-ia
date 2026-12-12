@@ -57,7 +57,7 @@ const base = (o = {}, g = {}) => ({ projetos, arquivos: ARQS, git: { 1: estado(g
 const falas = (j) => j.js(`[...document.querySelectorAll('#avisos .so-leitor, #avisos .aviso')].map((a) => a.textContent)`);
 /** Junção parada com uPedido.pas em conflito (CONFLITO2), aberto pelo painel Commit. */
 async function abreConflitos(abre) {
-  const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO2, marca: 'M', trechos: [] } } } };
+  const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO2, marca: 'C', trechos: [] } } } };
   const j = await abre([term(1, 'claude')], base({ arquivos }, { juncao: JUNCAO, mudancas: [] }));
   await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
   await j.clicar(BOTAO);
@@ -66,6 +66,15 @@ async function abreConflitos(abre) {
   await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito marcado');
   return j;
 }
+/** Leva o mouse à linha `l` do editor à vista, a um terço da largura do texto. */
+async function mouseNoEditor(j, l) {
+  const p = await j.js(`(() => { const t = document.querySelector('${VISTA} .ed-texto'); const b = t.getBoundingClientRect();
+    return { x: Math.round(b.left + b.width / 3), y: Math.round(b.top + 10 + ${l} * 21 + 10 - t.scrollTop) }; })()`);
+  j.pagina.sendInputEvent({ type: 'mouseMove', ...p });
+  await esperar(60);
+}
+/** O editor à vista não oferece "Desfazer este trecho". */
+const semDesfazerEditando = (j) => j.js(`document.querySelector('${VISTA} .ed-desfazer').hidden`);
 
 /** A árvore das mudanças como se vê: recuo, marcação ([x], [-], [ ]), nome e marca. */
 const arvore = (j) => j.js(`[...document.querySelectorAll('.gc-item')].map((i) => '  '.repeat(Number(i.getAttribute('aria-level')) - 1)
@@ -252,8 +261,9 @@ const cenarios = {
     assert.equal(await j.js(`document.querySelector('${BOTAO}').getAttribute('aria-label')`), 'Commit, 2 arquivos mudados');
   },
 
-  async 'git: clicar no nome abre a aba de leitura com as mudanças marcadas; Enter também; a linha do arquivo à vista fica marcada'(abre) {
+  async 'git: um clique no nome abre a pré-visualização com as mudanças marcadas; clique duplo e Enter, a aba fixa que edita; a linha do arquivo à vista fica marcada'(abre) {
     const j = await abre([term(1, 'claude')], base());
+    const abas = () => j.js(`[...document.querySelectorAll('.ab-item-arquivo .ab-aba')].map((a) => a.getAttribute('aria-label') + (a.ariaSelected === 'true' ? ' *' : ''))`);
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
     await abrirPainel(j);
     await j.clicar(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`);
@@ -262,14 +272,25 @@ const cenarios = {
     assert.equal(await j.js(`document.querySelectorAll('${VISTA} .aq-l.alterada, ${VISTA} .aq-l.apagada').length`), 2);
     assert.equal(await texto(j, `${VISTA} .aq-conta`), '1 trecho desde o último commit');
     assert.equal(await j.js(`document.querySelector('${LINHA('src/Vendas/uPedido.pas')}').getAttribute('aria-current')`), 'true');
+    assert.deepEqual(await abas(), ['uPedido.pas, pré-visualização *']);
+    assert.equal(await j.js(`!!document.querySelector('${VISTA} .ed-texto')`), false, 'só para ler');
     // clicar na caixa não abre nada
     const antes = (await j.pedidos()).ler.length;
     await marcar(j, ('README.md'));
     assert.equal((await j.pedidos()).ler.length, antes);
-    // Enter num arquivo: abre e leva o foco ao texto
+    // um clique em outro: a mesma pré-visualização mostra ele
+    await j.clicar(`${LINHA('src/Vendas/uCliente.pas')} .aq-nome`);
+    await j.ate(`document.querySelector('${VISTA} .aq-caminho strong')?.textContent === 'uCliente.pas'`, 'uCliente.pas');
+    assert.deepEqual(await abas(), ['uCliente.pas, pré-visualização *']);
+    // clique duplo: a aba fixa, editando, com o foco no editor
+    await j.cliqueDuplo(`${LINHA('src/Vendas/uCliente.pas')} .aq-nome`);
+    await j.ate(`document.activeElement?.matches('${VISTA} .ed-texto')`, 'editor com o foco');
+    assert.deepEqual(await abas(), ['uCliente.pas, editando *']);
+    // Enter num arquivo: a aba fixa, editando, com o foco no editor
     await j.focar(LINHA('scripts/pedidos.sql')); await j.tecla('Enter');
-    await j.ate(`document.querySelector('${VISTA} .aq-caminho strong')?.textContent === 'pedidos.sql'`, 'pedidos.sql');
-    assert.equal(await j.js(`document.activeElement.closest('.aq-vista') !== null`), true, 'o foco vai para a aba');
+    await j.ate(`document.querySelector('${VISTA} .aq-caminho strong')?.textContent === 'pedidos.sql' && document.activeElement?.matches('${VISTA} .ed-texto')`, 'pedidos.sql');
+    assert.deepEqual(await abas(), ['uCliente.pas, editando', 'pedidos.sql, editando *']);
+    assert.equal(await j.js(`document.activeElement.getAttribute('aria-label')`), 'Texto de pedidos.sql, editando');
   },
 
   async 'git: a IA sugere a mensagem só com o que está marcado, e nada vai para o commit sem o clique'(abre) {
@@ -650,6 +671,14 @@ const cenarios = {
     await j.mouse(`${VISTA} .aq-l.cj-seu`);
     assert.equal(await j.js(`(() => { document.querySelector('${VISTA} .aq-l.cj-seu').dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
       return document.querySelector('${VISTA} > .aq-desfazer').hidden; })()`), true, 'sem desfazer no conflito');
+    // editando também: o arquivo é M, com um trecho desde o commit, mas com marcas de conflito não há "Desfazer este trecho"
+    await j.cliqueDuplo('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]'); // a aba fixa, que edita
+    await j.ate(`document.activeElement?.matches('${VISTA} .ed-texto')`, 'editor');
+    await j.assentar();
+    for (const l of [3, 4, 5, 6, 8]) { await mouseNoEditor(j, l); assert.equal(await semDesfazerEditando(j), true, `editando, sem desfazer no conflito (linha ${l + 1})`); }
+    await j.tecla('Down', ['control']);
+    assert.ok((await falas(j)).includes('Conflito 1 de 1, linha 5.'), JSON.stringify(await falas(j)));
+    assert.equal(await semDesfazerEditando(j), true, 'nem pelo teclado');
     // Resolver com a IA: um terminal novo, à vista
     await j.clicar('.gc-resolver');
     await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'resolverComIa')`, 'resolver pedido');
@@ -702,7 +731,7 @@ const cenarios = {
   async 'git: arquivo com conflito, editando: a régua, o topo e Ctrl+↓/↑ seguem os conflitos que faltam; sem marcas, voltam aos trechos'(abre) {
     const j = await abreConflitos(abre);
     const TEXTO = `${VISTA} .ed-texto`;
-    await j.clicar(`${VISTA} .aq-editar`);
+    await j.cliqueDuplo('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]'); // a aba fixa, que edita
     await j.ate(`document.activeElement?.matches('${TEXTO}')`, 'editor');
     const marcas = () => j.js(`[...document.querySelectorAll('${VISTA} .aq-editor .aq-regua-marcas span')].map((s) => s.className)`);
     const linhaDoCursor = () => j.js(`(() => { const t = document.querySelector('${TEXTO}'); return t.value.slice(0, t.selectionStart).split('\\n').length - 1; })()`);
@@ -711,6 +740,8 @@ const cenarios = {
       ['-', 'cj-marca', 'cj-seu', 'cj-marca', 'cj-chega', 'cj-marca', '-']);
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 4);
     assert.ok((await falas(j)).includes('Conflito 1 de 2, linha 5.'), JSON.stringify(await falas(j)));
+    // nas partes de um conflito não há "Desfazer este trecho": nem visitado pelo teclado, nem com o mouse em cima
+    for (const l of [4, 5, 7]) { await mouseNoEditor(j, l); assert.equal(await semDesfazerEditando(j), true, `sem desfazer no conflito (linha ${l + 1})`); }
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 13);
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 13);
     assert.ok((await falas(j)).includes('Último conflito.'));
@@ -723,6 +754,10 @@ const cenarios = {
     await resolver(4);
     await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '1 conflito neste arquivo'`, 'um conflito');
     assert.deepEqual(await marcas(), ['cj-seu', 'cj-chega']);
+    // enquanto sobra conflito, a margem não mostra os trechos, e não há o que desfazer nem na linha já resolvida
+    await mouseNoEditor(j, 3); await mouseNoEditor(j, 4);
+    await j.assentar();
+    assert.equal(await semDesfazerEditando(j), true, 'sem desfazer na linha resolvida enquanto sobra conflito');
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 9, 'o que sobrou subiu 4 linhas');
     assert.ok((await falas(j)).includes('Conflito 1 de 1, linha 10.'));
     // sem marcas: os trechos desde o último commit, como em qualquer arquivo
@@ -730,7 +765,11 @@ const cenarios = {
     await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '2 trechos desde o último commit'`, 'trechos');
     assert.deepEqual(await marcas(), ['alterada', 'apagada', 'alterada', 'apagada']);
     await j.tecla('Up', ['control']);
-    assert.ok((await falas(j)).some((f) => f.startsWith('Mudança 1 de 2, linha 5')), JSON.stringify(await falas(j)));
+    assert.ok((await falas(j)).includes('Mudança 1 de 2, linha 5.'), 'sem "F6 e Tab": o arquivo é C, sem desfazer o trecho');
+    // para o git o arquivo ainda é C (a margem já mostra os trechos): sem "Desfazer este trecho", como lendo
+    await mouseNoEditor(j, 4);
+    await j.assentar();
+    assert.equal(await semDesfazerEditando(j), true, 'arquivo C, sem marcas no texto: sem desfazer');
   },
 
   async 'edição: Ctrl+Z na mensagem do commit, na busca do editor e no Chat desfaz o que se digitou ali, com o editor à vista ou escondido'(abre) {
@@ -740,9 +779,7 @@ const cenarios = {
     const j = await abre([term(1, 'claude')], base({ arquivos: { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': pedido } } } }));
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
     await abrirPainel(j);
-    await j.clicar(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`);
-    await j.ate(`!!document.querySelector('${VISTA} .aq-editar')`, 'aba de leitura');
-    await j.clicar(`${VISTA} .aq-editar`);
+    await j.cliqueDuplo(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`); // a aba fixa, que edita
     const TEXTO = '.ed-texto';
     const MSG = '.gc-mensagem';
     await j.ate(`document.activeElement?.matches('${TEXTO}')`, 'editor');
@@ -903,15 +940,15 @@ const cenarios = {
       assert.deepEqual(await pequenos(j, '.menu:popover-open [role="menuitem"]'), [], `${tema}: itens do menu`);
       await j.tecla('Escape');
       // junção parada e o arquivo com conflito
-      await j.js(`window.falso.criarArquivos(1, { 'src/Vendas/uPedido.pas': { texto: ${JSON.stringify(CONFLITO)}, marca: 'M', trechos: [] } })`);
+      await j.js(`window.falso.criarArquivos(1, { 'src/Vendas/uPedido.pas': { texto: ${JSON.stringify(CONFLITO)}, marca: 'C', trechos: [] } })`);
       await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify({ ...JUNCAO, conflitos: [...JUNCAO.conflitos, BINARIO, APAGADO, SUBMODULO] })} })`);
       await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção');
       await j.clicar('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');
       await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito');
       assert.deepEqual(await ruins(j, `${PAINEL} *, ${VISTA} .aq-l *`), [], `${tema}: junção`);
       assert.deepEqual(await pequenos(j, `${PAINEL} button`), [], `${tema}: alvos da junção`);
-      // editando o arquivo com conflito: as partes na camada do texto e na margem
-      await j.clicar(`${VISTA} .aq-editar`);
+      // editando o arquivo com conflito (clique duplo: a aba fixa): as partes na camada do texto e na margem
+      await j.cliqueDuplo('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]');
       await j.ate(`document.querySelectorAll('${VISTA} .ed-l.cj').length > 0 && document.querySelectorAll('${VISTA} .ed-n.cj').length > 0`, 'editando o conflito');
       assert.deepEqual(await ruins(j, `${VISTA} .ed-l, ${VISTA} .ed-l *, ${VISTA} .ed-n`), [], `${tema}: editando o conflito`);
       // a janela de escolher o lado e a de atenção

@@ -32,7 +32,8 @@ const CAIXA: Readonly<Record<LinhaMudanca['marcacao'], string>> = { sim: '✓', 
 const BLOQUEADO = 'Faça este commit pelo terminal.';
 
 export interface AcoesPainelCommit {
-  abrirArquivo(caminho: string, teclado: boolean): void;
+  /** Um clique: a pré-visualização; clique duplo ou Enter: a aba fixa, que edita (`fixa`). `focar`: o foco vai para o texto. */
+  abrirArquivo(caminho: string, fixa: boolean, focar: boolean): void;
   fechar(teclado: boolean): void;
   buscar(): void;
   puxar(): void;
@@ -224,7 +225,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     chaves.append(s);
   }
   const legendaConflito = el('p', 'gc-legenda-conflito');
-  legendaConflito.append(el('b', 'gc-marca-C', 'C'), ' conflito. Clicar no arquivo abre a aba de leitura com a parte de cada ramo marcada.');
+  legendaConflito.append(el('b', 'gc-marca-C', 'C'), ' conflito. Um clique no arquivo mostra a parte de cada ramo marcada; clique duplo ou Enter abre para editar.');
   legenda.append(chaves, legendaConflito);
   painel.append(cab, topo, rolagem, legenda);
 
@@ -409,7 +410,16 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     if (l.pasta) { abrirOuFechar(l); return; }
     focado = l.caminho;
     moverPara(Number(item.dataset.indice));
-    if (l.fixo !== 'repositorio') a.abrirArquivo(l.caminho, false); // o repositório de dentro é uma pasta
+    // o repositório de dentro é uma pasta; o segundo clique de um clique duplo fica com o dblclick
+    if (l.fixo !== 'repositorio' && e.detail < 2) a.abrirArquivo(l.caminho, false, false);
+  });
+  // clique duplo no arquivo: a aba fixa, que já edita (como no VS Code)
+  arv.addEventListener('dblclick', (e) => {
+    const alvo = e.target instanceof Element ? e.target : null;
+    const item = alvo?.closest<HTMLElement>('.gc-item');
+    const l = item ? linhas[Number(item.dataset.indice)] : undefined;
+    if (!l || l.pasta || l.fixo === 'repositorio' || alvo?.closest('.gc-caixa')) return;
+    a.abrirArquivo(l.caminho, true, true);
   });
   arv.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
@@ -418,7 +428,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     const i = Number(item.dataset.indice);
     const l = linhas[i];
     if (!l) return;
-    if (e.key === ' ') { e.preventDefault(); trocarMarcacao(l); return; } // espaço marca; Enter abre
+    if (e.key === ' ') { e.preventDefault(); trocarMarcacao(l); return; } // espaço marca; Enter abre a aba fixa
     const acao = acaoDaTecla(linhas, i, e.key);
     if (!acao) return;
     e.preventDefault();
@@ -426,7 +436,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     const alvo = linhas[acao.indice];
     if (!alvo) return;
     if (acao.tipo === 'abrir' || acao.tipo === 'fechar') abrirOuFechar(alvo);
-    else if (acao.tipo === 'ativar') { if (alvo.fixo !== 'repositorio') a.abrirArquivo(alvo.caminho, true); }
+    else if (acao.tipo === 'ativar') { if (alvo.fixo !== 'repositorio') a.abrirArquivo(alvo.caminho, true, true); }
     else moverPara(acao.indice);
   });
   arv.addEventListener('focusin', (e) => {
@@ -525,7 +535,14 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   listaConflito.addEventListener('click', (e) => {
     const b = e.target instanceof Element ? e.target.closest<HTMLElement>('.gc-conflito') : null;
     if (!b || b.getAttribute('aria-disabled') === 'true' || !b.dataset.caminho) return;
-    a.abrirArquivo(b.dataset.caminho, (e as MouseEvent).detail === 0);
+    // pelo teclado (detail 0), a aba fixa com o foco no texto; um clique, a pré-visualização; o segundo, o dblclick
+    const detalhe = (e as MouseEvent).detail;
+    if (detalhe < 2) a.abrirArquivo(b.dataset.caminho, detalhe === 0, detalhe === 0);
+  });
+  listaConflito.addEventListener('dblclick', (e) => {
+    const b = e.target instanceof Element ? e.target.closest<HTMLElement>('.gc-conflito') : null;
+    if (!b || b.getAttribute('aria-disabled') === 'true' || !b.dataset.caminho) return;
+    a.abrirArquivo(b.dataset.caminho, true, true);
   });
   btnFechar.addEventListener('click', (e) => { a.fechar(e.detail === 0); });
   btnErro.addEventListener('click', () => { mostrarErro(null); });
