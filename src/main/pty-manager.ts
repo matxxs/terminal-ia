@@ -31,6 +31,8 @@ interface Entrada {
   sinal: SinalPronto | null;
   /** A pessoa mandou algo ao processo (tecla, colar) desde que ele abriu. Foco, respostas do terminal e redimensionar não contam. */
   digitou: boolean;
+  /** O kill() do node-pty já foi chamado (no fim do processo ou ao fechar o vivo): nunca uma segunda vez. */
+  liberado: boolean;
 }
 
 /**
@@ -196,7 +198,7 @@ export class GerenciadorPty {
     const status = new StatusTerminal(t.cols, t.rows);
     const e: Entrada = {
       pty: null, status, observador: null, timer: null, buffer: '', ultimoEstado: null, vivo: false, recebeu: false, fechado: false, avisouFim: false,
-      sinal: null, digitou: false,
+      sinal: null, digitou: false, liberado: false,
     };
     this.terminais.set(o.id, e);
     const retomando = o.retomar !== undefined;
@@ -261,18 +263,18 @@ export class GerenciadorPty {
       }
     });
     pty.onExit((fim) => {
-      e.vivo = false;
-      this.pararMonitores(e);
-      this.avisarFim(o.id, e);
-      if (e.fechado) return; // fechado pelo app: o terminal já saiu da tela e do banco
-      if (this.saindoDoApp) {
-        // O fim é do app (saída, atualização, Windows desligando): nem falha da retomada, nem conversa apagada.
-        e.sinal?.parar();
-      } else {
-        this.fimSemOApp(o.id, e, fim?.exitCode);
+      // Uma saída só: a que o kill() (o da liberação abaixo ou o do fechar) ainda gerar não decide nem avisa nada de novo.
+      if (e.liberado) return;
+      e.liberado = true;
+      try {
+        this.aoFimDoProcesso(o.id, e, fim?.exitCode);
+      } finally {
+        // Como o VS Code: no Windows o PTY cujo processo terminou segura o ConPTY (um conhost, um Worker e os pipes) até alguém
+        // chamar kill(). Aqui, logo depois da saída: o kill() procura os processos do console pelo pid que o processo acabou
+        // de largar, sem achar nenhum. Esperar a aba fechar deixaria esse pid velho ser reaproveitado por outro processo. A aba
+        // continua "encerrado" na tela; só o console é liberado, sem aviso nenhum.
+        try { pty.kill(); } catch { /* já liberado */ }
       }
-      this.nomes?.encerrar(o.id);
-      this.emitirEstado(o.id, e, e.recebeu ? 'encerrado' : 'indisponivel');
     });
     e.timer = setInterval(() => {
       try {
@@ -289,6 +291,22 @@ export class GerenciadorPty {
         e.observador = null; // terminal segue vivo, só sem leitura de sessão
       }
     }
+  }
+
+  /** O processo terminou (o 'exit' do node-pty, uma vez por terminal): decide o que vale e avisa. */
+  private aoFimDoProcesso(id: string, e: Entrada, codigo: number | undefined): void {
+    e.vivo = false;
+    this.pararMonitores(e);
+    this.avisarFim(id, e);
+    if (e.fechado) return; // fechado pelo app: o terminal já saiu da tela e do banco
+    if (this.saindoDoApp) {
+      // O fim é do app (saída, atualização, Windows desligando): nem falha da retomada, nem conversa apagada.
+      e.sinal?.parar();
+    } else {
+      this.fimSemOApp(id, e, codigo);
+    }
+    this.nomes?.encerrar(id);
+    this.emitirEstado(id, e, e.recebeu ? 'encerrado' : 'indisponivel');
   }
 
   private pararMonitores(e: Entrada): void {
@@ -335,13 +353,17 @@ export class GerenciadorPty {
     this.nomes?.esquecer(id);
     this.pararMonitores(e);
     this.avisarFim(id, e);
-    // Vivo ou já terminado: no Windows o PTY cujo processo terminou sozinho segura o ConPTY (um conhost, um Worker e os pipes)
-    // até alguém chamar kill(). Só fechar a aba (ou o app saindo, por encerrarTodos) libera: a aba encerrada fica na tela até a
-    // pessoa fechar. Já marcada como fechada, a saída que o kill() ainda gerar não avisa nada.
-    try {
-      e.pty?.kill();
-    } catch {
-      /* ignora */
+    // Só o vivo e ainda não liberado: o que já terminou foi liberado no fim do processo. Nunca um kill() depois disso, porque
+    // ele procura os processos do console pelo pid guardado no spawn, que a esta altura pode ser de outro processo.
+    // Limite conhecido: o node-pty só fica pronto na primeira saída do processo, e até lá guarda o kill() para depois; o
+    // processo que termina sem nunca escrever nada deixa o ConPTY dele até o app sair (fechar a aba não o libera).
+    if (e.vivo && !e.liberado) {
+      e.liberado = true;
+      try {
+        e.pty?.kill();
+      } catch {
+        /* ignora */
+      }
     }
     e.vivo = false;
     e.status.liberar();

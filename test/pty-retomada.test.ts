@@ -276,29 +276,36 @@ test('fechar a aba e o app saindo (ou instalando uma atualização) não contam 
   assert.deepEqual(n.fatos.filter((f) => !f.startsWith('estado')), ['saiu x', 'falhou y null']);
 });
 
-test('fechar e encerrarTodos liberam com kill() também o PTY cujo processo já terminou, uma vez, sem nenhum aviso', async (t) => {
+test('o fim do processo libera o ConPTY na hora (um kill), sem aviso repetido; fechar e encerrarTodos não o matam de novo', async (t) => {
   const m = montar(t);
   m.abrir('a', 'claude'); // termina sozinho (código 0) e a pessoa fecha a aba
   m.abrir('b', 'claude', K1); // vivo até o app sair
   m.abrir('c', 'claude'); // cai (código 3) e fica "encerrado" até o app sair
-  const [a, b, c] = m.falsos;
+  m.abrir('d', 'claude'); // vivo, fechado pela pessoa
+  const [a, b, c, d] = m.falsos;
   a!.dados('conversa nova');
   c!.dados('conversa nova');
   a!.sair(0);
+  assert.equal(a!.mortes, 1, 'liberado logo na saída');
   c!.sair(3);
-  await ciclo();
-  assert.deepEqual([a!.mortes, b!.mortes, c!.mortes], [0, 0, 0], 'o fim do processo não fecha a aba: ela fica "encerrado" na tela');
+  assert.deepEqual([a!.mortes, b!.mortes, c!.mortes, d!.mortes], [1, 0, 1, 0]);
   const fatos = [...m.fatos];
-  assert.deepEqual(fatos, ['saiu a', 'estado a encerrado', 'estado c encerrado']);
+  assert.deepEqual(fatos, ['saiu a', 'estado a encerrado', 'estado c encerrado'], 'a liberação não muda o que o fim avisa');
+  await ciclo(); // o kill do PTY falso dispara o onExit de novo: não decide nem avisa nada
+  assert.deepEqual([a!.mortes, c!.mortes], [1, 1]);
+  assert.deepEqual([m.fatos, m.encerrados], [fatos, ['a', 'c']]);
+  assert.deepEqual([m.g.existe('a'), m.g.estaVivo('a'), m.g.reproduzir('a').estado], [true, false, 'encerrado'], 'a aba continua "encerrado"');
   m.g.fechar('a');
-  await ciclo(); // o kill do PTY falso dispara o onExit de novo
+  m.g.fechar('d');
+  assert.deepEqual([a!.mortes, d!.mortes], [1, 1], 'o já liberado não morre de novo; o vivo morre uma vez');
+  await ciclo(); // a saída do d, que o kill do fechar gerou, não o libera de novo
   m.g.encerrarTodos();
   await ciclo();
   m.g.encerrarTodos();
   m.r.andar(20_000);
-  assert.deepEqual([a!.mortes, b!.mortes, c!.mortes], [1, 1, 1]);
+  assert.deepEqual([a!.mortes, b!.mortes, c!.mortes, d!.mortes], [1, 1, 1, 1]);
   assert.deepEqual(m.fatos, fatos, 'fechar não avisa nada: nem "saiu", nem pronto ou falha, nem estado');
-  assert.deepEqual(m.encerrados, ['a', 'c', 'b'], 'aoTerminalEncerrado uma vez por terminal: no fim de a e c, e no fechamento de b');
+  assert.deepEqual(m.encerrados, ['a', 'c', 'd', 'b'], 'aoTerminalEncerrado uma vez por terminal: no fim de a e c, ao fechar d e b');
 });
 
 test('existe e estaVivo: o terminal desta execução existe até fechar; vivo só enquanto o processo roda', (t) => {
