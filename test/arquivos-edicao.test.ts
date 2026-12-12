@@ -191,12 +191,14 @@ test('moverAchados: os achados antes da troca ficam, os depois andam junto, e o 
 // ---------- "Desfazer este trecho" editando ----------
 const aplicarTroca = (t: string, x: { inicio: number; fim: number; texto: string }): string => t.slice(0, x.inicio) + x.texto + t.slice(x.fim);
 
-test('desfazTrechosEditando: só no arquivo mudado ("M"), como lendo; no novo ("A") desfazer o trecho esvaziaria o arquivo', () => {
+test('desfazTrechosEditando: no arquivo mudado ("M") e no sem mudança (o que se digita vira trecho); no novo ("A") esvaziaria o arquivo, e no conflito ("C") jogaria fora o que veio do outro ramo', () => {
   assert.equal(desfazTrechosEditando(leitura({ marca: 'M', trechos: [{ linha: 0, novas: 1, antigas: ['x'] }] })), true);
+  assert.equal(desfazTrechosEditando(leitura({})), true, 'sem mudança desde o commit: a marca é do disco ao ler, não do texto editado');
   assert.equal(desfazTrechosEditando(leitura({ marca: 'A', trechos: [{ linha: 0, novas: 5, antigas: [] }] })), false);
   assert.equal(desfazTrechosEditando(leitura({ marca: 'C' })), false, 'conflito');
-  assert.equal(desfazTrechosEditando(leitura({})), false, 'sem mudança desde o commit');
+  assert.equal(desfazTrechosEditando(leitura({ git: 'nao' })), false);
   assert.equal(desfazTrechosEditando(leitura({ marca: 'M', git: 'nao' })), false);
+  assert.equal(desfazTrechosEditando(leitura({ git: 'lendo' })), false);
   assert.equal(desfazTrechosEditando(leitura({ marca: 'M', cortado: { bytesLidos: 1, bytesTotal: 2 } })), false);
   assert.equal(desfazTrechosEditando(null), false);
 });

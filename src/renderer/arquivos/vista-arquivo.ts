@@ -527,7 +527,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       texto: e.texto,
       linguagem: linguagem(),
       referencia: l ? referenciaDaLeitura(l, atuais) : null,
-      desfazTrechos: desfazTrechosEditando(l), // num arquivo novo, o trecho é o arquivo todo: sem "Desfazer este trecho"
+      desfazTrechos: desfazTrechosEditando(l), // sem "Desfazer este trecho" no arquivo novo (o trecho é o arquivo todo) e no em conflito
       aoMudar: (t) => {
         if (!edicao) return;
         edicao.texto = t;

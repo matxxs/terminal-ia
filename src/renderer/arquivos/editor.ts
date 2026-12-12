@@ -46,7 +46,7 @@ export interface OpcoesEditor {
   linguagem: Linguagem | null;
   /** As linhas do último commit; null: sem marcas. */
   referencia: readonly string[] | null;
-  /** "Desfazer este trecho" vale (desfazTrechosEditando: só no arquivo mudado; no novo, esvaziaria o arquivo). */
+  /** "Desfazer este trecho" vale (desfazTrechosEditando: não no arquivo novo, que esvaziaria, nem no em conflito). */
   desfazTrechos: boolean;
   aoMudar(texto: string): void;
   aoSalvar(): void;
@@ -284,9 +284,9 @@ export function montarEditor(o: OpcoesEditor): Editor {
 
   // ---------- "Desfazer este trecho" ----------
   /**
-   * O trecho do botão: o sob o mouse, ou o visitado pelo teclado; nenhum fora de um arquivo mudado (num novo, o arquivo todo
-   * é um trecho), com conflito ou só leitura. Os trechos são os da última pausa: editou depois, o desfazer confere
-   * (trocaQueDesfaz) e recusa se mexeu nele.
+   * O trecho do botão: o sob o mouse, ou o visitado pelo teclado; nenhum onde desfazer erraria (desfazTrechos: o arquivo
+   * novo, o em conflito), com marcas de conflito ou só leitura. Os trechos são os da última pausa: editou depois, o
+   * desfazer confere (trocaQueDesfaz) e recusa se mexeu nele.
    */
   function trechoDoBotao(): number | null {
     if (!desfaz || !trechos || cf || ta.readOnly) return null;

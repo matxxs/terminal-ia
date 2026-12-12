@@ -1159,6 +1159,30 @@ Object.assign(cenarios, {
     assert.deepEqual([await e.valor(), await e.abas()], [linhas.join('\n') + '\n', ['uNovo.pas, editando *']]);
   },
 
+  async 'edição: arquivo sem mudança no git, na aba fixa: o que se digita vira trecho, e "Desfazer este trecho" vale (a marca é do disco ao ler)'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir(CLIENTE);
+    const original = (await e.disco(CLIENTE)).replace(/\r\n/g, '\n');
+    await e.editar();
+    await j.assentar();
+    assert.equal(await j.js(`document.querySelectorAll('${VISTA} .ed-n:is(.nova, .alterada, .apagada)').length`), 0, 'sem marcas ao abrir');
+    // muda a linha 3 ("interface"): na pausa, a margem a marca como alterada
+    await j.js(`(() => { const t = document.querySelector('${TEXTO}'); const p = t.value.indexOf('interface') + 'interface'.length; t.setSelectionRange(p, p); })()`);
+    await e.digitar('X');
+    await j.ate(`document.querySelector('${VISTA} .ed-n:nth-child(3)').classList.contains('alterada')`, 'linha 3 alterada');
+    await mouseNoEditor(j, 2);
+    await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'botão do trecho');
+    assert.equal(await j.js(`document.querySelector('${BTN_ED}').getAttribute('aria-label')`), 'Desfazer este trecho: volta as linhas ao último commit (trecho 1 de 1)');
+    // pelo teclado, a fala diz o caminho até ele
+    await j.tecla('Home', ['control']);
+    await j.tecla('F7');
+    assert.ok((await e.falas()).includes('Mudança 1 de 1, linha 3. F6 e Tab: Desfazer este trecho.'), JSON.stringify(await e.falas()));
+    // e ele volta a linha como no commit
+    await j.clicar(BTN_ED);
+    await j.ate(`document.querySelector('${TEXTO}').value === ${JSON.stringify(original)}`, 'a linha como no commit');
+  },
+
   async 'pré-visualização: clique duplo num texto rolado de lado fixa a aba sem o texto sair do lugar (na horizontal também)'(abre) {
     const LONGO = 'src/Vendas/uLongo.pas';
     const longo = { texto: '', gerar: { modelo: `  Total := Total + Itens[{i}].Valor * Desconto; // ${'comentário comprido '.repeat(20)}fim {i}\r\n`, vezes: 60 }, codificacao: 'Windows-1252' };

@@ -26,11 +26,14 @@ export function referenciaDaLeitura(l: Extract<LeituraArquivo, { tipo: 'texto' }
 }
 
 /**
- * Editando, "Desfazer este trecho" vale? Só num arquivo mudado desde o commit ("M"), como na pré-visualização: num novo
- * ("A"), o arquivo todo é um trecho e desfazê-lo o esvaziaria; com conflito ("C"), as partes não são trechos do commit.
+ * Editando, "Desfazer este trecho" vale? A marca é do disco ao ler, não do texto que se edita: num arquivo sem mudança
+ * (null), o que se digita vira trecho de verdade, como num mudado ("M"). Não vale onde desfazer erraria: num novo ("A"), o
+ * arquivo todo é um trecho e desfazê-lo o esvaziaria; com conflito ("C"), voltar ao commit jogaria fora o que veio limpo do
+ * outro ramo. (Um arquivo ignorado pelo git também tem marca null, e a margem já o compara com o texto lido: o botão faz o
+ * mesmo.)
  */
 export function desfazTrechosEditando(l: Extract<LeituraArquivo, { tipo: 'texto' }> | null): boolean {
-  return l !== null && l.marca === 'M' && l.git === 'sim' && !l.cortado;
+  return l !== null && l.git === 'sim' && !l.cortado && l.marca !== 'A' && l.marca !== 'C';
 }
 
 export type MarcaMargem = '' | '+' | '~' | '−';
