@@ -12,6 +12,7 @@ import { nomeAutomatico } from '../shared/nome-terminal.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
 import { argumentosDeRetomada } from '../shared/retomada.ts';
 import { pidVivo, RELOGIO_REAL, SinalPronto, ultimaLinha, type Relogio } from './sinal-pronto.ts';
+import { ehDigitacao } from '../shared/respostas-terminal.ts';
 
 interface Entrada {
   pty: IPty | null;
@@ -28,6 +29,8 @@ interface Entrada {
   avisouFim: boolean;
   /** Só no terminal retomado: o sinal de pronto e o de conversa sumida. */
   sinal: SinalPronto | null;
+  /** A pessoa mandou algo ao processo (tecla, colar) desde que ele abriu. Foco, respostas do terminal e redimensionar não contam. */
+  digitou: boolean;
 }
 
 /**
@@ -51,13 +54,18 @@ export interface OpcoesGerenciador {
   /** Uma vez por terminal: o processo saiu, o app fechou ou ele não iniciou. */
   aoTerminalEncerrado?: (id: string) => void;
   /**
-   * O processo terminou sem o app pedir. Não contam: fechar a aba, sair do app, instalar uma atualização, nem a retomada que
-   * falhou (essa vai para aoRetomadaFalhou e a conversa fica: a pessoa decide pelo aviso).
+   * A IA terminou sozinha, com código 0, com o app aberto: a conversa dela não volta (quem ouve apaga a conversa guardada).
+   * Só com código 0, e no terminal retomado só depois do pronto. Nunca: código diferente de 0, fechar a aba, sair do app,
+   * instalar uma atualização, nem a retomada que falhou.
    */
   aoSairSozinho?: (id: string) => void;
   /** Terminal retomado: a CLI terminou de redesenhar a conversa, ou passaram 15 s (src/main/sinal-pronto.ts). */
   aoPronto?: (id: string) => void;
-  /** Terminal retomado que terminou antes do sinal de pronto (a qualquer hora), ou que nem abriu. `linha`: a última que a CLI escreveu. */
+  /**
+   * A conversa retomada não voltou (a conversa fica guardada; a pessoa decide pelo aviso). Quando: o terminal retomado nem
+   * abriu (`linha` null); terminou antes do sinal de pronto, com qualquer código; ou terminou com código diferente de 0
+   * depois do pronto sem a pessoa ter digitado nada. `linha`: a última que a CLI escreveu.
+   */
   aoRetomadaFalhou?: (id: string, linha: string | null) => void;
   relogio?: Relogio;
   /** O processo ainda existe? Padrão: pidVivo, que só consulta. */
@@ -162,12 +170,33 @@ export class GerenciadorPty {
     });
   }
 
+  /**
+   * O processo terminou sem o app pedir (nem fechar a aba, nem sair, nem atualizar). Uma conversa que pode ainda existir
+   * nunca se perde: só o código 0 apaga.
+   * - Retomado, antes do sinal de pronto, com qualquer código: a retomada falhou.
+   * - Código 0 (retomado depois do pronto, ou não retomado): a IA terminou sozinha; quem ouve apaga a conversa.
+   * - Outro código, retomado e sem a pessoa ter digitado nada: a retomada falhou (a CLI que recusa a conversa pode ficar
+   *   parada mais de 500 ms antes de sair, e aí o pronto já veio).
+   * - Outro código nos demais casos: a conversa fica, e a aba só encerra.
+   */
+  private fimSemOApp(id: string, e: Entrada, codigo: number | undefined): void {
+    const sinal = e.sinal;
+    if (sinal !== null && sinal.resultado === null) {
+      sinal.terminou(); // falhou, com a última linha; antes do estado: a tela recebe a falha antes do "encerrado"
+      return;
+    }
+    try {
+      if (codigo === 0) this.aoSairSozinho?.(id);
+      else if (sinal !== null && !e.digitou) this.aoRetomadaFalhou?.(id, ultimaLinha(e.buffer));
+    } catch { /* callback nunca derruba o main */ }
+  }
+
   criar(o: OpcoesCriar): void {
     const t = limitarTamanho(o.cols, o.rows) ?? { cols: 80, rows: 24 };
     const status = new StatusTerminal(t.cols, t.rows);
     const e: Entrada = {
       pty: null, status, observador: null, timer: null, buffer: '', ultimoEstado: null, vivo: false, recebeu: false, fechado: false, avisouFim: false,
-      sinal: null,
+      sinal: null, digitou: false,
     };
     this.terminais.set(o.id, e);
     const retomando = o.retomar !== undefined;
@@ -210,10 +239,10 @@ export class GerenciadorPty {
     e.pty = pty;
     e.vivo = true;
     if (retomando) {
-      const pid = pty.pid;
       e.sinal = new SinalPronto({
         relogio: this.relogio,
-        processoVivo: () => this.pidVivo(pid),
+        // O pid de agora: no Windows o node-pty devolve pid 0 no spawn e só o preenche quando o ConPTY conecta.
+        processoVivo: () => this.pidVivo(pty.pid),
         aoPronto: () => { if (!e.fechado) this.aoPronto?.(o.id); },
         aoFalhou: () => { if (!e.fechado) this.aoRetomadaFalhou?.(o.id, ultimaLinha(e.buffer)); },
       });
@@ -231,7 +260,7 @@ export class GerenciadorPty {
         /* ignora */
       }
     });
-    pty.onExit(() => {
+    pty.onExit((fim) => {
       e.vivo = false;
       this.pararMonitores(e);
       this.avisarFim(o.id, e);
@@ -240,12 +269,7 @@ export class GerenciadorPty {
         // O fim é do app (saída, atualização, Windows desligando): nem falha da retomada, nem conversa apagada.
         e.sinal?.parar();
       } else {
-        // Retomado que sai antes do sinal de pronto, a qualquer hora: a retomada falhou (rede, login, conversa sumida, queda).
-        // A conversa fica, e a pessoa decide pelo aviso ("Começar uma nova" ou "Fechar aba").
-        const retomadaFalhou = e.sinal !== null && e.sinal.resultado === null;
-        // A IA terminou dentro da aba com o app aberto: a conversa dela não volta.
-        if (!retomadaFalhou) { try { this.aoSairSozinho?.(o.id); } catch { /* callback nunca derruba o main */ } }
-        e.sinal?.terminou(); // antes do estado: a tela recebe a falha antes do "encerrado"
+        this.fimSemOApp(o.id, e, fim?.exitCode);
       }
       this.nomes?.encerrar(o.id);
       this.emitirEstado(o.id, e, e.recebeu ? 'encerrado' : 'indisponivel');
@@ -282,7 +306,9 @@ export class GerenciadorPty {
   escrever(id: string, dados: string): void {
     try {
       const e = this.terminais.get(id);
-      if (e?.vivo) e.pty?.write(dados);
+      if (!e?.vivo) return;
+      if (!e.digitou && ehDigitacao(dados)) e.digitou = true;
+      e.pty?.write(dados);
     } catch {
       /* ignora */
     }

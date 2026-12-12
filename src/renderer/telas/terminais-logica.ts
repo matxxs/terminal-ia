@@ -145,21 +145,5 @@ export function textoRamo(r: Resp<string | null> | null): string {
   return r && r.ok && r.dados ? `ramo ${r.dados}` : 'sem git';
 }
 
-// Respostas que o próprio xterm gera ao processar perguntas na saída: posição do cursor (CSI…R),
-// atributos do dispositivo (CSI ?…c / CSI >…c), status (CSI…n), modos (CSI ?…$y), teclado (CSI ?…u),
-// cores e afins (OSC … BEL/ST).
-const RESPOSTA = /(?:\x1b\[[\d;]*R|\x1b\[[?>][\d;]*c|\x1b\[\d*n|\x1b\[\?[\d;]*\$y|\x1b\[\?[\d;]*u|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/y;
-
-/** true se `d` é só uma (ou mais) respostas automáticas do terminal, sem nada digitado junto. */
-export function ehRespostaAutomatica(d: string): boolean {
-  if (d === '') return false;
-  RESPOSTA.lastIndex = 0;
-  let i = 0;
-  while (i < d.length) {
-    RESPOSTA.lastIndex = i;
-    const m = RESPOSTA.exec(d);
-    if (!m || m[0].length === 0) return false;
-    i += m[0].length;
-  }
-  return true;
-}
+// As respostas automáticas do xterm moram em src/shared: o main usa a mesma regra para separar a digitação da pessoa.
+export { ehRespostaAutomatica } from '../../shared/respostas-terminal.ts';

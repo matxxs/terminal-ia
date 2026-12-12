@@ -1,6 +1,6 @@
 // Retomar a conversa no GerenciadorPty: argumentos, sinal de pronto, conversa sumida e quando o fim do processo apaga a
 // conversa. PTY e relógio falsos: nenhum processo e nenhuma espera de verdade.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import type { IPty } from '@lydell/node-pty';
@@ -11,30 +11,45 @@ import { relogioFalso } from './apoio/relogio-falso.ts';
 const K1 = '11111111-1111-4111-8111-111111111111';
 const SETTINGS = 'C:/dados/hooks/claude-settings.json';
 
-function ptyFalso(pid: number) {
+/**
+ * `pidPreguicoso`: como o node-pty no Windows, o pid é 0 logo depois do spawn e só aparece quando o ConPTY conecta
+ * (aqui, na primeira saída). `sair(codigo)`: o processo terminou com esse código.
+ */
+function ptyFalso(pid: number, pidPreguicoso = false) {
   let aoSair: ((e: { exitCode: number }) => void) | null = null;
   let aoDados: ((d: string) => void) | null = null;
+  const escritos: string[] = [];
   const pty = {
-    pid,
+    pid: pidPreguicoso ? 0 : pid,
     onData(cb: (d: string) => void) { aoDados = cb; return { dispose() {} }; },
     onExit(cb: (e: { exitCode: number }) => void) { aoSair = cb; return { dispose() {} }; },
-    write() {}, resize() {},
+    write(d: string) { escritos.push(d); }, resize() {},
     kill() { setImmediate(() => aoSair?.({ exitCode: 0 })); },
   };
-  return { pty: pty as unknown as IPty, dados: (d: string) => aoDados?.(d), sair: () => aoSair?.({ exitCode: 1 }) };
+  return {
+    pty: pty as unknown as IPty,
+    escritos,
+    dados: (d: string) => { pty.pid = pid; aoDados?.(d); },
+    sair: (codigo: number) => aoSair?.({ exitCode: codigo }),
+  };
 }
 
-interface Opcoes { resolver?: (t: TipoCli) => string | null; extras?: (c: ContextoLancamento) => ExtrasLancamento | null; vivo?: (pid: number) => boolean }
-function montar(o: Opcoes = {}) {
+interface Opcoes {
+  resolver?: (t: TipoCli) => string | null;
+  extras?: (c: ContextoLancamento) => ExtrasLancamento | null;
+  vivo?: (pid: number) => boolean;
+  pidPreguicoso?: boolean;
+}
+function montar(t: TestContext, o: Opcoes = {}) {
   const r = relogioFalso();
   const fatos: string[] = [];
   const chamadas: { arquivo: string; args: string[] | string }[] = [];
   const falsos: ReturnType<typeof ptyFalso>[] = [];
   const g = new GerenciadorPty((e) => { if (e.tipo === 'terminal.estado') fatos.push(`estado ${e.terminalId} ${e.estado}`); }, () => {}, {
-    resolverComando: o.resolver ?? ((t) => (t === 'comum' ? 'cmd.exe' : `C:\\bin\\${t}.exe`)),
+    resolverComando: o.resolver ?? ((tipo) => (tipo === 'comum' ? 'cmd.exe' : `C:\\bin\\${tipo}.exe`)),
     spawn: ((arquivo: string, args: string[] | string) => {
       chamadas.push({ arquivo, args });
-      const f = ptyFalso(100 + falsos.length);
+      const f = ptyFalso(100 + falsos.length, o.pidPreguicoso);
       falsos.push(f);
       return f.pty;
     }) as never,
@@ -45,6 +60,8 @@ function montar(o: Opcoes = {}) {
     relogio: r.relogio,
     pidVivo: o.vivo ?? (() => true),
   });
+  // Mesmo com uma asserção falhando no meio, nenhum timer (o do estado, o do observador) segura o processo do teste.
+  t.after(() => { g.encerrarTodos(); });
   const abrir = (id: string, tipo: TipoCli, retomar?: string): void => {
     g.criar({ id, tipo, cwd: tmpdir(), cols: 80, rows: 24, ...(retomar === undefined ? {} : { retomar }) });
   };
@@ -52,22 +69,21 @@ function montar(o: Opcoes = {}) {
 }
 const ciclo = () => new Promise((r) => setImmediate(r));
 
-test('retomar: --resume <código> antes do --settings, num array, sem shell; sem retomar, como antes', () => {
-  const m = montar();
+test('retomar: --resume <código> antes do --settings, num array, sem shell; sem retomar, como antes', (t) => {
+  const m = montar(t);
   m.abrir('t1', 'claude', K1);
   m.abrir('t2', 'claude');
   assert.deepEqual(m.chamadas, [
     { arquivo: 'C:\\bin\\claude.exe', args: ['--resume', K1, '--settings', SETTINGS] },
     { arquivo: 'C:\\bin\\claude.exe', args: ['--settings', SETTINGS] },
   ]);
-  m.g.encerrarTodos();
 });
 
-test('retomar com código inválido, num tipo que não retoma ou sem a CLI: nada abre, a falha vem sem linha e o terminal fica indisponível', async () => {
-  const m = montar();
+test('retomar com código inválido, num tipo que não retoma ou sem a CLI: nada abre, a falha vem sem linha e o terminal fica indisponível', async (t) => {
+  const m = montar(t);
   m.abrir('a', 'claude', 'nao-e-uuid');
   m.abrir('b', 'codex', K1);
-  const semCli = montar({ resolver: () => null });
+  const semCli = montar(t, { resolver: () => null });
   semCli.abrir('c', 'claude', K1);
   assert.deepEqual([m.chamadas, semCli.chamadas], [[], []]);
   await ciclo();
@@ -76,8 +92,8 @@ test('retomar com código inválido, num tipo que não retoma ou sem a CLI: nada
   assert.deepEqual([m.g.existe('a'), m.g.estaVivo('a')], [true, false]);
 });
 
-test('sinal de pronto: só depois da primeira saída com texto e 500 ms de silêncio, uma vez; terminal novo não tem sinal', () => {
-  const m = montar();
+test('sinal de pronto: só depois da primeira saída com texto e 500 ms de silêncio, uma vez; terminal novo não tem sinal', (t) => {
+  const m = montar(t);
   m.abrir('t1', 'claude', K1);
   m.abrir('t2', 'claude');
   const [p, novo] = m.falsos;
@@ -95,106 +111,141 @@ test('sinal de pronto: só depois da primeira saída com texto e 500 ms de silê
   p!.dados('mais');
   m.r.andar(20_000);
   assert.deepEqual(m.fatos, ['pronto t1']);
-  m.g.encerrarTodos();
 });
 
-test('teto: aos 15 s sem o sinal, pronto', () => {
-  const m = montar();
+test('teto: aos 15 s sem o sinal, pronto', (t) => {
+  const m = montar(t);
   m.abrir('t1', 'claude', K1);
   m.r.andar(15_000);
   assert.deepEqual(m.fatos, ['pronto t1']);
-  m.g.encerrarTodos();
 });
 
-test('conversa sumida: o processo sai em até 10 s sem o sinal; a falha com a última linha, depois o estado; não é a IA terminando sozinha: a conversa fica', () => {
-  const m = montar();
+test('conversa sumida: o processo sai em até 10 s sem o sinal; a falha com a última linha, depois o estado; não é a IA terminando sozinha: a conversa fica', (t) => {
+  const m = montar(t);
   m.abrir('t1', 'claude', K1);
   m.falsos[0]!.dados(`\x1b[?25l\x1b[HNo conversation found with session ID: ${K1}\r\n\x1b[?25h`);
   m.r.andar(200);
-  m.falsos[0]!.sair();
+  m.falsos[0]!.sair(1);
   assert.deepEqual(m.fatos, [`falhou t1 No conversation found with session ID: ${K1}`, 'estado t1 encerrado']);
   m.r.andar(20_000);
   assert.equal(m.fatos.length, 2, 'nada depois da falha');
-  m.g.encerrarTodos();
 });
 
-test('falha passageira (rede, login): sai em 3 s sem escrever nada; falha sem linha e sem "saiu"', () => {
-  const m = montar();
+test('falha passageira (rede, login): sai em 3 s sem escrever nada; falha sem linha e sem "saiu"', (t) => {
+  const m = montar(t);
   m.abrir('t1', 'claude', K1);
   m.r.andar(3000);
-  m.falsos[0]!.sair();
+  m.falsos[0]!.sair(1);
   assert.deepEqual(m.fatos, ['falhou t1 null', 'estado t1 indisponivel']);
-  m.g.encerrarTodos();
 });
 
-test('Windows: com o processo já morto no fim do silêncio, o sinal espera o "exit", que chega 1 s depois', () => {
+test('Windows: com o processo já morto no fim do silêncio, o sinal espera o "exit", que chega 1 s depois', (t) => {
   let vivo = true;
-  const m = montar({ vivo: () => vivo });
+  const m = montar(t, { vivo: () => vivo });
   m.abrir('t1', 'claude', K1);
   m.falsos[0]!.dados('No conversation found with session ID: x\r\n');
   m.r.andar(100);
   vivo = false;
   m.r.andar(1000);
   assert.deepEqual(m.fatos, []);
-  m.falsos[0]!.sair();
+  m.falsos[0]!.sair(1);
   assert.deepEqual(m.fatos, ['falhou t1 No conversation found with session ID: x', 'estado t1 encerrado']);
-  m.g.encerrarTodos();
 });
 
-test('retomada pronta e depois a IA termina sozinha (mesmo logo depois): pronto, depois "saiu"', () => {
-  const m = montar();
+test('Windows: o pid do node-pty é 0 logo depois do spawn; a pergunta usa o pid de agora, não o do spawn', (t) => {
+  let vivo = true;
+  const consultados: number[] = [];
+  const m = montar(t, { pidPreguicoso: true, vivo: (pid) => { consultados.push(pid); return pid === 0 ? true : vivo; } });
   m.abrir('t1', 'claude', K1);
-  m.falsos[0]!.dados('conversa redesenhada\r\n');
-  m.r.andar(500);
-  assert.deepEqual(m.fatos, ['pronto t1']);
+  assert.equal(m.falsos[0]!.pty.pid, 0, 'como o node-pty: sem pid até o ConPTY conectar');
+  m.falsos[0]!.dados('No conversation found with session ID: x\r\n'); // conectou: o pid aparece
+  m.r.andar(100);
+  vivo = false; // a CLI recusou a conversa e saiu
   m.r.andar(1000);
-  m.falsos[0]!.sair();
-  assert.deepEqual(m.fatos, ['pronto t1', 'saiu t1', 'estado t1 encerrado']);
-  m.g.encerrarTodos();
+  assert.deepEqual(consultados, [100], 'o fim do silêncio pergunta pelo pid de verdade');
+  m.falsos[0]!.sair(1); // o 'exit' chega 1 s depois
+  assert.deepEqual(m.fatos, ['falhou t1 No conversation found with session ID: x', 'estado t1 encerrado'], 'falha; nem pronto, nem "saiu"');
 });
 
-test('saída depois de 10 s e antes do pronto: ainda é falha; nem "saiu", nem pronto', () => {
-  const m = montar();
+test('saída depois de 10 s e antes do pronto, até com código 0: ainda é falha; nem "saiu", nem pronto', (t) => {
+  const m = montar(t);
   m.abrir('t1', 'claude', K1);
   m.r.andar(10_500);
-  m.falsos[0]!.sair();
+  m.falsos[0]!.sair(0);
   m.r.andar(20_000);
   assert.deepEqual(m.fatos, ['falhou t1 null', 'estado t1 indisponivel']);
-  m.g.encerrarTodos();
 });
 
-test('conversa longa que cai aos 12 s, ainda redesenhando: falha com a última linha; a conversa fica', () => {
-  const m = montar();
+test('conversa longa que cai aos 12 s, ainda redesenhando: falha com a última linha; a conversa fica', (t) => {
+  const m = montar(t);
   m.abrir('t1', 'claude', K1);
-  for (let t = 0; t < 12_000; t += 100) { m.falsos[0]!.dados(`linha ${t}\r\n`); m.r.andar(100); }
-  m.falsos[0]!.sair();
+  for (let ms = 0; ms < 12_000; ms += 100) { m.falsos[0]!.dados(`linha ${ms}\r\n`); m.r.andar(100); }
+  m.falsos[0]!.sair(1);
   m.r.andar(20_000);
   assert.deepEqual(m.fatos, ['falhou t1 linha 11900', 'estado t1 encerrado']);
-  m.g.encerrarTodos();
 });
 
-test('saída aos 16 s, depois do pronto do teto (15 s): a IA terminou sozinha', () => {
-  const m = montar();
+test('saída aos 16 s com código 0, depois do pronto do teto (15 s): a IA terminou sozinha', (t) => {
+  const m = montar(t);
   m.abrir('t1', 'claude', K1);
   m.r.andar(15_000);
   assert.deepEqual(m.fatos, ['pronto t1']);
   m.r.andar(1000);
-  m.falsos[0]!.sair();
+  m.falsos[0]!.sair(0);
   assert.deepEqual(m.fatos, ['pronto t1', 'saiu t1', 'estado t1 indisponivel']);
-  m.g.encerrarTodos();
 });
 
-test('a IA que termina sozinha com o app aberto avisa aoSairSozinho, também sem retomar', () => {
-  const m = montar();
+test('depois do pronto, código 0 (com ou sem digitação): a IA terminou sozinha', (t) => {
+  const m = montar(t);
+  m.abrir('t1', 'claude', K1);
+  m.abrir('t2', 'claude', K1);
+  for (const f of m.falsos) f.dados('conversa redesenhada\r\n');
+  m.r.andar(500);
+  m.g.escrever('t2', '/exit\r');
+  m.falsos[0]!.sair(0);
+  m.falsos[1]!.sair(0);
+  assert.deepEqual(m.fatos, ['pronto t1', 'pronto t2', 'saiu t1', 'estado t1 encerrado', 'saiu t2', 'estado t2 encerrado']);
+});
+
+test('depois do pronto, código diferente de 0 com a pessoa tendo digitado: nada; a conversa fica e a aba só encerra', (t) => {
+  const m = montar(t);
+  m.abrir('t1', 'claude', K1);
+  m.falsos[0]!.dados('conversa redesenhada\r\n');
+  m.r.andar(500);
+  m.g.escrever('t1', 'continua\r');
+  m.falsos[0]!.dados('resposta\r\n');
+  m.falsos[0]!.sair(1);
+  assert.deepEqual(m.fatos, ['pronto t1', 'estado t1 encerrado']);
+  assert.deepEqual(m.falsos[0]!.escritos, ['continua\r']);
+});
+
+test('depois do pronto, código diferente de 0 sem a pessoa digitar (foco, respostas do terminal e redimensionar não contam): falha com a última linha', (t) => {
+  const m = montar(t);
+  m.abrir('t1', 'claude', K1);
+  m.falsos[0]!.dados('Erro: a sessão expirou\r\n');
+  m.r.andar(500);
+  m.g.escrever('t1', '\x1b[I'); // a aba ganhou o foco
+  m.g.escrever('t1', '\x1b[24;1R\x1b[?1;2c'); // o xterm respondendo a perguntas da CLI
+  m.g.escrever('t1', '\x1b[O');
+  m.g.redimensionar('t1', 100, 30);
+  m.falsos[0]!.sair(1);
+  assert.deepEqual(m.fatos, ['pronto t1', 'falhou t1 Erro: a sessão expirou', 'estado t1 encerrado']);
+  assert.deepEqual(m.falsos[0]!.escritos, ['\x1b[I', '\x1b[24;1R\x1b[?1;2c', '\x1b[O'], 'os bytes automáticos chegam à CLI do mesmo jeito');
+});
+
+test('sem retomar: código 0 é a IA terminando sozinha; outro código só encerra a aba', (t) => {
+  const m = montar(t);
   m.abrir('x', 'claude');
+  m.abrir('y', 'claude');
   m.falsos[0]!.dados('oi');
-  m.falsos[0]!.sair();
-  assert.deepEqual(m.fatos, ['saiu x', 'estado x encerrado']);
-  m.g.encerrarTodos();
+  m.falsos[1]!.dados('oi');
+  m.falsos[0]!.sair(0);
+  m.falsos[1]!.sair(1);
+  assert.deepEqual(m.fatos, ['saiu x', 'estado x encerrado', 'estado y encerrado']);
 });
 
-test('fechar a aba e o app saindo (ou instalando uma atualização) não contam como a IA terminar sozinha, nem como falha', async () => {
-  const m = montar();
+test('fechar a aba e o app saindo (ou instalando uma atualização) não contam como a IA terminar sozinha, nem como falha', async (t) => {
+  const m = montar(t);
   m.abrir('a', 'claude', K1);
   m.abrir('b', 'claude');
   m.abrir('c', 'comum');
@@ -203,30 +254,29 @@ test('fechar a aba e o app saindo (ou instalando uma atualização) não contam 
   m.g.fechar('a');
   await ciclo(); // o kill do PTY falso sai no próximo ciclo
   m.g.marcarSaidaDoApp(true);
-  m.falsos[1]!.sair(); // o Windows fechou o Claude antes do app
+  m.falsos[1]!.sair(0); // o Windows fechou o Claude antes do app
   m.falsos[3]!.dados('No conversation found\r\n');
-  m.falsos[3]!.sair(); // e o retomado que ainda carregava, em até 10 s: nem falha, nem "saiu"
+  m.falsos[3]!.sair(1); // e o retomado que ainda carregava: nem falha, nem "saiu"
   m.g.encerrarTodos();
   await ciclo();
   m.r.andar(20_000);
   assert.deepEqual(m.fatos.filter((f) => !f.startsWith('estado')), [], 'nem "saiu", nem pronto/falha das abas que o app encerrou');
-  const n = montar();
+  const n = montar(t);
   n.abrir('x', 'claude');
   n.abrir('y', 'claude', K1);
   n.g.marcarSaidaDoApp(true);
   n.g.marcarSaidaDoApp(false); // a instalação falhou: o app continua aberto
-  n.falsos[0]!.sair();
-  n.falsos[1]!.sair();
+  n.falsos[0]!.sair(0);
+  n.falsos[1]!.sair(1);
   assert.deepEqual(n.fatos.filter((f) => !f.startsWith('estado')), ['saiu x', 'falhou y null']);
-  n.g.encerrarTodos();
 });
 
-test('existe e estaVivo: o terminal desta execução existe até fechar; vivo só enquanto o processo roda', () => {
-  const m = montar();
+test('existe e estaVivo: o terminal desta execução existe até fechar; vivo só enquanto o processo roda', (t) => {
+  const m = montar(t);
   assert.deepEqual([m.g.existe('t1'), m.g.estaVivo('t1')], [false, false]);
   m.abrir('t1', 'claude', K1);
   assert.deepEqual([m.g.existe('t1'), m.g.estaVivo('t1')], [true, true]);
-  m.falsos[0]!.sair();
+  m.falsos[0]!.sair(1);
   assert.deepEqual([m.g.existe('t1'), m.g.estaVivo('t1')], [true, false]);
   m.g.fechar('t1');
   assert.deepEqual([m.g.existe('t1'), m.g.estaVivo('t1')], [false, false]);

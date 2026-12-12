@@ -37,7 +37,9 @@ export function ultimaLinha(saida: string): string | null {
     .replace(ESCAPES, '');
   const linhas = texto.split(/\r\n|\r|\n/).map((l) => l.replace(CONTROLES, '').trim()).filter((l) => l !== '');
   const ultima = linhas.at(-1);
-  return ultima === undefined ? null : ultima.slice(0, MAX_ULTIMA_LINHA);
+  if (ultima === undefined) return null;
+  const corte = ultima.slice(0, MAX_ULTIMA_LINHA);
+  return /[\uD800-\uDBFF]$/.test(corte) ? corte.slice(0, -1) : corte; // sem meio emoji no fim do corte
 }
 
 export type ResultadoPronto = 'pronto' | 'falhou' | null;
@@ -128,7 +130,8 @@ export class SinalPronto {
 
 /**
  * Pergunta ao sistema se o processo existe. process.kill com o sinal 0 só consulta: nenhum processo é encerrado (no Windows,
- * o libuv lê o código de saída dele). Sem pid válido, ou sem permissão para consultar, conta como vivo: o 'exit' decide.
+ * o libuv lê o código de saída dele). Só ESRCH ("não existe") conta como morto. Sem pid válido (o node-pty no Windows tem
+ * pid 0 até o ConPTY conectar) ou com qualquer outro erro da consulta, conta como vivo: o 'exit' decide.
  */
 export function pidVivo(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return true;
@@ -136,6 +139,6 @@ export function pidVivo(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return (e as { code?: unknown }).code === 'EPERM';
+    return (e as { code?: unknown }).code !== 'ESRCH';
   }
 }

@@ -37,6 +37,8 @@ test('ultimaLinha: a última linha com texto, sem cores, cursor nem título; nul
   assert.equal(ultimaLinha('\x1b[?9001h\x1b[?1004h'), null);
   assert.equal(ultimaLinha(''), null);
   assert.equal(ultimaLinha('x'.repeat(500))?.length, 300);
+  assert.equal(ultimaLinha(`${'x'.repeat(299)}😀y`), 'x'.repeat(299), 'o corte não deixa meio emoji');
+  assert.equal(ultimaLinha(`${'x'.repeat(298)}😀y`), `${'x'.repeat(298)}😀`);
 });
 
 test('pronto: 500 ms de silêncio depois da primeira saída com texto; cada saída recomeça a contagem; uma vez só', () => {
@@ -133,4 +135,13 @@ test('pidVivo: só consulta; o próprio processo vive, um filho que já saiu nã
   assert.equal(typeof filho.pid, 'number');
   assert.equal(pidVivo(filho.pid!), false);
   for (const p of [0, -5, 1.5, Number.NaN]) assert.equal(pidVivo(p), true, String(p));
+});
+
+test('pidVivo: só ESRCH (não existe) é morto; qualquer outro erro da consulta conta como vivo, e o sinal é sempre 0', (t) => {
+  for (const [code, vivo] of [['ESRCH', false], ['EPERM', true], ['EINVAL', true], [undefined, true]] as const) {
+    const kill = t.mock.method(process, 'kill', () => { throw Object.assign(new Error('x'), { code }); });
+    assert.equal(pidVivo(4321), vivo, String(code));
+    assert.deepEqual(kill.mock.calls.map((c) => c.arguments), [[4321, 0]]);
+    kill.mock.restore();
+  }
 });
