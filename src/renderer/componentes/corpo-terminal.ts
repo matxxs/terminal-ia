@@ -203,6 +203,15 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   pintarEstado();
   const pararDicas = atalhos.aoMudar(pintarEstado);
 
+  /** Falhou a retomada: no "Começar uma nova". Coberto pela capa ou sem o xterm ainda: na aba, esperando por ele. */
+  function focarCorpo(): void {
+    if (retomada === 'falhou') { btnNova.focus(); return; }
+    if (retomada !== null) { ganchos.focarAba(); esperaFoco = document.activeElement; return; } // coberto: espera o pronto
+    if (term) { term.focus(); return; }
+    ganchos.focarAba();
+    if (!falhou) esperaFoco = document.activeElement;
+  }
+
   /** A capa sai e o terminal aparece; o foco que esperava na aba vai para o xterm. */
   const sairDaCapa = (): void => {
     retomada = null;
@@ -228,8 +237,17 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   caixaXterm.addEventListener('copy', (e) => { if (!temSelecao()) e.stopPropagation(); }, true);
 
   // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso; a coluna de subagentes, também).
+  // Na capa ou no fundo do aviso de retomada, o foco não se perde: vai para onde a aba o põe (o botão do aviso, ou a aba).
   el.addEventListener('mousedown', (e) => {
-    if (!term || e.button !== 0 || retomada !== null || (e.target instanceof Element && e.target.closest('.xterm, .sa'))) return;
+    if (e.button !== 0) return;
+    const alvo = e.target instanceof Element ? e.target : null;
+    if (retomada !== null) {
+      if (alvo?.closest('button')) return; // os botões do aviso recebem o foco e o clique como sempre
+      e.preventDefault();
+      focarCorpo();
+      return;
+    }
+    if (!term || alvo?.closest('.xterm, .sa')) return;
     e.preventDefault();
     term.focus();
   });
@@ -403,13 +421,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       // Com o foco no terminal, o leitor de tela falaria a dica inteira por cima de quem digita: ela espera o foco sair.
       if (!term || term.textarea !== document.activeElement) pintarDica();
     },
-    focar() {
-      if (retomada === 'falhou') { btnNova.focus(); return; }
-      if (retomada !== null) { ganchos.focarAba(); esperaFoco = document.activeElement; return; } // coberto: espera o pronto
-      if (term) { term.focus(); return; }
-      ganchos.focarAba();
-      if (!falhou) esperaFoco = document.activeElement;
-    },
+    focar: focarCorpo,
     temSelecao,
     copiar() { if (term && copiarTexto(term.getSelection())) term.clearSelection(); },
     limparSelecao() { term?.clearSelection(); },

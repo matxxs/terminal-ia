@@ -64,6 +64,19 @@ function registroGlobal(): RegistroEstados {
   return registro;
 }
 
+// Conversas que não voltaram (id → última linha), durante toda a vida da janela: a falha que chega com a tela fechada, ou
+// antes de sair dela, não se perde. Ao voltar, o main já não lista a aba como pausada (o processo dela existiu), e é daqui
+// que ela volta com o aviso "Não deu para retomar esta conversa.".
+let falhas: Map<string, string | null> | null = null;
+function falhasGlobais(): Map<string, string | null> {
+  if (!falhas) {
+    const f = new Map<string, string | null>();
+    window.api.terminais.aoRetomadaFalhou((id, linha) => { f.set(id, linha); });
+    falhas = f;
+  }
+  return falhas;
+}
+
 /** Terminal à vista em cada projeto, até fechar o app. */
 const vistos = new Map<number, string>();
 /** A aba ativa gravada (terminais.ativo), para não gravar de novo a mesma. undefined: ainda não lida nesta página. */
@@ -73,12 +86,14 @@ let ativoGravado: string | null | undefined;
 export function esquecerProjeto(id: number, terminais: readonly string[]): void {
   vistos.delete(id);
   esquecerArquivos(id);
-  for (const t of terminais) registro?.esquecer(t);
+  for (const t of terminais) { registro?.esquecer(t); falhas?.delete(t); }
 }
 /** CLIs achadas na última procura: o menu abre na hora com elas. */
 let detectadas: CliInfo[] | null = null;
 
 const ESPERA_ENCERRADOS_MS = 1000;
+/** Andando pelas abas com o teclado, quanto a aba pausada fica à vista antes de retomar. */
+const ESPERA_RETOMAR_MS = 400;
 
 /** Sem projeto ativo: explica e oferece abrir uma pasta. */
 export function montarSemProjeto(raiz: HTMLElement, aoAbrirPasta: () => void): () => void {
@@ -97,6 +112,7 @@ export function montarSemProjeto(raiz: HTMLElement, aoAbrirPasta: () => void): (
 export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: ContextoTerminais = {}): () => void {
   const api = window.api;
   const estados = registroGlobal();
+  const naoVoltaram = falhasGlobais();
   const lugar: LugarDaTela = ctx.lugar ?? { prefixo: 'tt', colocar: (s) => { raiz.replaceChildren(s); }, emUso: () => true, naTela: () => true };
   const terminais = new Map<string, CorpoTerminal>();
   const subagentes = montarSubagentes(api, (id) => terminais.get(id));
@@ -107,6 +123,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   let abrindoAdm = false;
   let quantidadeAvisada = -1;
   const substituindo = new Set<string>(); // "Começar uma nova" em andamento, por aba
+  let passando: string | null = null; // a aba pausada que o teclado acabou de mostrar: retoma se ficar à vista
+  let timerPassando: ReturnType<typeof setTimeout> | undefined;
 
   const modelo = (): Aba[] => modeloAbas([...terminais.values()].map((t) => t.reg()), (id) => terminais.get(id)!.estado(),
     (id) => terminais.get(id)!.retomada());
@@ -126,7 +144,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
 
   // Barra: as abas, o "+" logo depois da última e, na ponta direita, o "⋯" do projeto.
   const barra = montarBarra(titulo.id, {
-    aoMostrar: mostrar,
+    aoMostrar: (id, levarFoco) => { mostrar(id, levarFoco, !levarFoco); }, // sem levar o foco: as setas
     aoFechar: fechar,
     aoRenomear: renomear,
   });
@@ -284,7 +302,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     cuidarDaVista();
   }
 
-  function mostrar(id: string, levarFoco: boolean): void {
+  /**
+   * `deTeclado`: andando pelas abas (setas, Ctrl+Tab). Passar por uma aba pausada não abre a CLI dela: ela só retoma se
+   * ficar à vista por ESPERA_RETOMAR_MS. Clique, Enter, a aba da abertura e o lado que aparece retomam na hora.
+   */
+  function mostrar(id: string, levarFoco: boolean, deTeclado = false): void {
+    pararDeEsperar();
     if (arq.ehArquivo(id)) {
       arq.mostrar(id);
       atualizar();
@@ -295,8 +318,16 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (!t) return;
     arq.esconder();
     vistos.set(projeto.id, id);
+    if (deTeclado && t.retomada() === 'pausada') {
+      passando = id;
+      timerPassando = setTimeout(() => { passando = null; cuidarDaVista(); }, ESPERA_RETOMAR_MS); // não está mais à vista: nada
+    }
     atualizar();
     if (levarFoco) t.focar();
+  }
+  function pararDeEsperar(): void {
+    clearTimeout(timerPassando);
+    passando = null;
   }
 
   const focarSemTerminais = (): void => {
@@ -329,10 +360,13 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const id = terminalVisto();
     if (id === null) return;
     if (lugar.emUso() && id !== ativoGravado) {
+      const antes = ativoGravado;
       ativoGravado = id;
-      void api.config.salvar(CHAVE_TERMINAL_ATIVO, id).catch(() => {});
+      // Não gravou: volta ao que estava gravado, e a próxima vez tenta de novo.
+      const desfazer = (): void => { if (ativoGravado === id) ativoGravado = antes; };
+      void api.config.salvar(CHAVE_TERMINAL_ATIVO, id).then((r) => { if (!r.ok) desfazer(); }, desfazer);
     }
-    if (lugar.naTela() && terminais.get(id)?.retomada() === 'pausada') retomarSePausada(id);
+    if (lugar.naTela() && id !== passando && terminais.get(id)?.retomada() === 'pausada') retomarSePausada(id);
   }
 
   /** A conversa da aba pausada volta: o main abre a CLI com o código que guardou. Uma vez por aba. */
@@ -377,6 +411,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     catch { r = { ok: false, erro: 'Não foi possível começar uma nova conversa.' }; }
     substituindo.delete(id);
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
+    naoVoltaram.delete(id); // o main já trocou a aba pela nova, mesmo com a tela fora
     if (r.dados.tipo === 'claude') subagentes.aposCriar(r.dados.id);
     if (!montada) { avisarQuantidade(); return; }
     if (terminais.get(id) !== antigo) { void api.terminais.fechar(r.dados.id).catch(() => {}); return; } // a aba fechou enquanto isso
@@ -394,6 +429,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     subagentes.fecharTerminal(id);
     terminais.delete(id);
     estados.esquecer(id);
+    naoVoltaram.delete(id);
     t.destruir();
     t.el.remove();
   }
@@ -439,6 +475,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       aoComecarNova: () => { void comecarNova(reg.id); },
       focarAba: barra.focar,
     });
+    // A conversa não voltou enquanto a tela estava fora (ou antes de sair dela): a aba volta com o aviso.
+    if (!pausada && naoVoltaram.has(reg.id)) corpo.falhouRetomada(naoVoltaram.get(reg.id) ?? null);
     terminais.set(reg.id, corpo);
     pilha.append(corpo.el);
     if (novo && inicial) {
@@ -525,7 +563,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const destino = subagentes.aoF6(t, passo === -1);
     if (destino === 'terminal') t.focar(); else if (destino === 'aba') barra.focar();
   };
-  const andar = (passo: 1 | -1): void => { mostrar(abaVizinha(todasAbas(), abaVista()!, passo), true); };
+  const andar = (passo: 1 | -1): void => { mostrar(abaVizinha(todasAbas(), abaVista()!, passo), true, true); };
   ctx.aoAbrir?.({
     focar: () => {
       const t = naVista();
@@ -652,7 +690,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     carregado = true;
     atualizar(); // a aba à vista, se pausada, retoma aqui (cuidarDaVista)
     subagentes.repor(estadoSubagentes);
-    if (focarAoCarregar) segurarFoco(); // a pessoa pode ter ido para outro lugar enquanto carregava
+    // A pessoa pode ter ido para outro lugar enquanto carregava. O aviso da conversa que não voltou pede uma escolha:
+    // com o foco perdido (voltando de outra tela), ele vai para "Começar uma nova".
+    if (focarAoCarregar || naVista()?.retomada() === 'falhou') segurarFoco();
   })();
 
   void detectar();
@@ -669,6 +709,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     pararPronto();
     pararFalha();
     clearTimeout(timerEncerrados); // o aviso é deste projeto: na tela de outro, confundiria
+    pararDeEsperar();
     barra.destruir();
     subagentes.destruir();
     for (const t of terminais.values()) t.destruir();
