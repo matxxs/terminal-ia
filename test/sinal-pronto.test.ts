@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { JANELA_FALHA_MS, pidVivo, SILENCIO_PRONTO_MS, SinalPronto, TETO_PRONTO_MS, temTexto, ultimaLinha } from '../src/main/sinal-pronto.ts';
+import * as sinal from '../src/main/sinal-pronto.ts';
+import { pidVivo, SILENCIO_PRONTO_MS, SinalPronto, TETO_PRONTO_MS, temTexto, ultimaLinha } from '../src/main/sinal-pronto.ts';
 import { relogioFalso } from './apoio/relogio-falso.ts';
 
 function montar(vivo: () => boolean = () => true) {
@@ -14,8 +15,9 @@ function montar(vivo: () => boolean = () => true) {
   return { s, r, fatos };
 }
 
-test('tempos da spec', () => {
-  assert.deepEqual([SILENCIO_PRONTO_MS, TETO_PRONTO_MS, JANELA_FALHA_MS], [500, 15_000, 10_000]);
+test('tempos da spec; não há janela de falha à parte: ela vai até o pronto (no máximo o teto)', () => {
+  assert.deepEqual([SILENCIO_PRONTO_MS, TETO_PRONTO_MS], [500, 15_000]);
+  assert.equal('JANELA_FALHA_MS' in sinal, false);
 });
 
 test('temTexto: as sequências do ConPTY ao abrir não contam como a CLI escrevendo', () => {
@@ -67,7 +69,7 @@ test('teto: aos 15 s sem o sinal, pronto mesmo assim (sem saída nenhuma, ou com
   assert.deepEqual(b.fatos, ['pronto 15000']);
 });
 
-test('conversa sumida: o processo termina em até 10 s sem o sinal → falhou; depois dos 10 s → pronto', () => {
+test('o processo que termina antes do pronto, a qualquer hora, é falha; depois do pronto (também o do teto), nada muda', () => {
   const a = montar();
   a.s.saida('No conversation found');
   a.r.andar(200);
@@ -78,10 +80,26 @@ test('conversa sumida: o processo termina em até 10 s sem o sinal → falhou; d
   b.r.andar(10_000);
   b.s.terminou();
   assert.deepEqual(b.fatos, ['falhou 10000']);
-  const c = montar();
-  c.r.andar(10_001);
+  const c = montar(); // conversa longa ainda redesenhando, que cai aos 12 s
+  for (let t = 0; t < 12_000; t += 100) { c.s.saida('linha'); c.r.andar(100); }
   c.s.terminou();
-  assert.deepEqual(c.fatos, ['pronto 10001']);
+  assert.deepEqual([c.fatos, c.s.resultado], [['falhou 12000'], 'falhou']);
+  const d = montar();
+  d.r.andar(16_000);
+  d.s.terminou();
+  assert.deepEqual([d.fatos, d.s.resultado], [['pronto 15000'], 'pronto']);
+});
+
+test('teto com o processo já morto: não é pronto; quem decide é o "exit" (falha)', () => {
+  let vivo = true;
+  const { s, r, fatos } = montar(() => vivo);
+  r.andar(14_500);
+  vivo = false;
+  r.andar(500);
+  assert.deepEqual([fatos, s.resultado], [[], null]);
+  r.andar(800);
+  s.terminou();
+  assert.deepEqual(fatos, ['falhou 15800']);
 });
 
 test('Windows: com o processo já morto no fim do silêncio, quem decide é o "exit" (que chega 1 s depois)', () => {

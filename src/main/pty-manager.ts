@@ -57,7 +57,7 @@ export interface OpcoesGerenciador {
   aoSairSozinho?: (id: string) => void;
   /** Terminal retomado: a CLI terminou de redesenhar a conversa, ou passaram 15 s (src/main/sinal-pronto.ts). */
   aoPronto?: (id: string) => void;
-  /** Terminal retomado que terminou em até 10 s sem o sinal de pronto, ou que nem abriu. `linha`: a última que a CLI escreveu. */
+  /** Terminal retomado que terminou antes do sinal de pronto (a qualquer hora), ou que nem abriu. `linha`: a última que a CLI escreveu. */
   aoRetomadaFalhou?: (id: string, linha: string | null) => void;
   relogio?: Relogio;
   /** O processo ainda existe? Padrão: pidVivo, que só consulta. */
@@ -240,10 +240,12 @@ export class GerenciadorPty {
         // O fim é do app (saída, atualização, Windows desligando): nem falha da retomada, nem conversa apagada.
         e.sinal?.parar();
       } else {
-        e.sinal?.terminou(); // antes do estado: a tela recebe a falha (ou o pronto) antes do "encerrado"
-        // A IA terminou dentro da aba com o app aberto: a conversa dela não volta. A retomada que falhou não conta (rede,
-        // login, conversa sumida): a conversa fica, e a pessoa decide pelo aviso ("Começar uma nova" ou "Fechar aba").
-        if (e.sinal?.resultado !== 'falhou') { try { this.aoSairSozinho?.(o.id); } catch { /* callback nunca derruba o main */ } }
+        // Retomado que sai antes do sinal de pronto, a qualquer hora: a retomada falhou (rede, login, conversa sumida, queda).
+        // A conversa fica, e a pessoa decide pelo aviso ("Começar uma nova" ou "Fechar aba").
+        const retomadaFalhou = e.sinal !== null && e.sinal.resultado === null;
+        // A IA terminou dentro da aba com o app aberto: a conversa dela não volta.
+        if (!retomadaFalhou) { try { this.aoSairSozinho?.(o.id); } catch { /* callback nunca derruba o main */ } }
+        e.sinal?.terminou(); // antes do estado: a tela recebe a falha antes do "encerrado"
       }
       this.nomes?.encerrar(o.id);
       this.emitirEstado(o.id, e, e.recebeu ? 'encerrado' : 'indisponivel');

@@ -141,7 +141,7 @@ test('Windows: com o processo já morto no fim do silêncio, o sinal espera o "e
   m.g.encerrarTodos();
 });
 
-test('retomada pronta e depois a IA termina sozinha (mesmo antes dos 10 s): pronto, depois "saiu"', () => {
+test('retomada pronta e depois a IA termina sozinha (mesmo logo depois): pronto, depois "saiu"', () => {
   const m = montar();
   m.abrir('t1', 'claude', K1);
   m.falsos[0]!.dados('conversa redesenhada\r\n');
@@ -153,10 +153,32 @@ test('retomada pronta e depois a IA termina sozinha (mesmo antes dos 10 s): pron
   m.g.encerrarTodos();
 });
 
-test('saída depois de 10 s sem o sinal: o terminal aparece (pronto); não é falha, e a IA terminou sozinha', () => {
+test('saída depois de 10 s e antes do pronto: ainda é falha; nem "saiu", nem pronto', () => {
   const m = montar();
   m.abrir('t1', 'claude', K1);
   m.r.andar(10_500);
+  m.falsos[0]!.sair();
+  m.r.andar(20_000);
+  assert.deepEqual(m.fatos, ['falhou t1 null', 'estado t1 indisponivel']);
+  m.g.encerrarTodos();
+});
+
+test('conversa longa que cai aos 12 s, ainda redesenhando: falha com a última linha; a conversa fica', () => {
+  const m = montar();
+  m.abrir('t1', 'claude', K1);
+  for (let t = 0; t < 12_000; t += 100) { m.falsos[0]!.dados(`linha ${t}\r\n`); m.r.andar(100); }
+  m.falsos[0]!.sair();
+  m.r.andar(20_000);
+  assert.deepEqual(m.fatos, ['falhou t1 linha 11900', 'estado t1 encerrado']);
+  m.g.encerrarTodos();
+});
+
+test('saída aos 16 s, depois do pronto do teto (15 s): a IA terminou sozinha', () => {
+  const m = montar();
+  m.abrir('t1', 'claude', K1);
+  m.r.andar(15_000);
+  assert.deepEqual(m.fatos, ['pronto t1']);
+  m.r.andar(1000);
   m.falsos[0]!.sair();
   assert.deepEqual(m.fatos, ['pronto t1', 'saiu t1', 'estado t1 indisponivel']);
   m.g.encerrarTodos();

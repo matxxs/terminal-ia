@@ -11,10 +11,11 @@ export const RELOGIO_REAL: Relogio = {
 
 /** Silêncio depois da primeira saída com texto: a CLI acabou de redesenhar a conversa. */
 export const SILENCIO_PRONTO_MS = 500;
-/** Sem o sinal até aqui, o terminal aparece mesmo assim. */
+/**
+ * Sem o sinal até aqui, o terminal aparece mesmo assim. O processo retomado que termina antes do pronto, a qualquer hora,
+ * é retomada que falhou (a conversa fica e a pessoa decide pelo aviso): na prática, a janela de falha vai até este teto.
+ */
 export const TETO_PRONTO_MS = 15_000;
-/** O processo retomado que termina até aqui sem o sinal: a conversa não existe mais. */
-export const JANELA_FALHA_MS = 10_000;
 
 // OSC (título), CSI (cores, cursor, modos), conjunto de caracteres e os escapes de dois caracteres.
 const ESCAPES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[()#][0-9A-Za-z]|\x1b[@-_]/g;
@@ -51,11 +52,13 @@ export interface OpcoesSinal {
   relogio?: Relogio;
 }
 
-/** Um por terminal retomado, do spawn até o fim. Avisa uma vez só: pronto ou falhou. */
+/**
+ * Um por terminal retomado, do spawn até o fim. Avisa uma vez só: pronto (silêncio depois da primeira saída com texto, ou o
+ * teto) ou falhou (o processo terminou antes do pronto, a qualquer hora).
+ */
 export class SinalPronto {
   private readonly o: OpcoesSinal;
   private readonly relogio: Relogio;
-  private readonly inicio: number;
   private viuTexto = false;
   private silencio: unknown = null;
   private teto: unknown = null;
@@ -65,8 +68,7 @@ export class SinalPronto {
   constructor(o: OpcoesSinal) {
     this.o = o;
     this.relogio = o.relogio ?? RELOGIO_REAL;
-    this.inicio = this.relogio.agora();
-    this.teto = this.relogio.agendar(() => { this.teto = null; this.concluir('pronto'); }, TETO_PRONTO_MS);
+    this.teto = this.relogio.agendar(() => { this.teto = null; this.prontoSeVivo(); }, TETO_PRONTO_MS);
   }
 
   get resultado(): ResultadoPronto { return this.fim; }
@@ -79,13 +81,16 @@ export class SinalPronto {
       this.viuTexto = true;
     }
     if (this.silencio !== null) this.relogio.cancelar(this.silencio);
-    this.silencio = this.relogio.agendar(() => { this.silencio = null; this.silenciou(); }, SILENCIO_PRONTO_MS);
+    this.silencio = this.relogio.agendar(() => { this.silencio = null; this.prontoSeVivo(); }, SILENCIO_PRONTO_MS);
   }
 
-  /** O 'exit' do processo chegou. */
+  /**
+   * O 'exit' do processo chegou. Antes do pronto, a qualquer hora, é retomada que falhou: uma conversa longa que cai aos 12 s
+   * não pode ser apagada. Depois do pronto não muda nada.
+   */
   terminou(): void {
     if (this.fim !== null || this.parado) return;
-    this.concluir(this.relogio.agora() - this.inicio <= JANELA_FALHA_MS ? 'falhou' : 'pronto');
+    this.concluir('falhou');
   }
 
   /** A aba fechou: nada mais é avisado. */
@@ -94,12 +99,14 @@ export class SinalPronto {
     this.limpar();
   }
 
-  private silenciou(): void {
+  /** Fim do silêncio ou o teto: pronto, se o processo ainda roda. */
+  private prontoSeVivo(): void {
     if (this.fim !== null || this.parado) return;
     let vivo = true;
     try { vivo = this.o.processoVivo?.() ?? true; } catch { vivo = true; }
     if (vivo) this.concluir('pronto');
-    // Já saiu: o 'exit' vem a seguir, e terminou() decide entre falha e pronto. O teto continua valendo.
+    // Já saiu: o 'exit' vem a seguir (no Windows, 1 s ou mais depois) e terminou() dá a falha. Vale também no teto: o
+    // processo que caiu pouco antes dos 15 s terminou antes do pronto.
   }
 
   private limpar(): void {
