@@ -4,7 +4,7 @@ import type { LeituraArquivo } from '../src/shared/arquivos.ts';
 import { trechosDaDiferenca } from '../src/shared/diff-linhas.ts';
 import { montarVista } from '../src/renderer/arquivos/linhas-logica.ts';
 import {
-  achar, escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, listaDeNomes, marcasDaMargem, moverAchados, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, teclasDoEditor,
+  achar, desfazTrechosEditando, escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, listaDeNomes, marcasDaMargem, moverAchados, pedacosDasUnidades, posDaLinha, referenciaDaLeitura, teclasDoEditor,
   textoDoRodapeEditando, tiposDaRegua, trechoDaLinha, trechoParaIr, trocaQueDesfaz, trocarNasLinhas, unidadeDaLinha, unidadeDeRecuo,
 } from '../src/renderer/arquivos/edicao-logica.ts';
 
@@ -191,6 +191,16 @@ test('moverAchados: os achados antes da troca ficam, os depois andam junto, e o 
 // ---------- "Desfazer este trecho" editando ----------
 const aplicarTroca = (t: string, x: { inicio: number; fim: number; texto: string }): string => t.slice(0, x.inicio) + x.texto + t.slice(x.fim);
 
+test('desfazTrechosEditando: só no arquivo mudado ("M"), como lendo; no novo ("A") desfazer o trecho esvaziaria o arquivo', () => {
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'M', trechos: [{ linha: 0, novas: 1, antigas: ['x'] }] })), true);
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'A', trechos: [{ linha: 0, novas: 5, antigas: [] }] })), false);
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'C' })), false, 'conflito');
+  assert.equal(desfazTrechosEditando(leitura({})), false, 'sem mudança desde o commit');
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'M', git: 'nao' })), false);
+  assert.equal(desfazTrechosEditando(leitura({ marca: 'M', cortado: { bytesLidos: 1, bytesTotal: 2 } })), false);
+  assert.equal(desfazTrechosEditando(null), false);
+});
+
 test('trechoDaLinha: a linha nova ou alterada é do trecho dela; a linha do "−" (onde linhas saíram) também', () => {
   const trechos = [{ linha: 1, novas: 2, antigas: ['b'] }, { linha: 5, novas: 0, antigas: ['x'] }, { linha: 7, novas: 1, antigas: ['p', 'q'] }];
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8].map((l) => trechoDaLinha(trechos, 9, l)), [null, 0, 0, null, null, 1, null, 2, 2]);
@@ -232,10 +242,26 @@ test('trocaQueDesfaz: mexido depois das marcas fora do trecho, desfaz no lugar c
   const apagado = 'a\nc\n';
   assert.equal(trocaQueDesfaz(apagado, 'a\nx\nc\n', { linha: 1, novas: 0, antigas: ['b'] }), null);
   assert.equal(aplicarTroca('A\nc\n', trocaQueDesfaz(apagado, 'A\nc\n', { linha: 1, novas: 0, antigas: ['b'] })!), 'A\nb\nc\n');
-  // ao acaso: desfazer cada trecho, no texto de agora, dá o texto de agora com aquele trecho como no commit
-  let semente = 7;
-  const acaso = (n: number): number => { semente = (semente * 1103515245 + 12345) % 2147483648; return semente % n; };
-  for (let caso = 0; caso < 400; caso++) {
+});
+
+test('trocaQueDesfaz: com todas as linhas apagadas (texto vazio), as do commit voltam com a quebra do fim, como o arquivo tinha', () => {
+  assert.equal(aplicarTroca('', trocaQueDesfaz('', '', { linha: 0, novas: 0, antigas: ['d'] })!), 'd\n');
+  assert.equal(aplicarTroca('', trocaQueDesfaz('', '', { linha: 0, novas: 0, antigas: ['a', 'b'] })!), 'a\nb\n');
+  assert.equal(trocaQueDesfaz('', '', { linha: 0, novas: 0, antigas: [] }), null, 'nada a desfazer');
+});
+
+test('trocaQueDesfaz ao acaso: desfazer cada trecho dá o texto de agora com aquele trecho como no commit, e anda junto com uma linha posta antes', () => {
+  // mulberry32: um gerador de verdade (o LCG com `% n` repete nos bits de baixo e dava só 5 casos)
+  let semente = 0x9e3779b9;
+  const acaso = (n: number): number => {
+    semente = (semente + 0x6d2b79f5) | 0;
+    let t = Math.imul(semente ^ (semente >>> 15), 1 | semente);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
+  };
+  const casos = new Set<string>();
+  let trechos = 0;
+  for (let caso = 0; caso < 1000; caso++) {
     const h = Array.from({ length: acaso(8) }, () => 'abcd'[acaso(4)]!);
     const n = [...h];
     for (let k = acaso(4); k > 0; k--) {
@@ -246,11 +272,23 @@ test('trocaQueDesfaz: mexido depois das marcas fora do trecho, desfaz no lugar c
     }
     const quebra = acaso(2) === 0;
     const texto = n.join('\n') + (quebra && n.length > 0 ? '\n' : '');
+    casos.add(JSON.stringify([h, n, quebra]));
     for (const tr of trechosDaDiferenca(h, n) ?? []) {
+      trechos++;
       const esperadas = [...n.slice(0, tr.linha), ...tr.antigas, ...n.slice(tr.linha + tr.novas)];
+      // o fim continua com ou sem a quebra; no texto vazio (tudo apagado), as linhas voltam com ela
+      const esperado = esperadas.length === 0 ? '' : esperadas.join('\n') + (quebra || n.length === 0 ? '\n' : '');
       const x = trocaQueDesfaz(texto, texto, tr);
       assert.ok(x, JSON.stringify({ h, n, tr }));
-      assert.equal(aplicarTroca(texto, x), esperadas.join('\n') + (quebra && esperadas.length > 0 ? '\n' : ''), JSON.stringify({ h, n, tr, quebra }));
+      assert.equal(aplicarTroca(texto, x), esperado, JSON.stringify({ h, n, tr, quebra }));
+      // uma linha inteira posta no começo depois das marcas: a troca anda junto
+      if (tr.linha > 0 && n.length > 0) {
+        const atual = `novo\n${texto}`;
+        const y = trocaQueDesfaz(texto, atual, tr);
+        assert.ok(y, JSON.stringify({ h, n, tr, antes: true }));
+        assert.equal(aplicarTroca(atual, y), `novo\n${esperado}`, JSON.stringify({ h, n, tr, quebra, antes: true }));
+      }
     }
   }
+  assert.ok(casos.size > 800 && trechos > 800, `casos diferentes: ${casos.size}; trechos: ${trechos}`); // 826 e 972
 });

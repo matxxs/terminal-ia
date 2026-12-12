@@ -31,8 +31,11 @@ entregue. Canvas: https://claude.ai/artifact/AvrKiYMKzb1BS4s6P9a7QH, telas "Desf
   fixa, que edita, "Desfazer este trecho" também aparece, à direita do trecho sob o mouse ou do visitado com F7 (ou
   Ctrl+↓/↑); pelo teclado, F6 sai do texto e o Tab chega ao botão antes de voltar ao texto. Ali ele é uma edição como as
   outras: as linhas voltam no editor, é um passo do desfazer do arquivo (Ctrl+Z as traz de volta), e o arquivo fica não
-  salvo; nada vai ao disco até o Ctrl+S ou o "Salvar sozinho". Nunca nas partes de um conflito: enquanto o arquivo tem
-  marcas de conflito, a margem não mostra os trechos e não há botão. Os trechos são os da última pausa da digitação; se o
+  salvo; nada vai ao disco até o Ctrl+S ou o "Salvar sozinho". Como lendo, só num arquivo mudado ("M"): num arquivo novo
+  ("A") o arquivo todo é um trecho, e desfazê-lo o esvaziaria. Nunca nas partes de um conflito: enquanto o arquivo tem
+  marcas de conflito, a margem não mostra os trechos e não há botão. A fala do F7 diz o caminho até o botão quando ele
+  vale ("Mudança 2 de 3, linha 15. F6 e Tab: Desfazer este trecho."). Com tudo apagado (texto vazio), as linhas do commit
+  voltam com a quebra do fim. Os trechos são os da última pausa da digitação; se o
   texto mudou depois dentro do trecho (ou encostado nele), o botão recusa com "Este trecho mudou depois de marcado: confira
   as marcas e tente de novo." em vez de adivinhar, e as marcas se refazem na pausa de sempre. "Desfazer as N linhas
   marcadas" continua só na pré-visualização.

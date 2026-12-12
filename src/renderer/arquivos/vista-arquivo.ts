@@ -13,7 +13,7 @@ import { idDaAba, idDoCorpo } from '../componentes/barra-abas.ts';
 import { el } from '../componentes/dom.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
 import { ICONE_DESFAZER, montarDesfazer } from './desfazer-ui.ts';
-import { referenciaDaLeitura, textoDoRodapeEditando } from './edicao-logica.ts';
+import { desfazTrechosEditando, referenciaDaLeitura, textoDoRodapeEditando } from './edicao-logica.ts';
 import {
   aoLerDoDisco, aoMudarEdicoes, comecarEdicao, definirSemSalvar, edicaoDe, naoSalvo, notificar, problemaDe, resolverConflito, salvar,
   salvarResolvendo, type Edicao,
@@ -43,7 +43,8 @@ const DICA_PREVIA = 'Enter ou clique duplo no texto abre para editar.';
 const NAO_EDITA = 'Este arquivo não pode ser editado no app.';
 
 /** Onde pôr o cursor ao fixar: a linha e a coluna do arquivo, e a quantos px do alto do texto a linha estava. */
-interface LugarNoTexto { linha: number; coluna: number; y: number }
+/** A linha e a coluna do arquivo, a linha a `y` px do alto do texto, e a rolagem de lado (`x`) da pré-visualização. */
+interface LugarNoTexto { linha: number; coluna: number; y: number; x: number }
 
 export interface GanchosVista {
   /** O texto do rodapé desta aba mudou. */
@@ -504,7 +505,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
         ed.definirSoLeitura(false);
         definirSemSalvar(e, null);
         if (aoLerDoDisco(e, l) === 'trocou' && ed.texto() !== e.texto) ed.definirTexto(e.texto);
-        if (!novo) ed.definirReferencia(referenciaDaLeitura(l, atuais));
+        if (!novo) ed.definirReferencia(referenciaDaLeitura(l, atuais), desfazTrechosEditando(l));
         return;
       }
       // o arquivo sumiu, ficou somente leitura, deixou de ser texto ou não deu para ler. Sem nada a perder, o editor fecha (e
@@ -526,6 +527,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       texto: e.texto,
       linguagem: linguagem(),
       referencia: l ? referenciaDaLeitura(l, atuais) : null,
+      desfazTrechos: desfazTrechosEditando(l), // num arquivo novo, o trecho é o arquivo todo: sem "Desfazer este trecho"
       aoMudar: (t) => {
         if (!edicao) return;
         edicao.texto = t;
@@ -586,7 +588,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     if (!abertoAgora) return;
     abertoAgora = false;
     pendente = null;
-    if (p?.lugar) editor.posicionar(p.lugar.linha, p.lugar.coluna, p.lugar.y);
+    if (p?.lugar) editor.posicionar(p.lugar.linha, p.lugar.coluna, p.lugar.y, p.lugar.x);
     if (aVista && (p?.focar || focoNaLeitura) && focoLivre(p?.ativo ?? null)) editor.focar();
   }
   /** A linha (da vista) `i` no lugar do arquivo; `coluna` só vale se é a própria linha do arquivo. */
@@ -594,7 +596,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     const r = linhaDoArquivo(vista.linhas, i);
     if (!r) return null;
     const k = Math.max(0, Math.min(i, vista.linhas.length - 1));
-    return { linha: r.linha, coluna: r.exata ? coluna : 0, y: MARGEM + k * ALTURA - rolagem.scrollTop };
+    return { linha: r.linha, coluna: r.exata ? coluna : 0, y: MARGEM + k * ALTURA - rolagem.scrollTop, x: rolagem.scrollLeft };
   }
   /** A primeira linha inteira à vista (Enter, ou fixar pela árvore ou pela aba): o editor abre no mesmo ponto do texto. */
   function lugarDoTopo(): LugarNoTexto | null {

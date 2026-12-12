@@ -25,6 +25,14 @@ export function referenciaDaLeitura(l: Extract<LeituraArquivo, { tipo: 'texto' }
   return r;
 }
 
+/**
+ * Editando, "Desfazer este trecho" vale? Só num arquivo mudado desde o commit ("M"), como na pré-visualização: num novo
+ * ("A"), o arquivo todo é um trecho e desfazê-lo o esvaziaria; com conflito ("C"), as partes não são trechos do commit.
+ */
+export function desfazTrechosEditando(l: Extract<LeituraArquivo, { tipo: 'texto' }> | null): boolean {
+  return l !== null && l.marca === 'M' && l.git === 'sim' && !l.cortado;
+}
+
 export type MarcaMargem = '' | '+' | '~' | '−';
 
 /** A marca de cada linha de agora: "~" alterada, "+" nova e "−" na linha de baixo de onde linhas saíram (na última, no fim). */
@@ -185,7 +193,8 @@ export function trechoDaLinha(trechos: readonly Trecho[] | null, total: number, 
  * `marcado` o texto que as marcas descrevem (podem estar um passo atrás, na pausa da digitação). O que mudou depois delas
  * fora das linhas do trecho só desloca a troca (linhas inteiras postas logo antes dele, ou o que se pôs logo depois, também);
  * dentro delas, ou encostado nelas sem ser linha inteira, não dá para saber o que a pessoa quer: null. O fim do texto
- * continua com ou sem a quebra final. null também se o trecho não cabe no texto ou não há o que desfazer.
+ * continua com ou sem a quebra final (no texto vazio, as linhas voltam com ela). null também se o trecho não cabe no texto
+ * ou não há o que desfazer.
  */
 export function trocaQueDesfaz(marcado: string, atual: string, t: Trecho): TrocaNoTexto | null {
   const linhas = linhasDoArquivo(marcado);
@@ -198,9 +207,9 @@ export function trocaQueDesfaz(marcado: string, atual: string, t: Trecho): Troca
   for (let i = t.linha; i < t.linha + t.novas; i++) fim += linhas[i]!.length + 1;
   fim = Math.min(fim, marcado.length);
   let troca: TrocaNoTexto;
+  // tudo apagado (texto vazio): ele não diz se o arquivo terminava com quebra, e as linhas voltam com ela, como quase todo arquivo
   const semQuebraNoFim = marcado !== '' && !marcado.endsWith('\n');
-  if (marcado === '') troca = { inicio: 0, fim: 0, texto: t.antigas.join('\n') };
-  else if (!semQuebraNoFim || t.linha + t.novas < linhas.length) troca = { inicio: ini, fim, texto: t.antigas.map((l) => `${l}\n`).join('') };
+  if (!semQuebraNoFim || t.linha + t.novas < linhas.length) troca = { inicio: ini, fim, texto: t.antigas.map((l) => `${l}\n`).join('') };
   // o trecho vai até a última linha, que não tem quebra: o texto continua sem ela
   else if (t.antigas.length === 0) troca = { inicio: Math.max(0, ini - 1), fim, texto: '' };
   else troca = t.novas === 0 ? { inicio: fim, fim, texto: `\n${t.antigas.join('\n')}` } : { inicio: ini, fim, texto: t.antigas.join('\n') };

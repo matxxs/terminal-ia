@@ -66,6 +66,15 @@ async function abreConflitos(abre) {
   await j.ate(`document.querySelectorAll('${VISTA} .aq-l.cj').length > 0`, 'conflito marcado');
   return j;
 }
+/** Leva o mouse à linha `l` do editor à vista, a um terço da largura do texto. */
+async function mouseNoEditor(j, l) {
+  const p = await j.js(`(() => { const t = document.querySelector('${VISTA} .ed-texto'); const b = t.getBoundingClientRect();
+    return { x: Math.round(b.left + b.width / 3), y: Math.round(b.top + 10 + ${l} * 21 + 10 - t.scrollTop) }; })()`);
+  j.pagina.sendInputEvent({ type: 'mouseMove', ...p });
+  await esperar(60);
+}
+/** O editor à vista não oferece "Desfazer este trecho". */
+const semDesfazerEditando = (j) => j.js(`document.querySelector('${VISTA} .ed-desfazer').hidden`);
 
 /** A árvore das mudanças como se vê: recuo, marcação ([x], [-], [ ]), nome e marca. */
 const arvore = (j) => j.js(`[...document.querySelectorAll('.gc-item')].map((i) => '  '.repeat(Number(i.getAttribute('aria-level')) - 1)
@@ -662,6 +671,14 @@ const cenarios = {
     await j.mouse(`${VISTA} .aq-l.cj-seu`);
     assert.equal(await j.js(`(() => { document.querySelector('${VISTA} .aq-l.cj-seu').dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
       return document.querySelector('${VISTA} > .aq-desfazer').hidden; })()`), true, 'sem desfazer no conflito');
+    // editando também: o arquivo é M, com um trecho desde o commit, mas com marcas de conflito não há "Desfazer este trecho"
+    await j.cliqueDuplo('.gc-conflito[data-caminho="src/Vendas/uPedido.pas"]'); // a aba fixa, que edita
+    await j.ate(`document.activeElement?.matches('${VISTA} .ed-texto')`, 'editor');
+    await j.assentar();
+    for (const l of [3, 4, 5, 6, 8]) { await mouseNoEditor(j, l); assert.equal(await semDesfazerEditando(j), true, `editando, sem desfazer no conflito (linha ${l + 1})`); }
+    await j.tecla('Down', ['control']);
+    assert.ok((await falas(j)).includes('Conflito 1 de 1, linha 5.'), JSON.stringify(await falas(j)));
+    assert.equal(await semDesfazerEditando(j), true, 'nem pelo teclado');
     // Resolver com a IA: um terminal novo, à vista
     await j.clicar('.gc-resolver');
     await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'resolverComIa')`, 'resolver pedido');
@@ -724,14 +741,7 @@ const cenarios = {
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 4);
     assert.ok((await falas(j)).includes('Conflito 1 de 2, linha 5.'), JSON.stringify(await falas(j)));
     // nas partes de um conflito não há "Desfazer este trecho": nem visitado pelo teclado, nem com o mouse em cima
-    const mouseNaLinha = async (l) => {
-      const p = await j.js(`(() => { const t = document.querySelector('${TEXTO}'); const b = t.getBoundingClientRect();
-        return { x: Math.round(b.left + b.width / 3), y: Math.round(b.top + 10 + ${l} * 21 + 10 - t.scrollTop) }; })()`);
-      j.pagina.sendInputEvent({ type: 'mouseMove', ...p });
-      await esperar(60);
-    };
-    const semDesfazer = () => j.js(`document.querySelector('${VISTA} .ed-desfazer').hidden`);
-    for (const l of [4, 5, 7]) { await mouseNaLinha(l); assert.equal(await semDesfazer(), true, `sem desfazer no conflito (linha ${l + 1})`); }
+    for (const l of [4, 5, 7]) { await mouseNoEditor(j, l); assert.equal(await semDesfazerEditando(j), true, `sem desfazer no conflito (linha ${l + 1})`); }
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 13);
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 13);
     assert.ok((await falas(j)).includes('Último conflito.'));
@@ -745,9 +755,9 @@ const cenarios = {
     await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '1 conflito neste arquivo'`, 'um conflito');
     assert.deepEqual(await marcas(), ['cj-seu', 'cj-chega']);
     // enquanto sobra conflito, a margem não mostra os trechos, e não há o que desfazer nem na linha já resolvida
-    await mouseNaLinha(3); await mouseNaLinha(4);
+    await mouseNoEditor(j, 3); await mouseNoEditor(j, 4);
     await j.assentar();
-    assert.equal(await semDesfazer(), true, 'sem desfazer na linha resolvida enquanto sobra conflito');
+    assert.equal(await semDesfazerEditando(j), true, 'sem desfazer na linha resolvida enquanto sobra conflito');
     await j.tecla('Down', ['control']); assert.equal(await linhaDoCursor(), 9, 'o que sobrou subiu 4 linhas');
     assert.ok((await falas(j)).includes('Conflito 1 de 1, linha 10.'));
     // sem marcas: os trechos desde o último commit, como em qualquer arquivo
@@ -755,8 +765,11 @@ const cenarios = {
     await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '2 trechos desde o último commit'`, 'trechos');
     assert.deepEqual(await marcas(), ['alterada', 'apagada', 'alterada', 'apagada']);
     await j.tecla('Up', ['control']);
-    assert.ok((await falas(j)).some((f) => f.startsWith('Mudança 1 de 2, linha 5')), JSON.stringify(await falas(j)));
-    await j.ate(`!document.querySelector('${VISTA} .ed-desfazer').hidden`, 'sem marcas de conflito, o desfazer do trecho volta');
+    assert.ok((await falas(j)).includes('Mudança 1 de 2, linha 5.'), 'sem "F6 e Tab": o arquivo é C, sem desfazer o trecho');
+    // para o git o arquivo ainda é C (a margem já mostra os trechos): sem "Desfazer este trecho", como lendo
+    await mouseNoEditor(j, 4);
+    await j.assentar();
+    assert.equal(await semDesfazerEditando(j), true, 'arquivo C, sem marcas no texto: sem desfazer');
   },
 
   async 'edição: Ctrl+Z na mensagem do commit, na busca do editor e no Chat desfaz o que se digitou ali, com o editor à vista ou escondido'(abre) {

@@ -530,7 +530,9 @@ Use uma cópia de um projeto Delphi de verdade, com git, e confira cada gravaç�
 - [ ] `Ctrl+S`. Depois abra o arquivo no Delphi e no Diff do TortoiseGit.
   Esperado: o ponto volta a ser X; o arquivo continua Windows-1252 com CRLF; só as linhas que você mexeu aparecem no Diff. Num arquivo UTF-8 com BOM, LF ou UTF-16, o formato também fica igual.
 - [ ] Na aba fixa (editando), passe o mouse sobre um trecho mudado e clique em "Desfazer este trecho"; depois `Ctrl+Z`. Pelo teclado: `F7` até um trecho, `F6`, `Tab` até "Desfazer este trecho" e `Enter`. Por fim, digite uma letra dentro de um trecho e clique no botão logo em seguida, sem pausa.
-  Esperado: as linhas voltam ao último commit no editor, e a aba fica "não salvo"; o Diff do TortoiseGit ainda mostra o trecho (nada foi gravado) até o `Ctrl+S`. `Ctrl+Z` traz as linhas de volta de uma vez. Com a letra digitada sem pausa, o app recusa com "Este trecho mudou depois de marcado: confira as marcas e tente de novo." e não mexe no texto; logo depois o botão volta a funcionar. Num arquivo com conflito, o botão não aparece.
+  Esperado: as linhas voltam ao último commit no editor, e a aba fica "não salvo"; o Diff do TortoiseGit ainda mostra o trecho (nada foi gravado) até o `Ctrl+S`. `Ctrl+Z` traz as linhas de volta de uma vez. O leitor de tela, no `F7`, diz "… F6 e Tab: Desfazer este trecho.". Com a letra digitada sem pausa, o app recusa com "Este trecho mudou depois de marcado: confira as marcas e tente de novo." e não mexe no texto; logo depois o botão volta a funcionar. Num arquivo com conflito ou num arquivo novo ("A"), o botão não aparece.
+- [ ] Numa pré-visualização com linhas compridas, role o texto para o lado e dê clique duplo numa letra perto do meio.
+  Esperado: a aba fixa abre com o cursor naquela letra, e o texto não pula, nem para o lado nem para cima.
 - [ ] Digite um caractere que não existe em Windows-1252 (por exemplo "→" ou "中") e salve.
   Esperado: o app avisa qual caractere e em que linha, e não grava nada.
 - [ ] Editando sem salvar, peça a uma IA para gravar o mesmo arquivo; depois `Ctrl+S`.

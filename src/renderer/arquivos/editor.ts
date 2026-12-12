@@ -29,6 +29,7 @@ import { colorir, type Linguagem, type Pedaco } from './sintaxe.ts';
 
 const ALTURA = 21; // px de cada linha: o line-height do textarea e das linhas da camada (.ed-texto, .ed-l)
 const MARGEM = 10; // px acima da primeira linha (padding-top do textarea)
+const RECUO_TEXTO = 4; // px à esquerda da primeira coluna (padding-left do textarea e das linhas da camada)
 const SOBRA = 6; // linhas desenhadas a mais, acima e abaixo do que está à vista
 const TAB = 4;
 const ICONE_CIMA = 'M6 15l6-6 6 6';
@@ -45,6 +46,8 @@ export interface OpcoesEditor {
   linguagem: Linguagem | null;
   /** As linhas do último commit; null: sem marcas. */
   referencia: readonly string[] | null;
+  /** "Desfazer este trecho" vale (desfazTrechosEditando: só no arquivo mudado; no novo, esvaziaria o arquivo). */
+  desfazTrechos: boolean;
   aoMudar(texto: string): void;
   aoSalvar(): void;
   /**
@@ -62,14 +65,15 @@ export interface Editor {
   el: HTMLElement;
   focar(): void;
   /**
-   * O cursor na `coluna` da `linha` (0…), com a linha a `y` px do alto do texto (o clique duplo na pré-visualização: o texto
-   * fica onde estava). Escondido, a rolagem vale ao aparecer.
+   * O cursor na `coluna` da `linha` (0…), com a linha a `y` px do alto do texto e a rolagem de lado `x` da pré-visualização
+   * (o clique duplo nela: o texto fica onde estava). Escondido, a rolagem vale ao aparecer.
    */
-  posicionar(linha: number, coluna: number, y: number): void;
+  posicionar(linha: number, coluna: number, y: number, x: number): void;
   texto(): string;
   /** Troca o texto (descartar, ficar com a do disco, reler): só o trecho que mudou, e é um passo do Ctrl+Z, como no VS Code. */
   definirTexto(t: string): void;
-  definirReferencia(r: readonly string[] | null): void;
+  /** A versão do último commit nova (depois de salvar ou reler), e se "Desfazer este trecho" vale com ela. */
+  definirReferencia(r: readonly string[] | null, desfazTrechos: boolean): void;
   /** O arquivo sumiu ou não grava mais: o texto fica à vista para copiar, sem mudar. */
   definirSoLeitura(sim: boolean): void;
   /** `repetida`: pela tecla segurada (o aviso de ponta, "Última mudança.", não se repete). */
@@ -97,6 +101,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
   let cores: Pedaco[][] = [];
   let coloridas: (string | null)[] = []; // o texto de cada linha quando as cores foram feitas: linha que mudou vai sem cor até refazer
   let referencia = o.referencia;
+  let desfaz = o.desfazTrechos;
   let trechos: Trecho[] | null = null;
   let marcado = ''; // o texto que `trechos` descreve (o da última pausa): o desfazer do trecho confere com ele
   let linhaDoMouse: number | null = null; // a linha sob o mouse, para o botão de desfazer o trecho
@@ -279,11 +284,12 @@ export function montarEditor(o: OpcoesEditor): Editor {
 
   // ---------- "Desfazer este trecho" ----------
   /**
-   * O trecho do botão: o sob o mouse, ou o visitado pelo teclado; nenhum com conflito ou só leitura. Os trechos são os da
-   * última pausa: editou depois, o desfazer confere (trocaQueDesfaz) e recusa se mexeu nele.
+   * O trecho do botão: o sob o mouse, ou o visitado pelo teclado; nenhum fora de um arquivo mudado (num novo, o arquivo todo
+   * é um trecho), com conflito ou só leitura. Os trechos são os da última pausa: editou depois, o desfazer confere
+   * (trocaQueDesfaz) e recusa se mexeu nele.
    */
   function trechoDoBotao(): number | null {
-    if (!trechos || cf || ta.readOnly) return null;
+    if (!desfaz || !trechos || cf || ta.readOnly) return null;
     const k = linhaDoMouse === null ? null : trechoDaLinha(trechos, totalDoArquivo(), linhaDoMouse);
     return k ?? (trechoMarcado !== null && trechoMarcado < trechos.length ? trechoMarcado : null);
   }
@@ -476,7 +482,8 @@ export function montarEditor(o: OpcoesEditor): Editor {
     trechoMarcado = i >= 0 ? i : null; // o botão de desfazer fica nele (até o mouse ir a outro trecho)
     linhaDoMouse = null;
     pintarTrecho();
-    avisar(`Mudança ${i + 1} de ${trechos.length}, linha ${alvo + 1}.`, 'fala');
+    const ateOBotao = trechoDoBotao() === null ? '' : ' F6 e Tab: Desfazer este trecho.'; // o botão fica fora do texto
+    avisar(`Mudança ${i + 1} de ${trechos.length}, linha ${alvo + 1}.${ateOBotao}`, 'fala');
   }
 
   ta.addEventListener('beforeinput', (e) => {
@@ -677,12 +684,23 @@ export function montarEditor(o: OpcoesEditor): Editor {
   return {
     el: raiz,
     focar() { ta.focus({ preventScroll: true }); agendar(); },
-    posicionar(linha, coluna, y) {
+    posicionar(linha, col, y, x) {
       const l = Math.max(0, Math.min(linha, linhas.length - 1));
-      const pos = posDoLugar(linhas, inicios, l, coluna);
+      const pos = posDoLugar(linhas, inicios, l, col);
       ta.setSelectionRange(pos, pos);
       const topo = Math.max(0, MARGEM + l * ALTURA - y);
-      if (ta.clientHeight > 0) { ta.scrollTop = topo; ta.scrollLeft = 0; revelar(pos); } else rolagemPendente = [topo, 0];
+      if (!larguraChar) larguraChar = medida.getBoundingClientRect().width / 40;
+      // a pré-visualização rola a margem dos números junto com o texto, e aqui ela fica: com a mesma rolagem (mais o recuo
+      // do textarea), cada letra fica onde estava; a do cursor, se cairia sob a margem, fica na beira do texto
+      const cx = coluna(linhas[l]!, pos - inicios[l]!) * larguraChar;
+      const mesma = x > 0 ? x + RECUO_TEXTO : 0;
+      const esquerda = larguraChar > 0 ? Math.max(0, Math.min(mesma, cx)) : mesma; // escondido, sem medida: só a mesma rolagem
+      if (ta.clientHeight > 0) {
+        [ta.scrollTop, ta.scrollLeft] = [topo, esquerda];
+        const yl = MARGEM + l * ALTURA;
+        const fora = yl < ta.scrollTop || yl + ALTURA > ta.scrollTop + ta.clientHeight || cx < ta.scrollLeft || cx + larguraChar > ta.scrollLeft + ta.clientWidth;
+        if (fora) revelar(pos); // só se o cursor não ficou à vista: senão o texto não sai do lugar
+      } else rolagemPendente = [topo, esquerda];
       aoMoverCursor();
       agendar();
     },
@@ -701,7 +719,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
       marcarAgora();
       if (!busca.hidden) recontar();
     },
-    definirReferencia(r) { referencia = r; marcarAgora(); },
+    definirReferencia(r, d) { referencia = r; desfaz = d; marcarAgora(); },
     definirSoLeitura(sim) {
       if (ta.readOnly === sim) return;
       ta.readOnly = sim;

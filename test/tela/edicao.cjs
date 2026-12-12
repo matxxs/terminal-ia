@@ -313,7 +313,8 @@ const cenarios = {
       ['Mudança anterior (Ctrl+↑)', 'Próxima mudança (Ctrl+↓)']);
     assert.match(await j.js(`document.querySelector('${TEXTO}').getAttribute('aria-keyshortcuts')`), /Control\+ArrowUp Shift\+F7 Control\+ArrowDown F7$/);
     assert.equal(await j.js(`(() => { const t = document.querySelector('${TEXTO}'); return t.selectionStart === t.selectionEnd && t.value[t.selectionStart - 1] === '\\n'; })()`), true, 'no começo da linha');
-    assert.ok((await j.js(`[...document.querySelectorAll('#avisos .so-leitor')].map((a) => a.textContent)`)).includes('Mudança 2 de 3, linha 15.'));
+    assert.ok((await j.js(`[...document.querySelectorAll('#avisos .so-leitor')].map((a) => a.textContent)`)).includes('Mudança 2 de 3, linha 15. F6 e Tab: Desfazer este trecho.'),
+      'a fala diz o caminho até o botão de desfazer');
     // Tab põe o recuo do arquivo (2 espaços) e Shift+Tab tira; o foco fica no texto
     await j.tecla('Tab');
     assert.equal((await e.valor()).split('\n')[14], '      // soma os itens, já com o desconto à vista');
@@ -1118,6 +1119,76 @@ Object.assign(cenarios, {
     await j.ate(`document.querySelector('${TEXTO}').value === ${JSON.stringify(semT2.replace(NOVA, ''))}`, 'desfeito com o que se digitou');
     await j.tecla('Z', ['control']);
     await j.ate(`document.querySelector('${TEXTO}').value === ${JSON.stringify(mexido)}`, 'Ctrl+Z: o trecho como estava, com o X');
+  },
+});
+
+// Rodada de correção 1: o arquivo novo não oferece desfazer o trecho (seria o arquivo todo), e o clique duplo numa
+// pré-visualização rolada de lado não tira o texto do lugar.
+/** O x (px da janela) do começo do caractere `col` da linha `l` do editor (na camada de cores). */
+const xNoEditor = (j, l, col) => j.js(`(() => {
+  const d = [...document.querySelectorAll('${VISTA} .ed-l')].find((x) => x.style.top === '${10 + l * 21}px');
+  const w = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+  let n = null, resto = ${col};
+  while ((n = w.nextNode())) { if (resto < n.data.length) break; resto -= n.data.length; }
+  const r = document.createRange(); r.setStart(n, resto); r.setEnd(n, resto + 1);
+  return r.getBoundingClientRect().left;
+})()`);
+
+Object.assign(cenarios, {
+  async 'edição: arquivo novo (A) na aba fixa: o arquivo todo é um trecho, e não há "Desfazer este trecho" (desfazê-lo esvaziaria o arquivo)'(abre) {
+    const NOVO = 'src/Vendas/uNovo.pas';
+    const linhas = ['unit uNovo;', '', 'interface', '', 'implementation', '', 'end.'];
+    const novo = { texto: crlf(linhas), codificacao: 'Windows-1252', marca: 'A', trechos: [{ linha: 0, novas: linhas.length, antigas: [] }] };
+    const j = await abre([term(1, 'claude')], base({ arquivos: comArquivos({ [NOVO]: novo }) }));
+    const e = ed(j);
+    await e.abrir(NOVO);
+    assert.equal(await j.js(`document.querySelector('${VISTA} > .aq-desfazer').hidden`), true, 'lendo, como antes');
+    await e.editar();
+    await j.assentar();
+    // a margem marca as linhas como novas, mas o mouse sobre elas não mostra o botão
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('${VISTA} .ed-n')].slice(0, 7).map((n) => n.classList.contains('nova'))`), Array(7).fill(true));
+    for (const l of [0, 2, 6]) {
+      await mouseNoEditor(j, l);
+      assert.equal(await j.js(`document.querySelector('${BTN_ED}').hidden`), true, `sem desfazer na linha ${l + 1}`);
+    }
+    // nem pelo teclado, e a fala da mudança não manda a F6 e Tab
+    await j.tecla('End', ['control']);
+    await j.tecla('F7', ['shift']);
+    assert.ok((await e.falas()).includes('Mudança 1 de 1, linha 1.'), JSON.stringify(await e.falas()));
+    assert.equal(await j.js(`document.querySelector('${BTN_ED}').hidden`), true, 'nem pelo F7');
+    assert.deepEqual([await e.valor(), await e.abas()], [linhas.join('\n') + '\n', ['uNovo.pas, editando *']]);
+  },
+
+  async 'pré-visualização: clique duplo num texto rolado de lado fixa a aba sem o texto sair do lugar (na horizontal também)'(abre) {
+    const LONGO = 'src/Vendas/uLongo.pas';
+    const longo = { texto: '', gerar: { modelo: `  Total := Total + Itens[{i}].Valor * Desconto; // ${'comentário comprido '.repeat(20)}fim {i}\r\n`, vezes: 60 }, codificacao: 'Windows-1252' };
+    const j = await abre([term(1, 'claude')], base({ arquivos: comArquivos({ [LONGO]: longo }) }));
+    const e = ed(j);
+    await e.abrir(LONGO);
+    await j.js(`document.querySelector('${VISTA} .aq-texto').scrollLeft = 900`);
+    await j.assentar();
+    // o caractere no meio da parte à vista da linha 6
+    const alvo = await j.js(`(() => {
+      const t = document.querySelector('${VISTA} .aq-texto'); const tr = t.getBoundingClientRect();
+      const c = document.querySelector('${NA_VISTA(5)} .aq-c'); const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+      const n = w.nextNode(); const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 1); const largura = r.getBoundingClientRect().width;
+      const col = Math.floor((tr.left + tr.width / 2 - c.getBoundingClientRect().left) / largura);
+      return { col, scrollLeft: t.scrollLeft };
+    })()`);
+    assert.ok(alvo.scrollLeft >= 800 && alvo.col > 100, JSON.stringify(alvo));
+    const p = await pontoDaColuna(j, 5, alvo.col);
+    const xAntes = await j.js(`(() => { const c = document.querySelector('${NA_VISTA(5)} .aq-c'); const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+      let n = null, resto = ${alvo.col}; while ((n = w.nextNode())) { if (resto < n.data.length) break; resto -= n.data.length; }
+      const r = document.createRange(); r.setStart(n, resto); r.setEnd(n, resto + 1); return r.getBoundingClientRect().left; })()`);
+    const yAntes = (await j.caixa(NA_VISTA(5))).y;
+    j.apertar(p, 1); await esperar(140); await j.assentar();
+    j.apertar(p, 2);
+    await j.ate(`document.activeElement?.matches('${TEXTO}')`, 'editor com o foco');
+    await j.assentar();
+    assert.deepEqual(await cursorDoEditor(j), [5, alvo.col, true], 'o cursor onde se clicou');
+    const xDepois = await xNoEditor(j, 5, alvo.col);
+    assert.ok(Math.abs(xDepois - xAntes) <= 1, `a letra clicada fica no mesmo ponto na horizontal: ${xDepois} e ${xAntes}`);
+    assert.ok(Math.abs((await yNoEditor(j, 5)) - yAntes) <= 2, `e na vertical: ${await yNoEditor(j, 5)} e ${yAntes}`);
   },
 });
 
