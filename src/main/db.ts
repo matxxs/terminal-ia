@@ -1,13 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Evento, TipoCli } from '../shared/eventos.ts';
 import { eventoValido } from '../shared/eventos.ts';
+import { conversaValida, podeRetomar } from '../shared/retomada.ts';
 import { HistoricoChat, SCHEMA_CHAT } from './chat/historico.ts';
 
 export interface Projeto { id: number; caminho: string; nome: string; ultimoUso: number }
 /** `titulo` guarda o número ("3 · Claude Code"); `nome` é o da conversa do Claude ou o digitado (null: o da CLI). */
 export interface TerminalReg { id: string; projetoId: number; tipo: TipoCli; titulo: string; criadoEm: number; nome: string | null }
 
-export const VERSAO_SCHEMA = 4;
+export const VERSAO_SCHEMA = 5;
 
 function nomeDaPasta(caminho: string): string {
   const partes = caminho.split(/[\\/]/).filter((p) => p.length > 0);
@@ -83,6 +84,11 @@ export class Banco {
         // Quem respondeu no Chat (null: o Claude). Só coluna nova: o código da versão 3 não sabe dela e continua lendo e gravando.
         const colunas = this.db.prepare('PRAGMA table_info(chat_mensagens)').all() as { name: string }[];
         if (!colunas.some((c) => c.name === 'ia')) this.db.exec('ALTER TABLE chat_mensagens ADD COLUMN ia TEXT');
+      }
+      if (versao < 5) {
+        // Código da conversa da IA de cada aba (src/shared/retomada.ts). Null: a aba não volta ao reabrir o app.
+        const colunas = this.db.prepare('PRAGMA table_info(terminais)').all() as { name: string }[];
+        if (!colunas.some((c) => c.name === 'conversa')) this.db.exec('ALTER TABLE terminais ADD COLUMN conversa TEXT');
       }
       this.db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
       this.db.exec('COMMIT');
@@ -182,6 +188,55 @@ export class Banco {
 
   removerTerminal(id: string): void {
     this.db.prepare('DELETE FROM terminais WHERE id = ?').run(id);
+  }
+
+  /** Código da conversa da IA desta aba; null apaga. Fora do formato, não grava. Verdadeiro se a aba existe e foi gravada. */
+  gravarConversa(id: string, conversa: string | null): boolean {
+    if (conversa !== null && !conversaValida(conversa)) return false;
+    const r = this.db.prepare('UPDATE terminais SET conversa = ? WHERE id = ?').run(conversa, id);
+    return Number(r.changes) > 0;
+  }
+
+  /** Só o main lê: nunca vai para a tela. Valor fora do formato (gravado por fora do app) vale como nenhum. */
+  obterConversa(id: string): string | null {
+    const r = this.db.prepare('SELECT conversa FROM terminais WHERE id = ?').get(id) as { conversa: unknown } | undefined;
+    return r !== undefined && conversaValida(r.conversa) ? r.conversa : null;
+  }
+
+  /**
+   * Ao abrir o app, antes de a tela listar as abas: só ficam as de IA que retomam conversa (TIPOS_COM_CONVERSA) e têm uma
+   * guardada. Terminais comuns, Codex, as outras CLIs e abas sem conversa saem, com os eventos delas. Devolve quantas saíram.
+   */
+  limparAoAbrir(): number {
+    return this.emTransacao(() => {
+      const linhas = this.db.prepare('SELECT id, tipo, conversa FROM terminais').all() as { id: string; tipo: string; conversa: unknown }[];
+      const apagar = this.db.prepare('DELETE FROM terminais WHERE id = ?');
+      let n = 0;
+      for (const l of linhas) {
+        if (podeRetomar(l.tipo) && conversaValida(l.conversa)) continue;
+        apagar.run(l.id);
+        n++;
+      }
+      return n;
+    });
+  }
+
+  /**
+   * "Começar uma nova": a aba ganha outro id, no mesmo lugar (mesmo rowid, desempate de criado_em; projeto, tipo, título e
+   * criado_em iguais), sem conversa e sem nome: o nome vem da conversa do Claude (nome-claude.ts) e a nova não herda o da
+   * velha. O id novo deixa para trás o processo antigo e a fila de ganchos dele. Null se a antiga não existe.
+   */
+  substituirTerminal(antigo: string, novo: string): TerminalReg | null {
+    return this.emTransacao(() => {
+      const t = this.obterTerminal(antigo);
+      if (!t) return null;
+      const { rowid } = this.db.prepare('SELECT rowid FROM terminais WHERE id = ?').get(antigo) as { rowid: number | bigint };
+      this.db.prepare('DELETE FROM terminais WHERE id = ?').run(antigo);
+      this.db
+        .prepare('INSERT INTO terminais(rowid, id, projeto_id, tipo, titulo, criado_em) VALUES(?, ?, ?, ?, ?, ?)')
+        .run(rowid, novo, t.projetoId, t.tipo, t.titulo, t.criadoEm);
+      return { ...t, id: novo, nome: null };
+    });
   }
 
   gravarEvento(e: Evento): void {

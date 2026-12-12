@@ -109,7 +109,7 @@ test('migração grava user_version = VERSAO_SCHEMA no arquivo', () => {
   const { arq, limpar } = arquivoTemp();
   try {
     new Banco(arq).fechar();
-    assert.equal(VERSAO_SCHEMA, 4);
+    assert.equal(VERSAO_SCHEMA, 5);
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
   } finally { limpar(); }
 });
@@ -199,7 +199,7 @@ test('arquivo na versão 1 sobe para a atual com a coluna nome, sem perder dados
     assert.equal(b.renomearTerminal('t1', 'revisor')?.nome, 'revisor');
     b.fechar();
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
-    assert.deepEqual(colunas(arq, 'terminais'), ['id', 'projeto_id', 'tipo', 'titulo', 'criado_em', 'nome']);
+    assert.deepEqual(colunas(arq, 'terminais'), ['id', 'projeto_id', 'tipo', 'titulo', 'criado_em', 'nome', 'conversa']);
     const c = new Banco(arq); // reabrir não migra de novo
     assert.equal(c.listarTerminais(1)[0]!.nome, 'revisor');
     c.fechar();

@@ -52,12 +52,12 @@ test('banco da versão 3 vai para a 4: as respostas antigas são do Claude, e na
   cru.exec(V3);
   cru.close();
   const b = new Banco(arq);
-  assert.equal(VERSAO_SCHEMA, 4);
+  assert.ok(VERSAO_SCHEMA >= 4);
   assert.deepEqual(b.chat.mensagens('a'), [msg('p1', 'pessoa', 'oi'), msg('r1', 'claude', 'olá', { criadaEm: 2 })]);
   assert.equal(iaDaMensagem(b.chat.mensagens('a')[1]!), 'claude');
   b.fechar();
   const v = new DatabaseSync(arq);
-  assert.equal(versaoDe(v), 4);
+  assert.equal(versaoDe(v), VERSAO_SCHEMA);
   assert.deepEqual((v.prepare('PRAGMA table_info(chat_mensagens)').all() as { name: string }[]).map((c) => c.name).at(-1), 'ia');
   v.close();
 });
