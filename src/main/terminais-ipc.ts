@@ -1,0 +1,93 @@
+// terminal:criar e terminal:listar: abrir um terminal novo, retomar a conversa de uma aba pausada ou começar uma nova no lugar
+// da que não voltou. O código da conversa nunca vem da tela nem vai para ela: o main o lê do banco.
+import { randomUUID } from 'node:crypto';
+import type { Banco, TerminalReg } from './db.ts';
+import type { GerenciadorPty } from './pty-manager.ts';
+import type { NomesDoClaude } from './nome-claude.ts';
+import type { JanelaRemover } from './remover-projeto.ts';
+import type { Resp } from '../shared/api.ts';
+import { ID_TERMINAL, TIPOS_CLI, type TipoCli } from '../shared/eventos.ts';
+import { ROTULO_CLI } from '../shared/nome-terminal.ts';
+import { CHAVE_TERMINAL_ATIVO, podeRetomar, type OpcaoCriar, type TerminalLista } from '../shared/retomada.ts';
+import { tituloNovoTerminal } from './titulo-terminal.ts';
+
+const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
+const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
+/** A checagem de remetente de sempre: só a página da janela do app pode pedir. */
+export const janelaInvalida = (janela: JanelaRemover | null, remetente: unknown): boolean =>
+  !janela || janela.isDestroyed() || janela.webContents !== remetente;
+
+/** Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Resolver com a IA" do painel Commit). */
+export function criarTerminal(banco: Banco, gerenciador: GerenciadorPty, projetoId: number, tipo: TipoCli, pedido?: string): Resp<TerminalReg> {
+  const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
+  if (!projeto) return falha('Projeto não encontrado.');
+  const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[tipo]);
+  const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo, titulo });
+  gerenciador.criar({ id: reg.id, tipo, cwd: projeto.caminho, cols: 80, rows: 24, ...(pedido === undefined ? {} : { pedido }) });
+  return ok(reg);
+}
+
+/** Terceiro argumento de terminal:criar. undefined: terminal novo; null: pedido inválido. */
+export function lerOpcao(bruto: unknown): OpcaoCriar | undefined | null {
+  if (bruto === undefined) return undefined;
+  if (typeof bruto !== 'object' || bruto === null || Array.isArray(bruto)) return null;
+  const chaves = Object.keys(bruto);
+  if (chaves.length !== 1) return null;
+  const chave = chaves[0]!;
+  const valor = (bruto as Record<string, unknown>)[chave];
+  if ((chave !== 'retomar' && chave !== 'substituir') || typeof valor !== 'string' || !ID_TERMINAL.test(valor)) return null;
+  return chave === 'retomar' ? { retomar: valor } : { substituir: valor };
+}
+
+export function tratarCriarTerminal(
+  banco: Banco, gerenciador: GerenciadorPty, janela: JanelaRemover | null, remetente: unknown, args: unknown[],
+): Resp<TerminalReg> {
+  if (janelaInvalida(janela, remetente)) return falha('Janela inválida.');
+  if (args.length < 2 || args.length > 3) return falha('Pedido inválido.');
+  const [projetoId, tipo, bruto] = args;
+  if (typeof projetoId !== 'number' || !Number.isInteger(projetoId)) return falha('Projeto inválido.');
+  if (typeof tipo !== 'string' || !TIPOS_CLI.includes(tipo as TipoCli)) return falha('Tipo de terminal inválido.');
+  const opcao = lerOpcao(bruto);
+  if (opcao === null) return falha('Pedido inválido.');
+  if (opcao === undefined) return criarTerminal(banco, gerenciador, projetoId, tipo as TipoCli);
+  const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
+  if (!projeto) return falha('Projeto não encontrado.');
+  const id = 'retomar' in opcao ? opcao.retomar : opcao.substituir;
+  const reg = banco.obterTerminal(id);
+  if (!reg || reg.projetoId !== projetoId || reg.tipo !== tipo) return falha('Terminal não encontrado.');
+  if (!podeRetomar(reg.tipo)) return falha('Este terminal não retoma conversas.');
+  if ('retomar' in opcao) {
+    // Nunca um segundo processo para o mesmo id: o órfão, ao sair, dispararia os avisos contra a aba viva.
+    if (gerenciador.existe(reg.id)) return falha('Este terminal já está aberto.');
+    const conversa = banco.obterConversa(reg.id);
+    if (conversa === null) return falha('Esta aba não tem conversa para retomar.');
+    gerenciador.criar({ id: reg.id, tipo: reg.tipo, cwd: projeto.caminho, cols: 80, rows: 24, retomar: conversa });
+    return ok(reg);
+  }
+  // "Começar uma nova": a conversa não voltou e o processo já terminou. Outro id deixa para trás o processo antigo e a fila
+  // de ganchos dele (que o serviço de subagentes ainda limpa uns segundos depois).
+  if (gerenciador.estaVivo(reg.id)) return falha('Este terminal ainda está rodando.');
+  gerenciador.fechar(reg.id);
+  const novo = banco.substituirTerminal(reg.id, randomUUID());
+  if (!novo) return falha('Terminal não encontrado.');
+  gerenciador.criar({ id: novo.id, tipo: novo.tipo, cwd: projeto.caminho, cols: 80, rows: 24 });
+  return ok(novo);
+}
+
+/** As abas do projeto; `pausada`: aba que retoma conversa, com uma guardada e sem processo nesta execução do app. */
+export function listarTerminais(
+  banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: JanelaRemover | null, remetente: unknown, projetoId: unknown,
+): TerminalLista[] {
+  if (janelaInvalida(janela, remetente)) return [];
+  if (typeof projetoId !== 'number' || !Number.isInteger(projetoId)) return [];
+  return banco.listarTerminais(projetoId).map((t) => ({
+    ...nomes.atualizado(t),
+    pausada: podeRetomar(t.tipo) && !gerenciador.existe(t.id) && banco.obterConversa(t.id) !== null,
+  }));
+}
+
+/** Valor que config:salvar recusa (null: aceita). A aba ativa precisa ser um id de terminal, ou null. */
+export function configRecusada(chave: string, valor: unknown): string | null {
+  if (chave !== CHAVE_TERMINAL_ATIVO) return null;
+  return valor === null || (typeof valor === 'string' && ID_TERMINAL.test(valor)) ? null : 'Terminal inválido.';
+}

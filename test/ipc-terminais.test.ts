@@ -1,0 +1,63 @@
+// Os canais terminal:criar, terminal:listar e config:salvar de verdade, de ipc.ts, com um 'electron' de mentira: remetente,
+// a aba pausada que retoma e o que vai para a página.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { Banco } from '../src/main/db.ts';
+import type { OpcoesCriar } from '../src/main/pty-manager.ts';
+
+type Tratador = (e: { sender: unknown }, ...a: unknown[]) => unknown;
+const canais = new Map<string, Tratador>();
+(globalThis as unknown as Record<string, unknown>).canaisFalsos = canais;
+const ELECTRON = 'export const ipcMain = { handle: (c, f) => { globalThis.canaisFalsos.set(c, f); }, on() {} }; export const dialog = {};';
+registerHooks({
+  resolve: (nome, contexto, seguir) =>
+    (nome === 'electron' ? { url: `data:text/javascript,${encodeURIComponent(ELECTRON)}`, shortCircuit: true } : seguir(nome, contexto)),
+});
+const { criarCallbacks, registrarIpc } = await import('../src/main/ipc.ts');
+
+const K1 = '11111111-1111-4111-8111-111111111111';
+const banco = new Banco(':memory:');
+const projeto = banco.adicionarProjeto('C:\\dev\\x', 1);
+banco.criarTerminal({ id: 't1', projetoId: projeto.id, tipo: 'claude', titulo: '1 · Claude Code' }, 1);
+banco.gravarConversa('t1', K1);
+const criados: OpcoesCriar[] = [];
+const g = { criar: (o: OpcoesCriar) => { criados.push(o); }, existe: (id: string) => criados.some((o) => o.id === id), estaVivo: () => false, fechar() {} };
+const pagina = {};
+const janela = { isDestroyed: () => false, webContents: pagina };
+registrarIpc(banco, g as never, { atualizado: (t: unknown) => t } as never, () => janela as never, null);
+const pedir = (canal: string, sender: unknown, ...a: unknown[]): unknown => canais.get(canal)!({ sender }, ...a);
+
+test('terminal:criar, terminal:listar e config:salvar recusam outra página', () => {
+  assert.deepEqual(pedir('terminal:criar', {}, projeto.id, 'claude'), { ok: false, erro: 'Janela inválida.' });
+  assert.deepEqual(pedir('terminal:listar', {}, projeto.id), []);
+  assert.deepEqual(pedir('config:salvar', {}, 'tema', 'x'), { ok: false, erro: 'Janela inválida.' });
+  assert.deepEqual(criados, []);
+});
+
+test('terminal:listar diz quais abas estão pausadas; terminal:criar retoma pelo id da aba', () => {
+  assert.deepEqual((pedir('terminal:listar', pagina, projeto.id) as { id: string; pausada: boolean }[]).map((x) => [x.id, x.pausada]), [['t1', true]]);
+  assert.deepEqual(pedir('terminal:criar', pagina, projeto.id, 'claude', { retomar: 't1' }), { ok: true, dados: banco.obterTerminal('t1') });
+  assert.equal(criados.at(-1)?.retomar, K1);
+  assert.deepEqual((pedir('terminal:listar', pagina, projeto.id) as { pausada: boolean }[]).map((x) => x.pausada), [false]);
+});
+
+test('config:salvar: terminais.ativo só aceita um id de terminal ou null', () => {
+  assert.deepEqual(pedir('config:salvar', pagina, 'terminais.ativo', 't1'), { ok: true, dados: null });
+  assert.equal(banco.obterConfig('terminais.ativo', null), 't1');
+  for (const ruim of [7, '', 'a b', '../x', { id: 't1' }]) {
+    assert.deepEqual(pedir('config:salvar', pagina, 'terminais.ativo', ruim), { ok: false, erro: 'Terminal inválido.' }, JSON.stringify(ruim));
+  }
+  assert.equal(banco.obterConfig('terminais.ativo', null), 't1');
+  assert.deepEqual(pedir('config:salvar', pagina, 'terminais.ativo', null), { ok: true, dados: null });
+  assert.equal(banco.obterConfig('terminais.ativo', 'x'), null);
+});
+
+test('criarCallbacks: terminal:pronto e terminal:retomada-falhou vão para a página', () => {
+  const enviados: unknown[][] = [];
+  const cb = criarCallbacks(banco, () => ({ isDestroyed: () => false, webContents: { send: (...a: unknown[]) => { enviados.push(a); } } }) as never);
+  cb.aoPronto('t1');
+  cb.aoRetomadaFalhou('t1', 'No conversation found');
+  cb.aoRetomadaFalhou('t1', null);
+  assert.deepEqual(enviados, [['terminal:pronto', 't1'], ['terminal:retomada-falhou', 't1', 'No conversation found'], ['terminal:retomada-falhou', 't1', null]]);
+});

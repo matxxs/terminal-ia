@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Api, MedidaCpu } from '../shared/api.ts';
-import { dadosSubagenteValidos } from '../shared/eventos.ts';
+import { dadosSubagenteValidos, ID_TERMINAL } from '../shared/eventos.ts';
+import { MAX_ULTIMA_LINHA } from '../shared/retomada.ts';
 import { mudancaValida } from '../shared/arquivos.ts';
 import { eventoAtualizacaoValido } from '../shared/atualizacao.ts';
 import type { EventoChat } from '../shared/chat.ts';
@@ -20,7 +21,9 @@ const api: Api = {
   },
   clis: { detectar: () => ipcRenderer.invoke('cli:detectar') },
   terminais: {
-    criar: (projetoId, tipo) => ipcRenderer.invoke('terminal:criar', projetoId, tipo),
+    criar: (projetoId, tipo, opcao) => (opcao === undefined
+      ? ipcRenderer.invoke('terminal:criar', projetoId, tipo)
+      : ipcRenderer.invoke('terminal:criar', projetoId, tipo, opcao)),
     listar: (projetoId) => ipcRenderer.invoke('terminal:listar', projetoId),
     escrever: (id, dados) => ipcRenderer.send('terminal:escrever', id, dados),
     redimensionar: (id, cols, rows) => ipcRenderer.send('terminal:redimensionar', id, cols, rows),
@@ -28,6 +31,20 @@ const api: Api = {
     renomear: (id, nome) => ipcRenderer.invoke('terminal:renomear', id, nome),
     reproduzir: (id) => ipcRenderer.invoke('terminal:reproduzir', id),
     colar: () => ipcRenderer.invoke('terminal:colar'),
+    aoPronto: (cb) => {
+      const h = (_e: unknown, id: unknown) => { if (typeof id === 'string' && ID_TERMINAL.test(id)) cb(id); };
+      ipcRenderer.on('terminal:pronto', h);
+      return () => { ipcRenderer.removeListener('terminal:pronto', h); };
+    },
+    aoRetomadaFalhou: (cb) => {
+      const h = (_e: unknown, id: unknown, linha: unknown) => {
+        if (typeof id !== 'string' || !ID_TERMINAL.test(id)) return;
+        if (linha !== null && (typeof linha !== 'string' || linha.length > MAX_ULTIMA_LINHA)) return;
+        cb(id, linha);
+      };
+      ipcRenderer.on('terminal:retomada-falhou', h);
+      return () => { ipcRenderer.removeListener('terminal:retomada-falhou', h); };
+    },
     abrirAdm: (projetoId, shell) => ipcRenderer.invoke('terminal:abrirAdm', projetoId, shell),
   },
   cpu: {

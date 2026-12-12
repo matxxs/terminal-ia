@@ -1,36 +1,26 @@
 import { dialog, ipcMain } from 'electron';
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
-import { randomUUID } from 'node:crypto';
-import type { Banco, Projeto, TerminalReg } from './db.ts';
+import type { Banco, Projeto } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
-import { dadosSubagenteValidos, TIPOS_CLI } from '../shared/eventos.ts';
-import type { DadosSubagente, Evento, TipoCli } from '../shared/eventos.ts';
+import { dadosSubagenteValidos } from '../shared/eventos.ts';
+import type { DadosSubagente, Evento } from '../shared/eventos.ts';
 import type { EventoChat } from '../shared/chat.ts';
 import { detectarClis } from './clis.ts';
 import { tratarColar } from './colar.ts';
 import { lerRamoGit } from './git.ts';
 import { verificarPastaProjeto } from './pasta-projeto.ts';
-import { tituloNovoTerminal } from './titulo-terminal.ts';
 import { limitarTamanho } from '../shared/tamanho.ts';
-import { ROTULO_CLI } from '../shared/nome-terminal.ts';
 import { tratarRenomear } from './renomear-terminal.ts';
 import { tratarRemoverProjeto } from './remover-projeto.ts';
 import { dispensarSubagente, responderEstadoSubagentes, type FonteDispensar, type FonteEstado } from './subagentes/resposta.ts';
+import { configRecusada, janelaInvalida, listarTerminais, tratarCriarTerminal } from './terminais-ipc.ts';
+
+export { criarTerminal } from './terminais-ipc.ts';
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
-
-/** Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Resolver com a IA" do painel Commit). */
-export function criarTerminal(banco: Banco, gerenciador: GerenciadorPty, projetoId: number, tipo: TipoCli, pedido?: string): Resp<TerminalReg> {
-  const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
-  if (!projeto) return falha('Projeto não encontrado.');
-  const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[tipo]);
-  const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo, titulo });
-  gerenciador.criar({ id: reg.id, tipo, cwd: projeto.caminho, cols: 80, rows: 24, ...(pedido === undefined ? {} : { pedido }) });
-  return ok(reg);
-}
 
 export function registrarIpc(
   banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: () => BrowserWindow | null,
@@ -60,8 +50,11 @@ export function registrarIpc(
       return padrao;
     }
   });
-  ipcMain.handle('config:salvar', proteger('Não foi possível salvar a configuração.', (_e: unknown, chave: unknown, valor: unknown) => {
+  ipcMain.handle('config:salvar', proteger('Não foi possível salvar a configuração.', (e: IpcMainInvokeEvent, chave: unknown, valor: unknown) => {
+    if (janelaInvalida(janela(), e.sender)) return falha('Janela inválida.');
     if (typeof chave !== 'string' || !chave) return falha('Chave de configuração inválida.');
+    const recusa = configRecusada(chave, valor);
+    if (recusa !== null) return falha(recusa);
     banco.salvarConfig(chave, valor);
     return ok(null);
   }));
@@ -109,13 +102,11 @@ export function registrarIpc(
     }
   });
 
-  ipcMain.handle('terminal:criar', proteger('Não foi possível criar o terminal.', (_e: unknown, projetoId: unknown, tipo: unknown) => {
-    if (typeof projetoId !== 'number') return falha('Projeto inválido.');
-    if (typeof tipo !== 'string' || !TIPOS_CLI.includes(tipo as TipoCli)) return falha('Tipo de terminal inválido.');
-    return criarTerminal(banco, gerenciador, projetoId, tipo as TipoCli);
-  }));
-  ipcMain.handle('terminal:listar', lista((_e: unknown, projetoId: unknown) =>
-    typeof projetoId === 'number' ? banco.listarTerminais(projetoId).map((t) => nomes.atualizado(t)) : []));
+  // Terminal novo, retomar a conversa de uma aba pausada ou começar uma nova no lugar da que não voltou (terminais-ipc.ts).
+  ipcMain.handle('terminal:criar', proteger('Não foi possível criar o terminal.',
+    (e: IpcMainInvokeEvent, ...args: unknown[]) => tratarCriarTerminal(banco, gerenciador, janela(), e.sender, args)));
+  ipcMain.handle('terminal:listar', lista((e: IpcMainInvokeEvent, projetoId: unknown) =>
+    listarTerminais(banco, gerenciador, nomes, janela(), e.sender, projetoId)));
   ipcMain.handle('terminal:fechar', proteger('Não foi possível fechar o terminal.', (_e: unknown, id: unknown) => {
     if (typeof id !== 'string') return falha('Terminal inválido.');
     gerenciador.fechar(id);
@@ -166,5 +157,9 @@ export function criarCallbacks(banco: Banco, janela: () => BrowserWindow | null)
     aoDados: (id: string, dados: string) => enviar('terminal:dados', id, dados),
     aoDadosSubagente: (d: DadosSubagente) => { if (dadosSubagenteValidos(d)) enviar('subagente:dados', d); },
     aoEventoChat: (e: EventoChat) => enviar('chat:evento', e),
+    /** Terminal retomado: a CLI terminou de redesenhar a conversa (ou passaram 15 s). */
+    aoPronto: (id: string) => enviar('terminal:pronto', id),
+    /** A conversa não voltou; `linha`: a última que a CLI escreveu. */
+    aoRetomadaFalhou: (id: string, linha: string | null) => enviar('terminal:retomada-falhou', id, linha),
   };
 }

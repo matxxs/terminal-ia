@@ -1,6 +1,7 @@
 import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
+import type { OpcaoCriar, TerminalLista } from './retomada.ts';
 import type { Codificacao, FormatoGravar, LeituraArquivo, ListaAlterados, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
 import type { ApiGit } from './git.ts';
 import type { EstadoAtualizacao, EventoAtualizacao, ResultadoInstalar, SituacaoAtualizacao } from './atualizacao.ts';
@@ -48,13 +49,24 @@ export interface Api {
               /** Ramo git atual (SHA curto se destacado); null se a pasta não é repositório git. */
               ramo(id: number): Promise<Resp<string | null>> };
   clis: { detectar(): Promise<CliInfo[]> };
-  terminais: { criar(projetoId: number, tipo: TipoCli): Promise<Resp<TerminalReg>>; listar(projetoId: number): Promise<TerminalReg[]>;
+  terminais: { /**
+                * Sem opção: terminal novo. `retomar`: a conversa guardada da aba pausada (o main lê o código no banco; a tela nunca o
+                * tem). `substituir`: "Começar uma nova" no lugar da aba cuja conversa não voltou; devolve a aba nova (outro id, mesmo
+                * título e lugar).
+                */
+               criar(projetoId: number, tipo: TipoCli, opcao?: OpcaoCriar): Promise<Resp<TerminalReg>>;
+               /** `pausada`: aba de IA com conversa guardada e sem processo nesta execução do app; abrir a aba a retoma. */
+               listar(projetoId: number): Promise<TerminalLista[]>;
                escrever(id: string, dados: string): void; redimensionar(id: string, cols: number, rows: number): void;
                fechar(id: string): Promise<Resp<null>>; reproduzir(id: string): Promise<Reproducao>;
                /** Nome digitado (até 40 caracteres); vazio volta ao nome da CLI. Recusado no Claude, que dá o próprio nome. */
                renomear(id: string, nome: string): Promise<Resp<TerminalReg>>;
                /** Cola a área de transferência no que está com o foco da página. */
                colar(): Promise<Resp<null>>;
+               /** Terminal retomado: a CLI terminou de redesenhar a conversa (500 ms sem saída) ou passaram 15 s. */
+               aoPronto(cb: (id: string) => void): () => void;
+               /** A conversa não voltou: o processo retomado terminou antes de ficar pronta (no máximo 15 s), ou nem abriu. `linha`: a última que a CLI escreveu. */
+               aoRetomadaFalhou(cb: (id: string, linha: string | null) => void): () => void;
                /**
                 * Abre o PowerShell ou o Prompt de Comando como administrador, numa janela própria do Windows, na pasta do projeto,
                 * com a confirmação do Windows. dados.pastaAplicada false: o Prompt de Comando pode ter aberto em outra pasta.
