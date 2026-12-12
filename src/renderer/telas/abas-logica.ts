@@ -5,6 +5,9 @@ import { textoDaAba, tituloCompleto, type TextoAba } from '../../shared/nome-ter
 import { TEXTO_SEM_ESTADO, textoDoEstado } from '../componentes/estado-texto.ts';
 import { textoTerminais } from '../componentes/lateral-estado.ts';
 
+/** A conversa da IA da aba ao reabrir o app: sem processo ainda, voltando, ou não voltou. null: nada disso. */
+export type Retomada = 'pausada' | 'retomando' | 'falhou' | null;
+
 export interface Aba {
   id: string;
   tipo: TipoCli;
@@ -12,6 +15,7 @@ export interface Aba {
   /** Nome completo ("Claude Code - Corrigir login"): dica, leitor de tela, avisos e perguntas. */
   titulo: string;
   estado: EstadoTerminal | null;
+  retomada: Retomada;
 }
 
 /** O terminal comum não tem status: nem sinal na aba, nem aviso, nem contagem. */
@@ -20,17 +24,24 @@ export function temStatus(tipo: TipoCli): boolean {
 }
 
 /** Uma aba por terminal do projeto, na ordem de criação. O número só entra quando dois teriam o mesmo nome. */
-export function modeloAbas(regs: TerminalReg[], estadoDe: (id: string) => EstadoTerminal | null): Aba[] {
+export function modeloAbas(
+  regs: TerminalReg[], estadoDe: (id: string) => EstadoTerminal | null, retomadaDe: (id: string) => Retomada = () => null,
+): Aba[] {
   const ordenados = [...regs].sort((a, b) => a.criadoEm - b.criadoEm); // estável: empate mantém a ordem do banco
   const nomes = ordenados.map((t) => tituloCompleto(t, false));
   return ordenados.map((t, i) => {
     const repetido = nomes.some((n, j) => j !== i && n === nomes[i]);
-    return { id: t.id, tipo: t.tipo, texto: textoDaAba(t, repetido), titulo: tituloCompleto(t, repetido), estado: estadoDe(t.id) };
+    return {
+      id: t.id, tipo: t.tipo, texto: textoDaAba(t, repetido), titulo: tituloCompleto(t, repetido), estado: estadoDe(t.id), retomada: retomadaDe(t.id),
+    };
   });
 }
 
+const TEXTO_RETOMADA = { pausada: 'pausada, retoma ao abrir', retomando: 'retomando a conversa', falhou: 'não deu para retomar' } as const;
+
 /** "Claude Code - Corrigir login, Aguardando": nome acessível e dica da aba, onde o status é só um sinal. */
 export function rotuloDaAba(a: Aba): string {
+  if (a.retomada !== null) return `${a.titulo}, ${TEXTO_RETOMADA[a.retomada]}`;
   return temStatus(a.tipo) ? `${a.titulo}, ${a.estado ? textoDoEstado(a.estado) : TEXTO_SEM_ESTADO}` : a.titulo;
 }
 

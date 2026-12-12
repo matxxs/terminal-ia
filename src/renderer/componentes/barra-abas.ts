@@ -39,7 +39,7 @@ const TECLAS_ANDAR = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
 
 interface Item {
   el: HTMLElement; aba: HTMLButtonElement; x: HTMLButtonElement; status: HTMLElement | null;
-  inicio: HTMLElement; nome: HTMLElement; numero: HTMLElement; pintado: string;
+  inicio: HTMLElement; nome: HTMLElement; numero: HTMLElement; pausa: HTMLElement | null; pintado: string;
 }
 
 export function montarBarra(rotuladaPor: string, ganchos: GanchosBarra): BarraAbas {
@@ -85,10 +85,13 @@ export function montarBarra(rotuladaPor: string, ganchos: GanchosBarra): BarraAb
     const nome = el('span', 'ab-nome');
     nome.dir = 'auto'; // um nome em árabe ou hebraico não embaralha o resto e é cortado no fim dele
     const numero = el('span', 'ab-numero');
-    aba.append(logoCli(a.tipo, 'ab-logo'), ...(status ? [status] : []), inicio, nome, numero);
+    // Aba pausada: a palavra à vista, além do sinal (o leitor de tela ouve o rótulo da aba).
+    const pausa = temStatus(a.tipo) ? el('span', 'ab-pausa', 'pausada') : null;
+    if (pausa) pausa.hidden = true;
+    aba.append(logoCli(a.tipo, 'ab-logo'), ...(status ? [status] : []), inicio, nome, numero, ...(pausa ? [pausa] : []));
     const x = botao('ab-x', '', ICONES.fechar);
     item.append(aba, x);
-    return { el: item, aba, x, status, inicio, nome, numero, pintado: '' };
+    return { el: item, aba, x, status, inicio, nome, numero, pausa, pintado: '' };
   };
 
   const criarArquivo = (a: AbaArquivo): Item => {
@@ -108,7 +111,7 @@ export function montarBarra(rotuladaPor: string, ganchos: GanchosBarra): BarraAb
     ponto.setAttribute('aria-hidden', 'true');
     x.append(ponto);
     item.append(aba, x);
-    return { el: item, aba, x, status: null, inicio: el('span'), nome, numero: el('span'), pintado: '' };
+    return { el: item, aba, x, status: null, inicio: el('span'), nome, numero: el('span'), pausa: null, pintado: '' };
   };
   const pintarArquivo = (i: Item, a: AbaArquivo): void => {
     const estado = a.estado ?? 'lendo';
@@ -128,12 +131,14 @@ export function montarBarra(rotuladaPor: string, ganchos: GanchosBarra): BarraAb
 
   const pintarItem = (i: Item, a: Aba): void => {
     const rotulo = rotuloDaAba(a);
-    const chave = JSON.stringify([rotulo, a.texto]);
+    // Retomando, o rótulo não diz o estado, mas o sinal mostra: o estado entra na chave.
+    const chave = JSON.stringify([rotulo, a.texto, a.estado]);
     if (i.pintado === chave) return;
     i.pintado = chave;
     rotular(i.aba, rotulo);
     rotular(i.x, `Fechar ${a.titulo}`);
-    if (i.status) i.status.dataset.estado = a.estado ?? 'nenhum';
+    if (i.status) i.status.dataset.estado = a.retomada === 'pausada' ? 'pausada' : a.estado ?? 'nenhum';
+    if (i.pausa) i.pausa.hidden = a.retomada !== 'pausada';
     i.inicio.textContent = a.texto.inicio;
     i.nome.textContent = a.texto.nome;
     i.numero.textContent = a.texto.numero;

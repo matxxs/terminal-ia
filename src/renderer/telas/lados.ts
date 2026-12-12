@@ -32,7 +32,11 @@ export interface TelaLados {
   destruir(): void;
 }
 
-interface Lado { prefixo: string; nome: string; secao: HTMLElement; cabeca: HTMLElement; controle: ControleTerminais; limpar: () => void }
+interface Lado {
+  prefixo: string; nome: string; secao: HTMLElement; cabeca: HTMLElement; controle: ControleTerminais; limpar: () => void;
+  /** Avisa a tela do lado que ele pode ter aparecido, sumido, ficado em uso ou deixado de estar. */
+  mudou: () => void;
+}
 
 /** O X da linha do nome: ele tira o lado da vista, e o teclado não deve ir antes para o lado que vai sair. */
 const noX = (e: Event): boolean => e.target instanceof Element && e.target.closest('.ld-cab > .btn-icone') !== null;
@@ -79,6 +83,7 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
     const cabeca = montarCabeca(p);
     let secao!: HTMLElement;
     let controle!: ControleTerminais;
+    let mudou = (): void => {};
     const limpar = montarTerminais(raiz, p, {
       ...g.contexto(p),
       aoAbrir: (c) => { controle = c; },
@@ -91,12 +96,13 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
         },
         emUso: () => emUso(id),
         naTela: () => g.naTela().includes(id),
+        aoMudar: (cb) => { mudou = cb; },
       },
     });
     // Na captura: o lado já é o em uso, com o foco nele, quando o que foi clicado decide o que fazer com o foco.
     secao.addEventListener('mousedown', (e) => { if (!emUso(id) && !noX(e)) g.aoUsar(id, true); }, true);
     secao.addEventListener('focusin', () => { if (!emUso(id)) g.aoUsar(id, false); });
-    lados.set(id, { prefixo, nome: p.nome, secao, cabeca, controle, limpar });
+    lados.set(id, { prefixo, nome: p.nome, secao, cabeca, controle, limpar, mudou: () => { mudou(); } });
   }
 
   const focoPerdido = (): boolean => {
@@ -136,6 +142,7 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
       l.cabeca.hidden = naTela.length < 2;
     }
     pintarDivisoria();
+    for (const l of lados.values()) l.mudou(); // o lado que aparece retoma a aba à vista dele (terminais.ts, cuidarDaVista)
     const atual = lados.get(projetoEmUso(g.vista()) ?? -1);
     if (!atual) return; // o último saiu: o app vai para outra tela
     g.aoTrocarControle(atual.controle);

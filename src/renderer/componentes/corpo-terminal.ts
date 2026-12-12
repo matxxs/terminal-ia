@@ -13,6 +13,8 @@ import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
 import { copiarTexto } from './copiar.ts';
 import { idDaAba, idDoCorpo } from './barra-abas.ts';
+import { botao } from './pecas.ts';
+import type { Retomada } from '../telas/abas-logica.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
@@ -32,6 +34,10 @@ export interface GanchosCorpo {
   aoFechar: () => void;
   /** Leva o foco à aba à vista, onde ele espera o xterm abrir. */
   focarAba: () => void;
+  /** Aba de IA com conversa guardada e sem processo nesta execução do app: coberta pela capa até a tela pedir para retomar. */
+  pausada?: boolean;
+  /** "Começar uma nova", no aviso da conversa que não voltou. */
+  aoComecarNova?: () => void;
 }
 
 export interface CorpoTerminal {
@@ -59,6 +65,16 @@ export interface CorpoTerminal {
   limparSelecao(): void;
   renomear(): Promise<void>;
   pedirFechar(): Promise<void>;
+  /** A conversa desta aba ao reabrir o app (telas/abas-logica.ts). */
+  retomada(): Retomada;
+  /** A tela pediu para retomar a conversa: a capa diz "Retomando a conversa…". */
+  iniciarRetomada(): void;
+  /** O main abriu o processo retomado (com 80x24): o tamanho de agora vai para ele. */
+  processoAberto(): void;
+  /** A CLI terminou de redesenhar a conversa: a capa sai, e o foco que esperava na aba vai para o xterm. */
+  pronto(): void;
+  /** A conversa não voltou: o aviso com a última linha da CLI, "Começar uma nova" e "Fechar aba". */
+  falhouRetomada(linha: string | null): void;
   destruir(): void;
 }
 
@@ -97,6 +113,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let renomeando = false;
   let comPaineis = false;
   let teclou = false; // alguma tecla foi apertada com o foco já aqui
+  let retomada: Retomada = ganchos.pausada === true ? 'pausada' : null;
   let atual: TerminalReg = t; // o nome muda ao renomear e quando o Claude dá outro à conversa
   let titulo = tituloCompleto(t, false);
   const base = `ct-${t.id}`;
@@ -125,6 +142,44 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   linha.className = 'ct-linha';
   linha.append(caixaXterm);
   el.append(nota, linha);
+  // Conversa que volta ao reabrir o app: a capa cobre o xterm enquanto a CLI redesenha; o aviso, quando ela não volta. Os dois
+  // ficam por cima do corpo, que não muda de tamanho: o PTY nunca é redimensionado por eles. A capa nunca mostra o comando.
+  const capa = document.createElement('div');
+  capa.className = 'ct-capa';
+  const ponto = document.createElement('span');
+  ponto.className = 'ct-capa-ponto';
+  ponto.setAttribute('aria-hidden', 'true');
+  const capaTexto = document.createElement('p');
+  capaTexto.className = 'ct-capa-texto';
+  capaTexto.textContent = 'Retomando a conversa…';
+  capa.append(ponto, capaTexto);
+  const aviso = document.createElement('div');
+  aviso.className = 'ct-retomada';
+  aviso.setAttribute('role', 'group');
+  const avisoTitulo = document.createElement('p');
+  avisoTitulo.className = 'ct-retomada-titulo';
+  avisoTitulo.id = `${base}-retomada`;
+  avisoTitulo.textContent = 'Não deu para retomar esta conversa.';
+  aviso.setAttribute('aria-labelledby', avisoTitulo.id);
+  const avisoLinha = document.createElement('p');
+  avisoLinha.className = 'ct-retomada-linha';
+  avisoLinha.dir = 'auto'; // a última linha da CLI pode vir em qualquer escrita
+  avisoLinha.hidden = true;
+  const botoes = document.createElement('div');
+  botoes.className = 'ct-retomada-botoes';
+  const btnNova = botao('btn btn-primario ct-retomada-nova', 'Começar uma nova');
+  const btnFecharAba = botao('btn ct-retomada-fechar', 'Fechar aba');
+  btnNova.addEventListener('click', () => { ganchos.aoComecarNova?.(); });
+  btnFecharAba.addEventListener('click', () => { void pedirFechar(); });
+  botoes.append(btnNova, btnFecharAba);
+  aviso.append(avisoTitulo, avisoLinha, botoes);
+  el.append(capa, aviso);
+  const pintarRetomada = (): void => {
+    if (retomada === null) delete el.dataset.retomada; else el.dataset.retomada = retomada;
+    capa.hidden = retomada !== 'pausada' && retomada !== 'retomando';
+    aviso.hidden = retomada !== 'falhou';
+  };
+  pintarRetomada();
 
   const pintarTitulo = (): void => {
     // Com o foco nela, o leitor de tela falaria cada nome novo que o Claude dá: o rótulo espera o foco sair.
@@ -137,7 +192,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   const pintarEstado = (): void => {
     const explicacao = notaDoEstado(estadoAtual);
     nota.textContent = explicacao ?? '';
-    nota.hidden = explicacao === null;
+    nota.hidden = explicacao === null || retomada !== null; // a capa e o aviso de retomada já explicam
     // Encerrado ou indisponível: o xterm não manda digitação (o main já ignora id sem PTY), e quem entra
     // nele ouve a nota e que é só leitura.
     const vivo = aceitaEntrada(estadoAtual);
@@ -148,13 +203,33 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   pintarEstado();
   const pararDicas = atalhos.aoMudar(pintarEstado);
 
+  /** A capa sai e o terminal aparece; o foco que esperava na aba vai para o xterm. */
+  const sairDaCapa = (): void => {
+    retomada = null;
+    pintarRetomada();
+    pintarEstado();
+    // Sem o xterm ainda (carregando), o foco que espera fica para o fim da carga, como sem retomada.
+    if (term) {
+      if (esperaFoco && !el.inert && document.activeElement === esperaFoco) term.focus();
+      esperaFoco = null;
+    }
+  };
+  /**
+   * Retomando, o processo que termina sem o pronto e sem a falha (o app o encerrou: ao sair, ou ao instalar uma atualização
+   * que falhou e deixou o app aberto) não deixa a capa presa: a aba fica como as encerradas.
+   */
+  const aplicarEstado = (e: EstadoTerminal): void => {
+    estadoAtual = e;
+    if (retomada === 'retomando' && !aceitaEntrada(e)) sairDaCapa(); else pintarEstado();
+  };
+
   const temSelecao = (): boolean => (term?.getSelection().trim() ?? '') !== '';
   // O copiar do navegador (Ctrl+Insert) não passa pelos atalhos, e o xterm copiaria uma seleção em branco.
   caixaXterm.addEventListener('copy', (e) => { if (!temSelecao()) e.stopPropagation(); }, true);
 
   // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso; a coluna de subagentes, também).
   el.addEventListener('mousedown', (e) => {
-    if (!term || e.button !== 0 || (e.target instanceof Element && e.target.closest('.xterm, .sa'))) return;
+    if (!term || e.button !== 0 || retomada !== null || (e.target instanceof Element && e.target.closest('.xterm, .sa'))) return;
     e.preventDefault();
     term.focus();
   });
@@ -163,7 +238,8 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     if (!term || !fit || destruido) return;
     if (area.clientWidth === 0 || area.clientHeight === 0) return; // sem espaço na tela: nunca manda tamanho 0
     try { fit.fit(); } catch { return; }
-    if (!aceitaEntrada(estadoAtual)) return; // a nota acima do xterm tira linhas dele, mas o processo já não existe
+    // A nota acima do xterm tira linhas dele, mas o processo já não existe; pausada, ele ainda não existe.
+    if (!aceitaEntrada(estadoAtual) || retomada === 'pausada') return;
     const novo = { cols: term.cols, rows: term.rows };
     if (!deveRedimensionar(ultimoTamanho, novo)) return;
     ultimoTamanho = novo;
@@ -190,7 +266,8 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
 
   async function pedirFechar(): Promise<void> {
     if (fechando || destruido) return;
-    if (precisaConfirmarFechar(estadoAtual)) {
+    // Pausada ou sem a conversa de volta, não há processo a encerrar: fecha sem perguntar.
+    if (precisaConfirmarFechar(estadoAtual) && retomada !== 'pausada' && retomada !== 'falhou') {
       const sim = await confirmar({
         titulo: `Fechar ${titulo}?`, texto: 'O processo deste terminal será encerrado e o que estiver rodando nele para.',
         sim: 'Fechar terminal',
@@ -265,9 +342,18 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       return;
     }
     ajustar();
-    // Pedido de foco feito enquanto carregava: só se o foco ainda espera na mesma aba.
-    if (esperaFoco && !el.inert && document.activeElement === esperaFoco) novoTerm.focus();
-    esperaFoco = null;
+    // Pedido de foco feito enquanto carregava: só se o foco ainda espera na mesma aba. Coberto pela capa, ele espera o pronto.
+    if (retomada === null) {
+      if (esperaFoco && !el.inert && document.activeElement === esperaFoco) novoTerm.focus();
+      esperaFoco = null;
+    }
+    if (retomada === 'pausada') {
+      // Sem processo nesta execução do app: nada a reproduzir. O que chegar depois de retomar vai direto ao xterm.
+      for (const p of pendentes) novoTerm.write(p);
+      pendentes = [];
+      vivo = true;
+      return;
+    }
     let reproducao = '';
     let instantaneo: EstadoTerminal | null = null;
     try {
@@ -281,14 +367,13 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     const anterior = estadoAtual;
     const sincronizado = estadoAoMontar(anterior, instantaneo);
     if (sincronizado && sincronizado !== anterior) {
-      estadoAtual = sincronizado;
-      pintarEstado();
+      aplicarEstado(sincronizado);
       ganchos.aoSincronizarEstado(sincronizado);
     }
     if (reproducao) {
       // Reprodução de um terminal antigo pode conter perguntas ao terminal (ex.: posição do cursor) já
       // respondidas: o xterm responderia de novo e o texto apareceria como digitado na CLI.
-      if (ganchos.novo) novoTerm.write(reproducao);
+      if (ganchos.novo || retomada !== null) novoTerm.write(reproducao); // processo novo (ou retomado): as respostas vão para ele
       else { ignorarRespostas = true; novoTerm.write(reproducao, () => { ignorarRespostas = false; }); }
     }
     for (const p of aposReproducao(reproducao, pendentes)) novoTerm.write(p);
@@ -301,7 +386,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     linha,
     reg: () => atual,
     estado: () => estadoAtual,
-    atualizarEstado(e) { estadoAtual = e; pintarEstado(); },
+    atualizarEstado: aplicarEstado,
     definirNome(nome) { atual = { ...atual, nome }; },
     definirTitulo(novo) {
       if (novo === titulo) return;
@@ -319,6 +404,8 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (!term || term.textarea !== document.activeElement) pintarDica();
     },
     focar() {
+      if (retomada === 'falhou') { btnNova.focus(); return; }
+      if (retomada !== null) { ganchos.focarAba(); esperaFoco = document.activeElement; return; } // coberto: espera o pronto
       if (term) { term.focus(); return; }
       ganchos.focarAba();
       if (!falhou) esperaFoco = document.activeElement;
@@ -328,6 +415,29 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     limparSelecao() { term?.clearSelection(); },
     renomear,
     pedirFechar,
+    retomada: () => retomada,
+    iniciarRetomada() {
+      if (retomada !== 'pausada') return;
+      retomada = 'retomando';
+      pintarRetomada();
+      pintarEstado();
+    },
+    processoAberto() {
+      ultimoTamanho = null; // o processo abriu com 80x24: o tamanho de agora vai para ele
+      ajustar();
+    },
+    pronto() {
+      if (retomada === 'retomando') sairDaCapa();
+    },
+    falhouRetomada(linha) {
+      if (retomada === 'falhou') return;
+      retomada = 'falhou';
+      avisoLinha.textContent = linha ?? '';
+      avisoLinha.hidden = !linha;
+      esperaFoco = null;
+      pintarRetomada();
+      pintarEstado();
+    },
     destruir() {
       if (destruido) return;
       destruido = true;

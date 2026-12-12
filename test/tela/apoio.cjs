@@ -15,8 +15,9 @@ const escrever = (texto) => appendFileSync(process.env.TELA_SAIDA, texto + '\n')
 const esperar = (ms) => new Promise((r) => { setTimeout(r, ms); });
 
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const term = (n, tipo, { estado = 'ocioso', nome = null, projetoId = 1 } = {}) =>
-  ({ id: `t${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome, criadoEm: n, estado });
+/** `pausada`: aba de IA que o main listou com conversa guardada e sem processo (ao reabrir o app); ela não tem estado. */
+const term = (n, tipo, { estado = 'ocioso', nome = null, projetoId = 1, pausada = false } = {}) =>
+  ({ id: `t${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome, criadoEm: n, estado: pausada ? null : estado, ...(pausada ? { pausada: true } : {}) });
 const projeto = (id, nome) => ({ id, caminho: `C:\\projetos\\${nome}`, nome, ultimoUso: 1 });
 
 const aba = (id) => `#ct-${id}-aba`;

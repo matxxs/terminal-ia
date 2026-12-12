@@ -30,7 +30,7 @@ const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencod
 const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [], atualizacao: [], git: [], alterados: [] };
 const esperas = { adm: 0, detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, procurar: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
-const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set() };
+const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set(), pronto: new Set(), retomadaFalhou: new Set() };
 const subagentes = []; // em andamento, como os guarda src/main/subagentes/central.ts
 let motivoSemPaineis = null;
 const ouvir = (conjunto) => (cb) => { conjunto.add(cb); return () => { conjunto.delete(cb); }; };
@@ -578,8 +578,25 @@ contextBridge.exposeInMainWorld('api', {
       if (falhas.has('adm')) return erro;
       return ok({ pastaAplicada: !falhas.has('admSemPasta'), unidadeDeRede: falhas.has('admRede') });
     },
-    criar: async (projetoId, tipo) => {
-      pedidos.criar.push([projetoId, tipo]);
+    // Como o main: { retomar } abre a CLI da aba pausada, na hora (falhar('retomar'): o main recusa); { substituir } troca a aba
+    // pela de uma conversa nova, no mesmo lugar, com outro id (o de antes + "r").
+    criar: async (projetoId, tipo, opcao) => {
+      pedidos.criar.push(opcao === undefined ? [projetoId, tipo] : [projetoId, tipo, opcao]);
+      if (opcao?.retomar !== undefined) {
+        const t = terminais.find((x) => x.id === opcao.retomar);
+        const recusa = falhas.has('retomar') || !t;
+        if (!recusa) { t.pausada = false; t.estado = 'ocioso'; }
+        await demora('criar');
+        return recusa ? { ok: false, erro: 'Esta aba não tem conversa para retomar.' } : ok(registro(t));
+      }
+      if (opcao?.substituir !== undefined) {
+        await demora('criar');
+        const i = terminais.findIndex((x) => x.id === opcao.substituir);
+        if (i < 0) return { ok: false, erro: 'Terminal não encontrado.' };
+        const t = { ...terminais[i], id: `${opcao.substituir}r`, nome: null, pausada: false, estado: 'ocioso' };
+        terminais.splice(i, 1, t);
+        return ok(registro(t));
+      }
       await demora('criar');
       const n = 1 + Math.max(0, ...terminais.filter((t) => t.projetoId === projetoId).map((t) => parseInt(t.titulo, 10)));
       const t = { id: `p${projetoId}n${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome: null, criadoEm: Date.now(), estado: 'ocioso' };
@@ -607,6 +624,8 @@ contextBridge.exposeInMainWorld('api', {
     },
     reproduzir: async (id) => ({ dados: '', estado: terminais.find((t) => t.id === id)?.estado ?? 'encerrado' }),
     colar: async () => { pedidos.colar++; return falhas.has('colar') ? erro : ok(null); },
+    aoPronto: ouvir(ouvintes.pronto),
+    aoRetomadaFalhou: ouvir(ouvintes.retomadaFalhou),
   },
   cpu: {
     // Guarda também se já havia quem ouvisse as medidas: a tela assina antes de ligar.
@@ -652,6 +671,10 @@ contextBridge.exposeInMainWorld('falso', {
   /** `extra`: o resto da medida (RAM, pasta de cada terminal, computador), como o main manda; sem ele, só a CPU. */
   medir: (porTerminal, extra) => { for (const cb of ouvintes.cpu) cb(porTerminal ? { disponivel: true, porTerminal, ...extra } : { disponivel: false }); },
   dados: (id, texto) => { for (const cb of ouvintes.dados) cb(id, texto); },
+  /** O main mandou terminal:pronto: a CLI retomada terminou de redesenhar a conversa. */
+  pronto: (id) => { for (const cb of ouvintes.pronto) cb(id); },
+  /** O main mandou terminal:retomada-falhou, com a última linha que a CLI escreveu (ou null). */
+  retomadaFalhou: (id, linha = null) => { for (const cb of ouvintes.retomadaFalhou) cb(id, linha); },
   estado: (terminalId, estado) => {
     const t = terminais.find((x) => x.id === terminalId);
     if (t) t.estado = estado;

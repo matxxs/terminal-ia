@@ -267,6 +267,9 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ab-status[data-estado="encerrado"] { --forma: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, 2px 2px, 6px 2px, 6px 6px, 2px 6px, 2px 2px); color: var(--suave); } /* quadrado vazado */
 .ab-status[data-estado="indisponivel"] { --forma: polygon(1.5px 0, 4px 2.5px, 6.5px 0, 8px 1.5px, 5.5px 4px, 8px 6.5px, 6.5px 8px, 4px 5.5px, 1.5px 8px, 0 6.5px, 2.5px 4px, 0 1.5px); color: var(--vermelho); } /* X */
 .ab-status[data-estado="pergunta"]::before { content: "!" / ""; --forma: none; width: 14px; height: 14px; border-radius: 50%; background: var(--amarelo); color: var(--fundo); font-size: var(--fs-xs); font-weight: 600; line-height: 14px; text-align: center; }
+/* Aba pausada (a conversa da IA volta quando ela for aberta): duas barras no lugar do status, e a palavra à vista. */
+.ab-status[data-estado="pausada"] { --forma: polygon(0 0, 3px 0, 3px 100%, 0 100%, 0 0, 5px 0, 100% 0, 100% 100%, 5px 100%, 5px 0); color: var(--suave); } /* pausa */
+.ab-pausa { flex: none; margin-left: 6px; padding: 0 4px; border: 1px solid var(--borda-campo); border-radius: 4px; color: var(--texto); font-size: var(--fs-xs); line-height: 16px; }
 
 /* Menus "+" e "⋯": presos abaixo do botão; sem espaço à direita, abrem para a esquerda. */
 .menu { position: fixed; position-area: bottom span-right; position-try-fallbacks: flip-inline; inset: auto; margin: 4px 0; min-width: 240px; max-width: 360px; max-height: calc(100vh - 56px); overflow: auto; padding: 4px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
@@ -320,7 +323,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
    tamanho certo e a troca não redimensionar nada. */
 .tt-pilha { flex: 1; min-width: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .tt-pilha:empty { display: none; }
-.ct-corpo { grid-area: 1 / 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: ct-corpo / inline-size; }
+.ct-corpo { position: relative; grid-area: 1 / 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: ct-corpo / inline-size; }
 .ct-corpo[inert] { visibility: hidden; }
 .ct-linha { flex: 1; min-height: 0; display: flex; }
 /* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
@@ -330,6 +333,23 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ct-falha { margin: 0; color: var(--vermelho); }
 .ct-nota { flex: none; margin: 0; padding: 4px 10px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--texto); font-size: var(--fs-xs); line-height: 1.35; }
 .ct-nota[hidden] { display: none; }
+/* Conversa que volta ao reabrir o app: a capa cobre o xterm enquanto a CLI redesenha; o aviso, quando ela não volta. Por cima
+   do corpo, sem mudar o tamanho de nada (o PTY não é redimensionado). */
+.ct-corpo[data-retomada] > .ct-linha { visibility: hidden; }
+.ct-capa, .ct-retomada { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: var(--fundo); color: var(--texto); text-align: center; }
+.ct-capa[hidden], .ct-retomada[hidden] { display: none; }
+.ct-capa-texto, .ct-retomada-titulo { margin: 0; font-size: var(--fs-base); }
+.ct-retomada-titulo { font-weight: 600; }
+.ct-capa-ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--acento-texto); animation: ct-pulso 1.6s ease-in-out infinite; }
+@keyframes ct-pulso { 50% { opacity: .35; } }
+.ct-corpo[inert] .ct-capa-ponto { animation: none; } /* fora da vista (as abas pausadas), nada pulsa à toa */
+/* A regra geral só encurta as animações: uma que nunca acaba ficaria piscando. */
+@media (prefers-reduced-motion: reduce) {
+  .ct-capa-ponto { animation: none; }
+}
+.ct-retomada-linha { max-width: min(640px, 100%); margin: 0; padding: 6px 10px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ct-retomada-linha[hidden] { display: none; }
+.ct-retomada-botoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 /* Subagentes do Claude: uma coluna à direita do terminal dele, na mesma aba. O tamanho dela só depende da área, nunca do que
    há dentro: o PTY muda de tamanho quando ela abre e quando fecha, e mais nada. */
 .sa { flex: none; display: flex; flex-direction: column; width: max(40%, 320px); border-left: 1px solid var(--borda); background: var(--painel); contain: size; }
