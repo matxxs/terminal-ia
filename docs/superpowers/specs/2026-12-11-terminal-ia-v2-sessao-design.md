@@ -25,7 +25,7 @@ Como a 0.1 fazia: abria o shell e, 450 ms depois, digitava `claude --resume <id>
 
 **Ao abrir o app**
 - Os terminais comuns não aparecem.
-- As abas do Claude e do Codex que tinham conversa em andamento voltam com o nome de antes.
+- As abas do Claude que tinham conversa em andamento voltam com o nome de antes. As do Codex não voltam nesta versão (ver "Ajustes feitos na implementação").
 - O app volta à pasta e à aba em que o usuário estava.
 
 **Aba ativa e abas pausadas**
@@ -50,7 +50,8 @@ Volta só a aba de IA com conversa guardada:
 | Situação | Resultado |
 |---|---|
 | Aba fechada pelo usuário | Linha apagada. Não volta. |
-| A IA terminou dentro da aba (`/exit`, erro, fim do processo) com o app aberto | Conversa apagada. Não volta. |
+| A IA terminou dentro da aba com código 0 (por exemplo `/exit`) com o app aberto | Conversa apagada. Não volta. |
+| A IA terminou com erro (código diferente de zero) | Conversa guardada. Volta. Logo depois de uma retomada, sem nada digitado, a aba mostra o aviso de conversa sumida. |
 | Aba sem conversa guardada (inclui as criadas antes desta versão) | Não volta. |
 | Terminal comum | Não volta. |
 
@@ -89,7 +90,7 @@ Volta só a aba de IA com conversa guardada:
 **Retomar**
 - `terminal:criar` ganha a opção de retomar. O main monta os argumentos como um array, sem shell, e a tela nunca manda o código:
   - **Claude:** `claude --resume <conversa>` mais o `--settings` de hoje.
-  - **Codex:** `codex resume <conversa>` mais os ganchos, se houver.
+  - **Codex:** não retoma nesta versão; o `codex resume` ficou de fora (ver Ajustes).
 - A variável `TERMINAL_IA_TERMINAL_ID` continua igual.
 
 **Sinal de pronto**
@@ -137,6 +138,8 @@ Volta só a aba de IA com conversa guardada:
 - O ConPTY de um processo que terminou é liberado na saída, e fechar a aba depois nunca mata por PID guardado.
 - Um PTY cujo processo terminou sem nunca imprimir mantém o console até o app sair: limite conhecido.
 - As abas do Codex não voltam.
+- Guardar as conversas precisa do Node.js no PATH, como os painéis de subagente: o gancho `SessionStart` roda com ele. Sem o Node.js, as abas do Claude não voltam, e o log traz uma linha `[retomada]` com o motivo.
+- O node-pty 1.2.0-beta.18 tem um plano B: se o auxiliar que lista os processos do console não responder em 5 s, ele mata o `_innerPid`. É um limite aceito da biblioteca, o mesmo do VS Code.
 
 ## Fora do escopo
 - Guardar o texto (scrollback) dos terminais entre aberturas.
@@ -147,7 +150,7 @@ Volta só a aba de IA com conversa guardada:
 ## Riscos
 - **Codex:** pode não aceitar ganchos (ver "Captura").
 - **Claude:** se uma versão futura mudar o `SessionStart` ou o `--resume`, a retomada falha com o aviso de conversa sumida. Ela não quebra a aba.
-- **Quem vem da 0.2.0:** as abas de lá não têm conversa guardada e somem na primeira abertura da versão nova. As notas da versão avisam.
+- **Quem vem da 0.1:** as abas da 0.1 nunca são importadas, só as pastas. A primeira abertura da 0.2.0 começa sem abas, e voltam as conversas que esta versão guardar daí em diante.
 
 ## Checklist (só uma pessoa confere)
 - Com o Claude de verdade: abrir uma conversa, fechar o app, reabrir. A mesma conversa volta, e a tela troca de "Retomando a conversa…" para o terminal sem mostrar o comando.

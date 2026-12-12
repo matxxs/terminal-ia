@@ -603,6 +603,8 @@ Use um projeto grande de verdade, com git, e algumas mudanças espalhadas em pas
 
 Use o Claude Code de verdade num projeto de teste. Saia sempre por completo (bandeja > "Sair"); fechar só a janela no X deixa tudo rodando na bandeja.
 
+Guardar as conversas precisa do Node.js no PATH, como os painéis de subagente. Sem ele, as abas do Claude não voltam.
+
 - [ ] Abra um Claude Code, faça uma pergunta curta e espere a resposta. Saia por completo e abra o app de novo.
   Esperado: o app volta à mesma pasta e à mesma aba. No lugar do terminal aparece "Retomando a conversa…", com um ponto que pulsa. Quando a conversa termina de aparecer, o terminal fica à vista com a mesma conversa e o foco vai para ele. O comando `claude --resume …` nunca aparece na tela.
 - [ ] Repita com três abas do Claude, cada uma com uma conversa, deixando a do meio à vista ao sair.
@@ -619,7 +621,9 @@ Use o Claude Code de verdade num projeto de teste. Saia sempre por completo (ban
 - [ ] Feche uma aba do Claude pelo X (confirmando), saia por completo e abra de novo.
   Esperado: ela não volta.
 - [ ] Numa aba do Claude, digite `/exit`. Saia por completo e abra de novo.
-  Esperado: essa aba não volta, porque a IA terminou dentro dela (código 0). Se o Claude da aba terminar com erro, a conversa fica guardada e a aba volta pausada.
+  Esperado: essa aba não volta, porque a IA terminou dentro dela (código 0).
+  - Se o Claude da aba terminar com erro depois de você digitar alguma coisa, ou numa aba que não foi retomada, a conversa fica guardada. Essa aba volta pausada, ou retoma, se for a aba à vista.
+  - Logo depois de uma retomada, sem nada digitado, um erro mostra o aviso "Não deu para retomar esta conversa." no lugar disso.
 - [ ] Abra um Codex, um PowerShell e um Claude, e converse no Codex. Antes de sair, olhe a linha de comando do Codex: Gerenciador de Tarefas > "Detalhes" > clique direito no cabeçalho > "Selecionar colunas" > "Linha de comando". Saia por completo e abra de novo.
   Esperado:
   - Só o Claude volta. As abas do Codex não voltam nesta versão, e o terminal comum também não.
@@ -632,13 +636,14 @@ Use o Claude Code de verdade num projeto de teste. Saia sempre por completo (ban
 - [ ] Ao reabrir, use só o teclado e o leitor de tela (NVDA ou Narrador): ouça a aba à vista e as pausadas, e abra uma pausada pelas abas. Repita num tema escuro, no Claro e com "Mostrar animações" desligado no Windows (Configurações > Acessibilidade > Efeitos visuais).
   Esperado:
   - O leitor fala "Retomando a conversa de <nome>…".
-  - Se a conversa não voltar (a CLI termina antes de ficar pronta, no máximo 15 s), ele fala "Não deu para retomar a conversa de <nome>." e o foco vai para "Começar uma nova".
-  - O aviso "Não deu para retomar esta conversa." mostra a última linha que a CLI escreveu, sem o código da conversa.
-  - O aviso oferece "Começar uma nova" e "Fechar aba".
-  - O aviso continua lá depois de você ir a Configurações e voltar.
   - O foco espera na aba e vai para o terminal quando a conversa aparece.
   - Sem animações, o ponto da capa fica parado.
   - Os textos se leem bem nos dois temas.
+  - A conversa que não volta (a CLI termina antes de ficar pronta, no máximo 15 s) é difícil de provocar com o Claude de verdade. O aviso dela foi conferido nos testes de tela (test/tela/retomada.cjs):
+    - "Não deu para retomar esta conversa." com a última linha que a CLI escreveu, sem o código da conversa;
+    - os botões "Começar uma nova" e "Fechar aba";
+    - o aviso continua lá depois de ir a Configurações e voltar.
+  - Se acontecer, confira: o leitor fala "Não deu para retomar a conversa de <nome>." e o foco vai para "Começar uma nova".
 
 ## Varredura antes da 0.2.0
 
