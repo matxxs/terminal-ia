@@ -77,7 +77,8 @@ Volta só a aba de IA com conversa guardada:
 
 **Quando apagar**
 - **Fechar a aba:** a linha sai, como hoje.
-- **A IA termina sozinha:** o main grava `conversa = NULL`.
+- **A IA termina sozinha com código 0** (por exemplo `/exit`): o main grava `conversa = NULL` e a aba aparece como "encerrado" normal.
+- **A IA termina com outro código diferente de zero:** a conversa fica guardada, a aba aparece como "encerrado" normal e nenhum aviso aparece.
 - **Saída que não apaga nada:** o encerramento do processo que o próprio app causa ao sair, ao instalar uma atualização ou ao fechar aquela aba. O main distingue esse caso marcando antes de encerrar.
 
 **Abertura do app**
@@ -97,7 +98,10 @@ Volta só a aba de IA com conversa guardada:
 - Vale só para terminais retomados.
 
 **Conversa sumida**
-- Se o processo retomado terminar em até 10 s sem ter dado o sinal de pronto, a aba mostra o aviso de falha.
+- Falha, com o aviso:
+  - o processo retomado termina antes de ficar pronta (no máximo 15 s), com qualquer código;
+  - ou termina com código diferente de zero depois de pronto, sem que nada tenha sido digitado.
+- Quando o próprio app encerra o processo (sair ou atualizar), nem o sinal de pronto nem a falha disparam.
 - **"Começar uma nova"** abre a CLI sem `--resume`. O gancho grava o código novo.
 - **"Fechar aba"** fecha como hoje.
 
@@ -115,7 +119,7 @@ Volta só a aba de IA com conversa guardada:
   - argumentos de retomada;
   - validação do código;
   - sinal de pronto e teto de 15 s com relógio controlado;
-  - conversa sumida em até 10 s.
+  - conversa sumida antes de ficar pronta (no máximo 15 s).
 - **Tela:** com Claude e Codex falsos no PATH. Os falsos fingem retomar, redesenham uma conversa e recusam código desconhecido. Nunca as CLIs reais.
   - reabrir: só as abas de IA voltam, a ativa retoma e as outras ficam pausadas;
   - "Retomando a conversa…" fica até o sinal de pronto;
@@ -125,6 +129,14 @@ Volta só a aba de IA com conversa guardada:
   - terminal comum não volta;
   - `/clear` no falso troca o código;
   - textos, alvos e contraste AA nos 13 temas.
+
+## Ajustes feitos na implementação
+- O código da conversa aparece como "…" na última linha do aviso; quem mascara é o main.
+- O aviso de falha fica guardado na página toda e sobrevive à troca de tela.
+- A navegação pelo teclado na barra de abas só retoma depois de a aba ficar visível por 400 ms.
+- O ConPTY de um processo que terminou é liberado na saída, e fechar a aba depois nunca mata por PID guardado.
+- Um PTY cujo processo terminou sem nunca imprimir mantém o console até o app sair: limite conhecido.
+- As abas do Codex não voltam.
 
 ## Fora do escopo
 - Guardar o texto (scrollback) dos terminais entre aberturas.

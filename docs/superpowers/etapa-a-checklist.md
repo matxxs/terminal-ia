@@ -88,8 +88,8 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
   Esperado: abre a janela "Renomear Codex" com o campo "Nome do terminal" já preenchido e selecionado (até 40 caracteres). Ao salvar, a aba passa a "revisor de PR", a dica a "Codex - revisor de PR, Aguardando", e o foco vai para dentro do terminal.
 - [ ] Abra de novo com clique duplo na aba e aperte `Esc`; depois abra com `F2`, de dentro do terminal, apague o texto e salve.
   Esperado: `Esc` desiste sem mudar nada. Salvar vazio volta a mostrar "Codex".
-- [ ] Com um Claude e um Codex com nome, saia por completo (bandeja > "Sair") e abra de novo.
-  Esperado: os dois nomes continuam lá.
+- [ ] Com um Claude (com uma conversa) e um Codex com nome, saia por completo (bandeja > "Sair") e abra de novo.
+  Esperado: o Claude volta com o nome dele. O Codex não volta: as abas do Codex não voltam nesta versão (ver a seção 29).
 
 ## 6. Digitar no terminal, F6, copiar e colar
 
@@ -113,7 +113,7 @@ Roteiro para conferir o app na mão. Marque cada item; se algo não bater com o 
 - [ ] Clique no ícone da bandeja para reabrir (ou use "Abrir Terminal IA" no menu dele).
   Esperado: cada aba mostra o texto recente do seu terminal (só neste caso, com o app ainda vivo na bandeja, o texto anterior continua visível).
 - [ ] Saia por completo (menu da bandeja > "Sair") e abra de novo com `npm start`.
-  Esperado: os terminais antigos aparecem como "Encerrado", com uma faixa compacta acima do terminal explicando como continuar e a área do terminal vazia (o texto anterior não é guardado entre execuções). Digitar dentro de um terminal encerrado não faz nada.
+  Esperado: só voltam as abas do Claude Code que tinham conversa (ver a seção 29). Os terminais comuns e as abas do Codex e das outras IAs não voltam. A aba do Claude que estava à vista retoma a conversa; as outras ficam com "pausada" até você abri-las. O texto antigo do terminal não é guardado: é o Claude que redesenha a conversa.
 
 ## 8. Temas
 
@@ -598,6 +598,47 @@ Use um projeto grande de verdade, com git, e algumas mudanças espalhadas em pas
   Esperado: "Só alterados" volta como ficou; sem git o botão não aparece.
 - [ ] Faça uma junção com conflito (painel Commit) e olhe a árvore.
   Esperado: o arquivo tem a marca C vermelha, "em conflito" para o leitor de tela, e a pasta dele fica vermelha. Olhe em um tema escuro e no Claro: os nomes coloridos se leem bem.
+
+## 29. Conversas das IAs que voltam ao reabrir
+
+Use o Claude Code de verdade num projeto de teste. Saia sempre por completo (bandeja > "Sair"); fechar só a janela no X deixa tudo rodando na bandeja.
+
+- [ ] Abra um Claude Code, faça uma pergunta curta e espere a resposta. Saia por completo e abra o app de novo.
+  Esperado: o app volta à mesma pasta e à mesma aba. No lugar do terminal aparece "Retomando a conversa…", com um ponto que pulsa. Quando a conversa termina de aparecer, o terminal fica à vista com a mesma conversa e o foco vai para ele. O comando `claude --resume …` nunca aparece na tela.
+- [ ] Repita com três abas do Claude, cada uma com uma conversa, deixando a do meio à vista ao sair.
+  Esperado: só a do meio retoma ao abrir. As outras mostram "pausada" na aba, e o leitor de tela lê "pausada, retoma ao abrir". Cada uma retoma quando você a abre, uma vez só.
+  - Passar pelas abas pausadas com as setas ou com Ctrl+Tab não retoma as que você só atravessa. Só a aba em que você para retoma, depois de um instante. Um clique ou Enter retoma na hora.
+- [ ] Com dois projetos lado a lado, cada um com uma aba do Claude à vista, saia por completo e abra de novo.
+  Esperado: a aba à vista de cada lado retoma.
+- [ ] Numa conversa longa, observe a troca de "Retomando a conversa…" para o terminal.
+  Esperado: a capa só sai depois que a conversa inteira foi desenhada.
+  - Se a capa sair cedo (dá para ver a conversa sendo redesenhada) ou demorar bem mais que o desenho, anote quanto tempo levou.
+  - Depois de 15 segundos sem terminar, o terminal aparece de qualquer jeito.
+- [ ] Numa aba do Claude, digite `/clear`, faça outra pergunta, saia por completo e abra de novo.
+  Esperado: volta a conversa de depois do `/clear`, não a antiga.
+- [ ] Feche uma aba do Claude pelo X (confirmando), saia por completo e abra de novo.
+  Esperado: ela não volta.
+- [ ] Numa aba do Claude, digite `/exit`. Saia por completo e abra de novo.
+  Esperado: essa aba não volta, porque a IA terminou dentro dela (código 0). Se o Claude da aba terminar com erro, a conversa fica guardada e a aba volta pausada.
+- [ ] Abra um Codex, um PowerShell e um Claude, e converse no Codex. Antes de sair, olhe a linha de comando do Codex: Gerenciador de Tarefas > "Detalhes" > clique direito no cabeçalho > "Selecionar colunas" > "Linha de comando". Saia por completo e abra de novo.
+  Esperado:
+  - Só o Claude volta. As abas do Codex não voltam nesta versão, e o terminal comum também não.
+  - O Codex foi aberto sem `--dangerously-bypass-hook-trust`, sem `resume` e sem `--last`.
+  - O app nunca pede para confiar em ganchos do Codex.
+- [ ] Com uma conversa do Claude aberta, reinicie o Windows (Iniciar > Reiniciar) sem sair do app.
+  Esperado: ao abrir o app depois, a conversa volta, como ao sair pela bandeja. Se não voltar, anote: o Windows pode fechar o app antes de ele marcar a saída, e esse caso é só "melhor esforço".
+- [ ] Com uma atualização pronta, clique em "Reiniciar agora" com uma conversa do Claude aberta.
+  Esperado: depois de instalar, o app abre com a conversa de volta.
+- [ ] Ao reabrir, use só o teclado e o leitor de tela (NVDA ou Narrador): ouça a aba à vista e as pausadas, e abra uma pausada pelas abas. Repita num tema escuro, no Claro e com "Mostrar animações" desligado no Windows (Configurações > Acessibilidade > Efeitos visuais).
+  Esperado:
+  - O leitor fala "Retomando a conversa de <nome>…".
+  - Se a conversa não voltar (a CLI termina antes de ficar pronta, no máximo 15 s), ele fala "Não deu para retomar a conversa de <nome>." e o foco vai para "Começar uma nova".
+  - O aviso "Não deu para retomar esta conversa." mostra a última linha que a CLI escreveu, sem o código da conversa.
+  - O aviso oferece "Começar uma nova" e "Fechar aba".
+  - O aviso continua lá depois de você ir a Configurações e voltar.
+  - O foco espera na aba e vai para o terminal quando a conversa aparece.
+  - Sem animações, o ponto da capa fica parado.
+  - Os textos se leem bem nos dois temas.
 
 ## Varredura antes da 0.2.0
 
