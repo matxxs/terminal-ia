@@ -79,6 +79,13 @@ test('copiar sem seleção onde está o foco: vale a que está à vista do outro
   assert.equal(copiar({ foco: 'painel' }, true), 'copiar');
 });
 
+test('texto marcado no aviso da conversa que não voltou: o foco fica na tela, e a tecla de copiar segue para o navegador (nunca copia uma seleção velha do xterm)', () => {
+  for (const copiaComCtrlC of [false, true]) {
+    const s = { ...naTela({ foco: 'tela', selecao: true, selecaoAoLado: true }), copiaComCtrlC };
+    assert.equal(efeitoDoAtalho('terminal.copiar', s), null, `Ctrl+C: ${copiaComCtrlC}`);
+  }
+});
+
 test('colar só com o foco num terminal que ainda roda', () => {
   assert.equal(efeitoDoAtalho('terminal.colar', naTela({ selecao: false })), 'colar');
   for (const t of [{ vivo: false }, { foco: 'tela' }, { foco: 'fora' }] as const) assert.equal(efeitoDoAtalho('terminal.colar', naTela(t)), null, JSON.stringify(t));

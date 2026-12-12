@@ -238,11 +238,13 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
 
   // Clique na nota ou na margem também leva ao terminal (no próprio xterm, ele mesmo cuida disso; a coluna de subagentes, também).
   // Na capa ou no fundo do aviso de retomada, o foco não se perde: vai para onde a aba o põe (o botão do aviso, ou a aba).
+  // Os botões do aviso recebem o foco e o clique como sempre, e a última linha se marca com o mouse, para copiar: o foco sai
+  // para a tela (nunca para o xterm), e a tecla de copiar fica com o navegador, que copia o texto marcado.
   el.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
     const alvo = e.target instanceof Element ? e.target : null;
     if (retomada !== null) {
-      if (alvo?.closest('button')) return; // os botões do aviso recebem o foco e o clique como sempre
+      if (alvo?.closest('button, .ct-retomada-linha')) return;
       e.preventDefault();
       focarCorpo();
       return;

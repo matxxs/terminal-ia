@@ -134,6 +134,17 @@ const cenarios = {
     assert.deepEqual([await j.vista(), await visivel(j, AVISO('t1'))], ['t2', false]);
     await j.clicar(aba('t1'));
     assert.deepEqual([await j.vista(), await j.foco()], ['t1', 'Começar uma nova']);
+    // A última linha se marca com o mouse, de uma ponta à outra. O foco sai do botão para a tela, nunca para o xterm: a tecla
+    // de copiar não é do app (atalhos-acoes.ts, foco "tela"), e o navegador copia o texto marcado, não uma seleção do xterm.
+    const l = await j.caixa(`${AVISO('t1')} .ct-retomada-linha`);
+    const y = Math.round(l.y + l.altura / 2);
+    const [de, ate] = [{ x: Math.round(l.x + 1), y }, { x: Math.round(l.x + l.largura - 2), y }];
+    j.pagina.sendInputEvent({ type: 'mouseMove', ...de });
+    j.pagina.sendInputEvent({ type: 'mouseDown', ...de, button: 'left', clickCount: 1 });
+    j.pagina.sendInputEvent({ type: 'mouseMove', ...ate, button: 'left', modifiers: ['leftButtonDown'] }); await esperar(60);
+    j.pagina.sendInputEvent({ type: 'mouseUp', ...ate, button: 'left', clickCount: 1 }); await esperar(100);
+    assert.deepEqual(await j.js(`[getSelection().toString().trim(), !!document.activeElement?.closest('.ct-linha, .xterm'), getSelection().anchorNode?.parentElement?.className]`),
+      [SEM_CONVERSA, false, 'ct-retomada-linha']);
   },
 
   async 'retomada: andando pelas abas com as setas (ou Ctrl+Tab), só a aba que fica à vista um pouco retoma; o clique retoma na hora'(abre) {
