@@ -200,10 +200,13 @@ test('segunda instância: não apaga as filas da primeira, não abre o banco e n
   assert.deepEqual([...app.canais.keys()], []);
 });
 
-test('sem node no PATH: o app abre, diz por que não há painéis e o log não traz caminhos da pessoa', NO_WINDOWS, async (t) => {
+test('sem node no PATH: o app abre, diz por que não há painéis nem conversas guardadas, e o log não traz caminhos da pessoa', NO_WINDOWS, async (t) => {
   const app = await abrirApp(t, construido, { env: { PATH: '' } });
   assert.deepEqual(await lerEstado(app.api), { disponivel: false, motivo: 'Node.js não encontrado no PATH.', ativos: [] });
-  assert.deepEqual(app.avisos, ['[subagentes] painéis de subagente indisponíveis - Node.js não encontrado no PATH.']);
+  assert.deepEqual(app.avisos, [
+    '[subagentes] painéis de subagente indisponíveis - Node.js não encontrado no PATH.',
+    '[retomada] as conversas do Claude não ficam guardadas - Node.js não encontrado no PATH.',
+  ]);
 });
 
 test('pasta da pessoa desconhecida (USERPROFILE vazio): o app abre, e só os painéis de subagente ficam indisponíveis', NO_WINDOWS, async (t) => {
