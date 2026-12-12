@@ -33,6 +33,8 @@ interface Entrada {
   digitou: boolean;
   /** O kill() do node-pty já foi chamado (no fim do processo ou ao fechar o vivo): nunca uma segunda vez. */
   liberado: boolean;
+  /** Só no terminal retomado: o código da conversa, que sai da última linha antes de ela ir para a tela. */
+  conversa: string | null;
 }
 
 /**
@@ -189,7 +191,7 @@ export class GerenciadorPty {
     }
     try {
       if (codigo === 0) this.aoSairSozinho?.(id);
-      else if (sinal !== null && !e.digitou) this.aoRetomadaFalhou?.(id, ultimaLinha(e.buffer));
+      else if (sinal !== null && !e.digitou) this.aoRetomadaFalhou?.(id, ultimaLinha(e.buffer, e.conversa));
     } catch { /* callback nunca derruba o main */ }
   }
 
@@ -198,7 +200,7 @@ export class GerenciadorPty {
     const status = new StatusTerminal(t.cols, t.rows);
     const e: Entrada = {
       pty: null, status, observador: null, timer: null, buffer: '', ultimoEstado: null, vivo: false, recebeu: false, fechado: false, avisouFim: false,
-      sinal: null, digitou: false, liberado: false,
+      sinal: null, digitou: false, liberado: false, conversa: o.retomar ?? null,
     };
     this.terminais.set(o.id, e);
     const retomando = o.retomar !== undefined;
@@ -246,7 +248,7 @@ export class GerenciadorPty {
         // O pid de agora: no Windows o node-pty devolve pid 0 no spawn e só o preenche quando o ConPTY conecta.
         processoVivo: () => this.pidVivo(pty.pid),
         aoPronto: () => { if (!e.fechado) this.aoPronto?.(o.id); },
-        aoFalhou: () => { if (!e.fechado) this.aoRetomadaFalhou?.(o.id, ultimaLinha(e.buffer)); },
+        aoFalhou: () => { if (!e.fechado) this.aoRetomadaFalhou?.(o.id, ultimaLinha(e.buffer, e.conversa)); },
       });
     }
     if (nomeAutomatico(o.tipo)) this.nomes?.abrir(o.id);

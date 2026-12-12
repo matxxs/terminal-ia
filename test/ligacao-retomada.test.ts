@@ -207,7 +207,8 @@ test('conversa que não existe mais: a falha traz a última linha e guarda a con
   const r = await app.api.terminais.criar(projeto.id, 'claude', { retomar: 't-sumida' });
   assert.ok(r.ok, JSON.stringify(r));
   await ate('a falha', () => p.falhas.length > 0, contexto(app));
-  assert.deepEqual(p.falhas, [['t-sumida', `No conversation found with session ID: ${K2}`]]);
+  // A última linha chega, mas sem o código da conversa: ele nunca vai para a tela.
+  assert.deepEqual(p.falhas, [['t-sumida', 'No conversation found with session ID: …']]);
   await ate('o estado depois da falha', () => p.estados.includes('t-sumida encerrado'), contexto(app));
   assert.deepEqual(p.prontos, []);
   assert.equal(conversaNoBanco(app, 't-sumida'), K2, 'a retomada que falhou não apaga a conversa: a pessoa decide pelo aviso');

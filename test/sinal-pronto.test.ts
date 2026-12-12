@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import * as sinal from '../src/main/sinal-pronto.ts';
-import { pidVivo, SILENCIO_PRONTO_MS, SinalPronto, TETO_PRONTO_MS, temTexto, ultimaLinha } from '../src/main/sinal-pronto.ts';
+import { pidVivo, semConversa, SILENCIO_PRONTO_MS, SinalPronto, TETO_PRONTO_MS, temTexto, ultimaLinha } from '../src/main/sinal-pronto.ts';
 import { relogioFalso } from './apoio/relogio-falso.ts';
 
 function montar(vivo: () => boolean = () => true) {
@@ -39,6 +39,24 @@ test('ultimaLinha: a última linha com texto, sem cores, cursor nem título; nul
   assert.equal(ultimaLinha('x'.repeat(500))?.length, 300);
   assert.equal(ultimaLinha(`${'x'.repeat(299)}😀y`), 'x'.repeat(299), 'o corte não deixa meio emoji');
   assert.equal(ultimaLinha(`${'x'.repeat(298)}😀y`), `${'x'.repeat(298)}😀`);
+});
+
+test('semConversa: o código da conversa retomada e qualquer UUID saem da linha, no lugar deles "…" (a tela nunca mostra o código)', () => {
+  const K = '2b1f0c7e-1111-4222-8333-944445555666';
+  assert.equal(semConversa(`No conversation found with session ID: ${K}`, K), 'No conversation found with session ID: …');
+  assert.equal(semConversa(`id ${K.toUpperCase()}.`, K), 'id ….', 'maiúsculas ou minúsculas');
+  assert.equal(semConversa('outra 0f8fad5b-d9cb-469f-a165-70867728950e aqui', K), 'outra … aqui', 'qualquer UUID, mesmo sem saber o código');
+  assert.equal(semConversa('outra 0F8FAD5B-D9CB-469F-A165-70867728950E', null), 'outra …');
+  assert.equal(semConversa('8333-944445555666 não existe', K), '… não existe', 'o pedaço do código que a quebra de linha deixou nesta');
+  assert.equal(semConversa('codigo-do-codex fim', 'codigo-do-codex'), '… fim', 'código em outro formato');
+  assert.equal(semConversa('nada a esconder: abcdef 12345678 cafe', K), 'nada a esconder: abcdef 12345678 cafe');
+});
+
+test('ultimaLinha: sem o código da conversa, antes do corte de 300 caracteres', () => {
+  const K = '2b1f0c7e-1111-4222-8333-944445555666';
+  assert.equal(ultimaLinha(`\x1b[HNo conversation found with session ID: ${K}\r\n`, K), 'No conversation found with session ID: …');
+  assert.equal(ultimaLinha(`${'x'.repeat(280)} ${K}`, K), `${'x'.repeat(280)} …`, 'cortado depois: nem um pedaço do código fica');
+  assert.equal(ultimaLinha(`fim ${K}`), 'fim …', 'sem o código à mão, o formato de UUID basta');
 });
 
 test('pronto: 500 ms de silêncio depois da primeira saída com texto; cada saída recomeça a contagem; uma vez só', () => {

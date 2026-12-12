@@ -29,8 +29,27 @@ export function temTexto(dados: string): boolean {
   return /[^\s\x00-\x1f\x7f]/.test(dados.replace(ESCAPES, ''));
 }
 
-/** A última linha com texto que a CLI escreveu, sem cores nem controles, com no máximo MAX_ULTIMA_LINHA caracteres. */
-export function ultimaLinha(saida: string): string | null {
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/** Oito ou mais caracteres hexadecimais (com hífens no meio): o pedaço de um código que a quebra de linha separou. */
+const TRECHO_HEX = /[0-9a-f][0-9a-f-]{6,}[0-9a-f]/gi;
+
+/**
+ * A linha sem o código da conversa, que nunca vai para a tela: no lugar dele, "…". Sai o código retomado (em qualquer caixa,
+ * inteiro ou o pedaço de 8 ou mais caracteres que a quebra de linha deixou) e qualquer UUID, mesmo sem saber o código.
+ */
+export function semConversa(linha: string, conversa: string | null): string {
+  const codigo = conversa?.toLowerCase() ?? '';
+  let r = linha;
+  if (codigo !== '') r = r.replace(new RegExp(codigo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '…');
+  r = r.replace(UUID, '…');
+  return codigo === '' ? r : r.replace(TRECHO_HEX, (t) => (codigo.includes(t.toLowerCase()) ? '…' : t));
+}
+
+/**
+ * A última linha com texto que a CLI escreveu, sem cores nem controles e sem o código da conversa (`conversa`, e qualquer
+ * UUID), com no máximo MAX_ULTIMA_LINHA caracteres. O código sai antes do corte: nem um pedaço dele fica.
+ */
+export function ultimaLinha(saida: string, conversa: string | null = null): string | null {
   const texto = saida
     .replace(MUDA_LINHA, '\n')
     .replace(ANDA, (_m: string, n: string) => ' '.repeat(Math.min(Number(n || '1'), 200)))
@@ -38,7 +57,7 @@ export function ultimaLinha(saida: string): string | null {
   const linhas = texto.split(/\r\n|\r|\n/).map((l) => l.replace(CONTROLES, '').trim()).filter((l) => l !== '');
   const ultima = linhas.at(-1);
   if (ultima === undefined) return null;
-  const corte = ultima.slice(0, MAX_ULTIMA_LINHA);
+  const corte = semConversa(ultima, conversa).slice(0, MAX_ULTIMA_LINHA);
   return /[\uD800-\uDBFF]$/.test(corte) ? corte.slice(0, -1) : corte; // sem meio emoji no fim do corte
 }
 

@@ -131,7 +131,7 @@ test('conversa sumida: o processo sai em até 10 s sem o sinal; a falha com a ú
   m.falsos[0]!.dados(`\x1b[?25l\x1b[HNo conversation found with session ID: ${K1}\r\n\x1b[?25h`);
   m.r.andar(200);
   m.falsos[0]!.sair(1);
-  assert.deepEqual(m.fatos, [`falhou t1 No conversation found with session ID: ${K1}`, 'estado t1 encerrado']);
+  assert.deepEqual(m.fatos, ['falhou t1 No conversation found with session ID: …', 'estado t1 encerrado'], 'o código da conversa nunca vai para a tela');
   m.r.andar(20_000);
   assert.equal(m.fatos.length, 2, 'nada depois da falha');
 });
@@ -236,6 +236,15 @@ test('depois do pronto, código diferente de 0 sem a pessoa digitar (foco, respo
   m.falsos[0]!.sair(1);
   assert.deepEqual(m.fatos, ['pronto t1', 'falhou t1 Erro: a sessão expirou', 'estado t1 encerrado']);
   assert.deepEqual(m.falsos[0]!.escritos, ['\x1b[I', '\x1b[24;1R\x1b[?1;2c', '\x1b[O'], 'os bytes automáticos chegam à CLI do mesmo jeito');
+});
+
+test('depois do pronto, a falha sem digitação também traz a última linha sem o código da conversa', (t) => {
+  const m = montar(t);
+  m.abrir('t1', 'claude', K1);
+  m.falsos[0]!.dados(`A sessão ${K1} expirou\r\n`);
+  m.r.andar(500);
+  m.falsos[0]!.sair(1);
+  assert.deepEqual(m.fatos, ['pronto t1', 'falhou t1 A sessão … expirou', 'estado t1 encerrado']);
 });
 
 test('sem retomar: código 0 é a IA terminando sozinha; outro código só encerra a aba', (t) => {
