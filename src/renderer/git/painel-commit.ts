@@ -467,11 +467,13 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   // O ícone de sugerir só aparece com o campo vazio (ou enquanto a IA escreve: parar é o único jeito de cancelar). Escondido não
   // sai do lugar (visibility), e fica fora do Tab e da árvore de acessibilidade (inert).
   function atualizarSugerir(): void {
-    btnSugerir.inert = !sugerindo && mensagem.value.trim() !== '';
+    const esconder = !sugerindo && mensagem.value.trim() !== '';
+    if (esconder && document.activeElement === btnSugerir) mensagem.focus(); // o foco nunca fica num botão escondido
+    btnSugerir.inert = esconder;
   }
   mensagem.addEventListener('input', () => {
     atualizarSugerir();
-    sugerida.textContent = '';
+    if (!sugerindo) sugerida.textContent = ''; // "A IA está escrevendo…" fica enquanto a IA escreve (o botão de parar a descreve)
     if (aviso.textContent === 'Escreva a mensagem do commit.') aviso.textContent = '';
   });
   // A sugestão entra no lugar do que estava como uma edição normal: a pilha de desfazer do campo (Ctrl+Z) guarda o texto anterior.

@@ -338,15 +338,18 @@ const cenarios = {
     // erro da IA: o resumo e o texto original
     await j.js(`window.falso.git.responder('sugerir', { ok: false, erro: 'O Claude não respondeu.', detalhe: 'claude: exit 1' })`);
     await j.clicar('.gc-sugerir');
+    await digitar('minha mensagem');
+    await j.js(`document.querySelector('.gc-sugerir').focus()`);
     await j.ate(`!document.querySelector('.gc-erro').hidden`, 'erro');
     assert.deepEqual([await texto(j, '.gc-erro-resumo'), await texto(j, '.gc-erro-texto')], ['O Claude não respondeu.', 'claude: exit 1']);
-    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await aparece()], ['', true], 'o campo fica vazio e o ícone continua');
+    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await aparece(), await j.foco()], ['minha mensagem', false, 'Mensagem do commit'], 'com texto no campo o ícone some e o foco vai ao campo');
+    await digitar('');
     assert.deepEqual(await pedidosGit(j, 'commit'), []);
     // durante a sugestão, digitar não esconde o botão de parar; a sugestão que chega substitui o que foi digitado e Ctrl+Z o traz de volta
     await j.clicar('.gc-sugerir');
     assert.equal(await nomeSugerir(j), 'Parar a sugestão');
     await digitar('minha mensagem');
-    assert.deepEqual([await aparece(), await nomeSugerir(j)], [true, 'Parar a sugestão'], 'o botão de parar fica à vista com texto no campo');
+    assert.deepEqual([await aparece(), await nomeSugerir(j), await texto(j, '.gc-sugerida')], [true, 'Parar a sugestão', 'A IA está escrevendo a mensagem…'], 'o botão de parar e a linha da IA ficam à vista com texto no campo');
     await j.ate(`document.querySelector('.gc-mensagem').value === 'feat: 4 arquivo(s) com desconto à vista'`, 'a sugestão substituiu');
     assert.deepEqual([await texto(j, '.gc-sugerida'), await visivel(j, '.gc-outra'), await aparece(), await j.foco()], ['Mensagem sugerida pelo Claude. Revise antes do commit.', false, false, 'Mensagem do commit']);
     await j.tecla('z', ['control']);
@@ -366,6 +369,13 @@ const cenarios = {
     await j.ate(`document.querySelector('.gc-situacao').textContent === 'Sugestão parada.'`, 'parada');
     assert.deepEqual([await pedidosGit(j, 'cancelarSugestao'), await nomeSugerir(j), await j.js(`document.querySelector('.gc-mensagem').value`), await aparece()],
       [[['cancelarSugestao', 1]], 'Sugerir a mensagem com a IA', '', true]);
+    // parar com texto digitado no meio-tempo: o ícone some e o foco (que estava no botão de parar) vai ao campo
+    await j.clicar('.gc-sugerir');
+    await digitar('minha mensagem');
+    await j.js(`document.querySelector('.gc-sugerir').focus()`);
+    await j.clicar('.gc-sugerir');
+    await j.ate(`!document.querySelector('.gc-sugerir').checkVisibility({ visibilityProperty: true })`, 'ícone escondido');
+    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await j.foco()], ['minha mensagem', 'Mensagem do commit']);
     assert.ok(!(await j.js(`document.querySelector('.gc-erro').checkVisibility()`)), 'parar não é erro');
     assert.deepEqual(await pedidosGit(j, 'commit'), []);
   },
