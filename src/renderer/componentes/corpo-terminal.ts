@@ -17,6 +17,7 @@ import { botao } from './pecas.ts';
 import type { Retomada } from '../telas/abas-logica.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { EVENTO_TEMA } from '../tema.ts';
+import { opcaoHistorico } from '../opcao-historico.ts';
 import {
   aceitaEntrada, aposReproducao, colaDoNavegador, deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica,
   estadoAoMontar, notaDoEstado, pedacosDaReproducao, precisaConfirmarFechar, type Tamanho,
@@ -281,6 +282,8 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   observador.observe(area);
   const aoTema = (): void => { if (term) term.options.theme = temaAtual(); };
   document.addEventListener(EVENTO_TEMA, aoTema);
+  // Salvar em Parâmetros vale na hora: o xterm aceita trocar o histórico em uso (diminuir descarta as linhas mais antigas).
+  const pararHistorico = opcaoHistorico.aoMudar((linhas) => { if (term) term.options.scrollback = linhas; });
 
   async function renomear(): Promise<void> {
     if (renomeando || destruido) return;
@@ -335,7 +338,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       novoTerm = new xterm.Terminal({
         fontFamily: css.getPropertyValue('--fonte-mono').trim() || 'monospace',
         fontSize: 13,
-        scrollback: 5000,
+        scrollback: opcaoHistorico.linhas(),
         cursorBlink: false,
         disableStdin: !aceitaEntrada(estadoAtual),
         theme: temaAtual(),
@@ -494,6 +497,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       observador.disconnect();
       pararDicas();
       document.removeEventListener(EVENTO_TEMA, aoTema);
+      pararHistorico();
       try { term?.dispose(); } catch { /* ignora */ }
       term = null;
       fit = null;

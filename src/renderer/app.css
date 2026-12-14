@@ -599,7 +599,10 @@ body:has(:where(#principal > :not(.tt-guardada)) .ed) #avisos { bottom: 104px; }
 .cf-opcao input { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; border-radius: 4px; cursor: pointer; }
 .cf-opcao input:checked { border-color: var(--acento); background: var(--acento); }
 .cf-opcao input:checked::before { content: ""; width: 12px; height: 12px; background: var(--sobre-acento); clip-path: polygon(14% 47%, 0 61%, 38% 96%, 100% 25%, 86% 11%, 38% 68%); }
+.cf-campo-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: var(--alvo-min); font-weight: 500; }
+.cf-campo-linha select { min-width: 110px; }
 .cf-opcao-d { margin: 0 0 0 28px; color: var(--suave); font-size: var(--fs-sm); }
+.cf-opcao-d.cf-historico-d { margin-left: 0; }
 /* IA do Chat: escolha única. A que não está pronta fica desabilitada e diz o porquê no texto. */
 .cf-ias { display: flex; flex-wrap: wrap; gap: 0 24px; }
 .cf-opcao input[type="radio"] { border-radius: 50%; }

@@ -7,6 +7,8 @@ import { avisar } from '../componentes/avisos.ts';
 import { el, trocarConteudo } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
 import { opcaoPaineis } from '../opcao-paineis.ts';
+import { opcaoHistorico } from '../opcao-historico.ts';
+import { OPCOES_HISTORICO, rotuloDoHistorico } from '../../shared/opcao-historico.ts';
 import { opcaoSalvar } from '../arquivos/opcao-salvar.ts';
 import { montarAparencia, type ContextoAparencia } from './aparencia.ts';
 import { montarAtalhos } from './atalhos.ts';
@@ -159,8 +161,37 @@ function blocoTerminais(ctx: ContextoConfiguracoes): HTMLElement {
     opcao('cf-lados', 'Mostrar dois projetos lado a lado', 'Na tela de terminais, clique em outro projeto no menu para abrir ao lado.', ctx.ladoALado, (caixa) => {
       ctx.aoMudarLadoALado(caixa.checked);
     }),
+    escolhaHistorico(),
   );
   return bloco;
+}
+
+/** "Linhas guardadas por terminal": o histórico de rolagem de cada terminal, para os novos e os já abertos. */
+function escolhaHistorico(): HTMLElement {
+  const rotulo = el('label', undefined, 'Linhas guardadas por terminal');
+  rotulo.htmlFor = 'cf-historico';
+  const campo = el('select');
+  campo.id = 'cf-historico';
+  campo.setAttribute('aria-describedby', 'cf-historico-d');
+  for (const n of OPCOES_HISTORICO) {
+    const o = el('option', undefined, rotuloDoHistorico(n));
+    o.value = String(n);
+    campo.append(o);
+  }
+  campo.value = String(opcaoHistorico.linhas());
+  campo.addEventListener('change', () => {
+    void opcaoHistorico.definir(Number(campo.value)).then((erro) => {
+      campo.value = String(opcaoHistorico.linhas()); // sem gravar, o campo volta ao que vale
+      if (erro) avisar(erro, 'erro'); else avisar(`Linhas guardadas por terminal: ${rotuloDoHistorico(opcaoHistorico.linhas())}.`);
+    });
+  });
+  const linha = el('div', 'cf-campo-linha');
+  linha.append(rotulo, campo);
+  const d = el('p', 'cf-opcao-d cf-historico-d', 'Mais linhas usam mais memória: até ~25 MB por aba larga com 10.000 e ~120 MB com 50.000. Diminuir descarta as mais antigas.');
+  d.id = 'cf-historico-d';
+  const grupo = el('div');
+  grupo.append(linha, d);
+  return grupo;
 }
 
 /** Arquivos editados nas abas do painel Arquivos: salvar sozinho (desmarcado, Ctrl+S salva e o app pergunta ao fechar). */

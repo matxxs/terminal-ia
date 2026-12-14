@@ -68,6 +68,15 @@ test('config:salvar: conflito.comandoAgente recusa o que não serve e não grava
   assert.equal(banco.obterConfig('conflito.comandoAgente', null), '/altis-git-merge');
 });
 
+test('config:salvar: terminais.historico só aceita 5.000, 10.000, 20.000 ou 50.000', () => {
+  for (const ruim of ['10000', 'abc', 0, 7000, -5000, 10000.5, null]) {
+    assert.deepEqual(pedir('config:salvar', pagina, 'terminais.historico', ruim), { ok: false, erro: 'Escolha 5.000, 10.000, 20.000 ou 50.000 linhas.' }, String(ruim));
+    assert.equal(banco.obterConfig('terminais.historico', null), null);
+  }
+  assert.deepEqual(pedir('config:salvar', pagina, 'terminais.historico', 20000), { ok: true, dados: null });
+  assert.equal(banco.obterConfig('terminais.historico', null), 20000);
+});
+
 test('criarCallbacks: terminal:pronto e terminal:retomada-falhou vão para a página', () => {
   const enviados: unknown[][] = [];
   const cb = criarCallbacks(banco, () => ({ isDestroyed: () => false, webContents: { send: (...a: unknown[]) => { enviados.push(a); } } }) as never);

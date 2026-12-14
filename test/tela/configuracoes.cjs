@@ -76,8 +76,8 @@ const testes = {
     assert.deepEqual(await j.js(`[document.getElementById('cf-nome').labels[0].textContent, document.getElementById('cf-nome').value, document.querySelectorAll('.cf-conteudo input').length]`), ['Nome', 'Teste', 1]);
     await j.clicar('.cf-menu [data-secao="parametros"]');
     assert.deepEqual(await titulos(j), ['H2 Parâmetros', 'H3 Terminais', 'H3 Arquivos', 'H3 IA do Chat', 'H3 Conflito de git']);
-    assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-conteudo input')].map((c) => [c.id, c.type])`), [
-      ['cf-cpu-pastas', 'checkbox'], ['cf-cpu', 'checkbox'], ['cf-paineis', 'checkbox'], ['cf-lados', 'checkbox'], ['cf-salvar-sozinho', 'checkbox'],
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-conteudo :is(input, select)')].map((c) => [c.id, c.type])`), [
+      ['cf-cpu-pastas', 'checkbox'], ['cf-cpu', 'checkbox'], ['cf-paineis', 'checkbox'], ['cf-lados', 'checkbox'], ['cf-historico', 'select-one'], ['cf-salvar-sozinho', 'checkbox'],
       ['cf-ia-claude', 'radio'], ['cf-ia-codex', 'radio'], ['cf-comando-agente', 'text'],
     ]);
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-conteudo input[type="checkbox"]')].map((c) => [c.labels[0].textContent, document.getElementById(c.getAttribute('aria-describedby')).textContent])`), [
@@ -130,6 +130,62 @@ const testes = {
     assert.equal(await j.js(`(() => { const p = document.getElementById('principal'); const e = document.getElementById('cf-comando-agente');
       const b = e.closest('.cf-bloco').getBoundingClientRect(); const c = e.getBoundingClientRect();
       return p.scrollWidth <= p.clientWidth && c.right <= b.right; })()`), true);
+  },
+
+  async 'Parâmetros: "Linhas guardadas por terminal" tem as 4 opções com 10.000 por padrão, grava, continua ao reabrir e cabe na janela mínima'(abre) {
+    const j = await abre([term(1, 'claude')], { projetos, largura: 884, altura: 561 });
+    await j.configuracoes('parametros');
+    assert.deepEqual(await titulos(j), ['H2 Parâmetros', 'H3 Terminais', 'H3 Arquivos', 'H3 IA do Chat', 'H3 Conflito de git']);
+    const campo = () => j.js(`(() => { const e = document.getElementById('cf-historico');
+      return [e.tagName, e.labels[0].textContent, [...e.options].map((o) => [o.value, o.textContent]), e.value, e.closest('.cf-bloco').getAttribute('aria-labelledby'),
+        document.getElementById(e.getAttribute('aria-describedby')).textContent]; })()`);
+    const [tag, rotulo, opcoes, valor, bloco, ajuda] = await campo();
+    assert.deepEqual([tag, rotulo, opcoes, valor, bloco], ['SELECT', 'Linhas guardadas por terminal',
+      [['5000', '5.000'], ['10000', '10.000'], ['20000', '20.000'], ['50000', '50.000']], '10000', 'cf-terminais-t']);
+    assert.ok(ajuda.includes('Mais linhas usam mais memória') && ajuda.includes('120 MB') && ajuda.includes('25 MB'), ajuda);
+    // alvo de 32px, texto de 12px, a ajuda abaixo do campo sem sobrepor, e nada passa da largura
+    await j.js(`document.getElementById('cf-historico').scrollIntoView({ block: 'center' })`);
+    assert.equal(await j.js(`(() => { const e = document.getElementById('cf-historico'); const d = document.getElementById('cf-historico-d'); const r = e.getBoundingClientRect();
+      const p = document.getElementById('principal'); const b = e.closest('.cf-bloco').getBoundingClientRect();
+      return r.height >= 32 && parseFloat(getComputedStyle(e).fontSize) >= 12 && parseFloat(getComputedStyle(d).fontSize) >= 12
+        && d.getBoundingClientRect().top >= e.closest('.cf-campo, .bv-linha, div').getBoundingClientRect().bottom - 1 && r.right <= b.right && p.scrollWidth <= p.clientWidth; })()`), true);
+    await j.js(`(() => { const e = document.getElementById('cf-historico'); e.value = '20000'; e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await j.ate(`window.falso.pedidos().salvar.some(([k]) => k === 'terminais.historico')`, 'gravou as linhas');
+    assert.deepEqual((await j.pedidos()).salvar.filter(([k]) => k === 'terminais.historico'), [['terminais.historico', 20000]]);
+    await j.ate(`[...document.querySelectorAll('.aviso')].some((a) => a.textContent === 'Linhas guardadas por terminal: 20.000.')`, 'aviso de salvo');
+    await j.clicar('.cf-menu [data-secao="conta"]'); await j.clicar('.cf-menu [data-secao="parametros"]');
+    assert.equal((await campo())[3], '20000');
+  },
+
+  async 'terminal: guarda 10.000 linhas por padrão (a primeira de 9.000 continua no histórico) e muda na hora ao salvar em Parâmetros'(abre) {
+    const j = await abre([term(1, 'claude')], { projetos });
+    const enviar = (de, ate) => j.js(`(() => { for (let i = ${de}; i <= ${ate}; i++) window.falso.dados('t1', 'linha ' + i + '\\r\\n'); })()`);
+    // sobe ao começo do histórico e devolve a primeira linha que se vê
+    const primeira = () => j.js(`[...document.querySelectorAll('#ct-t1-corpo .xterm-rows > div')].map((d) => d.textContent.replace(/\\u00a0/g, ' ').trim()).find(Boolean)`);
+    const topo = async () => {
+      await j.clicar(aba('t1')); // o foco no terminal: Shift+PageUp sobe uma página do histórico
+      let antes = null;
+      for (let i = 0; i < 60; i++) { // o quadro só se desenha ao capturar (assentar); para quando a primeira linha para de mudar
+        for (let n = 0; n < 60; n++) j.descer('PageUp', ['shift']);
+        await j.assentar();
+        const agora = await primeira();
+        if (agora === antes) break;
+        antes = agora;
+      }
+      return antes;
+    };
+    await enviar(1, 9000);
+    await j.ate(`document.querySelector('#ct-t1-corpo .xterm-rows').textContent.includes('linha 9000')`, 'as 9.000 linhas chegaram');
+    assert.equal(await topo(), 'linha 1', 'com o padrão, a linha 1 continua no histórico');
+    // com 20.000 salvo, o terminal que já estava aberto passa a guardar 15.000 linhas
+    await j.configuracoes('parametros');
+    await j.js(`(() => { const e = document.getElementById('cf-historico'); e.value = '20000'; e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await j.ate(`window.falso.pedidos().salvar.some(([k]) => k === 'terminais.historico')`, 'gravou as linhas');
+    await j.clicar('[data-foco="projeto-1"]');
+    await j.js(`window.falso.dados('t1', '\\x1bc')`);
+    await enviar(1, 15000);
+    await j.ate(`document.querySelector('#ct-t1-corpo .xterm-rows').textContent.includes('linha 15000')`, 'as 15.000 linhas chegaram');
+    assert.equal(await topo(), 'linha 1', 'com 20.000, a linha 1 continua entre 15.000');
   },
 
   async 'Configurações pelo teclado: Tab chega ao menu, setas, Home e End andam, Enter e Espaço abrem, e o foco fica no item'(abre) {
