@@ -139,3 +139,34 @@ export interface ApiGit {
   /** Abre um terminal da IA do Chat no projeto, já com o pedido de resolver os conflitos sem commit. */
   resolverComIa(projetoId: number): Promise<Resp<TerminalReg>>;
 }
+
+/** Configurações → Parâmetros: o comando que vai na frente do pedido de "Corrigir com agente" (ex.: /altis-git-merge). */
+export const CHAVE_COMANDO_AGENTE = 'conflito.comandoAgente';
+export const MAX_COMANDO_AGENTE = 80;
+
+/** Texto seguro como argumento de uma CLI aberta por .cmd (prepararArgumentos, pty-manager.ts): sem aspas, %, ! nem controle. */
+export const seguroNoComando = (t: string): boolean => !/["%!\u0000-\u001f\u007f]/.test(t);
+
+/** Por que o comando do agente não serve (null: serve). Vazio serve: vale o pedido padrão. */
+export function erroDoComandoAgente(v: unknown): string | null {
+  if (typeof v !== 'string') return 'Comando inválido.';
+  if (/[\r\n]/.test(v)) return 'Use uma linha só.';
+  if (v.length > MAX_COMANDO_AGENTE) return `Use até ${MAX_COMANDO_AGENTE} caracteres.`;
+  if (!seguroNoComando(v)) return 'Sem aspas, % nem !.';
+  return null;
+}
+
+/** O comando guardado, pronto para usar: sem espaços nas pontas; '' quando falta ou não serve (vale o pedido padrão). */
+export function comandoDoAgente(v: unknown): string {
+  return typeof v === 'string' && erroDoComandoAgente(v) === null ? v.trim() : '';
+}
+
+/** O pedido que vai para a IA, num argumento só: o comando na frente do pedido de hoje; sem comando, o pedido de hoje. */
+export function pedidoAoAgente(comando: string, pedido: string): string {
+  return comando ? `${comando} ${pedido}` : pedido;
+}
+
+/** O que "Corrigir com agente" vai fazer, na linha embaixo do botão. */
+export function dicaDoAgente(nomeIa: string, comando: string): string {
+  return comando ? `Abre o ${nomeIa} com ${comando}` : `Abre o ${nomeIa} com o pedido padrão`;
+}

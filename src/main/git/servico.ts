@@ -9,7 +9,7 @@ import type { Resp } from '../../shared/api.ts';
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 import type { IaChat } from '../../shared/chat.ts';
 import {
-  ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, textoArquivos, textoCommits, textoNomesInvalidos, TEXTO_NOMES_NAO_CONFERIDOS,
+  ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, seguroNoComando, textoArquivos, textoCommits, textoNomesInvalidos, TEXTO_NOMES_NAO_CONFERIDOS,
   type ArquivoConflito, type EscolhaConflito, type EstadoGit, type EstadoRepo, type Feito, type ListaRamos, type MarcaMudanca, type Mudanca,
   type MudancaFixa, type Puxado, type Sugestao, type TipoConflito,
 } from '../../shared/git.ts';
@@ -223,9 +223,6 @@ export function commitsParaTras(aviso: string): { quantos: number; commit: strin
   if (!m) return null;
   return { quantos: Number(m[1]), commit: /^\s+([0-9a-f]{7,64}) /m.exec(aviso.slice(m.index))?.[1] ?? null };
 }
-
-/** Texto seguro como argumento de uma CLI aberta por .cmd (prepararArgumentos, pty-manager.ts). */
-const seguroNoComando = (t: string): boolean => !/["%!\u0000-\u001f\u007f]/.test(t);
 
 /** O que a IA devolveu, sem cercas de código nem aspas em volta. */
 export function limparSugestao(texto: string): string {
