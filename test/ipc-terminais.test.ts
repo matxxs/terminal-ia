@@ -22,7 +22,12 @@ const projeto = banco.adicionarProjeto('C:\\dev\\x', 1);
 banco.criarTerminal({ id: 't1', projetoId: projeto.id, tipo: 'claude', titulo: '1 · Claude Code' }, 1);
 banco.gravarConversa('t1', K1);
 const criados: OpcoesCriar[] = [];
-const g = { criar: (o: OpcoesCriar) => { criados.push(o); }, existe: (id: string) => criados.some((o) => o.id === id), estaVivo: () => false, fechar() {} };
+const estados: Record<string, string | null> = { t1: 'ocupado', t2: null };
+const g = {
+  criar: (o: OpcoesCriar) => { criados.push(o); }, existe: (id: string) => criados.some((o) => o.id === id), estaVivo: () => false, fechar() {},
+  estado: (id: string) => (id in estados ? estados[id] : 'encerrado'),
+  reproduzir: () => { throw new Error('remover a pasta não pede a saída guardada'); },
+};
 const pagina = {};
 const janela = { isDestroyed: () => false, webContents: pagina };
 registrarIpc(banco, g as never, { atualizado: (t: unknown) => t } as never, () => janela as never, null);
@@ -70,4 +75,11 @@ test('criarCallbacks: terminal:pronto e terminal:retomada-falhou vão para a pá
   cb.aoRetomadaFalhou('t1', 'No conversation found');
   cb.aoRetomadaFalhou('t1', null);
   assert.deepEqual(enviados, [['terminal:pronto', 't1'], ['terminal:retomada-falhou', 't1', 'No conversation found'], ['terminal:retomada-falhou', 't1', null]]);
+});
+
+test('terminal:estado devolve só o estado (sem a saída guardada): null antes do primeiro, encerrado sem PTY ou com id inválido', async () => {
+  assert.equal(await pedir('terminal:estado', pagina, 't1'), 'ocupado');
+  assert.equal(await pedir('terminal:estado', pagina, 't2'), null);
+  assert.equal(await pedir('terminal:estado', pagina, 'sumiu'), 'encerrado');
+  for (const ruim of [7, null, { id: 't1' }]) assert.equal(await pedir('terminal:estado', pagina, ruim), 'encerrado', JSON.stringify(ruim));
 });

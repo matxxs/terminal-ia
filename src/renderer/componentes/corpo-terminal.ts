@@ -19,7 +19,7 @@ import { atalhos } from '../atalhos-registro.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import {
   aceitaEntrada, aposReproducao, colaDoNavegador, deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica,
-  estadoAoMontar, notaDoEstado, precisaConfirmarFechar, type Tamanho,
+  estadoAoMontar, notaDoEstado, pedacosDaReproducao, precisaConfirmarFechar, type Tamanho,
 } from '../telas/terminais-logica.ts';
 
 export interface GanchosCorpo {
@@ -54,6 +54,11 @@ export interface CorpoTerminal {
   receberDados(dados: string): void;
   /** Fora da vista: invisível e inerte (sem teclado, clique, Tab nem leitor de tela), com o mesmo tamanho. */
   definirAVista(v: boolean): void;
+  /**
+   * A tela do projeto foi guardada (telas/lados.ts): o terminal segue recebendo a saída, mas não se mede nem manda tamanho
+   * ao PTY. Ao voltar, ajusta-se na hora ao tamanho de agora (a janela pode ter mudado enquanto isso).
+   */
+  pausar(v: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
   focar(): void;
   /** Com painéis de subagente ao lado, "Sair do terminal" passa por eles antes da aba: muda a dica falada. */
@@ -108,6 +113,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let pendentes: string[] = [];
   let ultimoTamanho: Tamanho | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let pausado = false; // a tela do projeto está guardada
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
   let renomeando = false;
@@ -255,7 +261,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   });
 
   const ajustar = (): void => {
-    if (!term || !fit || destruido) return;
+    if (!term || !fit || destruido || pausado) return;
     if (area.clientWidth === 0 || area.clientHeight === 0) return; // sem espaço na tela: nunca manda tamanho 0
     try { fit.fit(); } catch { return; }
     // A nota acima do xterm tira linhas dele, mas o processo já não existe; pausada, ele ainda não existe.
@@ -267,6 +273,8 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   };
   const agendarAjuste = (): void => {
     if (timer) clearTimeout(timer);
+    timer = null;
+    if (pausado) return;
     timer = setTimeout(() => { timer = null; if (segurando) esperandoAjuste.add(agendarAjuste); else ajustar(); }, ATRASO_AJUSTE_MS);
   };
   const observador = new ResizeObserver(() => agendarAjuste());
@@ -392,10 +400,22 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     }
     if (reproducao) {
       // Reprodução de um terminal antigo pode conter perguntas ao terminal (ex.: posição do cursor) já
-      // respondidas: o xterm responderia de novo e o texto apareceria como digitado na CLI.
-      if (ganchos.novo || retomada !== null) novoTerm.write(reproducao); // processo novo (ou retomado): as respostas vão para ele
-      else { ignorarRespostas = true; novoTerm.write(reproducao, () => { ignorarRespostas = false; }); }
+      // respondidas: o xterm responderia de novo e o texto apareceria como digitado na CLI. Processo novo (ou retomado): as
+      // respostas vão para ele.
+      const antigo = !ganchos.novo && retomada === null;
+      if (antigo) ignorarRespostas = true;
+      // Em pedaços, na ordem: o xterm lê alguns por vez e a página responde entre eles. Ocupado (aria-busy) até o último.
+      el.setAttribute('aria-busy', 'true');
+      const pedacos = pedacosDaReproducao(reproducao);
+      pedacos.forEach((p, i) => {
+        if (i < pedacos.length - 1) { novoTerm.write(p); return; }
+        novoTerm.write(p, () => {
+          if (antigo) ignorarRespostas = false;
+          el.removeAttribute('aria-busy');
+        });
+      });
     }
+    // Depois da reprodução, na fila do xterm: o que chegou enquanto ela era pedida, e depois a saída nova (receberDados).
     for (const p of aposReproducao(reproducao, pendentes)) novoTerm.write(p);
     pendentes = [];
     vivo = true;
@@ -418,6 +438,17 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (vivo && term) term.write(dados); else pendentes.push(dados);
     },
     definirAVista(v) { el.inert = !v; },
+    pausar(v) {
+      if (pausado === v || destruido) return;
+      pausado = v;
+      if (v) {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        esperandoAjuste.delete(agendarAjuste);
+        return;
+      }
+      ajustar();
+    },
     definirPaineis(v) {
       comPaineis = v;
       // Com o foco no terminal, o leitor de tela falaria a dica inteira por cima de quem digita: ela espera o foco sair.

@@ -1,6 +1,6 @@
 // Testes da tela para os painéis de subagente, ao lado do terminal do Claude. Quem roda é janela.cjs.
 const assert = require('node:assert/strict');
-const { aba, esperar, MAIS, projeto, PROJETO, term, X } = require('./apoio.cjs');
+const { aba, esperar, MAIS, projeto, PROJETO, term, TODOS, X } = require('./apoio.cjs');
 
 const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro')];
 const P = (agente, terminal = 't1') => `[id="sub:${terminal}:${agente}"]`;
@@ -229,9 +229,9 @@ module.exports = {
     await j.cliqueDuplo(XP('a')); // o segundo clique cai no X do painel que subiu
     assert.deepEqual([await s.paineis(), await s.onde()], ['b,c', 'terminal t1']);
     await s.escrever('a', 'continua\r\n');
-    const voltar = () => j.ate(`document.querySelectorAll('.ab-aba').length === 2 && document.querySelectorAll('.sa-painel .xterm-screen').length > 0`, 'de volta');
+    const voltar = () => j.ate(`${TODOS('.ab-aba')}.length === 2 && ${TODOS('.sa-painel .xterm-screen')}.length > 0`, 'de volta');
     await j.clicar(aba('t2')); await j.clicar(aba('t1')); assert.equal(await s.paineis(), 'b,c', 'aba');
-    await j.clicar('[data-foco="projeto-2"]'); await j.ate(`document.querySelectorAll('.ab-aba').length === 1`, 'outro projeto');
+    await j.clicar('[data-foco="projeto-2"]'); await j.ate(`${TODOS('.ab-aba')}.length === 1`, 'outro projeto');
     await j.clicar('[data-foco="projeto-1"]'); await voltar(); assert.equal(await s.paineis(), 'b,c', 'projeto');
     await j.configuracoes('tema'); await j.clicar('[data-foco="nav-terminais"]'); await voltar(); assert.equal(await s.paineis(), 'b,c', 'tela');
     await pedidos();
@@ -244,7 +244,7 @@ module.exports = {
     assert.equal(await s.paineis(), 'd');
   },
 
-  async 'sair da tela e voltar: os painéis voltam com o texto de antes, sem repetir nem perder, e o terminal já nasce com o tamanho certo'(abre) {
+  async 'sair da tela e voltar: os painéis seguem com o texto, sem repetir nem perder; fechar o projeto e abrir de novo: o terminal já nasce com o tamanho certo'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'codex', { projetoId: 2 })], { projetos });
     const s = sub(j);
     const pedidos = await contador(j);
@@ -257,11 +257,13 @@ module.exports = {
     await j.ate(`document.querySelectorAll('.sa-painel .xterm-screen').length === 2`, 'de volta');
     await s.escrever('a', 'três\r\n'); await s.ateTexto('a', 'três');
     assert.deepEqual([await s.paineis(), await s.texto('a'), await s.falas()], ['a,c', 'umdoistrês', ['2 subagentes iniciados']], 'sem falar dos que já estavam');
-    assert.deepEqual(await pedidos(), [estreito], 'só o primeiro tamanho, já com a coluna aberta');
-    // A resposta demora, e o que chega nesse meio tempo espera por ela: texto novo, um fim e dois começos.
-    await sair();
+    assert.deepEqual(await pedidos(), [], 'nenhum: a tela ficou montada, guardada, e o terminal tem o mesmo tamanho');
+    // Fechado o projeto, a tela é desmontada; aberta de novo, pede os painéis em andamento. A resposta demora, e o que chega
+    // nesse meio tempo espera por ela: texto novo, um fim e dois começos.
+    await j.clicar(PROJETO); await j.tecla('Enter'); // "Fechar projeto"
+    await j.ate(`!document.querySelector('.tt')`, 'fechado');
     await j.demorar('subagentes', 700);
-    await j.clicar('[data-foco="nav-terminais"]');
+    await j.clicar('[data-foco="projeto-1"]');
     await s.escrever('a', 'quatro\r\n'); await s.encerrar('c');
     await s.iniciar('d'); await s.escrever('d', 'novo\r\n');
     await s.iniciar('e'); await s.encerrar('e');

@@ -52,6 +52,8 @@ export interface GitDaTela {
   aoAbrir(): void;
   /** Numa junção parada, os nomes dos dois lados do arquivo com conflito; null: ele não está em conflito. */
   nomesDoConflito(caminho: string): NomesConflito | null;
+  /** A tela do projeto foi guardada (telas/lados.ts): nada é lido até ela voltar, e ao voltar lê na hora. */
+  pausar(v: boolean): void;
   destruir(): void;
 }
 
@@ -69,6 +71,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let ultimaBusca = 0;
   let buscarAoLer = false;
+  let pausado = false;
 
   const estadoGit = (): EstadoGit | null => (estado?.repositorio ? estado : null);
 
@@ -160,11 +163,12 @@ export function montarGit(g: GanchosGit): GitDaTela {
     lendo = false;
     if (!vivo) return;
     if (v === versao && r?.ok) aplicar(r.dados);
-    if (deNovo) { deNovo = false; void ler(); return; }
+    if (deNovo) { deNovo = false; if (!pausado) void ler(); return; }
     if (buscarAoLer && painel.aberto() && estadoGit()?.temRemoto) { buscarAoLer = false; void buscar(true); }
   }
   function reler(logo = false): void {
     clearTimeout(timer);
+    if (pausado) return;
     if (logo) void ler(); else timer = setTimeout(() => { void ler(); }, ESPERA_RELER_MS);
   }
   function lerAgente(): void {
@@ -329,7 +333,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
   // A IA de um terminal parou (trabalhou nos arquivos) e a janela voltou a ter o foco: o número do botão pode ter mudado.
   let timerTerminal: ReturnType<typeof setTimeout> | undefined;
   const pararEventos = api.aoEvento((e) => {
-    if (e.tipo !== 'terminal.estado' || e.estado !== 'ocioso') return;
+    if (e.tipo !== 'terminal.estado' || e.estado !== 'ocioso' || pausado) return;
     clearTimeout(timerTerminal);
     timerTerminal = setTimeout(() => { reler(true); }, ESPERA_TERMINAL_MS);
   });
@@ -353,6 +357,13 @@ export function montarGit(g: GanchosGit): GitDaTela {
       const e = estadoGit();
       if (!e?.juncao || !e.juncao.conflitos.some((c) => !c.fora && c.caminho === caminho)) return null;
       return { seu: e.ramo ?? 'HEAD', chega: e.juncao.chega };
+    },
+    pausar(v) {
+      if (v === pausado) return;
+      pausado = v;
+      clearTimeout(timer);
+      clearTimeout(timerTerminal);
+      if (!v) reler(true); // o que mudou enquanto ela estava guardada
     },
     destruir() {
       vivo = false;

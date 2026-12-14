@@ -1,7 +1,7 @@
 // Processo principal do teste da tela (quem chama é rodar.mjs). Só comportamento; as janelas vêm de apoio.cjs.
 const { app, Menu } = require('electron');
 const assert = require('node:assert/strict');
-const { abrir, aba, escrever, esperar, MAIS, projeto, PROJETO, term, X } = require('./apoio.cjs');
+const { abrir, aba, escrever, esperar, MAIS, projeto, PROJETO, term, TODOS, UM, X } = require('./apoio.cjs');
 
 const doze = () => Array.from({ length: 12 }, (_v, i) => term(i + 1, ['claude', 'codex', 'comum'][i % 3]));
 const encerrados = (...ns) => ns.map((n) => term(n, 'claude', { estado: 'encerrado' }));
@@ -304,7 +304,7 @@ const testes = {
     await esperar(1200);
     assert.deepEqual([await quantidade(1), await quantidade(2), await j.abas(), await j.vista(), await j.avisos()], ['3 terminais', '1 terminal', ['Codex'], 't3', []]);
     await j.clicar('[data-foco="projeto-1"]');
-    await j.ate(`document.querySelectorAll('.xterm-screen').length === 3`, 'de volta');
+    await j.ate(`${TODOS('.xterm-screen')}.length === 3`, 'de volta');
     assert.deepEqual([await j.abas(), await j.vista()], [['Claude Code', 'Codex', 'Gemini'], 't2']);
   },
 
@@ -313,7 +313,7 @@ const testes = {
     await j.demorar('listar', 1500);
     await j.clicar('[data-foco="projeto-2"]');
     assert.equal(await j.rodape(), 'outro · ramo main · Carregando terminais…');
-    await j.clicar(MAIS); await j.clicar('#tt-menu-novo .op:nth-child(3)');
+    await j.clicar(MAIS); await j.clicar('.menu:popover-open .op:nth-child(3)'); // o menu de outro (a tela de exemplo segue montada, com os ids dela)
     assert.deepEqual(await j.abas(), ['Gemini']);
     await j.ate(`document.querySelectorAll('.xterm-screen').length === 3`, 'lista');
     assert.deepEqual([await j.abas(), await j.vista()], [['Claude Code', 'Codex', 'Gemini'], 'p2n3']);
@@ -470,7 +470,7 @@ const testes = {
     const j = await abre([term(1, 'claude'), term(2, 'codex'), term(3, 'comum'), term(4, 'codex', { projetoId: 2 })], { projetos: [projeto(1, 'exemplo'), projeto(2, 'outro')] });
     const ir = async (id, abas) => {
       await j.clicar(`[data-foco="projeto-${id}"]`);
-      await j.ate(`document.querySelectorAll('.ab-aba').length === ${abas} && document.querySelectorAll('.xterm-screen').length === ${abas}`, `projeto ${id}`);
+      await j.ate(`${TODOS('.ab-aba')}.length === ${abas} && ${TODOS('.xterm-screen')}.length === ${abas}`, `projeto ${id}`);
     };
     await j.clicar(aba('t2'));
     await j.estado('t1', 'encerrado');
@@ -482,7 +482,7 @@ const testes = {
     assert.deepEqual([await j.vista(), await j.rotulo('t1')], ['t2', 'Claude Code, Encerrado']);
     await j.configuracoes('tema');
     await j.clicar('[data-foco="nav-terminais"]');
-    await j.ate(`document.querySelectorAll('.xterm-screen').length === 3`, 'de volta da outra tela');
+    await j.ate(`${TODOS('.xterm-screen')}.length === 3`, 'de volta da outra tela');
     assert.equal(await j.vista(), 't2');
   },
 
@@ -512,13 +512,13 @@ const testes = {
     };
     const volta = async () => {
       await j.focar(MAIS); await j.tecla('Enter'); await j.tecla('Enter');
-      await j.ate(`document.querySelectorAll('.xterm-screen').length === 2 && !!document.activeElement.closest('.ct-corpo')`, 'criado');
+      await j.ate(`${TODOS('.xterm-screen')}.length === 2 && !!document.activeElement.closest('.ct-corpo')`, 'criado');
       await j.js(`window.falso.estado(document.activeElement.closest('.ct-corpo').id.slice(3, -6), 'encerrado')`);
       await j.tecla('F6'); await j.tecla('Delete');
-      await j.ate(`document.querySelectorAll('.ab-aba').length === 1`, 'fechado');
+      await j.ate(`${TODOS('.ab-aba')}.length === 1`, 'fechado');
       for (const [id, nome] of [[2, 'outro'], [1, 'exemplo']]) {
         await j.clicar(`[data-foco="projeto-${id}"]`);
-        await j.ate(`document.querySelector('.tt-rodape p').textContent === '${nome}' && !!document.querySelector('.xterm-screen')`, `projeto ${id}`);
+        await j.ate(`${UM('.tt-rodape p')}?.textContent === '${nome}' && !!${UM('.xterm-screen')}`, `projeto ${id}`);
       }
     };
     for (let i = 0; i < 3; i++) await volta();
@@ -533,7 +533,7 @@ const testes = {
 
 Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./chat-ias.cjs'), require('./lados.cjs'),
   require('./medidor.cjs'), require('./pastas.cjs'), require('./configuracoes.cjs'), require('./arquivos.cjs'), require('./adm.cjs'), require('./edicao.cjs'),
-  require('./atualizacao.cjs'), require('./git.cjs'), require('./retomada.cjs'));
+  require('./atualizacao.cjs'), require('./git.cjs'), require('./retomada.cjs'), require('./guardadas.cjs'));
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);

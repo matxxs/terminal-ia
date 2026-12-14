@@ -5,6 +5,15 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, classe?: strin
   return e;
 }
 
+/**
+ * Põe na área principal a tela que abre, no lugar da anterior. As telas de projeto (section.tt) ficam: elas vivem até o projeto
+ * sair do app, escondidas enquanto outra tela está aberta (telas/lados.ts).
+ */
+export function trocarConteudo(raiz: HTMLElement, ...novos: Node[]): void {
+  for (const n of [...raiz.childNodes]) if (!(n instanceof HTMLElement && n.matches('section.tt'))) n.remove();
+  raiz.prepend(...novos);
+}
+
 const NS = 'http://www.w3.org/2000/svg';
 /** Ícone de traço 24x24, decorativo (o texto ao lado dá o nome). */
 export function icone(d: string): SVGElement {

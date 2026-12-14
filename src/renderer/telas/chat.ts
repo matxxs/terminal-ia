@@ -7,7 +7,7 @@ import type { ConversaChat } from '../../shared/chat.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
-import { el } from '../componentes/dom.ts';
+import { el, trocarConteudo } from '../componentes/dom.ts';
 import { analisar, textoPlano } from '../componentes/markdown.ts';
 import { abrirModal, modalAberto } from '../componentes/modal.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
@@ -197,7 +197,7 @@ export function montarChat(raiz: HTMLElement): () => void {
   const aoVoltar = (): void => { if (estado.indisponivel() !== null) void estado.conferir(); pintar(); };
   window.addEventListener('focus', aoVoltar);
 
-  raiz.replaceChildren(secao);
+  trocarConteudo(raiz, secao);
   ajustarLargura();
   const observador = new ResizeObserver(ajustarLargura);
   observador.observe(raiz);

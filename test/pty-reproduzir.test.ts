@@ -23,3 +23,16 @@ test('reproduzir de id conhecido devolve o último estado emitido, no mesmo inst
   assert.deepEqual(g.reproduzir('a'), { dados: '', estado: 'encerrado' });
   g.encerrarTodos();
 });
+
+test('estado: o mesmo de reproduzir, sem trazer a saída guardada (remover a pasta pergunta só quantos estão trabalhando)', async () => {
+  const g = new GerenciadorPty(() => {}, () => {});
+  assert.equal(g.estado('sumiu'), 'encerrado');
+  g.criar({ id: 'a', tipo: 'comum', cwd: PASTA_INEXISTENTE, cols: 80, rows: 24 });
+  assert.equal(g.estado('a'), null);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(g.estado('a'), 'indisponivel');
+  assert.equal(g.estado('a'), g.reproduzir('a').estado);
+  g.fechar('a');
+  assert.equal(g.estado('a'), 'encerrado');
+  g.encerrarTodos();
+});

@@ -1,5 +1,6 @@
 // Tela de terminais do projeto: uma barra com uma aba por terminal, o terminal à vista na área toda e um rodapé fino.
-// Os PTYs vivem no main: sair da tela só desmonta os xterm, nunca mata terminais.
+// Os PTYs vivem no main: desmontar a tela só solta os xterm, nunca mata terminais. Quem a monta (telas/lados.ts) a guarda
+// enquanto outro projeto ou outra tela do app está à vista: ela segue recebendo a saída, mas não fala nem pede nada ao main.
 import type { Projeto, TerminalReg } from '../../main/db.ts';
 import type { CliInfo, Resp } from '../../shared/api.ts';
 import { comTecla, textoCombinacao } from '../../shared/atalhos.ts';
@@ -13,7 +14,7 @@ import { avisar } from '../componentes/avisos.ts';
 import { montarCpuRodape } from '../componentes/cpu-rodape.ts';
 import { montarBarra } from '../componentes/barra-abas.ts';
 import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
-import { el } from '../componentes/dom.ts';
+import { el, trocarConteudo } from '../componentes/dom.ts';
 import { montarMenu } from '../componentes/menu.ts';
 import { modalAberto } from '../componentes/modal.ts';
 import { montarOpcoesAdm, type ShellAdm } from '../componentes/opcoes-adm.ts';
@@ -34,9 +35,17 @@ export interface LugarDaTela {
   colocar(secao: HTMLElement): void;
   /** É o último lado em que a pessoa clicou ou pôs o foco: o outro nunca pega o teclado sozinho. */
   emUso(): boolean;
-  /** false: escondida, numa janela em que só cabe um lado. */
+  /** false: escondida, numa janela em que só cabe um lado, ou guardada. */
   naTela(): boolean;
-  /** Quem chama avisa (com `cb`) quando emUso() ou naTela() podem ter mudado: a aba à vista retoma ou é gravada como a ativa. */
+  /**
+   * Fora da vista, ou com o app em outra tela: a tela fica montada, invisível e inerte, e para o que é só para quem vê (git,
+   * vigia da pasta, consumo, medir os terminais, avisos falados). Ao voltar, atualiza tudo na hora.
+   */
+  guardada?(): boolean;
+  /**
+   * Quem chama avisa (com `cb`) quando emUso(), naTela() ou guardada() podem ter mudado: a aba à vista retoma ou é gravada
+   * como a ativa, e a tela guardada para ou volta.
+   */
   aoMudar?: (cb: () => void) => void;
 }
 
@@ -105,7 +114,7 @@ export function montarSemProjeto(raiz: HTMLElement, aoAbrirPasta: () => void): (
   const b = botao('btn btn-primario', 'Abrir pasta…', ICONES.pasta);
   b.addEventListener('click', aoAbrirPasta);
   s.append(h, p, b);
-  raiz.replaceChildren(s);
+  trocarConteudo(raiz, s);
   return () => {};
 }
 
@@ -113,10 +122,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const api = window.api;
   const estados = registroGlobal();
   const naoVoltaram = falhasGlobais();
-  const lugar: LugarDaTela = ctx.lugar ?? { prefixo: 'tt', colocar: (s) => { raiz.replaceChildren(s); }, emUso: () => true, naTela: () => true };
+  const lugar: LugarDaTela = ctx.lugar ?? { prefixo: 'tt', colocar: (s) => { trocarConteudo(raiz, s); }, emUso: () => true, naTela: () => true };
   const terminais = new Map<string, CorpoTerminal>();
-  const subagentes = montarSubagentes(api, (id) => terminais.get(id));
+  const subagentes = montarSubagentes(api, (id) => terminais.get(id), () => guardada);
   let montada = true;
+  let guardada = false; // lugar.guardada(), aplicado (aplicarGuarda)
   let carregado = false;
   let focarAoCarregar = false;
   let criando = false;
@@ -396,7 +406,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (!t || t.retomada() === 'falhou') return;
     const acompanha = focoAcompanha(id);
     t.falhouRetomada(linha);
-    if (falar) avisar(`Não deu para retomar a conversa de ${abaDe(id).titulo}.`, 'fala');
+    if (falar && !guardada) avisar(`Não deu para retomar a conversa de ${abaDe(id).titulo}.`, 'fala');
     atualizar();
     if (acompanha) t.focar();
   }
@@ -477,9 +487,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     });
     // A conversa não voltou enquanto a tela estava fora (ou antes de sair dela): a aba volta com o aviso.
     if (!pausada && naoVoltaram.has(reg.id)) corpo.falhouRetomada(naoVoltaram.get(reg.id) ?? null);
+    if (guardada) corpo.pausar(true);
     terminais.set(reg.id, corpo);
     pilha.append(corpo.el);
-    if (novo && inicial) {
+    if (novo && inicial && !guardada) {
       const fala = anuncioDeTransicao(abaDe(reg.id), null, inicial);
       if (fala) avisar(fala);
     }
@@ -513,7 +524,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (reg.tipo === 'claude') subagentes.aposCriar(reg.id);
     if (!montada) { avisarQuantidade(); return; }
     adicionar(reg, true);
-    mostrar(reg.id, true);
+    mostrar(reg.id, !guardada);
   }
 
   /** Abre o PowerShell ou o Prompt de Comando elevados, numa janela do Windows; o app não os acompanha depois. */
@@ -644,9 +655,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     // (corpo-terminal.ts, aplicarEstado), e a aba segue como as encerradas.
     if (terminal.retomada() !== null) { atualizar(); return; }
     const aba = abaDe(e.terminalId);
-    const fala = anuncioDeTransicao(aba, anterior, e.estado);
+    const fala = guardada ? null : anuncioDeTransicao(aba, anterior, e.estado); // guardada, como se não estivesse montada
     if (fala) avisar(fala);
-    if (e.estado === 'encerrado' && temStatus(aba.tipo) && (aba.id !== vista() || !lugar.naTela())) {
+    if (e.estado === 'encerrado' && !guardada && temStatus(aba.tipo) && (aba.id !== vista() || !lugar.naTela())) {
       if (encerrados.size === 0) timerEncerrados = setTimeout(avisarEncerrados, ESPERA_ENCERRADOS_MS);
       encerrados.add(aba.id);
     }
@@ -660,8 +671,30 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     atualizar();
   });
   const pararFalha = api.terminais.aoRetomadaFalhou((id, linha) => { naoRetomou(id, linha); });
-  // Lado a lado: o lado que aparece retoma a aba à vista dele, e o que fica em uso grava a dele.
-  lugar.aoMudar?.(() => { cuidarDaVista(); });
+  /**
+   * Guardada (outro projeto ou outra tela à vista), a tela continua recebendo a saída dos terminais, mas para o resto: o git,
+   * a vigia da pasta, o consumo, medir os terminais e os avisos falados. Ao voltar, tudo se atualiza na hora.
+   */
+  function aplicarGuarda(): void {
+    const agora = lugar.guardada?.() ?? false;
+    if (agora === guardada || !montada) return;
+    guardada = agora;
+    if (guardada) {
+      clearTimeout(timerEncerrados); // o aviso é deste projeto: na tela de outro, confundiria
+      encerrados.clear();
+      pararDeEsperar();
+    }
+    arq.pausar(guardada);
+    cpuRodape.pausar(guardada);
+    for (const t of terminais.values()) t.pausar(guardada);
+    if (guardada) return;
+    atualizar();
+    // Como ao carregar: o aviso da conversa que não voltou pede uma escolha e, com o foco perdido (voltando de outra tela), ele
+    // vai para "Começar uma nova". Depois da troca de tela, que põe o foco na área principal (roteador.ts).
+    queueMicrotask(() => { if (!guardada && naVista()?.retomada() === 'falhou') segurarFoco(); });
+  }
+  // Lado a lado: o lado que aparece retoma a aba à vista dele, e o que fica em uso grava a dele. A tela guardada para.
+  lugar.aoMudar?.(() => { aplicarGuarda(); cuidarDaVista(); });
 
   void (async () => {
     let r: Resp<string | null> | null = null;

@@ -39,8 +39,13 @@ const semPaineis = new Map<string, string | null>();
 
 const ESPERA_FALA_MS = 150;
 
-/** `corpo`: o terminal, se ele está nesta tela. Assina os eventos na hora; nada aparece antes de `repor`. */
-export function montarSubagentes(api: Api, corpo: (terminalId: string) => CorpoTerminal | undefined): SubagentesDaTela {
+/**
+ * `corpo`: o terminal, se ele está nesta tela. `guardada`: a tela está guardada (telas/lados.ts), e nada do que começa nela é
+ * falado. Assina os eventos na hora; nada aparece antes de `repor`.
+ */
+export function montarSubagentes(
+  api: Api, corpo: (terminalId: string) => CorpoTerminal | undefined, guardada: () => boolean = () => false,
+): SubagentesDaTela {
   interface Sub { id: string; terminalId: string; iniciadoEm: number; agentType: string; painel: PainelSubagente }
   const subs = new Map<string, Sub>();
   const colunas = new Map<string, ColunaSubagentes>();
@@ -66,11 +71,12 @@ export function montarSubagentes(api: Api, corpo: (terminalId: string) => CorpoT
     coluna?.pintar(grupo.map((s) => s.painel));
   };
 
-  // Só falado, e só da aba à vista: quem vê já tem o painel, e um aviso no canto taparia o texto dele.
+  // Só falado, e só da aba à vista: quem vê já tem o painel, e um aviso no canto taparia o texto dele. O que começa com a tela
+  // guardada não é falado nem ao ela voltar: quem volta acha o painel aberto, como os que já estavam.
   const aFalar = new Map<string, SubagenteAtivo>();
   let timerFala: ReturnType<typeof setTimeout> | undefined;
   const falar = (): void => {
-    const novos = [...aFalar].filter(([id, a]) => subs.has(id) && corpo(a.terminalId)?.el.closest('[inert]') === null).map(([, a]) => a.agentType);
+    const novos = guardada() ? [] : [...aFalar].filter(([id, a]) => subs.has(id) && corpo(a.terminalId)?.el.closest('[inert]') === null).map(([, a]) => a.agentType);
     aFalar.clear();
     const fala = anuncioSubagentesIniciados(novos);
     if (fala) avisar(fala, 'fala');
@@ -89,7 +95,7 @@ export function montarSubagentes(api: Api, corpo: (terminalId: string) => CorpoT
       subs.set(id, s);
       pintarTitulo(s);
       pintarColuna(a.terminalId);
-      if (!aoVivo) return;
+      if (!aoVivo || guardada()) return;
       if (aFalar.size === 0) timerFala = setTimeout(falar, ESPERA_FALA_MS);
       aFalar.set(id, a);
     },

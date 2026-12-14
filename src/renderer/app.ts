@@ -26,7 +26,8 @@ import { salvarConfig } from './telas/aparencia.ts';
 import { montarChat, novaConversa } from './telas/chat.ts';
 import { montarConfiguracoes } from './telas/configuracoes.ts';
 import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
-import { esquecerProjeto, montarSemProjeto, montarTerminais, type ContextoTerminais } from './telas/terminais.ts';
+import { esquecerProjeto, montarSemProjeto, type ContextoTerminais } from './telas/terminais.ts';
+import { trocarConteudo } from './componentes/dom.ts';
 import { criarLados } from './lados-estado.ts';
 import { desligar, escolher, ligar, outroLado, projetoEmUso, projetosNaTela, tirar, usar, type Vista } from './telas/lados-logica.ts';
 import { montarLados, type TelaLados } from './telas/lados.ts';
@@ -58,7 +59,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   if (tela === 'pastas') { limparTela = m.pastas(principal); return; }
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
-  principal.replaceChildren(h);
+  trocarConteudo(principal, h);
 }
 
 async function contar(id: number): Promise<number> {
@@ -169,6 +170,7 @@ async function iniciar(): Promise<void> {
     estado.projetos = projetos;
     delete contagem[id];
     pastas.esquecer(id);
+    telas?.fechar(id); // a tela do projeto é desmontada de verdade
     esquecerProjeto(id, terminais.map((t) => t.id));
     cpu.esquecerTerminais(terminais.map((t) => t.id)); // o main os fecha sem evento: uma medida a caminho não os traz de volta
     return true;
@@ -187,7 +189,7 @@ async function iniciar(): Promise<void> {
     }))) return false;
     if (!(await tirarDoApp(id, await terminaisDe(id)))) return false;
     for (const x of lados.vista().ids) if (x === id || !projetos.some((p) => p.id === x)) lados.mudar(tirar(lados.vista(), x));
-    telaLados?.pintar(); // o outro lado, se há, fica com a largura toda
+    telas?.pintar(); // o outro lado, se há, fica com a largura toda
     telaPastas?.pintar();
     redesenhar();
     avisar(aviso, 'erro');
@@ -203,7 +205,7 @@ async function iniciar(): Promise<void> {
     removendo = true;
     try {
       const terminais = await terminaisDe(id);
-      const estados = await Promise.all(terminais.map((t) => window.api.terminais.reproduzir(t.id).then((x) => x.estado, () => null)));
+      const estados = await Promise.all(terminais.map((t) => window.api.terminais.estado(t.id).catch(() => null)));
       const pergunta = perguntaRemover(p.nome, terminais.length, estados.filter((e) => e === 'ocupado').length);
       if (!(await confirmar({ ...pergunta, sim: 'Remover' }))) return false;
       if (!(await podeFecharProjeto(id))) return false; // arquivo editado e não salvo: a pessoa salva, descarta ou volta
@@ -230,14 +232,22 @@ async function iniciar(): Promise<void> {
   }
 
   // ---------- os projetos à vista: um ou, com a opção ligada, dois lado a lado (telas/lados-logica.ts) ----------
-  let telaLados: TelaLados | null = null; // a tela de terminais com a opção ligada, quando é a que está aberta
+  // As telas de projeto: montadas uma vez por projeto aberto, e guardadas fora da vista ou com outra tela do app aberta.
+  let telas: TelaLados | null = null;
+  let terminaisAberta = false; // a tela de terminais, com algum projeto à vista, é a que está aberta
   let naTelaAntes = '';
-  /** Os que aparecem: se a área não tem largura para os dois, só o do lado em uso. */
-  function naTela(): readonly number[] { return projetosNaTela(lados.vista(), principal.offsetWidth); }
+  /**
+   * Os que aparecem: se a área não tem largura para os dois, só o do lado em uso. Com um só, a largura não conta e não é lida:
+   * as telas perguntam isto a cada evento, e ler a largura pode obrigar o navegador a refazer o layout.
+   */
+  function naTela(): readonly number[] {
+    const v = lados.vista();
+    return projetosNaTela(v, v.ids.length < 2 ? 0 : principal.offsetWidth);
+  }
   /** Aplica a vista à tela aberta e ao menu. */
   function mostrarVista(nova: Vista, levarFoco = false): void {
     lados.mudar(nova);
-    telaLados?.pintar(levarFoco);
+    telas?.pintar(levarFoco);
     naTelaAntes = naTela().join();
     redesenhar();
   }
@@ -245,6 +255,7 @@ async function iniciar(): Promise<void> {
   async function fecharProjeto(id: number): Promise<void> {
     if (!(await podeFecharProjeto(id))) return;
     esquecerEdicoesDoProjeto(id);
+    telas?.fechar(id); // fechado, o projeto não fica montado: abri-lo de novo refaz a tela
     tirarDaVista(id);
   }
   function tirarDaVista(id: number): void {
@@ -256,17 +267,18 @@ async function iniciar(): Promise<void> {
   // A janela ficou estreita ou larga: um lado some ou volta.
   new ResizeObserver(() => {
     if (!lados.vista().ligada) return;
-    telaLados?.pintar();
+    telas?.pintar();
     if (naTela().join() !== naTelaAntes) { naTelaAntes = naTela().join(); redesenhar(); }
   }).observe(principal);
 
-  // Pela regra 5 do desenho: já à vista, vai para o lado dele; senão abre ao lado, ou no lugar do lado em uso.
+  // Pela regra 5 do desenho: já à vista, vai para o lado dele; senão abre ao lado, ou no lugar do lado em uso. A tela do que
+  // sai fica guardada; a do que entra aparece (montada só na primeira vez), com o foco no terminal à vista dela.
   const trocar = (p: Projeto): void => {
     const nova = escolher(lados.vista(), p.id);
-    if (telaLados) { mostrarVista(nova, true); return; }
+    if (terminaisAberta) { mostrarVista(nova, true); return; }
     lados.mudar(nova);
     irPara('terminais');
-    if (nova.ligada) terminaisAbertos?.focar(); // assim que a lista chegar
+    terminaisAbertos?.focar(); // assim que a lista chegar
   };
 
   // Abrir pela barra lateral confere se a pasta ainda existe (o main atualiza o último uso).
@@ -281,7 +293,7 @@ async function iniciar(): Promise<void> {
       const d = decidirAbertura(r, p);
       if (d.acao === 'remover') {
         if (!(await removerRecente(d.id, d.aviso))) return; // voltou para copiar o texto não salvo: a tela fica
-        if (telaLados && lados.vista().ids.length > 0) terminaisAbertos?.focar(); else irPara('inicio');
+        if (terminaisAberta && lados.vista().ligada && lados.vista().ids.length > 0) terminaisAbertos?.focar(); else irPara('inicio');
         return;
       }
       if (d.acao === 'avisar') { avisar(d.aviso, 'erro'); return; }
@@ -342,29 +354,26 @@ async function iniciar(): Promise<void> {
   const terminais = (raiz: HTMLElement): (() => void) => {
     const projeto = projetos.find((p) => p.id === ativo());
     if (!projeto) return montarSemProjeto(raiz, () => { void adicionar(); });
-    if (lados.vista().ligada) {
-      const t = montarLados(raiz, {
-        vista: () => lados.vista(), naTela, largura: () => raiz.offsetWidth,
-        projeto: (id) => projetos.find((p) => p.id === id)!,
-        contexto: contextoDe,
-        aoUsar: (id, levarFoco) => { mostrarVista(usar(lados.vista(), id), levarFoco); },
-        aoTirar: (id) => { void fecharProjeto(id); },
-        aoMoverDivisoria: (proporcao) => { lados.mudar({ ...lados.vista(), proporcao }, false); telaLados?.pintar(); },
-        aoSoltarDivisoria: () => { lados.gravar(); },
-        aoTrocarControle: (c) => { terminaisAbertos = c; },
-      });
-      telaLados = t;
-      naTelaAntes = naTela().join();
-      return () => { telaLados = null; terminaisAbertos = null; t.destruir(); };
-    }
-    const limpar = montarTerminais(raiz, projeto, { ...contextoDe(projeto), aoAbrir: (c) => { terminaisAbertos = c; } });
-    return () => { terminaisAbertos = null; limpar(); };
+    telas ??= montarLados(raiz, {
+      vista: () => lados.vista(), naTela, largura: () => raiz.offsetWidth,
+      projeto: (id) => projetos.find((p) => p.id === id)!,
+      contexto: contextoDe,
+      aoUsar: (id, levarFoco) => { mostrarVista(usar(lados.vista(), id), levarFoco); },
+      aoTirar: (id) => { void fecharProjeto(id); },
+      aoMoverDivisoria: (proporcao) => { lados.mudar({ ...lados.vista(), proporcao }, false); telas?.pintar(); },
+      aoSoltarDivisoria: () => { lados.gravar(); },
+      aoTrocarControle: (c) => { terminaisAbertos = c; },
+    });
+    terminaisAberta = true;
+    telas.mostrar();
+    naTelaAntes = naTela().join();
+    return () => { terminaisAberta = false; terminaisAbertos = null; telas?.guardar(); };
   };
   const montadores: Montadores = { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, configuracoes, pastas: organizar };
   redesenharInicio = () => { if (tela === 'inicio') desenharTela('inicio', montadores); }; // os recentes sem a pasta removida
   aoMudarTela((t) => { tela = t; });
   aoMudarTela((t) => {
-    if (t === 'terminais' && telaLados) { telaLados.pintar(); return; } // já aberta: os dois lados continuam como estão
+    if (t === 'terminais' && terminaisAberta) { telas?.pintar(); return; } // já aberta: os lados continuam como estão
     desenharTela(t, montadores);
   });
   if (lidos.descartados > 0) avisar(`${lidos.descartados} tema(s) importado(s) inválido(s) foram ignorados.`);

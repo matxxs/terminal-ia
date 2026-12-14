@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   aceitaEntrada, anuncioDeTransicao, aposReproducao, avisoDeEncerrados, colaDoNavegador, criarRegistroEstados,
   deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica, estadoAoMontar, notaDoEstado, opcoesNovoTerminal,
-  precisaConfirmarFechar, textoRamo,
+  PEDACO_REPRODUCAO, pedacosDaReproducao, precisaConfirmarFechar, textoRamo,
 } from '../src/renderer/telas/terminais-logica.ts';
 import { CORES_ANSI, temaXterm } from '../src/renderer/componentes/xterm-tema.ts';
 import { lerTokenDe } from '../src/renderer/tema.ts';
@@ -44,6 +44,30 @@ test('aposReproducao mantém, em ordem, os pedaços que a reprodução não cont
   // parte já incluída (a) e parte nova (b, c): só a parte nova é escrita
   assert.deepEqual(aposReproducao('...a', ['a', 'b', 'c']), ['b', 'c']);
   assert.deepEqual(aposReproducao('abc', []), []);
+});
+
+test('pedacosDaReproducao: em ordem, nenhum maior que o tamanho, e juntos são a reprodução inteira', () => {
+  assert.equal(PEDACO_REPRODUCAO, 32 * 1024);
+  assert.deepEqual(pedacosDaReproducao(''), []);
+  assert.deepEqual(pedacosDaReproducao('abc'), ['abc']);
+  assert.deepEqual(pedacosDaReproducao('abcdefg', 3), ['abc', 'def', 'g']);
+  assert.deepEqual(pedacosDaReproducao('abcdef', 3), ['abc', 'def']);
+  // 400 mil caracteres de saída de TUI (cor, cursor, apagar a linha): 13 pedaços de até 32 mil
+  const tui = Array.from({ length: 12000 }, (_v, i) => `\x1b[${(i % 40) + 1};1H\x1b[38;5;${i % 256}mlinha ${i} ─────\x1b[0m\x1b[K\r\n`).join('').slice(0, 400_000);
+  const p = pedacosDaReproducao(tui);
+  assert.equal(p.length, Math.ceil(400_000 / PEDACO_REPRODUCAO));
+  assert.ok(p.every((x) => x.length > 0 && x.length <= PEDACO_REPRODUCAO));
+  assert.equal(p.join(''), tui);
+});
+
+test('pedacosDaReproducao não parte um caractere fora do plano básico (par substituto) entre dois pedaços', () => {
+  const emoji = '😀'; // dois code units
+  assert.deepEqual(pedacosDaReproducao(`ab${emoji}cd`, 3), ['ab', `${emoji}c`, 'd']);
+  assert.deepEqual(pedacosDaReproducao(emoji.repeat(3), 3), [emoji, emoji, emoji]);
+  const longo = `x${emoji.repeat(40_000)}`;
+  const p = pedacosDaReproducao(longo);
+  assert.equal(p.join(''), longo);
+  assert.ok(p.every((x) => !/[\uD800-\uDBFF]$/.test(x) && !/^[\uDC00-\uDFFF]/.test(x)), 'nenhum pedaço começa ou termina no meio de um par');
 });
 
 test('avisoDeEncerrados: um aviso só, com os nomes ou, se forem muitos, a quantidade', () => {

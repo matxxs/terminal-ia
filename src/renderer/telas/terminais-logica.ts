@@ -42,6 +42,25 @@ export function aposReproducao(reproducao: string, pendentes: string[]): string[
   return pendentes.slice();
 }
 
+/** Tamanho de cada pedaço da reprodução escrito no xterm: entre um e outro a página responde (clique, tecla, outra aba). */
+export const PEDACO_REPRODUCAO = 32 * 1024;
+/**
+ * A reprodução em pedaços de até `tamanho`, em ordem. Escrita de uma vez, a saída guardada (até 400 mil caracteres por terminal)
+ * travaria a página enquanto o xterm a lê; em pedaços, o xterm lê alguns por vez e devolve a página entre eles. Nunca parte um
+ * caractere fora do plano básico (um par substituto) entre dois pedaços.
+ */
+export function pedacosDaReproducao(texto: string, tamanho = PEDACO_REPRODUCAO): string[] {
+  const pedacos: string[] = [];
+  for (let i = 0; i < texto.length;) {
+    let fim = Math.min(i + tamanho, texto.length);
+    const c = texto.charCodeAt(fim - 1);
+    if (fim < texto.length && c >= 0xd800 && c <= 0xdbff && fim - 1 > i) fim--; // a primeira metade do par vai com a segunda
+    pedacos.push(texto.slice(i, fim));
+    i = fim;
+  }
+  return pedacos;
+}
+
 /**
  * Aviso falado (região polite) quando um terminal passa a pedir resposta ou não consegue iniciar. O terminal comum não
  * tem status, mas a falha ao iniciar é um erro, e vale para ele também.

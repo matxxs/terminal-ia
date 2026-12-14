@@ -5,7 +5,7 @@ import type { GerenciadorPty } from './pty-manager.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
 import { dadosSubagenteValidos } from '../shared/eventos.ts';
-import type { DadosSubagente, Evento } from '../shared/eventos.ts';
+import type { DadosSubagente, EstadoTerminal, Evento } from '../shared/eventos.ts';
 import type { EventoChat } from '../shared/chat.ts';
 import { detectarClis } from './clis.ts';
 import { tratarColar } from './colar.ts';
@@ -122,6 +122,14 @@ export function registrarIpc(
       return typeof id === 'string' ? gerenciador.reproduzir(id) : { dados: '', estado: 'encerrado' };
     } catch {
       return { dados: '', estado: null };
+    }
+  });
+  // Só o estado: remover uma pasta conta os terminais trabalhando sem trazer a saída guardada de cada um.
+  ipcMain.handle('terminal:estado', (_e, id: unknown): EstadoTerminal | null => {
+    try {
+      return typeof id === 'string' ? gerenciador.estado(id) : 'encerrado';
+    } catch {
+      return null;
     }
   });
   ipcMain.on('terminal:escrever', (_e, id: unknown, dados: unknown) => {

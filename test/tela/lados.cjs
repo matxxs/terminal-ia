@@ -1,7 +1,7 @@
 // Testes da tela com dois projetos lado a lado (Configurações → "Mostrar dois projetos lado a lado"). Quem roda é janela.cjs.
 // Copiar e colar só com eventos criados na página (j.sintetica) e a área de transferência de mentira.
 const assert = require('node:assert/strict');
-const { aba, esperar, projeto, term } = require('./apoio.cjs');
+const { aba, esperar, projeto, term, TODOS } = require('./apoio.cjs');
 
 const CS = ['control', 'shift'];
 const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro'), projeto(3, 'terceiro')];
@@ -9,7 +9,8 @@ const ligada = (ids, emUso = 0, proporcao = 0.5) => ({ 'projetos.ladoALado': tru
 const de = (projetoId) => (n, tipo, o = {}) => term(n, tipo, { projetoId, ...o });
 const [p1, p2, p3] = [de(1), de(2), de(3)];
 /** O lado na posição i (0, a esquerda), contando os escondidos. */
-const LADO = (i) => `#principal > section.tt:nth-of-type(${i + 1})`;
+// As telas de projeto guardadas (fora da vista: montadas, invisíveis e inertes) não contam.
+const LADO = (i) => `#principal > :nth-child(${i + 1} of section.tt:not(.tt-guardada))`;
 const XL = (i) => `${LADO(i)} .ld-cab button`;
 const TELA = (id) => `#ct-${id}-corpo .xterm-screen`;
 const DIV = '.ld-divisoria';
@@ -31,7 +32,7 @@ function ld(j) {
   const nome = `(s) => s.querySelector('h1').textContent.slice('Terminais de '.length)`;
   const l = {
     /** Da esquerda para a direita: o projeto, "em uso" e "escondido". */
-    lados: () => j.js(`[...document.querySelectorAll('#principal > section.tt')].map((s) => [(${nome})(s), s.classList.contains('ld-em-uso') && 'em uso', s.inert && 'escondido'].filter(Boolean).join(' '))`),
+    lados: () => j.js(`[...document.querySelectorAll('#principal > section.tt:not(.tt-guardada)')].map((s) => [(${nome})(s), s.classList.contains('ld-em-uso') && 'em uso', s.inert && 'escondido'].filter(Boolean).join(' '))`),
     /** "<projeto> <terminal>", "<projeto> aba <terminal>", "<projeto> painel <agente>", ou o que tem o foco fora dos lados. */
     onde: () => j.js(`(() => {
       const a = document.activeElement;
@@ -44,7 +45,7 @@ function ld(j) {
     menu: () => j.js(`[...document.querySelectorAll('.nav-projeto')].map((b) => (b.getAttribute('aria-current') ? '*' : '') + b.querySelector('.nav-rotulo').textContent
       + [...b.querySelectorAll(':scope > .so-leitor')].map((s) => s.textContent).join(''))`),
     /** O terminal à vista em cada lado ('' no lado escondido ou sem terminais). */
-    vistas: () => j.js(`[...document.querySelectorAll('#principal > section.tt')].map((s) => [...s.querySelectorAll('.ct-corpo')]
+    vistas: () => j.js(`[...document.querySelectorAll('#principal > section.tt:not(.tt-guardada)')].map((s) => [...s.querySelectorAll('.ct-corpo')]
       .filter((c) => c.checkVisibility({ visibilityProperty: true })).map((c) => c.id.slice(3, -6)).join())`),
     /** O rodapé que aparece (só há um). */
     rodape: () => j.js(`[...document.querySelectorAll('.tt-rodape')].filter((r) => r.checkVisibility({ visibilityProperty: true }))
@@ -54,7 +55,7 @@ function ld(j) {
     /** Os nomes e os X aparecem (só com dois à vista). */
     cabecas: () => j.js(`[...document.querySelectorAll('.ld-cab')].filter((c) => c.checkVisibility({ visibilityProperty: true })).length`),
     async pronto(xterms, oQue = 'lados prontos') {
-      await j.ate(`document.querySelectorAll('.xterm-screen').length === ${xterms} && ![...document.querySelectorAll('.tt-rodape')].some((r) => r.textContent.includes('Carregando'))`, oQue);
+      await j.ate(`${TODOS('.xterm-screen')}.length === ${xterms} && !${TODOS('.tt-rodape')}.some((r) => r.textContent.includes('Carregando'))`, oQue);
       await j.assentar();
     },
     /** Guarda os elementos dos terminais: `mesmos` diz se nenhum foi recriado. */
@@ -98,7 +99,8 @@ const cenarios = {
     assert.deepEqual((await l.gravados()).slice(-1), [['projetos.ladoALado', false]]);
     await ir(j, 'terminais'); await l.pronto(2);
     assert.deepEqual([await l.lados(), await l.cabecas(), await l.menu()], [['outro'], 0, ['exemplo', '*outro', 'terceiro']]);
-    assert.equal(await j.js(`document.querySelector('#principal > section.tt').getAttribute('aria-labelledby')`), 'tt-titulo');
+    // O nome da tela é o título dela (o id leva o prefixo da tela: tt, tt2…, porque a de exemplo segue montada, guardada).
+    assert.equal(await j.js(`(() => { const s = document.querySelector('#principal > section.tt:not(.tt-guardada)'); return s.getAttribute('aria-labelledby') === s.querySelector('h1').id; })()`), true);
     // Ligada de novo com "outro" aberto: ele à esquerda, e à direita o primeiro com terminais.
     await ir(j, 'configuracoes'); await j.clicar('#cf-lados'); await ir(j, 'terminais'); await l.pronto(4);
     assert.deepEqual(await l.lados(), ['outro em uso', 'exemplo']);
@@ -124,13 +126,15 @@ const cenarios = {
     // Os dois ocupados: troca o lado em uso, no mesmo lugar.
     await projetoNoMenu(j, 3); await l.pronto(3, 'terceiro no lugar de exemplo');
     await j.ate(`document.activeElement.closest('#ct-t5-corpo')`, 'foco no terminal de terceiro');
-    assert.deepEqual([await l.lados(), await l.mesmos()], [['terceiro em uso', 'outro'], ['ct-t1-corpo', 'ct-t2-corpo']]);
+    // O de exemplo sai da vista, mas a tela dele fica montada, guardada: nada é recriado.
+    assert.deepEqual([await l.lados(), await l.mesmos()], [['terceiro em uso', 'outro'], []]);
     await l.marcar();
     await projetoNoMenu(j, 3);
     await j.clicar(TELA('t4')); await projetoNoMenu(j, 1); await l.pronto(3, 'exemplo no lugar de outro');
     assert.deepEqual([await l.lados(), await l.onde()], [['terceiro', 'exemplo em uso'], 'exemplo t2']);
-    assert.deepEqual(await l.mesmos(), ['ct-t3-corpo', 'ct-t4-corpo'], 'só o lado trocado');
-    assert.deepEqual(await medir(), ['t1', 't2', 't5'], 'só os montados de novo pedem o tamanho: o lado que ficou não mudou de largura');
+    assert.deepEqual(await l.mesmos(), [], 'exemplo volta com os mesmos terminais, e o de outro fica guardado');
+    // exemplo volta (agora à direita) com a mesma largura que tinha à esquerda: não repete o tamanho. O lado que ficou não mudou.
+    assert.deepEqual(await medir(), ['t5'], 'só o montado agora pede o tamanho');
     assert.equal(new Set((await l.lados()).map((s) => s.split(' ')[0])).size, 2);
   },
 
@@ -225,14 +229,14 @@ const cenarios = {
     await l.pronto(4);
     await j.js(`window.falso.sumir('C:\\\\projetos\\\\outro')`);
     await projetoNoMenu(j, 2);
-    await j.ate(`document.querySelectorAll('.xterm-screen').length === 2`, 'outro saiu');
+    await j.ate(`${TODOS('.xterm-screen')}.length === 2`, 'outro saiu');
     assert.deepEqual([await l.lados(), await l.menu(), await l.onde()], [['exemplo em uso'], ['*exemplo', 'terceiro'], 'exemplo t2']);
     assert.deepEqual(await j.avisos(), ['A pasta C:\\projetos\\outro não existe mais e foi removida dos recentes.']);
     assert.deepEqual((await l.gravados()).at(-1), ['projetos.lados', { ids: [1], proporcao: 0.5, emUso: 0 }]);
     await projetoNoMenu(j, 3); await l.pronto(3);
     await j.js(`window.falso.sumir('C:\\\\projetos\\\\exemplo')`);
     await projetoNoMenu(j, 1);
-    await j.ate(`document.querySelectorAll('.xterm-screen').length === 1`, 'exemplo saiu');
+    await j.ate(`${TODOS('.xterm-screen')}.length === 1`, 'exemplo saiu');
     assert.deepEqual([await l.lados(), await l.onde()], [['terceiro em uso'], 'terceiro t5']);
     await j.js(`window.falso.sumir('C:\\\\projetos\\\\terceiro')`);
     await projetoNoMenu(j, 3);
@@ -266,7 +270,8 @@ const cenarios = {
     assert.deepEqual(await medir(), ['t5'], 'só o que abriu agora');
     j.janela.setContentSize(1280, 800);
     assert.deepEqual(await medir(), ['t1', 't2', 't5']);
-    assert.deepEqual([await l.lados(), await l.cabecas(), await l.onde(), await l.mesmos()], [['exemplo em uso', 'terceiro'], 2, 'exemplo t2', ['ct-t3-corpo', 'ct-t4-corpo']]);
+    // Os de outro não pedem tamanho: a tela dele ficou guardada, montada (nada recriado), e só se ajusta quando aparece.
+    assert.deepEqual([await l.lados(), await l.cabecas(), await l.onde(), await l.mesmos()], [['exemplo em uso', 'terceiro'], 2, 'exemplo t2', []]);
   },
 
   async 'lado a lado: divisória pelo mouse, pelo teclado e com clique duplo; os terminais só pedem tamanho quando ela para'(abre) {
@@ -523,7 +528,7 @@ const cenarios = {
       if (n % 3 === 0) { await projetoNoMenu(j, 3); await l.pronto(3); await projetoNoMenu(j, n % 2 ? 1 : 2); }
       else if (n % 3 === 1) await j.tecla('P', CS);
       else { await j.clicar(XL(0)); await projetoNoMenu(j, 1 + (n % 2)); }
-      await j.ate(`document.querySelectorAll('#principal > section.tt').length === 2`, `troca ${n}`);
+      await j.ate(`document.querySelectorAll('#principal > section.tt:not(.tt-guardada)').length === 2`, `troca ${n}`);
     };
     await j.clicar(TELA('t2'));
     for (let n = 0; n < 6; n++) await trocar(n);

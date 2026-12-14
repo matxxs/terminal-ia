@@ -30,6 +30,7 @@ const api: Api = {
     fechar: (id) => ipcRenderer.invoke('terminal:fechar', id),
     renomear: (id, nome) => ipcRenderer.invoke('terminal:renomear', id, nome),
     reproduzir: (id) => ipcRenderer.invoke('terminal:reproduzir', id),
+    estado: (id) => ipcRenderer.invoke('terminal:estado', id),
     colar: () => ipcRenderer.invoke('terminal:colar'),
     aoPronto: (cb) => {
       const h = (_e: unknown, id: unknown) => { if (typeof id === 'string' && ID_TERMINAL.test(id)) cb(id); };

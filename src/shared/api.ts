@@ -59,6 +59,8 @@ export interface Api {
                listar(projetoId: number): Promise<TerminalLista[]>;
                escrever(id: string, dados: string): void; redimensionar(id: string, cols: number, rows: number): void;
                fechar(id: string): Promise<Resp<null>>; reproduzir(id: string): Promise<Reproducao>;
+               /** O estado de reproduzir, sem a saída guardada: null antes do primeiro; encerrado sem PTY. */
+               estado(id: string): Promise<EstadoTerminal | null>;
                /** Nome digitado (até 40 caracteres); vazio volta ao nome da CLI. Recusado no Claude, que dá o próprio nome. */
                renomear(id: string, nome: string): Promise<Resp<TerminalReg>>;
                /** Cola a área de transferência no que está com o foco da página. */

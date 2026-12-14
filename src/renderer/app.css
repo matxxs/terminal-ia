@@ -188,9 +188,14 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .falha-inicio-detalhe { font-family: var(--fonte-mono); font-size: var(--fs-sm); color: var(--suave); overflow-wrap: anywhere; }
 
 /* Tela de terminais: barra de abas (40px), o terminal à vista e o rodapé (28px) ocupam a altura toda. */
-#principal:has(> .tt) { padding: 0; overflow: hidden; }
+/* :where tira o peso da exceção: a regra pesa o mesmo que antes das telas guardadas, e a de #principal.ld, mais abaixo, segue valendo. */
+#principal:has(> .tt:not(:where(.tt-guardada))) { padding: 0; overflow: hidden; }
 .tt { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .tt [hidden] { display: none; }
+/* A tela de um projeto fora da vista, ou com outra tela do app aberta, fica montada (telas/lados.ts): invisível, inerte e fora
+   do fluxo, sobre a área toda. O X da aba à vista se mostraria (visibility: visible) por cima do que está na tela. */
+#principal > .tt.tt-guardada { position: absolute; inset: 0; visibility: hidden; }
+#principal > .tt[inert] .ab-x { visibility: hidden; }
 /* Dois projetos lado a lado: uma tela de terminais inteira em cada lado, a divisória entre elas e, embaixo, na largura toda, só o
    rodapé do lado em uso. Trocar o lado em uso não muda o tamanho de nada. As medidas são as de telas/lados-logica.ts. */
 #principal.ld { --ld-esquerda: 1fr; --ld-direita: 1fr; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(400px, var(--ld-esquerda)) 4px minmax(400px, var(--ld-direita)); padding: 0 0 28px; overflow: hidden; }
@@ -473,7 +478,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 
 /* Editor "Criar o meu": controles à esquerda, prévia e contraste à direita. A barra de Salvar fica presa embaixo. */
 .ap-painel:has(> .ed) { margin-top: 20px; }
-#principal:has(.ed) { scroll-padding: 24px 0 112px; } /* o campo com foco não fica atrás da barra de Salvar */
+#principal:has(> :not(:where(.tt-guardada)) .ed) { scroll-padding: 24px 0 112px; } /* o campo com foco não fica atrás da barra de Salvar */
 .ed-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(43%, 480px)); gap: 16px; align-items: start; margin: 16px 0; }
 .ed-titulo { font-size: var(--fs-base); overflow-wrap: anywhere; }
 .ed-sub { margin: 2px 0 0; color: var(--suave); font-size: var(--fs-sm); }
@@ -517,7 +522,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ed-falha-textos { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .ed-falha-nome { font-size: var(--fs-sm); font-weight: 600; }
 .ed-falha-detalhe { color: var(--suave); font-size: var(--fs-xs); }
-body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
+body:has(:where(#principal > :not(.tt-guardada)) .ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 /* A sombra cheia cobre a folga de baixo da tela: nada aparece passando sob a barra. */
 .ed-barra { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; box-shadow: 0 40px 0 var(--principal); }
 .ed-motivo { flex: 1 1 240px; margin: 0; color: var(--suave); font-size: var(--fs-sm); }

@@ -82,6 +82,28 @@ export function lerVista(ligada: unknown, salvo: unknown, projetos: readonly Com
   return { ligada: true, ids, emUso: ids.length === 2 && s.emUso === 1 ? 1 : 0, proporcao };
 }
 
+// ---------- as telas montadas: uma por projeto aberto nesta execução do app (telas/lados.ts) ----------
+
+/**
+ * O que a tela de um projeto montado faz agora. `aVista`: aparece. `escondida`: está na vista, mas a janela só tem largura para
+ * o lado em uso. `guardada`: fora da vista, ou o app está em outra tela; ela continua montada, recebendo a saída dos terminais,
+ * mas não pede nada ao main (git, vigia da pasta) nem mede os terminais, até aparecer de novo.
+ */
+export type SituacaoTela = 'aVista' | 'escondida' | 'guardada';
+export function situacaoDaTela(id: number, v: Vista, naTela: readonly number[], mostrando: boolean): SituacaoTela {
+  if (!mostrando || !v.ids.includes(id)) return 'guardada';
+  return naTela.includes(id) ? 'aVista' : 'escondida';
+}
+
+/** Começo dos ids da tela que monta: o primeiro que nenhuma das montadas usa (os ids da página não podem se repetir). */
+export function prefixoLivre(usados: Iterable<string>): string {
+  const u = new Set(usados);
+  for (let n = 1; ; n++) {
+    const p = n === 1 ? 'tt' : `tt${n}`;
+    if (!u.has(p)) return p;
+  }
+}
+
 // ---------- larguras ----------
 
 /** Os que aparecem numa área dessa largura: se não cabem dois, só o lado em uso. */

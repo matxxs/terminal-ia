@@ -27,7 +27,7 @@ contextBridge.executeInMainWorld({
 
 const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {}, atualizacao = {}, importadas = 0, git: gits = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], abrirNoExplorador: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [], atualizacao: [], git: [], alterados: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], abrirNoExplorador: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [], atualizacao: [], git: [], alterados: [], reproduzir: [], estadoTerminal: [] };
 const esperas = { adm: 0, detectar: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, procurar: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set(), pronto: new Set(), retomadaFalhou: new Set() };
@@ -186,6 +186,8 @@ function lerAgora(projetoId, caminho, esperar) {
   return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: marca ? trechos : null, git, demais: !!d.demais, ...edicao });
 }
 let lerPreso = null; // as respostas de ler esperando soltar (falso.segurarLer)
+const reproducoes = {}; // a saída guardada de cada terminal, que reproduzir devolve (falso.reproducao)
+let reproduzirPreso = null; // as respostas de reproduzir esperando soltar (falso.segurarReproduzir)
 let vigiaAoGravar = true;
 const apiArquivos = {
   listar: async (projetoId, pasta, esperar = false) => {
@@ -632,7 +634,14 @@ contextBridge.exposeInMainWorld('api', {
       for (const s of subagentes.filter((x) => x.terminalId === id)) encerrarSub(id, s.agentId, 'terminal');
       return ok(null);
     },
-    reproduzir: async (id) => ({ dados: '', estado: terminais.find((t) => t.id === id)?.estado ?? 'encerrado' }),
+    // A saída guardada de cada terminal (falso.reproducao); com segurarReproduzir, a resposta espera soltarReproduzir.
+    reproduzir: async (id) => {
+      pedidos.reproduzir.push(id);
+      if (reproduzirPreso) await new Promise((f) => { reproduzirPreso.push(f); });
+      return { dados: reproducoes[id] ?? '', estado: terminais.find((t) => t.id === id)?.estado ?? 'encerrado' };
+    },
+    // Como o main: o estado do terminal, sem a saída guardada.
+    estado: async (id) => { pedidos.estadoTerminal.push(id); return terminais.find((t) => t.id === id)?.estado ?? 'encerrado'; },
     colar: async () => { pedidos.colar++; return falhas.has('colar') ? erro : ok(null); },
     aoPronto: ouvir(ouvintes.pronto),
     aoRetomadaFalhou: ouvir(ouvintes.retomadaFalhou),
@@ -739,6 +748,11 @@ contextBridge.exposeInMainWorld('falso', {
   segurarLer: () => { lerPreso ??= []; },
   soltarLer: () => { const presas = lerPreso ?? []; lerPreso = null; for (const f of presas) f(); },
   lerPresos: () => lerPreso?.length ?? 0,
+  /** A saída guardada do terminal, que reproduzir devolve: grande demais para a linha de comando da janela, vem pela página. */
+  reproducao: (id, texto) => { reproducoes[id] = texto; },
+  /** As próximas respostas de reproduzir só saem em soltarReproduzir(). */
+  segurarReproduzir: () => { reproduzirPreso ??= []; },
+  soltarReproduzir: () => { const presas = reproduzirPreso ?? []; reproduzirPreso = null; for (const f of presas) f(); },
   /** false: gravar não traz o aviso da vigia logo depois (a leitura presa é a única a caminho). */
   vigiaAoGravar: (sim) => { vigiaAoGravar = sim; },
 

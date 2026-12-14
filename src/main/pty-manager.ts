@@ -381,6 +381,12 @@ export class GerenciadorPty {
     return e ? { dados: e.buffer, estado: e.ultimoEstado } : { dados: '', estado: 'encerrado' };
   }
 
+  /** O estado de reproduzir, sem a saída guardada (que pode ter 400 mil caracteres). */
+  estado(id: string): EstadoTerminal | null {
+    const e = this.terminais.get(id);
+    return e ? e.ultimoEstado : 'encerrado';
+  }
+
   quantosVivos(): number {
     let n = 0;
     for (const e of this.terminais.values()) if (e.vivo) n++;

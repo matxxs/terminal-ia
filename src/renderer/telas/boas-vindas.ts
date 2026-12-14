@@ -2,6 +2,7 @@ import type { Projeto } from '../../main/db.ts';
 import type { Resp } from '../../shared/api.ts';
 import { validarNome } from '../../shared/nome.ts';
 import { avisar } from '../componentes/avisos.ts';
+import { trocarConteudo } from '../componentes/dom.ts';
 import { decidirAbertura } from '../projetos-lista.ts';
 import { cartoesLiberados, modeloClis, rotuloBotaoNome, tituloBoasVindas, type CliVisao } from './boas-vindas-modelo.ts';
 
@@ -132,7 +133,7 @@ export function montarBoasVindas(raiz: HTMLElement, aoConcluir: () => void, ctx:
   c3.corpo.append(zona, tituloRecentes, listaRecentes, vazio);
 
   secao.append(c1.raiz, c2.raiz, c3.raiz);
-  raiz.replaceChildren(secao);
+  trocarConteudo(raiz, secao);
 
   const aplicarLiberacao = (): void => {
     const liberado = cartoesLiberados(nomeSalvo);

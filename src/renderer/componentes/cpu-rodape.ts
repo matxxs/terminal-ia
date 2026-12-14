@@ -15,7 +15,7 @@ let proximoId = 0;
  * sempre na página e o CSS escolhe o que cabe, sem medir nada. Com o computador, a CPU por IA está só na dica: o texto recebe
  * o foco do teclado, mostra a dica ao lado com o foco e tem o detalhe inteiro como nome acessível.
  */
-export function montarCpuRodape(abas: () => Aba[]): { el: HTMLElement; pintar(): void; destruir(): void } {
+export function montarCpuRodape(abas: () => Aba[]): { el: HTMLElement; pintar(): void; pausar(v: boolean): void; destruir(): void } {
   const raiz = el('div', 'tt-cpu');
   const soma = el('span', 'tt-cpu-soma');
   const completa = el('span', 'tt-cpu-completa');
@@ -78,10 +78,15 @@ export function montarCpuRodape(abas: () => Aba[]): { el: HTMLElement; pintar():
     else if (focado && !dica.hidden) mostrarDica(); // números de agora na dica à vista
   };
   pintar();
-  const parar = cpu.aoMudar(pintar);
+  let pausado = false; // a tela do projeto está guardada (telas/lados.ts): as medidas não a repintam
+  const parar = cpu.aoMudar(() => { if (!pausado) pintar(); });
   return {
     el: raiz,
     pintar,
+    pausar(v) {
+      pausado = v;
+      if (!v) pintar(); // os números de agora
+    },
     destruir: () => { parar(); dica.remove(); document.removeEventListener('keydown', tecla); },
   };
 }

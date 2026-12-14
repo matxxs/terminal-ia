@@ -21,6 +21,13 @@ const term = (n, tipo, { estado = 'ocioso', nome = null, projetoId = 1, pausada 
 const projeto = (id, nome) => ({ id, caminho: `C:\\projetos\\${nome}`, nome, ultimoUso: 1 });
 
 const aba = (id) => `#ct-${id}-aba`;
+/**
+ * Na página, o primeiro elemento do seletor fora das telas de projeto guardadas (fora da vista: montadas, invisíveis e inertes,
+ * telas/lados.ts), como quem olha a tela o acharia; null se não há.
+ */
+const UM = (seletor) => `([...document.querySelectorAll(${JSON.stringify(seletor)})].find((e) => !e.closest('.tt-guardada')) ?? null)`;
+/** Os elementos do seletor fora das telas de projeto guardadas. */
+const TODOS = (seletor) => `[...document.querySelectorAll(${JSON.stringify(seletor)})].filter((e) => !e.closest('.tt-guardada'))`;
 const X = (id) => `${aba(id)} + .ab-x`;
 const MAIS = '[aria-label="Novo terminal"].btn-icone';
 const PROJETO = '.tt-projeto';
@@ -77,7 +84,7 @@ async function abrir(terminais, {
       for (let i = 0; i < 100; i++) { if (await js(codigo)) return; await esperar(50); }
       assert.fail(`não aconteceu em 5 s: ${oQue}`);
     },
-    caixa: (seletor) => js(`(() => { const b = document.querySelector(${JSON.stringify(seletor)}).getBoundingClientRect();
+    caixa: (seletor) => js(`(() => { const b = ${UM(seletor)}.getBoundingClientRect();
       return { x: b.left, y: b.top, largura: b.width, altura: b.height, direita: b.right, baixo: b.bottom }; })()`),
     async meio(seletor) {
       const b = await j.caixa(seletor);
@@ -132,16 +139,16 @@ async function abrir(terminais, {
     /** Medida inteira, como a do main: `m` com porTerminal, ramPorTerminal, projetoPorTerminal e computador. */
     consumo: ({ porTerminal, ...extra }) => js(`window.falso.medir(${JSON.stringify(porTerminal)}, ${JSON.stringify(extra)})`),
     falhar: (qual, sim = true) => js(`window.falso.falhar('${qual}', ${sim})`),
-    dica: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).title`),
-    focar: (seletor) => js(`document.querySelector(${JSON.stringify(seletor)}).focus()`),
+    dica: (seletor) => js(`${UM(seletor)}.title`),
+    focar: (seletor) => js(`${UM(seletor)}.focus()`),
     /** Id do terminal com o corpo à vista. */
     vista: () => js(`[...document.querySelectorAll('.ct-corpo')].filter((c) => getComputedStyle(c).visibility === 'visible').map((c) => c.id.slice(3, -6)).join()`),
     /** Nome do que está com o foco, sem os desenhos (logo). */
     foco: () => js(`(() => { const e = document.activeElement; if (e === document.body) return 'body';
       return e.getAttribute('aria-label') ?? ([...e.children].filter((c) => c.ariaHidden !== 'true').map((c) => c.textContent).filter(Boolean).join(', ') || e.textContent.trim()); })()`),
-    abas: () => js(`[...document.querySelectorAll('.ab-aba')].map((a) => [...a.querySelectorAll('.ab-inicio, .ab-nome, .ab-numero')].map((s) => s.textContent).join(''))`),
+    abas: () => js(`${TODOS('.ab-aba')}.map((a) => [...a.querySelectorAll('.ab-inicio, .ab-nome, .ab-numero')].map((s) => s.textContent).join(''))`),
     rotulo: (id) => js(`document.querySelector('${aba(id)}').getAttribute('aria-label')`),
-    rodape: () => js(`[...document.querySelectorAll('.tt-rodape p:not([hidden])')].map((p) => p.textContent).join(' · ')`),
+    rodape: () => js(`${TODOS('.tt-rodape p:not([hidden])')}.map((p) => p.textContent).join(' · ')`),
     avisos: () => js(`[...document.querySelectorAll('.aviso')].map((a) => a.textContent)`),
     modal: () => js(`document.getElementById('modal-fundo').hidden ? null : document.getElementById('modal-titulo').textContent`),
     /** Opções do menu aberto; null se não há menu aberto. */
@@ -190,4 +197,4 @@ const ruins = (j, raiz) => j.js(`(() => {
   return ruins;
 })()`);
 
-module.exports = { abrir, aba, escrever, esperar, MAIS, projeto, PROJETO, ruins, term, X };
+module.exports = { abrir, aba, escrever, esperar, MAIS, projeto, PROJETO, ruins, term, TODOS, UM, X };

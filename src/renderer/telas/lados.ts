@@ -1,12 +1,15 @@
-// A tela de terminais com a opção "Mostrar dois projetos lado a lado" ligada: um ou dois projetos, cada um com a sua
-// montarTerminais, viva enquanto o projeto está à vista. Trocar, abrir ou fechar um lado nunca remonta o outro nem o tira do
-// lugar no DOM: os terminais dele continuam com a rolagem, a seleção e o foco. As regras estão em lados-logica.ts.
+// A tela de terminais: a de cada projeto aberto nesta execução do app, cada uma com a sua montarTerminais. A do projeto à vista
+// aparece; com a opção "Mostrar dois projetos lado a lado", as duas. As outras ficam guardadas: montadas, invisíveis e inertes,
+// recebendo a saída dos terminais. Trocar de projeto, ir a outra tela do app e voltar só guarda e mostra: nada é refeito nem
+// reproduzido de novo. A tela só é desmontada quando o projeto é fechado ou sai do app. Trocar, abrir ou fechar um lado nunca
+// remonta o outro nem o tira do lugar no DOM: os terminais dele continuam com a rolagem, a seleção e o foco. As regras estão em
+// lados-logica.ts.
 import type { Projeto } from '../../main/db.ts';
 import type { ControleTerminais } from '../atalhos-acoes.ts';
-import { el } from '../componentes/dom.ts';
+import { el, trocarConteudo } from '../componentes/dom.ts';
 import { montarDivisoria } from '../componentes/divisoria.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
-import { projetoEmUso, type Vista } from './lados-logica.ts';
+import { prefixoLivre, projetoEmUso, situacaoDaTela, type SituacaoTela, type Vista } from './lados-logica.ts';
 import { montarTerminais, type ContextoTerminais } from './terminais.ts';
 
 export interface GanchosLados {
@@ -27,9 +30,17 @@ export interface GanchosLados {
 }
 
 export interface TelaLados {
-  /** Aplica a vista. O foco só muda se for pedido ou se estava no que saiu: vai para o lado em uso. */
+  /**
+   * Aplica a vista, com a tela de terminais aberta (senão, nada). O foco só muda se for pedido ou se estava no que saiu: vai
+   * para o lado em uso.
+   */
   pintar(levarFoco?: boolean): void;
-  destruir(): void;
+  /** A tela de terminais abriu: tira da área a tela anterior e mostra os projetos da vista, montando o que falta. */
+  mostrar(): void;
+  /** Outra tela do app abriu: as de projeto ficam guardadas até mostrar(). */
+  guardar(): void;
+  /** O projeto foi fechado ou saiu do app: a tela dele é desmontada (à vista, no próximo pintar, para o foco ir ao lado que fica). */
+  fechar(id: number): void;
 }
 
 interface Lado {
@@ -43,11 +54,17 @@ const noX = (e: Event): boolean => e.target instanceof Element && e.target.close
 
 export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
   const lados = new Map<number, Lado>();
-  const emUso = (id: number): boolean => projetoEmUso(g.vista()) === id;
+  /** A tela de terminais está aberta: sem ela, todas ficam guardadas. */
+  let mostrando = false;
+  /** Fechados com a tela à vista: saem no próximo pintar, depois de saber se o foco estava neles. */
+  const fechando = new Set<number>();
+  /** Os da vista no último pintar: o que acabou de aparecer é o que muda de lugar no DOM, se for preciso. */
+  let antes: readonly number[] = [];
+  const emUso = (id: number): boolean => mostrando && projetoEmUso(g.vista()) === id;
+  const situacao = (id: number): SituacaoTela => situacaoDaTela(id, g.vista(), g.naTela(), mostrando);
   const divisoria = montarDivisoria({
     proporcao: () => g.vista().proporcao, largura: g.largura, aoMover: g.aoMoverDivisoria, aoSoltar: g.aoSoltarDivisoria,
   });
-  raiz.replaceChildren();
 
   /** O nome do projeto e o X, que só aparecem com dois à vista. */
   function montarCabeca(p: Projeto): HTMLElement {
@@ -79,7 +96,7 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
 
   function montar(id: number, posicao: number): void {
     const p = g.projeto(id);
-    const prefixo = [...lados.values()].some((l) => l.prefixo === 'tt') ? 'tt2' : 'tt';
+    const prefixo = prefixoLivre([...lados.values()].map((l) => l.prefixo));
     const cabeca = montarCabeca(p);
     let secao!: HTMLElement;
     let controle!: ControleTerminais;
@@ -91,11 +108,11 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
         prefixo,
         colocar: (s) => {
           secao = s;
-          s.firstElementChild!.after(cabeca); // o título da tela, só para leitor, continua o primeiro
           if (posicao === 0) raiz.prepend(s); else raiz.append(s);
         },
         emUso: () => emUso(id),
-        naTela: () => g.naTela().includes(id),
+        naTela: () => situacao(id) === 'aVista',
+        guardada: () => situacao(id) === 'guardada',
         aoMudar: (cb) => { mudou = cb; },
       },
     });
@@ -123,22 +140,41 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
     divisoria.pintar(esquerda.nome);
   }
 
+  /** Desmonta a tela do projeto: os xterms, as assinaturas, a vigia da pasta e o elemento. */
+  function desmontar(id: number): void {
+    fechando.delete(id);
+    const l = lados.get(id);
+    if (!l) return;
+    l.limpar();
+    l.secao.remove();
+    lados.delete(id);
+  }
+
+  /** Com dois na vista, o da esquerda vem antes no DOM (a ordem da leitura e do Tab): muda de lugar só o que acabou de aparecer. */
+  function ordenar(ids: readonly number[]): void {
+    const [esquerda, direita] = ids.map((id) => lados.get(id)!);
+    if (!esquerda || !direita || esquerda.secao.compareDocumentPosition(direita.secao) & Node.DOCUMENT_POSITION_FOLLOWING) return;
+    if (antes.includes(ids[0]!)) esquerda.secao.after(direita.secao); else direita.secao.before(esquerda.secao);
+  }
+
   function pintar(levarFoco = false): void {
-    const { ids } = g.vista();
+    if (!mostrando) return;
+    const { ids, ligada } = g.vista();
     const naTela = g.naTela();
     const tinhaFoco = document.activeElement !== null && document.activeElement !== document.body;
-    for (const [id, l] of lados) {
-      if (ids.includes(id)) continue;
-      l.limpar();
-      l.secao.remove();
-      lados.delete(id);
-    }
+    for (const id of [...fechando]) desmontar(id);
     ids.forEach((id, i) => { if (!lados.has(id)) montar(id, i); });
+    ordenar(ids);
+    antes = ids;
     raiz.classList.toggle('ld', naTela.length === 2);
     raiz.classList.toggle('ld-pilha', ids.length > naTela.length);
     for (const [id, l] of lados) {
-      l.secao.inert = !naTela.includes(id);
-      l.secao.classList.toggle('ld-em-uso', emUso(id));
+      const s = situacao(id);
+      l.secao.inert = s !== 'aVista';
+      l.secao.classList.toggle('tt-guardada', s === 'guardada');
+      l.secao.classList.toggle('ld-em-uso', ligada && emUso(id));
+      // O nome e o X, só com a opção ligada; o título da tela, só para leitor, continua o primeiro.
+      if (!ligada) l.cabeca.remove(); else if (!l.cabeca.isConnected) l.secao.firstElementChild!.after(l.cabeca);
       l.cabeca.hidden = naTela.length < 2;
     }
     pintarDivisoria();
@@ -148,17 +184,34 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
     g.aoTrocarControle(atual.controle);
     if (levarFoco || (tinhaFoco && focoPerdido())) atual.controle.focar();
   }
-  pintar();
 
   return {
     pintar,
-    destruir() {
-      divisoria.largar();
-      for (const l of lados.values()) l.limpar();
-      lados.clear();
+    mostrar() {
+      if (mostrando) return;
+      mostrando = true;
+      trocarConteudo(raiz); // a tela de antes sai; as de projeto ficam
+      pintar();
+    },
+    guardar() {
+      if (!mostrando) return;
+      mostrando = false;
+      antes = [];
+      for (const id of [...fechando]) desmontar(id);
+      if (divisoria.el.isConnected) { divisoria.largar(); divisoria.el.remove(); }
       raiz.classList.remove('ld', 'ld-pilha');
       raiz.style.removeProperty('--ld-esquerda');
       raiz.style.removeProperty('--ld-direita');
+      for (const l of lados.values()) {
+        l.secao.inert = true;
+        l.secao.classList.add('tt-guardada');
+        l.secao.classList.remove('ld-em-uso');
+      }
+      for (const l of lados.values()) l.mudou();
+    },
+    fechar(id) {
+      if (!lados.has(id)) return;
+      if (mostrando && g.vista().ids.includes(id)) fechando.add(id); else desmontar(id);
     },
   };
 }

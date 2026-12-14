@@ -1,0 +1,213 @@
+// Testes das telas de projeto guardadas: trocar de pasta, ir a outra tela do app e voltar não refazem a tela do projeto nem
+// reproduzem a saída de novo; a tela fora da vista fica montada, escondida e parada; a reprodução vai em pedaços. Quem roda é
+// janela.cjs. Nenhuma tecla de copiar, recortar ou colar.
+const assert = require('node:assert/strict');
+const { escrever, esperar, projeto, term } = require('./apoio.cjs');
+
+const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro'), projeto(3, 'terceiro')];
+const de = (projetoId) => (n, tipo, o = {}) => term(n, tipo, { projetoId, ...o });
+const [p1, p2, p3] = [de(1), de(2), de(3)];
+/** exemplo com dois terminais; outro com quatro (os que reproduzem muito); terceiro com um. */
+const todos = () => [p1(1, 'claude'), p1(2, 'codex'), p2(3, 'claude'), p2(4, 'codex'), p2(5, 'claude'), p2(6, 'comum'), p3(7, 'codex')];
+const DE_OUTRO = ['t3', 't4', 't5', 't6'];
+const ligada = (ids, emUso = 0) => ({ 'projetos.ladoALado': true, 'projetos.lados': { ids, proporcao: 0.5, emUso } });
+const estadoGit = { repositorio: true, ramo: 'main', servidor: 'origin/main', temRemoto: true, remotos: ['origin'], puxar: 0, enviar: 0, mudancas: [], cortado: false, recusados: 0, juncao: null };
+const ARQS = { git: true, escondidas: {}, arquivos: { 'README.md': { texto: '# outro\n', marca: 'M', trechos: [] } } };
+
+/**
+ * A saída guardada de cada terminal, como a de uma CLI de tela cheia: `n` caracteres com cor, negrito, cursor posto e linha
+ * apagada; no fim, a tela limpa e a marca `FIM <id>` na primeira linha. Gerada na página: grande demais para a linha de comando.
+ */
+const reproducoes = (j, ids, n) => j.js(`(() => {
+  const gerar = (id) => { const partes = []; let tam = 0;
+    for (let i = 0; tam < ${n}; i++) {
+      const pergunta = i === 100 ? '\\x1b[6n' : ''; // a posição do cursor, que a CLI perguntou e já teve resposta
+      const l = pergunta + '\\x1b[' + ((i % 40) + 1) + ';1H\\x1b[38;5;' + (i % 256) + 'm' + '─'.repeat(12) + ' linha ' + i + ' \\x1b[1mnegrito\\x1b[22m \\x1b[48;5;' + ((i * 7) % 256) + 'mfundo\\x1b[0m\\x1b[K\\r\\n';
+      partes.push(l); tam += l.length;
+    }
+    return partes.join('') + '\\x1b[0m\\x1b[2J\\x1b[HFIM ' + id + '\\r\\n';
+  };
+  for (const id of ${JSON.stringify(ids)}) window.falso.reproducao(id, gerar(id));
+  return 0;
+})()`);
+
+/** O que os testes perguntam à tela sobre as telas de projeto. */
+function tl(j) {
+  const nome = `(s) => s.querySelector('h1').textContent.slice('Terminais de '.length)`;
+  return {
+    /** Cada tela de projeto na área, na ordem do DOM: o nome e, fora da vista, "guardada" (montada, invisível e inerte). */
+    telas: () => j.js(`[...document.querySelectorAll('#principal > section.tt')].map((s) => (${nome})(s)
+      + (s.classList.contains('tt-guardada') ? (s.inert && !s.checkVisibility({ visibilityProperty: true }) ? ' guardada' : ' guardada à vista?!') : ''))`),
+    /** A tela que aparece (uma, com a opção de lado a lado desligada). */
+    aVista: () => j.js(`[...document.querySelectorAll('#principal > section.tt')].filter((s) => s.checkVisibility({ visibilityProperty: true })).map(${nome})`),
+    async pronto(nomeProjeto, xterms) {
+      const s = `[...document.querySelectorAll('#principal > section.tt')].find((s) => s.checkVisibility({ visibilityProperty: true }) && (${nome})(s) === '${nomeProjeto}')`;
+      await j.ate(`(() => { const s = ${s}; return !!s && s.querySelectorAll('.xterm-screen').length === ${xterms} && !s.querySelector('.tt-rodape').textContent.includes('Carregando') && !s.querySelector('[aria-busy="true"]'); })()`, `${nomeProjeto} à vista e pronto`);
+      await j.assentar();
+    },
+    /** Guarda os elementos dos terminais: `mesmos` diz quais foram recriados (ou saíram). */
+    marcar: () => j.js(`window.marcados = [...document.querySelectorAll('.ct-corpo')].map((c) => [c.id, c]); window.marcados.length`),
+    mesmos: () => j.js(`window.marcados.filter(([id, c]) => document.getElementById(id) !== c).map(([id]) => id)`),
+    reproduzidos: async () => [...(await j.pedidos()).reproduzir].sort(),
+    gitDe: async (id) => (await j.pedidos()).git.filter(([n, p]) => n === 'estado' && p === id).length,
+    vigias: async (id) => (await j.pedidos()).vigiar.filter(([p]) => p === id).map(([, ligar]) => ligar),
+  };
+}
+const ir = (j, id) => j.clicar(`[data-foco="projeto-${id}"]`);
+/** Clica no projeto do menu e mede, na página, quanto leva até a tela dele estar à vista e pronta (os xterms, sem reprodução em andamento). */
+const medirTroca = (j, id, nome, xterms) => j.js(`new Promise((fim) => {
+  const inicio = performance.now();
+  document.querySelector('[data-foco="projeto-${id}"]').click();
+  const ver = () => {
+    const s = [...document.querySelectorAll('#principal > section.tt')].find((s) => s.checkVisibility({ visibilityProperty: true }) && s.querySelector('h1').textContent === 'Terminais de ${nome}');
+    if (s && s.querySelectorAll('.xterm-screen').length === ${xterms} && !s.querySelector('.tt-rodape').textContent.includes('Carregando') && !s.querySelector('[aria-busy="true"]')) fim(Math.round(performance.now() - inicio));
+    else setTimeout(ver, 5);
+  };
+  ver();
+})`);
+
+const cenarios = {
+  async 'troca de pasta: a tela do projeto que sai fica montada e escondida; voltar a ela não reproduz a saída de novo nem refaz os terminais'(abre) {
+    const j = await abre(todos(), { projetos, desenhar: true }); // todos os quadros, como numa janela à vista: mede o tempo
+    const t = tl(j);
+    await reproducoes(j, DE_OUTRO, 400_000);
+    const primeira = await medirTroca(j, 2, 'outro', 4); await t.pronto('outro', 4);
+    assert.deepEqual(await t.reproduzidos(), ['t1', 't2', 't3', 't4', 't5', 't6'], 'a primeira vez de cada terminal reproduz');
+    assert.equal(await j.js(`document.querySelector('#ct-t6-corpo .xterm-rows').textContent.replace(/\\u00a0/g, ' ').trim()`), 'FIM t6', 'a reprodução chegou inteira');
+    await t.marcar();
+    const volta = await medirTroca(j, 1, 'exemplo', 2); await t.pronto('exemplo', 2);
+    const segunda = await medirTroca(j, 2, 'outro', 4); await t.pronto('outro', 4);
+    escrever(`       trocar para outro (4 terminais de 400 mil caracteres): a primeira vez ${primeira} ms; voltar a exemplo ${volta} ms; a segunda vez ${segunda} ms`);
+    assert.deepEqual(await t.reproduzidos(), ['t1', 't2', 't3', 't4', 't5', 't6'], 'a segunda visita não reproduz nada');
+    assert.deepEqual(await t.mesmos(), [], 'os terminais de outro são os mesmos elementos');
+    assert.deepEqual([await t.telas(), await t.aVista()], [['outro', 'exemplo guardada'], ['outro']]);
+    // O foco vai para o terminal à vista do projeto que aparece.
+    await j.ate(`document.activeElement.closest('.ct-corpo')?.id === 'ct-t6-corpo'`, 'foco no terminal à vista de outro');
+    // A tela escondida não pega o teclado nem o leitor de tela, e o X da aba à vista dela não aparece.
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.tt-guardada .ab-x')].filter((x) => x.checkVisibility({ visibilityProperty: true })).length`), 0);
+  },
+
+  async 'troca de pasta: ir a Configurações e voltar não refaz a tela nem reproduz de novo; a área de Configurações não mostra as telas guardadas'(abre) {
+    const j = await abre(todos(), { projetos });
+    const t = tl(j);
+    await reproducoes(j, DE_OUTRO, 100_000);
+    await ir(j, 2); await t.pronto('outro', 4);
+    await t.marcar();
+    const antes = await t.reproduzidos();
+    await j.configuracoes('parametros');
+    const telas = await t.telas();
+    const [titulo, margem] = [await j.js(`document.querySelector('#principal h1')?.textContent`), await j.js(`getComputedStyle(document.getElementById('principal')).paddingTop`)];
+    await j.clicar('[data-foco="nav-terminais"]'); await t.pronto('outro', 4);
+    assert.deepEqual([await t.reproduzidos(), await t.mesmos(), await t.aVista()], [antes, [], ['outro']], 'voltar não reproduz nem refaz');
+    // Em Configurações, as telas de projeto continuam montadas, sem aparecer, e a área tem a margem dela.
+    assert.deepEqual([titulo, margem, telas], ['Configurações', '24px', ['outro guardada', 'exemplo guardada']]);
+    await j.clicar('[data-foco="nav-inicio"]');
+    await j.clicar('[data-foco="nav-terminais"]'); await t.pronto('outro', 4);
+    assert.deepEqual([await t.reproduzidos(), await t.mesmos()], [antes, []]);
+  },
+
+  async 'troca de pasta: a reprodução grande vai em pedaços, inteira e em ordem, e a página responde no meio dela'(abre) {
+    const j = await abre(todos(), { projetos });
+    await reproducoes(j, DE_OUTRO, 400_000);
+    await j.js('window.falso.segurarReproduzir()');
+    await ir(j, 2);
+    await j.ate(`window.falso.pedidos().reproduzir.includes('t6')`, 'reproduzir pedido');
+    // Chegam enquanto a reprodução é pedida: vão depois dela, em ordem.
+    await j.js(`window.falso.dados('t3', 'PENDENTE 1\\r\\n'); window.falso.dados('t3', 'PENDENTE 2\\r\\n'); 0`);
+    // Como num computador 6 vezes mais lento: a leitura do xterm passa do tempo que ele se dá antes de devolver a página.
+    j.pagina.debugger.attach();
+    await j.pagina.debugger.sendCommand('Emulation.setCPUThrottlingRate', { rate: 6 });
+    // A cada volta da página (um setTimeout), conta se alguma reprodução ainda está em andamento (aria-busy).
+    await j.js(`(() => {
+      const m = window.medida = { voltas: 0, maior: 0, longas: [], fim: false };
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) m.longas.push(Math.round(e.duration)); }).observe({ type: 'longtask' });
+      let ultimo = performance.now();
+      const volta = () => {
+        const agora = performance.now();
+        m.maior = Math.max(m.maior, Math.round(agora - ultimo));
+        ultimo = agora;
+        if (document.querySelector('.ct-corpo[aria-busy="true"]')) m.voltas++;
+        if (!m.fim) setTimeout(volta, 0);
+      };
+      setTimeout(volta, 0);
+      window.falso.soltarReproduzir();
+      return 0;
+    })()`);
+    await esperar(300);
+    await j.ate(`!document.querySelector('.ct-corpo[aria-busy="true"]')`, 'reproduções no fim');
+    const m = await j.js(`(() => { window.medida.fim = true; return window.medida; })()`);
+    await j.pagina.debugger.sendCommand('Emulation.setCPUThrottlingRate', { rate: 1 });
+    j.pagina.debugger.detach();
+    escrever(`       reprodução de 4 terminais de 400 mil caracteres, CPU 6 vezes mais lenta: ${m.voltas} voltas da página com ela em andamento; `
+      + `maior espera ${m.maior} ms; tarefas longas ${JSON.stringify(m.longas)}`);
+    assert.ok(m.voltas >= 5, `a página não respondeu no meio da reprodução: ${JSON.stringify(m)}`);
+    await tl(j).pronto('outro', 4);
+    await j.clicar('#ct-t3-aba'); await j.assentar();
+    const linhas = await j.js(`[...document.querySelectorAll('#ct-t3-corpo .xterm-rows > div')].map((d) => d.textContent.replace(/\\u00a0/g, ' ').trim()).filter(Boolean)`);
+    assert.deepEqual(linhas, ['FIM t3', 'PENDENTE 1', 'PENDENTE 2']);
+    assert.deepEqual((await j.pedidos()).escrever, [], 'a pergunta ao terminal (posição do cursor) da reprodução não foi respondida de novo');
+  },
+
+  async 'troca de pasta: a tela guardada não lê o git nem vigia a pasta; ao aparecer, lê na hora'(abre) {
+    const j = await abre(todos(), { projetos, git: { 1: estadoGit, 2: estadoGit }, arquivos: { 2: ARQS }, config: { 'arquivos.painel': [2] } });
+    const t = tl(j);
+    await ir(j, 2); await t.pronto('outro', 4);
+    await j.ate(`window.falso.pedidos().vigiar.some(([p, l]) => p === 2 && l)`, 'vigia de outro ligada');
+    await ir(j, 1); await t.pronto('exemplo', 2);
+    assert.deepEqual(await t.vigias(2), [true, false], 'guardada, a vigia da pasta desliga');
+    await esperar(500);
+    const git = await t.gitDe(2);
+    // Tudo o que faria a tela de outro ler o git: um terminal dela fica ocioso, a janela volta a ter o foco, a pasta muda.
+    await j.estado('t3', 'ocupado'); await j.estado('t3', 'ocioso');
+    await j.js(`window.dispatchEvent(new Event('focus')); window.falso.avisoArquivos(2, { caminhos: null, git: true }); 0`);
+    await esperar(2200);
+    assert.equal(await t.gitDe(2), git, 'guardada, não lê o git');
+    assert.deepEqual(await t.vigias(2), [true, false]);
+    await ir(j, 2);
+    await j.ate(`window.falso.pedidos().git.filter(([n, p]) => n === 'estado' && p === 2).length > ${git}`, 'o git lido assim que aparece');
+    await t.pronto('outro', 4);
+    assert.deepEqual(await t.vigias(2), [true, false, true]);
+  },
+
+  async 'troca de pasta: "Remover do app…" desmonta a tela guardada de verdade (sem vigia nem assinaturas)'(abre) {
+    const j = await abre(todos(), { projetos, git: { 2: estadoGit }, arquivos: { 2: ARQS }, config: { 'arquivos.painel': [2] } });
+    const t = tl(j);
+    await ir(j, 2); await t.pronto('outro', 4);
+    await ir(j, 1); await t.pronto('exemplo', 2);
+    const assinaturas = await j.js('window.falso.assinaturas()');
+    await j.clicar('[data-foco="projeto-2"]', 'right');
+    await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu da pasta');
+    const item = await j.js(`(() => { const b = [...document.querySelectorAll('.menu:popover-open [role="menuitem"]')].find((e) => e.textContent.startsWith('Remover do app')).getBoundingClientRect();
+      return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`);
+    j.apertar(item); await esperar(150);
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
+    await j.clicar('#modal-acoes .btn-primario');
+    await j.ate(`![...document.querySelectorAll('#principal > section.tt h1')].some((h) => h.textContent === 'Terminais de outro')`, 'a tela de outro saiu');
+    assert.deepEqual((await j.pedidos()).estadoTerminal.sort(), DE_OUTRO, 'pergunta só o estado, sem a saída guardada');
+    assert.deepEqual(await t.reproduzidos(), ['t1', 't2', 't3', 't4', 't5', 't6']);
+    assert.deepEqual(await t.telas(), ['exemplo']);
+    assert.equal(await j.js(`document.querySelectorAll('#ct-t3-corpo, #ct-t4-corpo, #ct-t5-corpo, #ct-t6-corpo').length`), 0);
+    assert.ok((await j.js('window.falso.assinaturas()')) < assinaturas, 'as assinaturas da tela de outro saíram');
+    assert.deepEqual(await t.vigias(2), [true, false]);
+  },
+
+  async 'troca de pasta, lado a lado: trocar um lado guarda o que sai e mostra de novo o que já estava montado; o outro lado não muda'(abre) {
+    const j = await abre(todos(), { projetos, config: ligada([1, 2]), xterms: 6 });
+    const t = tl(j);
+    await t.marcar();
+    // O lado em uso (exemplo, à esquerda) passa a mostrar terceiro; outro, à direita, fica como está.
+    await j.clicar('#ct-t2-corpo .xterm-screen');
+    await ir(j, 3);
+    await j.ate(`document.querySelectorAll('#principal > section.tt:not(.tt-guardada) .xterm-screen').length === 5`, 'terceiro à esquerda');
+    await j.ate(`document.activeElement.closest('.ct-corpo')?.id === 'ct-t7-corpo'`, 'foco no terminal de terceiro');
+    assert.deepEqual(await t.mesmos(), [], 'nada recriado: exemplo guardado e outro intacto');
+    assert.deepEqual(await t.telas(), ['terceiro', 'exemplo guardada', 'outro']);
+    // exemplo volta no lugar de terceiro: é a mesma tela, sem reproduzir de novo.
+    const antes = await t.reproduzidos();
+    await ir(j, 1);
+    await j.ate(`document.activeElement.closest('.ct-corpo')?.id === 'ct-t2-corpo'`, 'foco no terminal à vista de exemplo');
+    assert.deepEqual([await t.mesmos(), await t.reproduzidos(), await t.telas()], [[], antes, ['terceiro guardada', 'exemplo', 'outro']]);
+  },
+};
+
+module.exports = cenarios;

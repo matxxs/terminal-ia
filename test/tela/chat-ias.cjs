@@ -210,7 +210,8 @@ const testes = {
     assert.deepEqual(antes[0], ['Terminais de exemplo', 'Terminais de outro em uso']);
     await j.clicar(CHAT);
     await j.ate(`document.querySelector('.ch-responde')?.textContent === 'Responde: Codex'`, 'Chat aberto');
-    assert.deepEqual([await j.js(`document.querySelectorAll('#principal > section.tt').length`), await j.js(`document.activeElement.id`)], [0, 'ch-campo']);
+    // As telas dos dois projetos ficam montadas, guardadas: nenhuma à vista.
+    assert.deepEqual([await j.js(`document.querySelectorAll('#principal > section.tt:not(.tt-guardada)').length`), await j.js(`document.activeElement.id`)], [0, 'ch-campo']);
     await j.pagina.insertText('oi'); await esperar(40); await j.tecla('Enter');
     const id = await j.js(`document.querySelector('.ch-abrir[aria-current]')?.closest('.ch-item').dataset.id ?? null`);
     await j.js(`falso.chat.fim(${JSON.stringify(id)}, { texto: 'Olá.' })`);

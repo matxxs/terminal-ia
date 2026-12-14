@@ -1,7 +1,7 @@
 // Testes do grupo "PASTAS" do menu lateral, da tela "Organizar pastas" e de remover uma pasta do app. Quem roda é janela.cjs.
 // Nenhuma tecla de copiar, recortar ou colar: aqui não há o que copiar.
 const assert = require('node:assert/strict');
-const { esperar, projeto, term } = require('./apoio.cjs');
+const { esperar, projeto, term, TODOS, UM } = require('./apoio.cjs');
 
 const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro'), projeto(3, 'terceiro')];
 const de = (projetoId) => (n, tipo, o = {}) => term(n, tipo, { projetoId, ...o });
@@ -16,7 +16,8 @@ const ABRIR_EXPLORADOR = 'Abrir no Explorador de Arquivos';
 const ITENS_PASTA = [ABRIR_EXPLORADOR, 'Remover do app…', 'Organizar pastas…'];
 const PASTA = (id) => `#lateral [data-foco="projeto-${id}"]`;
 const LINHA = (id) => `.og-linha[data-id="${id}"]`;
-const LADO = (i) => `#principal > section.tt:nth-of-type(${i + 1})`;
+// As telas de projeto guardadas (fora da vista: montadas, invisíveis e inertes) não contam.
+const LADO = (i) => `#principal > :nth-child(${i + 1} of section.tt:not(.tt-guardada))`;
 const TELA = (id) => `#ct-${id}-corpo .xterm-screen`;
 const SIM = '#modal-acoes .btn-primario';
 const NAO = '#modal-acoes .btn:not(.btn-primario)';
@@ -42,7 +43,7 @@ function pt(j) {
     /** As pastas na tela "Organizar pastas". */
     linhas: () => j.js(`[...document.querySelectorAll('.og-linha .og-nome')].map((s) => s.textContent)`),
     titulo: () => j.js(`document.querySelector('#principal h1')?.textContent ?? null`),
-    projetoAberto: () => j.js(`document.querySelector('.tt-rodape p')?.textContent ?? null`),
+    projetoAberto: () => j.js(`${UM('.tt-rodape p')}?.textContent ?? null`),
     ordens: async () => (await j.pedidos()).salvar.filter(([k]) => k === 'pastas.ordem').map(([, v]) => v),
     grupos: async () => (await j.pedidos()).salvar.filter(([k]) => k === 'pastas.grupoAberto').map(([, v]) => v),
     /** O que só o leitor de tela ouve. */
@@ -53,13 +54,13 @@ function pt(j) {
     focoEm: () => j.js(`document.activeElement.dataset.foco ?? document.activeElement.id`),
     async esperarPergunta() { await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta'); },
     async pronto(xterms) {
-      await j.ate(`document.querySelectorAll('.xterm-screen').length === ${xterms} && ![...document.querySelectorAll('.tt-rodape')].some((r) => r.textContent.includes('Carregando'))`, 'terminais prontos');
+      await j.ate(`${TODOS('.xterm-screen')}.length === ${xterms} && !${TODOS('.tt-rodape')}.some((r) => r.textContent.includes('Carregando'))`, 'terminais prontos');
       await j.assentar();
     },
     /** Guarda os elementos dos terminais: `mesmos` diz quais foram recriados (ou saíram). */
     marcar: () => j.js(`window.marcados = [...document.querySelectorAll('.ct-corpo')].map((c) => [c.id, c]); 0`),
     mesmos: () => j.js(`window.marcados.filter(([id, c]) => document.getElementById(id) !== c).map(([id]) => id)`),
-    lados: () => j.js(`[...document.querySelectorAll('#principal > section.tt')].map((s) => s.querySelector('h1').textContent.slice('Terminais de '.length) + (s.classList.contains('ld-em-uso') ? ' em uso' : ''))`),
+    lados: () => j.js(`[...document.querySelectorAll('#principal > section.tt:not(.tt-guardada)')].map((s) => s.querySelector('h1').textContent.slice('Terminais de '.length) + (s.classList.contains('ld-em-uso') ? ' em uso' : ''))`),
     async recarregar(xterms) {
       const pronta = new Promise((r) => { j.pagina.once('did-finish-load', r); });
       j.pagina.reload();
@@ -124,11 +125,11 @@ const cenarios = {
     assert.equal(await j.dica(MAIS), 'Abrir pasta… (Ctrl+Shift+O)');
     await j.js(`window.falso.escolherDepois(${JSON.stringify(projeto(7, 'nova'))})`);
     await j.clicar(MAIS);
-    await j.ate(`document.querySelector('.tt-rodape p')?.textContent === 'nova'`, 'nova aberta');
+    await j.ate(`${UM('.tt-rodape p')}?.textContent === 'nova'`, 'nova aberta');
     assert.deepEqual([await p.menu(), (await j.pedidos()).escolher, await p.ordens()], [['exemplo', 'outro', 'terceiro', 'nova'], 1, [[1, 2, 3, 7]]]);
     await j.js(`window.falso.escolherDepois(${JSON.stringify(projeto(2, 'outro'))})`);
     await j.clicar(MAIS);
-    await j.ate(`document.querySelector('.tt-rodape p')?.textContent === 'outro'`, 'outro aberta');
+    await j.ate(`${UM('.tt-rodape p')}?.textContent === 'outro'`, 'outro aberta');
     assert.deepEqual([await p.menu(), await p.ordens()], [['exemplo', 'outro', 'terceiro', 'nova'], [[1, 2, 3, 7]]]);
   },
 
@@ -293,7 +294,7 @@ const cenarios = {
     const j = await abre(tres(), { projetos });
     const p = pt(j);
     await j.clicar(PASTA(3)); // abrir marca o uso: o banco passa a listar "terceiro" primeiro
-    await j.ate(`document.querySelector('.tt-rodape p')?.textContent === 'terceiro'`, 'terceiro aberta');
+    await j.ate(`${UM('.tt-rodape p')}?.textContent === 'terceiro'`, 'terceiro aberta');
     await j.clicar(PASTA(2), 'right'); await j.tecla('Down'); await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
     await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu');
     assert.deepEqual([await p.menu(), await p.ordens(), await p.projetoAberto()], [['exemplo', 'terceiro'], [], 'terceiro']);
@@ -345,7 +346,7 @@ const cenarios = {
     assert.deepEqual(await p.lados(), ['exemplo', 'outro em uso']);
     await j.clicar(`${LADO(1)} .tt-projeto`); await noMenu(j, 'Remover do app…'); await p.esperarPergunta();
     await j.clicar(SIM);
-    await j.ate(`document.querySelectorAll('#principal > section.tt').length === 1`, 'outro saiu da vista');
+    await j.ate(`document.querySelectorAll('#principal > section.tt:not(.tt-guardada)').length === 1`, 'outro saiu da vista');
     await j.assentar();
     assert.deepEqual([await p.lados(), await p.mesmos(), await p.menu(), (await j.pedidos()).fechar],
       [['exemplo em uso'], ['ct-t3-corpo'], ['exemplo', 'terceiro'], []]);

@@ -4,7 +4,7 @@ import { validarNome } from '../../shared/nome.ts';
 import { indiceDaTecla } from '../a11y.ts';
 import { lembrarSecao, podeSair, secaoConfiguracoes, type Secao } from '../roteador.ts';
 import { avisar } from '../componentes/avisos.ts';
-import { el } from '../componentes/dom.ts';
+import { el, trocarConteudo } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
 import { opcaoPaineis } from '../opcao-paineis.ts';
 import { opcaoSalvar } from '../arquivos/opcao-salvar.ts';
@@ -78,7 +78,7 @@ export function montarConfiguracoes(raiz: HTMLElement, ctx: ContextoConfiguracoe
   const corpo = el('div', 'cf-corpo');
   corpo.append(menu, conteudo);
   tela.append(cabeca, corpo);
-  raiz.replaceChildren(tela);
+  trocarConteudo(raiz, tela);
 
   let atual: Secao | null = null;
   let limpar: (() => void) | null = null;

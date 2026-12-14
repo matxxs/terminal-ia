@@ -2,7 +2,7 @@
 // Alt+↑ / Alt+↓ com o foco na linha mudam a ordem na hora; o menu segue. As regras estão em pastas-logica.ts.
 import type { Projeto } from '../../main/db.ts';
 import { avisar } from '../componentes/avisos.ts';
-import { el, icone } from '../componentes/dom.ts';
+import { el, icone, trocarConteudo } from '../componentes/dom.ts';
 import { destinoDoArraste, moverUm, ordenarPorNome, textoPosicao, vizinhaAoRemover } from './pastas-logica.ts';
 
 export interface ContextoPastas {
@@ -55,7 +55,7 @@ export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas
   // Vale com a barra aberta (o "+" ao lado de PASTAS) e recolhida (o "+" depois das pastas).
   const vazio = el('p', 'og-vazio', 'Nenhuma pasta no app. Para abrir uma, use o "+" do menu (Abrir pasta…).');
   secao.append(cabeca, lista, vazio);
-  raiz.replaceChildren(secao);
+  trocarConteudo(raiz, secao);
 
   let montada = true;
   /** A linha que o ponteiro leva. Ela fica no lugar no DOM (sair dele soltaria o ponteiro): as outras é que andam. */

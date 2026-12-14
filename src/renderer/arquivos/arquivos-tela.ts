@@ -3,6 +3,7 @@
 // o app (nada disto é salvo, nem vira registro de terminal); só o painel aberto de cada projeto é lembrado entre
 // aberturas, nas chaves `arquivos.painel` e `commit.painel`. O git do painel Commit fica em ../git/git-tela.ts.
 import type { TerminalReg } from '../../main/db.ts';
+import type { MudancaArquivos } from '../../shared/arquivos.ts';
 import type { EstadoRepo } from '../../shared/git.ts';
 import type { AbaArquivo } from '../componentes/barra-abas.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
@@ -99,6 +100,11 @@ export interface ArquivosDaTela {
   painelAberto(): boolean;
   painelContem(e: Element | null): boolean;
   focarPainel(): void;
+  /**
+   * A tela do projeto foi guardada (telas/lados.ts): a vigia da pasta e o git param, e a aba de arquivo à vista se esconde,
+   * como ao trocar de aba ("Salvar sozinho" salva). Ao voltar, tudo se atualiza na hora.
+   */
+  pausar(v: boolean): void;
   destruir(): void;
 }
 
@@ -118,6 +124,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
   let vigiando = false;
   let semVigia = false; // a vigia da pasta não funciona: o painel e as abas dizem que não se atualizam sozinhos
   let vivo = true;
+  let pausada = false; // a tela do projeto está guardada
 
   const btn = botao('btn-icone tt-arquivos', '', ICONE_PAINEL);
   rotular(btn, 'Arquivos');
@@ -159,9 +166,9 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     const previa = idDaPrevia();
     memoria.previa = previa === null ? null : vistas.get(previa)!.caminho;
   }
-  /** A pasta é vigiada enquanto um dos painéis ou alguma aba de arquivo estiver aberto. */
+  /** A pasta é vigiada enquanto um dos painéis ou alguma aba de arquivo estiver aberto, com a tela do projeto à vista. */
   function vigiar(): void {
-    const precisa = vivo && (painel.aberto() || git.painel.aberto() || vistas.size > 0);
+    const precisa = vivo && !pausada && (painel.aberto() || git.painel.aberto() || vistas.size > 0);
     if (precisa === vigiando) return;
     vigiando = precisa;
     if (!precisa) { definirSemVigia(false); void api.arquivos.vigiar(g.projetoId, false).catch(() => {}); return; }
@@ -283,9 +290,8 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
   }
   const pararEdicoes = aoMudarEdicoes(repintarAbas);
 
-  const pararMudancas = api.arquivos.aoMudar((m) => {
-    if (m.projetoId !== g.projetoId) return;
-    if (m.vigia !== undefined) definirSemVigia(!m.vigia);
+  /** Os arquivos mudaram (`caminhos` null: qualquer um): a árvore, o git e as abas que os mostram. */
+  function aplicarMudanca(m: MudancaArquivos): void {
     painel.aoMudar(m);
     git.reler(); // o número do botão Commit e as mudanças do painel
     for (const [id, v] of vistas) {
@@ -294,6 +300,11 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       if (m.caminhos !== null && !m.git && !m.caminhos.some(toca)) continue;
       if (id === emVista) void v.carregar(); else velhas.add(id);
     }
+  }
+  const pararMudancas = api.arquivos.aoMudar((m) => {
+    if (m.projetoId !== g.projetoId || pausada) return;
+    if (m.vigia !== undefined) definirSemVigia(!m.vigia);
+    aplicarMudanca(m);
   });
 
   // As abas da última vez que a tela esteve aberta (sem ler ainda: cada uma lê ao aparecer).
@@ -365,6 +376,22 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     painelAberto: () => painelAberto() !== null,
     painelContem: (e) => e !== null && (painel.el.contains(e) || git.painel.el.contains(e)),
     focarPainel: () => { if (painelAberto() === 'commit') git.painel.focar(); else painel.focar(); },
+    pausar(v) {
+      if (v === pausada || !vivo) return;
+      if (v) {
+        pausada = true;
+        git.pausar(true);
+        if (emVista !== null) vistas.get(emVista)?.definirAVista(false);
+        vigiar();
+        return;
+      }
+      pausada = false;
+      sincronizar();
+      vigiar();
+      // a vigia esteve desligada: o que mudou nesse tempo (o git ainda parado não relê aqui, e sim logo abaixo, uma vez)
+      if (painel.aberto() || vistas.size > 0) aplicarMudanca({ projetoId: g.projetoId, caminhos: null, git: false });
+      git.pausar(false); // relê o git na hora
+    },
     destruir() {
       if (!vivo) return;
       lembrar();

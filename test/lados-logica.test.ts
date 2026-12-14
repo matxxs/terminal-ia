@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  DIVISORIA, LADO_MINIMO, MEIO, desligar, escolher, faixaDaDivisoria, larguraEsquerda, lerVista, ligar, outroLado, projetoEmUso, projetosNaTela,
-  proporcaoDaTecla, proporcaoEm, tirar, usar, valorLados, type Vista,
+  DIVISORIA, LADO_MINIMO, MEIO, desligar, escolher, faixaDaDivisoria, larguraEsquerda, lerVista, ligar, outroLado, prefixoLivre, projetoEmUso,
+  projetosNaTela, proporcaoDaTecla, proporcaoEm, situacaoDaTela, tirar, usar, valorLados, type Vista,
 } from '../src/renderer/telas/lados-logica.ts';
 
 const A = 1, B = 2, C = 3, D = 4;
@@ -153,4 +153,23 @@ test('o CSS usa as mesmas medidas', () => {
   const css = readFileSync(new URL('../src/renderer/app.css', import.meta.url), 'utf8');
   const colunas = /#principal\.ld \{[^}]*grid-template: [^;]*\/ minmax\((\d+)px, var\(--ld-esquerda\)\) (\d+)px minmax\((\d+)px, var\(--ld-direita\)\)/.exec(css);
   assert.deepEqual(colunas?.slice(1).map(Number), [LADO_MINIMO, DIVISORIA, LADO_MINIMO]);
+});
+
+// ---------- as telas de projeto montadas (telas/lados.ts): uma por projeto aberto nesta execução do app ----------
+
+test('situacaoDaTela: à vista, escondida na janela estreita ou guardada (fora da vista, ou o app em outra tela)', () => {
+  const dois = vista([A, B], 1);
+  assert.deepEqual([A, B, C].map((id) => situacaoDaTela(id, dois, [A, B], true)), ['aVista', 'aVista', 'guardada']);
+  assert.deepEqual([A, B, C].map((id) => situacaoDaTela(id, dois, [B], true)), ['escondida', 'aVista', 'guardada'], 'só cabe o lado em uso');
+  assert.deepEqual([A, B, C].map((id) => situacaoDaTela(id, dois, [A, B], false)), ['guardada', 'guardada', 'guardada'], 'outra tela do app');
+  const um = vista([C], 0, { ligada: false });
+  assert.deepEqual([A, B, C].map((id) => situacaoDaTela(id, um, [C], true)), ['guardada', 'guardada', 'aVista'], 'trocar de pasta guarda a que sai');
+});
+
+test('prefixoLivre: o primeiro que nenhuma tela montada usa, para os ids da página nunca se repetirem', () => {
+  assert.equal(prefixoLivre([]), 'tt');
+  assert.equal(prefixoLivre(['tt']), 'tt2');
+  assert.equal(prefixoLivre(['tt', 'tt2', 'tt3']), 'tt4');
+  assert.equal(prefixoLivre(['tt2', 'tt3']), 'tt', 'o de uma tela desmontada volta a servir');
+  assert.equal(prefixoLivre(new Set(['tt', 'tt3'])), 'tt2');
 });
