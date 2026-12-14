@@ -127,3 +127,14 @@ test('configRecusada: terminais.ativo só aceita um id de terminal ou null; as o
   }
   assert.equal(configRecusada('tema', { qualquer: 1 }), null);
 });
+
+test('configRecusada: conflito.comandoAgente só aceita uma linha de até 80, sem aspas, % nem !', () => {
+  for (const bom of ['', '/altis-git-merge', '/altis-git-merge resolver conflito', 'x'.repeat(80)]) {
+    assert.equal(configRecusada('conflito.comandoAgente', bom), null, JSON.stringify(bom));
+  }
+  assert.equal(configRecusada('conflito.comandoAgente', 'x'.repeat(81)), 'Use até 80 caracteres.');
+  assert.equal(configRecusada('conflito.comandoAgente', '/a\n/b'), 'Use uma linha só.');
+  assert.equal(configRecusada('conflito.comandoAgente', '/a "b"'), 'Sem aspas, % nem !.');
+  assert.equal(configRecusada('conflito.comandoAgente', 7), 'Comando inválido.');
+  assert.equal(configRecusada('conflito.comandoAgente', null), 'Comando inválido.');
+});

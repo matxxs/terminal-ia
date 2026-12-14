@@ -19,6 +19,7 @@ import { criarBandeja } from './bandeja.ts';
 import { criarSaida } from './saida.ts';
 import { registrarIpcChat, registrarIpcIasChat } from './chat/ipc.ts';
 import { CHAVE_IA_CHAT, iaDoChat } from '../shared/chat.ts';
+import { CHAVE_COMANDO_AGENTE, comandoDoAgente } from '../shared/git.ts';
 import { ServicoChat } from './chat/servico.ts';
 import { registrarCpu } from './cpu/ipc-cpu.ts';
 import type { JanelaCpu } from './cpu/ipc-cpu.ts';
@@ -192,6 +193,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     registrarIpcGit(ipcMain, servicoGit, () => win, {
       iaDoChat: () => iaDoChat(b.obterConfig<unknown>(CHAVE_IA_CHAT, 'claude')),
+      comandoAgente: () => comandoDoAgente(b.obterConfig<unknown>(CHAVE_COMANDO_AGENTE, '')),
       abrirTerminal: (id, tipo, pedido) => criarTerminal(b, g, id, tipo, pedido),
     });
     cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null,

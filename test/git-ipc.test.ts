@@ -1,5 +1,5 @@
 // Canais do git: só a página da janela do app é atendida, tudo o que vem da tela é conferido no main e todo canal responde
-// { ok, dados | erro }. "Resolver com a IA" abre um terminal da IA do Chat no projeto, com o pedido já escrito.
+// { ok, dados | erro }. "Corrigir com agente" abre um terminal da IA do Chat no projeto, com o pedido já escrito (e o comando do parâmetro na frente).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registrarIpcGit } from '../src/main/git/ipc.ts';
@@ -8,7 +8,7 @@ import type { Resp } from '../src/shared/api.ts';
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;
 
-function montar(ia: 'claude' | 'codex' = 'claude') {
+function montar(ia: 'claude' | 'codex' = 'claude', comando = '') {
   const canais = new Map<string, Handler>();
   const chamadas: [string, ...unknown[]][] = [];
   const pagina = {};
@@ -20,6 +20,7 @@ function montar(ia: 'claude' | 'codex' = 'claude') {
   const terminais: unknown[][] = [];
   registrarIpcGit({ handle: (c, f) => { assert.ok(!canais.has(c)); canais.set(c, f); } }, servico, () => janela, {
     iaDoChat: () => ia,
+    comandoAgente: () => comando,
     abrirTerminal: (...a) => { terminais.push(a); return { ok: true, dados: { id: 't1' } as never }; },
   });
   const pedir = (canal: string, ...args: unknown[]): Promise<Resp<unknown>> => Promise.resolve(canais.get(`git:${canal}`)!({ sender: pagina }, ...args) as Resp<unknown>);
@@ -75,3 +76,10 @@ for (const ia of ['claude', 'codex'] as const) {
     assert.deepEqual(c.terminais, [[4, ia, 'Resolva os conflitos.']]);
   });
 }
+
+test('corrigir com agente: com o comando do parâmetro, ele vai na frente do pedido, num argumento só', async () => {
+  const c = montar('claude', '/altis-git-merge');
+  const r = await c.pedir('resolverComIa', 4);
+  assert.deepEqual(r, { ok: true, dados: { id: 't1' } });
+  assert.deepEqual(c.terminais, [[4, 'claude', '/altis-git-merge Resolva os conflitos.']]);
+});

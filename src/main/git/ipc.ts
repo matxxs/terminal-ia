@@ -3,7 +3,7 @@
 import type { Resp } from '../../shared/api.ts';
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 import type { IaChat } from '../../shared/chat.ts';
-import { ESCOLHAS_CONFLITO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, type EscolhaConflito } from '../../shared/git.ts';
+import { ESCOLHAS_CONFLITO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, pedidoAoAgente, type EscolhaConflito } from '../../shared/git.ts';
 import type { TerminalReg } from '../db.ts';
 import type { ServicoGit } from './servico.ts';
 
@@ -12,6 +12,8 @@ export interface JanelaGit { isDestroyed(): boolean; webContents: unknown }
 export interface DepsIpcGit {
   /** A IA escolhida para o Chat: é ela que resolve os conflitos. */
   iaDoChat: () => IaChat;
+  /** O comando do agente de conflito (Configurações → Parâmetros), já conferido; '': o pedido padrão. */
+  comandoAgente: () => string;
   /** Abre um terminal da IA no projeto, já com o primeiro pedido (como o "+" da barra de abas, com o pedido a mais). */
   abrirTerminal: (projetoId: number, tipo: IaChat, pedido: string) => Resp<TerminalReg>;
 }
@@ -58,6 +60,6 @@ export function registrarIpcGit(ipc: ReceptorIpc, servico: ServicoGit, janela: (
   canal('resolverComIa', [], async (id) => {
     const pedido = await servico.pedidoDeResolucao(id);
     if (!pedido.ok) return pedido;
-    return deps.abrirTerminal(id, deps.iaDoChat(), pedido.dados);
+    return deps.abrirTerminal(id, deps.iaDoChat(), pedidoAoAgente(deps.comandoAgente(), pedido.dados));
   });
 }
