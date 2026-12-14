@@ -1129,7 +1129,7 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .gc-mensagem::placeholder { color: var(--tenue); opacity: 1; }
 .gc-campo-pe { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 8px; padding: 0 4px 4px 10px; }
 .gc-sugerida { flex: 1 1 100%; margin: 0; color: var(--suave); font-size: var(--fs-xs); }
-.gc-sugerida:empty { display: none; }
+.gc-sugerida:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } /* na árvore de acessibilidade, para o leitor anunciar o que chegar; sem ocupar espaço */
 .gc-sugerir { position: relative; display: inline-flex; align-items: center; justify-content: center; width: var(--alvo-min); min-height: var(--alvo-min); padding: 0; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--acento-texto); cursor: pointer; }
 .gc-sugerir[inert] { visibility: hidden; }
 .gc-sugerir:hover { background: var(--principal); }

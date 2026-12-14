@@ -28,8 +28,8 @@ EM aurora-studio
 2. **"+" ao lado do título:** adiciona uma pasta (o mesmo que "Abrir pasta…" faz hoje) e substitui o botão tracejado "Abrir
    pasta…". O atalho de teclado de abrir pasta continua igual.
 3. **"⋯" ao lado do "+":** abre a tela "Organizar pastas".
-4. **Botão direito numa pasta do menu** (e Shift+F10 ou a tecla de menu com o foco nela): "Remover do app…" e "Organizar
-   pastas…".
+4. **Botão direito numa pasta do menu** (e Shift+F10 ou a tecla de menu com o foco nela): "Abrir no Explorador de Arquivos"
+   (abre a pasta do projeto), "Remover do app…" e "Organizar pastas…".
 5. **Tela "Organizar pastas":**
    ```
    Organizar pastas

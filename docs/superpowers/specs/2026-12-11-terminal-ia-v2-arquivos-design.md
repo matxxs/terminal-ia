@@ -20,7 +20,11 @@ O app só lê. Nunca cria, altera, apaga, move ou executa arquivo do projeto, e 
   algo entra na tela; pedido do usuário) na barra das abas, à direita, antes do "⋯". Nome "Arquivos" no `aria-label` e
   na dica; `aria-pressed` mostra se o painel está aberto. Abre e fecha o painel; o app lembra se ficou aberto.
 - Painel à direita da área dos terminais, largura fixa (cerca de 296 px), com título "Arquivos" e X para fechar.
-- Campo "Filtrar arquivos…": filtra pelo nome em toda a árvore (não só nas pastas abertas).
+- Campo "Filtrar arquivos…": filtra pelo nome em toda a árvore (não só nas pastas abertas). A busca acha pastas também
+  (as pastas primeiro); clicar ou dar Enter numa pasta achada limpa a busca e a mostra aberta na árvore. Sem resultado, o
+  texto é "Nada com “x” no nome.".
+- Botão direito (ou Shift+F10 e a tecla de menu) numa linha da árvore, pasta ou arquivo: "Abrir no Explorador de Arquivos".
+  Numa pasta, abre a pasta; num arquivo, abre a pasta dele com o arquivo selecionado.
 - Árvore da pasta do projeto: pastas primeiro, depois arquivos, em ordem alfabética sem diferenciar maiúsculas e acentos.
   Pastas abrem e fecham (setas e Enter pelo teclado também). Carrega uma pasta só quando ela é aberta.
 - Escondidas por padrão: `.git`, `node_modules`, `dist`, `build`, `bin`, `obj`, `__history`, `__recovery`, `.vs`. Uma linha

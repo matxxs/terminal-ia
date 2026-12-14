@@ -246,6 +246,12 @@ const cenarios = {
     assert.deepEqual([(await j.pedidos()).abrirNoExplorador, await j.menu()], [[[2, '']], null]);
     await j.focar(PASTA(3)); await j.tecla('F10', ['shift']); await j.tecla('Enter');
     assert.deepEqual([(await j.pedidos()).abrirNoExplorador, await j.menu()], [[[2, ''], [3, '']], null]);
+    // o main não abriu: o aviso de erro traz o texto devolvido
+    await j.falhar('abrirNoExplorador');
+    await j.clicar(PASTA(2), 'right');
+    await j.clicar('#menu-pasta .menu-item');
+    await j.ate(`document.querySelectorAll('.aviso').length > 0`, 'o aviso');
+    assert.deepEqual([await j.avisos(), (await j.pedidos()).abrirNoExplorador.length], [['Falhou.'], 3]);
   },
 
   async 'pastas, remover pelo menu e pela tela: sempre pergunta (foco em Cancelar); Cancelar não muda nada; Remover tira a pasta e o foco vai à de baixo'(abre) {

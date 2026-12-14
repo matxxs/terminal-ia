@@ -230,7 +230,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     else if (resultado) {
       const t = filtro.trim();
       if (resultado.itens.length === 0) {
-        texto = resultado.incompleto ? `A procura parou antes de olhar todas as pastas e não achou “${t}” até ali.` : `Nenhum arquivo com “${t}” no nome.`;
+        texto = resultado.incompleto ? `A procura parou antes de olhar todas as pastas e não achou “${t}” até ali.` : `Nada com “${t}” no nome.`;
       } else if (resultado.incompleto) texto = `Mostrando os primeiros ${resultado.itens.length} resultados.`;
     } else if (erroRaiz) texto = erroRaiz;
     else if (!raiz) texto = 'Carregando…';
@@ -309,6 +309,8 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     if (vivo) pintar();
   }
   let revelouEm = 0;
+  /** O segundo clique (ou o dblclick) de um duplo na pasta achada: a árvore já foi redesenhada e a linha sob o mouse é outra, de qualquer tipo. */
+  const segundoCliqueDoRevelar = (e: MouseEvent): boolean => e.detail >= 2 && Date.now() - revelouEm < 600;
   /** A linha é uma pasta achada pela busca (lista plana, ou "Só alterados" com o filtro e o nome da pasta combinando)? */
   const pastaAchada = (l: Linha): boolean => l.pasta && (l.achada === true || (modoAlt() && filtro.trim() !== '' && semAcento(l.nome).includes(semAcento(filtro.trim()))));
   /** Limpa a busca e mostra a pasta aberta na árvore (ela e as de cima), com o foco e à vista. */
@@ -360,13 +362,14 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     const l = linhas[i];
     if (!l) return;
     focado = l.caminho;
-    if (l.pasta && e.detail >= 2 && Date.now() - revelouEm < 600) return; // o segundo clique de um duplo, já sobre a árvore nova
+    if (segundoCliqueDoRevelar(e)) return;
     if (pastaAchada(l)) { void revelar(l.caminho); return; }
     if (l.pasta) executar({ tipo: l.aberta ? 'fechar' : 'abrir', indice: i });
     else if (e.detail < 2) { moverPara(i, true); o.aoAbrirArquivo(l.caminho, false, false); } // o segundo clique: o dblclick
   });
   // clique duplo no arquivo: a aba fixa, que já edita, com o foco no texto (como no VS Code)
   arvore.addEventListener('dblclick', (e) => {
+    if (segundoCliqueDoRevelar(e)) return;
     const item = e.target instanceof Element ? e.target.closest<HTMLElement>('.aq-item') : null;
     const l = item ? linhas[Number(item.dataset.indice)] : undefined;
     if (l && !l.pasta) o.aoAbrirArquivo(l.caminho, true, true);

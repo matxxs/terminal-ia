@@ -253,7 +253,7 @@ const apiArquivos = {
     return r;
   },
   mostrarNaPasta: async (projetoId, caminho) => { pedidos.mostrarNaPasta.push([projetoId, caminho]); return ok(null); },
-  abrirNoExplorador: async (projetoId, caminho) => { pedidos.abrirNoExplorador.push([projetoId, caminho]); return ok(null); },
+  abrirNoExplorador: async (projetoId, caminho) => { pedidos.abrirNoExplorador.push([projetoId, caminho]); return falhas.has('abrirNoExplorador') ? erro : ok(null); },
   vigiar: async (projetoId, ligar) => { pedidos.vigiar.push([projetoId, ligar]); return ok(ligar && !doProjeto(projetoId).semVigia); },
   aoMudar: ouvir(ouvintes.arquivos),
   gravar: async (projetoId, caminho, texto, versao, formato) => {

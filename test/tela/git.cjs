@@ -293,6 +293,51 @@ const cenarios = {
     assert.equal(await j.js(`document.activeElement.getAttribute('aria-label')`), 'Texto de pedidos.sql, editando');
   },
 
+  // Achado da revisão final: com o painel Commit escondido (abriu o Arquivos), a sugestão que chegava era digitada, por
+  // execCommand, no elemento que tinha o foco (o filtro, o editor, o terminal), e o ícone ficava à vista ao lado do texto.
+  async 'git: a sugestão que chega com o painel Commit escondido não é digitada no campo ou no terminal que tem o foco; ao voltar, o texto está no campo e o ícone, escondido'(abre) {
+    const j = await abre([term(1, 'claude')], base({ demoras: { 'git.sugerir': 400 } }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    const msg = 'feat: 5 arquivo(s) com desconto à vista';
+    const valor = (s) => j.js(`document.querySelector(${JSON.stringify(s)}).value`);
+    // 1) o foco no filtro do painel Arquivos
+    await j.clicar('.gc-sugerir');
+    await j.clicar(ARQUIVOS);
+    await j.ate(`document.querySelectorAll('.aq-item').length > 0 && !document.querySelector('${PAINEL}')?.checkVisibility()`, 'Arquivos aberto, Commit escondido');
+    await j.focar('.aq-filtro input');
+    await j.ate(`document.querySelector('.gc-sugerida').textContent.startsWith('Mensagem sugerida')`, 'a sugestão chegou');
+    assert.equal(await valor('.aq-filtro input'), '', 'o filtro ficou como estava');
+    assert.equal(await j.js(`document.activeElement === document.querySelector('.aq-filtro input')`), true, 'o foco não saiu do filtro');
+    await abrirPainel(j);
+    assert.deepEqual([await valor('.gc-mensagem'), await j.js(`document.querySelector('.gc-sugerir').checkVisibility({ visibilityProperty: true })`)], [msg, false],
+      'ao voltar, o texto está no campo e o ícone de sugerir, escondido');
+    // 2) o foco no terminal: nada vai ao PTY
+    await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.focus(); m.select(); document.execCommand('delete'); })()`);
+    await j.ate(`document.querySelector('.gc-sugerir').checkVisibility({ visibilityProperty: true })`, 'ícone de volta');
+    const antes = (await j.pedidos()).escrever.length;
+    await j.clicar('.gc-sugerir');
+    await j.clicar(ARQUIVOS);
+    await j.ate(`!document.querySelector('${PAINEL}')?.checkVisibility()`, 'Commit escondido');
+    await j.js(`document.querySelector('.xterm-helper-textarea').focus()`);
+    await j.ate(`document.querySelector('.gc-mensagem').value !== ''`, 'a sugestão chegou');
+    await j.assentar();
+    assert.deepEqual((await j.pedidos()).escrever.slice(antes).filter((e) => JSON.stringify(e).includes('feat:')), [], 'nada da mensagem foi ao terminal');
+    await abrirPainel(j);
+    assert.deepEqual([await valor('.gc-mensagem'), await j.js(`document.querySelector('.gc-sugerir').checkVisibility({ visibilityProperty: true })`)], [msg, false]);
+  },
+
+  async 'git: a região de anúncio da sugestão fica na árvore de acessibilidade mesmo vazia, sem ocupar espaço'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    assert.deepEqual(await j.js(`(() => { const s = document.querySelector('.gc-sugerida'), r = s.getBoundingClientRect();
+      return [s.textContent, getComputedStyle(s).display !== 'none', r.width <= 1 && r.height <= 1, s.getAttribute('role')]; })()`), ['', true, true, 'status']);
+    const cx = await j.caixa('.gc-sugerir'), campo = await j.caixa('.gc-campo');
+    await j.js(`document.querySelector('.gc-sugerida').textContent = 'x'; document.querySelector('.gc-sugerida').classList.add('so-leitor')`);
+    assert.deepEqual([await j.caixa('.gc-sugerir'), await j.caixa('.gc-campo')], [cx, campo], 'o aviso (só para o leitor) também não mexe no layout');
+  },
+
   async 'git: a IA sugere a mensagem só com o que está marcado, e nada vai para o commit sem o clique'(abre) {
     const j = await abre([term(1, 'claude')], base({ demoras: { 'git.sugerir': 300 } }));
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');

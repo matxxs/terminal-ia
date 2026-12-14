@@ -188,7 +188,7 @@ const cenarios = {
     assert.deepEqual(await a.arvore(), ['Ação de cobrança.md (docs)']);
     await digitar(j, 'xyz');
     await j.ate(`document.querySelectorAll('.aq-item').length === 0`, 'nada');
-    assert.equal(await j.js(`document.querySelector('.aq-painel-nota').textContent`), 'Nenhum arquivo com “acaoxyz” no nome.');
+    assert.equal(await j.js(`document.querySelector('.aq-painel-nota').textContent`), 'Nada com “acaoxyz” no nome.');
     await j.tecla('Escape');
     await j.ate(`document.querySelectorAll('.aq-item').length === 9`, 'filtro limpo'); // src continua aberta
     assert.equal(await j.js(`document.querySelector('.aq-filtro input').value`), '');
@@ -997,6 +997,34 @@ Object.assign(cenarios, {
     assert.equal(await a.focado(), 'src/Vendas');
   },
 
+  // Achado da revisão final: o primeiro clique revela a pasta e redesenha a árvore na hora; o segundo clique do duplo caía na
+  // linha que ficou embaixo do mouse, e se era um ARQUIVO o dblclick o abria fixo, em edição.
+  async 'arquivos: clique duplo numa pasta achada não abre o arquivo que fica embaixo do mouse depois que a árvore se redesenha'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const a = aq(j);
+    await a.abrirPainel();
+    await j.focar('.aq-filtro input');
+    await digitar(j, 'VENDAS');
+    await j.ate(`document.querySelectorAll('.aq-item').length === 2`, 'resultado');
+    const lerAntes = (await j.pedidos()).ler.length;
+    // os três eventos de um clique duplo, na mesma hora: o 1º na pasta achada, o 2º e o dblclick na linha de ARQUIVO que a árvore nova pôs ali
+    const evento = await j.js(`(() => {
+      const ev = (tipo, detail) => new MouseEvent(tipo, { bubbles: true, cancelable: true, detail });
+      document.querySelector('${LINHA('src/Vendas')}').dispatchEvent(ev('click', 1));
+      const arq = document.querySelector('${LINHA('erp-vendas.dpr')}');
+      if (!arq) return 'a árvore não tinha o arquivo';
+      arq.dispatchEvent(ev('click', 2));
+      arq.dispatchEvent(ev('dblclick', 2));
+      return 'ok';
+    })()`);
+    assert.equal(evento, 'ok');
+    await j.ate(`!!document.querySelector('${LINHA('src/Vendas/uPedido.pas')}')`, 'pasta aberta na árvore');
+    await j.assentar();
+    assert.deepEqual([await j.js(`document.querySelectorAll('${VISTA}').length`), (await j.pedidos()).ler.length - lerAntes, (await a.abasArquivo()).length],
+      [0, 0, 0], 'nenhum arquivo foi lido nem aberto');
+    assert.equal(await j.js(`document.querySelector('${LINHA('src/Vendas')}').ariaExpanded`), 'true', 'a pasta ficou revelada');
+  },
+
   async 'arquivos: "Só alterados" também acha a pasta do caminho mudado e a mostra aberta ao clicar'(abre) {
     const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
     const a = aq(j);
@@ -1016,6 +1044,19 @@ Object.assign(cenarios, {
     assert.equal(await a.focado(), 'app/src/Vendas');
     assert.equal(await j.js(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed')`), 'true', 'continua em só alterados');
     assert.equal(await j.js(`document.querySelector('${LINHA('sobras')}')`), null);
+  },
+
+  async 'arquivos: se o Windows não abre o Explorador, o aviso de erro aparece com o texto devolvido (pasta e arquivo da árvore)'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const a = aq(j);
+    await a.abrirPainel();
+    await j.falhar('abrirNoExplorador');
+    for (const c of ['docs', 'logo.png']) {
+      await j.clicar(LINHA(c), 'right');
+      await j.clicar('.menu:popover-open .menu-item');
+    }
+    await j.ate(`document.querySelectorAll('.aviso').length > 0`, 'o aviso');
+    assert.deepEqual([await j.avisos(), (await j.pedidos()).abrirNoExplorador], [['Falhou.', 'Falhou.'], [[1, 'docs'], [1, 'logo.png']]]);
   },
 
   async 'arquivos: botão direito numa pasta ou arquivo da lista de resultados da busca mostra "Abrir no Explorador de Arquivos"'(abre) {

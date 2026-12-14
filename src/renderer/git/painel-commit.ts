@@ -479,9 +479,13 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   // A sugestão entra no lugar do que estava como uma edição normal: a pilha de desfazer do campo (Ctrl+Z) guarda o texto anterior.
   function usarSugestao(texto: string, ia: string): void {
     mensagem.focus();
-    mensagem.select();
-    if (!document.execCommand('insertText', false, texto)) mensagem.value = texto;
+    // Com o painel escondido o foco não vem ao campo, e o execCommand escreveria no elemento que o tem (filtro, editor, terminal).
+    if (document.activeElement === mensagem) {
+      mensagem.select();
+      if (!document.execCommand('insertText', false, texto)) mensagem.value = texto;
+    } else mensagem.value = texto;
     mensagem.setSelectionRange(mensagem.value.length, mensagem.value.length);
+    atualizarSugerir();
     sugerida.classList.add('so-leitor');
     sugerida.textContent = `Mensagem sugerida pelo ${ia}. Revise antes do commit.`;
   }
