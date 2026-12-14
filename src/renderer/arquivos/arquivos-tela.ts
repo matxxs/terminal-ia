@@ -58,7 +58,7 @@ export interface GanchosArquivos {
   mostrar(id: string, levarFoco: boolean): void;
   /** Uma aba de arquivo foi fixada, passou a editar, ficou não salva ou foi salva: a barra se repinta. */
   aoMudarAbas(): void;
-  /** Um terminal aberto pelo painel Commit ("Resolver com o Claude"): a tela o põe numa aba e o mostra. */
+  /** Um terminal aberto pelo painel Commit ("Corrigir com agente"): a tela o põe numa aba e o mostra. */
   abrirTerminal(reg: TerminalReg): void;
   /** A pasta é (true) ou não é um repositório do git: no rodapé, o ramo vira o botão do menu do ramo. */
   aoMudarRepositorio(repositorio: boolean): void;

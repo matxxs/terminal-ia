@@ -12,6 +12,7 @@ import { montarAparencia, type ContextoAparencia } from './aparencia.ts';
 import { montarAtalhos } from './atalhos.ts';
 import type { ContextoBoasVindas } from './boas-vindas.ts';
 import { blocoIaDoChat } from './ia-do-chat.ts';
+import { blocoComandoAgente } from './comando-agente.ts';
 import { blocoSobre } from './sobre.ts';
 
 /** `nomeSalvo` e `ladoALado` são lidos a cada vez que a seção deles abre: quem chama os entrega como getters. */
@@ -31,7 +32,7 @@ const MONTAR: Readonly<Record<Secao, (area: HTMLElement, ctx: ContextoConfigurac
   tema: (area, ctx) => montarAparencia(area, ctx),
   atalhos: (area) => montarAtalhos(area),
   parametros: (area, ctx) => {
-    area.replaceChildren(secaoSimples('parametros', blocoTerminais(ctx), blocoArquivos(), blocoIaDoChat()));
+    area.replaceChildren(secaoSimples('parametros', blocoTerminais(ctx), blocoArquivos(), blocoIaDoChat(), blocoComandoAgente()));
     return null;
   },
   sobre: (area) => { const b = blocoSobre(); area.replaceChildren(secaoSimples('sobre', b.raiz)); return b.limpar; },

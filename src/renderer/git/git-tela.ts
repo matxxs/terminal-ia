@@ -5,7 +5,7 @@
 import type { TerminalReg } from '../../main/db.ts';
 import type { Resp } from '../../shared/api.ts';
 import { NOME_IA } from '../../shared/chat.ts';
-import { nomeDeRamoAceito, type ArquivoConflito, type EstadoGit, type EstadoRepo, type Feito } from '../../shared/git.ts';
+import { CHAVE_COMANDO_AGENTE, comandoDoAgente, nomeDeRamoAceito, type ArquivoConflito, type EstadoGit, type EstadoRepo, type Feito } from '../../shared/git.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
 import { el } from '../componentes/dom.ts';
@@ -31,7 +31,7 @@ export interface GanchosGit {
   abrirArquivo(caminho: string, fixa: boolean, focar: boolean): void;
   /** O X do painel (abrir: false) e a junção que parou (abrir: true, para a pessoa ver os conflitos). */
   alternarPainel(abrir: boolean, teclado: boolean): void;
-  /** O terminal da IA aberto por "Resolver com o Claude": entra como aba e fica à vista. */
+  /** O terminal da IA aberto por "Corrigir com agente": entra como aba e fica à vista. */
   abrirTerminal(reg: TerminalReg): void;
   /** O estado mudou: o botão só aparece num repositório, e as abas com conflito se redesenham. */
   aoMudar(e: EstadoRepo | null, antes: EstadoRepo | null): void;
@@ -148,7 +148,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
       btnRamo.title = git.juncao ? `${textoDoRamo(git)}: junção parada` : `${textoDoRamo(git)}: ${contasDoRamo(git)}`;
     }
     painel.pintar(git);
-    if (git?.juncao && !(antes?.repositorio && antes.juncao)) lerIa();
+    if (git?.juncao && !(antes?.repositorio && antes.juncao)) lerAgente();
     g.aoMudar(e, antes);
   }
   async function ler(): Promise<void> {
@@ -167,8 +167,10 @@ export function montarGit(g: GanchosGit): GitDaTela {
     clearTimeout(timer);
     if (logo) void ler(); else timer = setTimeout(() => { void ler(); }, ESPERA_RELER_MS);
   }
-  function lerIa(): void {
-    api.chatIa.ler().then((r) => { if (vivo && r.ok) painel.definirIa(NOME_IA[r.dados.escolhida]); }, () => {});
+  function lerAgente(): void {
+    Promise.all([api.chatIa.ler(), api.config.obter<unknown>(CHAVE_COMANDO_AGENTE, '')]).then(([r, comando]) => {
+      if (vivo && r.ok) painel.definirAgente(NOME_IA[r.dados.escolhida], comandoDoAgente(comando));
+    }, () => {});
   }
 
   // ---------- ações ----------
@@ -319,8 +321,8 @@ export function montarGit(g: GanchosGit): GitDaTela {
     let r: Resp<TerminalReg>;
     try { r = await api.git.resolverComIa(id); } catch { r = { ok: false, erro: 'Não foi possível abrir o terminal da IA.' }; }
     if (!vivo) return;
-    if (!r.ok) { erro('Resolver com a IA', r.erro, r.detalhe); return; }
-    situacao('A IA está resolvendo os conflitos no terminal novo. Confira cada arquivo antes de concluir a junção.', true);
+    if (!r.ok) { erro('Corrigir com agente', r.erro, r.detalhe); return; }
+    situacao('O agente está corrigindo os conflitos no terminal novo. Confira cada arquivo antes de concluir a junção.', true);
     g.abrirTerminal(r.dados);
   }
 
@@ -343,7 +345,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     estado: () => estado,
     reler,
     aoAbrir() {
-      if (estadoGit()?.juncao) lerIa();
+      if (estadoGit()?.juncao) lerAgente();
       if (Date.now() - ultimaBusca >= BUSCA_MINIMA_MS) buscarAoLer = true;
       reler(true);
     },

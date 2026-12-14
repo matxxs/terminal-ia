@@ -508,7 +508,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     segurarFoco(); // se ele estava numa opção da tela sem terminais, ela acabou de sumir
   }
 
-  /** Terminal que o main já criou por outro caminho (o painel Commit, em "Resolver com o Claude"): entra e fica à vista. */
+  /** Terminal que o main já criou por outro caminho (o painel Commit, em "Corrigir com agente"): entra e fica à vista. */
   function receberTerminal(reg: TerminalReg): void {
     if (reg.tipo === 'claude') subagentes.aposCriar(reg.id);
     if (!montada) { avisarQuantidade(); return; }

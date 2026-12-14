@@ -6,7 +6,7 @@
 // texto mostra o tipo e, quando o app pode resolver, o botão "Escolher…". Com nome que o Windows não aceita no repositório, o
 // commit fica só pelo terminal: o aviso vem antes do botão, parado. Nada aqui fala com o git: as ações são de quem monta
 // (git-tela.ts).
-import { ESCOLHAS_DO_TIPO, type ArquivoConflito, type EstadoGit, type MarcaMudanca } from '../../shared/git.ts';
+import { dicaDoAgente, ESCOLHAS_DO_TIPO, type ArquivoConflito, type EstadoGit, type MarcaMudanca } from '../../shared/git.ts';
 import { el, icone } from '../componentes/dom.ts';
 import { montarMenu } from '../componentes/menu.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
@@ -60,8 +60,8 @@ export interface PainelCommit {
   aberto(): boolean;
   focar(): void;
   pintar(e: EstadoGit | null): void;
-  /** O nome da IA do Chat, para "Resolver com o Claude". */
-  definirIa(nome: string): void;
+  /** O nome da IA do Chat e o comando do parâmetro, para a dica embaixo de "Corrigir com agente". */
+  definirAgente(nomeIa: string, comando: string): void;
   /** Resumo do erro e o texto original do git; null: some. */
   mostrarErro(erro: string | null, detalhe?: string): void;
   /** Uma linha de situação ("Puxando…", "Commit feito."), que o leitor de tela lê. */
@@ -85,7 +85,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   let comTab: HTMLElement | null = null;
   let emAndamento = false;
   let sugerindo = false;
-  let nomeIa = 'Claude';
+  const agente = { nomeIa: 'Claude', comando: '' };
 
   const painel = el('aside', 'aq-painel gc-painel');
   painel.hidden = true;
@@ -203,10 +203,13 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   parouTitulo.id = `${o.prefixo}-parou`;
   parou.setAttribute('role', 'group');
   parou.setAttribute('aria-labelledby', parouTitulo.id);
-  const parouTexto = el('p', 'gc-parou-texto', 'Nada foi perdido. Resolva com a IA, resolva você mesmo nos arquivos, ou desfaça a junção.');
-  const btnResolver = botao('btn btn-primario gc-resolver', 'Resolver com o Claude');
+  const parouTexto = el('p', 'gc-parou-texto', 'Nada foi perdido. Corrija com o agente, corrija você mesmo nos arquivos, ou desfaça a junção.');
+  const btnResolver = botao('btn btn-primario gc-resolver', 'Corrigir com agente');
+  const dicaAgente = el('p', 'gc-agente-dica', dicaDoAgente(agente.nomeIa, agente.comando));
+  dicaAgente.id = `${o.prefixo}-agente-dica`;
+  btnResolver.setAttribute('aria-describedby', dicaAgente.id);
   const btnDesfazer = botao('btn gc-desfazer', 'Desfazer a junção');
-  parou.append(parouTitulo, parouTexto, btnResolver, btnDesfazer);
+  parou.append(parouTitulo, parouTexto, btnResolver, dicaAgente, btnDesfazer);
   const h3Conflito = el('h3', 'gc-titulo', 'Com conflito');
   h3Conflito.id = `${o.prefixo}-com-conflito`;
   const listaConflito = el('ul', 'gc-conflitos');
@@ -304,7 +307,6 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     const j = e.juncao!;
     const faltam = j.conflitos.filter((c) => !c.pronto).length;
     parouTitulo.textContent = textoParou(j.conflitos.length);
-    btnResolver.textContent = `Resolver com o ${nomeIa}`;
     listaConflito.replaceChildren(...j.conflitos.map((c) => {
       const li = el('li', 'gc-conflito-linha');
       // Submódulo e "outro" não abrem na aba de leitura: não há arquivo de texto para ler.
@@ -576,9 +578,10 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
       btnFechar.focus();
     },
     pintar(e) { estado = e; pintar(); },
-    definirIa(nome) {
-      nomeIa = nome;
-      btnResolver.textContent = `Resolver com o ${nome}`;
+    definirAgente(nomeIa, comando) {
+      agente.nomeIa = nomeIa;
+      agente.comando = comando;
+      dicaAgente.textContent = dicaDoAgente(nomeIa, comando);
     },
     mostrarErro,
     situacao,

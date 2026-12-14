@@ -75,10 +75,10 @@ const testes = {
     assert.deepEqual(await titulos(j), ['H2 Conta', 'H3 Seu nome']);
     assert.deepEqual(await j.js(`[document.getElementById('cf-nome').labels[0].textContent, document.getElementById('cf-nome').value, document.querySelectorAll('.cf-conteudo input').length]`), ['Nome', 'Teste', 1]);
     await j.clicar('.cf-menu [data-secao="parametros"]');
-    assert.deepEqual(await titulos(j), ['H2 Parâmetros', 'H3 Terminais', 'H3 Arquivos', 'H3 IA do Chat']);
+    assert.deepEqual(await titulos(j), ['H2 Parâmetros', 'H3 Terminais', 'H3 Arquivos', 'H3 IA do Chat', 'H3 Conflito de git']);
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-conteudo input')].map((c) => [c.id, c.type])`), [
       ['cf-cpu-pastas', 'checkbox'], ['cf-cpu', 'checkbox'], ['cf-paineis', 'checkbox'], ['cf-lados', 'checkbox'], ['cf-salvar-sozinho', 'checkbox'],
-      ['cf-ia-claude', 'radio'], ['cf-ia-codex', 'radio'],
+      ['cf-ia-claude', 'radio'], ['cf-ia-codex', 'radio'], ['cf-comando-agente', 'text'],
     ]);
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.cf-conteudo input[type="checkbox"]')].map((c) => [c.labels[0].textContent, document.getElementById(c.getAttribute('aria-describedby')).textContent])`), [
       ['Mostrar consumo nas pastas do menu', 'Uma faixa com a CPU no lugar do ícone da pasta; a RAM e cada terminal aparecem passando o mouse.'],
@@ -95,6 +95,38 @@ const testes = {
     assert.deepEqual(await j.js(`${JSON.stringify(CAIXAS)}.map((id) => document.getElementById(id).checked)`), [true, true, false, true, true]);
     const gravadas = new Set((await j.pedidos()).salvar.map(([k]) => k));
     assert.deepEqual(['cpu.pastas', 'cpu.mostrar', 'subagentes.paineis', 'projetos.ladoALado', 'arquivos.salvarSozinho'].filter((k) => !gravadas.has(k)), []);
+  },
+
+  async 'Parâmetros: "Comando do agente de conflito" grava o comando conferido, avisa o que não serve e cabe na janela mínima'(abre) {
+    const j = await abre([term(1, 'claude')], { projetos, largura: 884, altura: 561 });
+    await j.configuracoes('parametros');
+    assert.deepEqual(await j.js(`(() => { const e = document.getElementById('cf-comando-agente');
+      return [e.labels[0].textContent, e.value, e.maxLength, e.placeholder, document.getElementById(e.getAttribute('aria-describedby')).textContent]; })()`),
+      ['Comando do agente de conflito', '', 80, '/altis-git-merge',
+        'Vazio: o pedido padrão vai para a IA do Chat. Preenchido (ex.: /altis-git-merge): o comando vai na frente do pedido.']);
+    const escrever = (t) => j.js(`(() => { const e = document.getElementById('cf-comando-agente'); e.value = ${JSON.stringify(t)}; e.dispatchEvent(new Event('input')); })()`);
+    // o que não serve: avisa ao digitar, com o motivo, e Salvar não grava
+    await j.js(`document.getElementById('cf-comando-agente').scrollIntoView({ block: 'center' })`); // abaixo da dobra na janela mínima
+    await escrever('/altis-git-merge "x"');
+    assert.deepEqual(await j.js(`[document.getElementById('cf-comando-agente-erro').textContent, document.getElementById('cf-comando-agente').getAttribute('aria-invalid')]`),
+      ['Sem aspas, % nem !.', 'true']);
+    await j.clicar('.cf-comando-agente-salvar');
+    assert.deepEqual((await j.pedidos()).salvar.filter(([k]) => k === 'conflito.comandoAgente'), []);
+    // o que serve: grava sem os espaços das pontas
+    await escrever('  /altis-git-merge  ');
+    assert.equal(await j.js(`document.getElementById('cf-comando-agente-erro').textContent`), '');
+    await j.clicar('.cf-comando-agente-salvar');
+    await j.ate(`window.falso.pedidos().salvar.some(([k]) => k === 'conflito.comandoAgente')`, 'gravou o comando');
+    assert.deepEqual((await j.pedidos()).salvar.filter(([k]) => k === 'conflito.comandoAgente'), [['conflito.comandoAgente', '/altis-git-merge']]);
+    assert.equal(await j.js(`document.getElementById('cf-comando-agente').value`), '/altis-git-merge');
+    // volta a Parâmetros: o valor gravado aparece
+    await j.clicar('.cf-menu [data-secao="conta"]'); await j.clicar('.cf-menu [data-secao="parametros"]');
+    await j.ate(`document.getElementById('cf-comando-agente').value === '/altis-git-merge'`, 'valor gravado');
+    // 80 caracteres na janela mínima: nada passa da largura
+    await escrever('/' + 'x'.repeat(79));
+    assert.equal(await j.js(`(() => { const p = document.getElementById('principal'); const e = document.getElementById('cf-comando-agente');
+      const b = e.closest('.cf-bloco').getBoundingClientRect(); const c = e.getBoundingClientRect();
+      return p.scrollWidth <= p.clientWidth && c.right <= b.right; })()`), true);
   },
 
   async 'Configurações pelo teclado: Tab chega ao menu, setas, Home e End andam, Enter e Espaço abrem, e o foco fica no item'(abre) {

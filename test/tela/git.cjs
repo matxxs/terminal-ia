@@ -647,9 +647,11 @@ const cenarios = {
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
     await j.clicar(BOTAO);
     await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção parada');
-    await j.ate(`document.querySelector('.gc-resolver').textContent === 'Resolver com o Codex'`, 'IA do Chat');
+    await j.ate(`document.querySelector('.gc-agente-dica').textContent === 'Abre o Codex com o pedido padrão'`, 'IA do Chat');
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.gc-parou > *')].map((e) => e.textContent)`),
-      ['A junção parou: 2 arquivos com conflito', 'Nada foi perdido. Resolva com a IA, resolva você mesmo nos arquivos, ou desfaça a junção.', 'Resolver com o Codex', 'Desfazer a junção']);
+      ['A junção parou: 2 arquivos com conflito', 'Nada foi perdido. Corrija com o agente, corrija você mesmo nos arquivos, ou desfaça a junção.',
+        'Corrigir com agente', 'Abre o Codex com o pedido padrão', 'Desfazer a junção']);
+    assert.equal(await j.js(`document.getElementById(document.querySelector('.gc-resolver').getAttribute('aria-describedby')).textContent`), 'Abre o Codex com o pedido padrão');
     assert.deepEqual(await j.js(`[document.querySelector('.gc-juntando').textContent, document.querySelector('.gc-commit').checkVisibility(), document.querySelector('.gc-contas').checkVisibility()]`), ['mainjuntando feature/desconto', false, false]);
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.gc-conflito')].map((b) => [...b.children].map((c) => c.textContent).join('|'))`),
       ['src/Vendas/uPedido.pas|C|, com conflito', 'scripts/pedidos.sql|✓ pronto|, pronto']);
@@ -679,7 +681,11 @@ const cenarios = {
     await j.tecla('Down', ['control']);
     assert.ok((await falas(j)).includes('Conflito 1 de 1, linha 5.'), JSON.stringify(await falas(j)));
     assert.equal(await semDesfazerEditando(j), true, 'nem pelo teclado');
-    // Resolver com a IA: um terminal novo, à vista
+    // com o comando no parâmetro, a dica o mostra ao reabrir o painel
+    await j.js(`window.api.config.salvar('conflito.comandoAgente', '/altis-git-merge')`);
+    await j.clicar(BOTAO); await j.clicar(BOTAO);
+    await j.ate(`document.querySelector('.gc-agente-dica').textContent === 'Abre o Codex com /altis-git-merge'`, 'dica com o comando');
+    // Corrigir com agente: um terminal novo, à vista
     await j.clicar('.gc-resolver');
     await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'resolverComIa')`, 'resolver pedido');
     await j.ate(`document.querySelectorAll('.xterm-screen').length === 2`, 'terminal novo');

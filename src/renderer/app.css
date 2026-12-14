@@ -1174,6 +1174,7 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .gc-parou-texto { margin: 0; color: var(--texto); font-size: var(--fs-xs); line-height: 1.4; }
 .gc-parou .btn { width: 100%; }
 .gc-resolver { min-height: 36px; }
+.gc-agente-dica { margin: -4px 0 0; color: var(--texto); font-size: var(--fs-xs); line-height: 1.4; overflow-wrap: anywhere; }
 .gc-juncao .gc-titulo { margin-top: 16px; }
 .gc-conflitos { margin: 0; padding: 0; list-style: none; }
 .gc-conflito { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--alvo-min); padding: 0 12px 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--texto); font-family: var(--fonte-mono); font-size: var(--fs-sm); text-align: left; cursor: pointer; }
