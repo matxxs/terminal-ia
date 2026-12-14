@@ -66,6 +66,7 @@ export function registrarIpcArquivos(ipc: ReceptorIpc, servico: ServicoArquivos,
     (id, c, esperar) => (c === '' ? Promise.resolve(falha('Caminho inválido.')) : servico.ler(id, c, esperar)), true);
   comCaminho('mostrarNaPasta', 'Não foi possível mostrar o arquivo na pasta.',
     (id, c) => (c === '' ? Promise.resolve(falha('Caminho inválido.')) : servico.mostrarNaPasta(id, c)));
+  comCaminho('abrirNoExplorador', 'Não foi possível abrir no Explorador.', (id, c) => servico.abrirNoExplorador(id, c));
   canal('filtrar', 'Não foi possível procurar os arquivos.', async (_p, id, texto, ...resto) => {
     if (resto.length > 0) return falha('Pedido inválido.');
     if (!ehId(id)) return falha('Projeto inválido.');

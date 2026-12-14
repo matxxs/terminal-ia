@@ -136,7 +136,7 @@ test('git de verdade: pasta fechada com arquivo alterado três níveis abaixo le
   assert.equal(st.pastas.has('node_modules'), false);
 
   const raizes = new Map([[1, r.pasta]]);
-  const s = criarServicoArquivos({ caminhoDoProjeto: (id) => raizes.get(id) ?? null, git: () => git, mostrarNaPasta: () => {} });
+  const s = criarServicoArquivos({ caminhoDoProjeto: (id) => raizes.get(id) ?? null, git: () => git, mostrarNaPasta: () => {}, abrirPasta: async () => '' });
   const lista = await s.listar(1, '', true);
   assert.ok(lista.ok);
   assert.deepEqual(lista.dados.entradas.filter((e) => e.pasta).map((e) => [e.nome, e.mudados]), [['a', { marca: 'M', contagem: 2 }], ['src', null]]);
@@ -164,7 +164,7 @@ test('git de verdade: arquivo em conflito só ASCII que ganha acento: o HEAD dec
   try { r.git(r.pasta, 'merge', 'feat'); } catch { /* conflito */ }
   gravarBytes(path.join(r.pasta, 'conf.xyz'), Buffer.from('cafe\n')); // resolvido à mão, ainda só ASCII e ainda em conflito
   const git = criarExecutorGit(GIT!, [], 20_000, r.env);
-  const s = criarServicoArquivos({ caminhoDoProjeto: () => r.pasta, git: () => git, mostrarNaPasta: () => {} });
+  const s = criarServicoArquivos({ caminhoDoProjeto: () => r.pasta, git: () => git, mostrarNaPasta: () => {}, abrirPasta: async () => '' });
   const lido = await s.ler(1, 'conf.xyz', true);
   assert.ok(lido.ok && lido.dados.tipo === 'texto' && lido.dados.marca === 'C' && lido.dados.versao !== null);
   const g = await s.gravar(1, 'conf.xyz', 'café\n', lido.dados.versao, { lida: 'ASCII', escolha: null });
@@ -204,7 +204,7 @@ test('git de verdade: DD (apagado dos dois lados) fica de fora; UD e DU, que exi
 });
 
 test('Só alterados sem repositório (ou sem git): lista vazia com o estado, para a tela esconder o botão', async () => {
-  const s = criarServicoArquivos({ caminhoDoProjeto: () => process.cwd(), git: () => null, mostrarNaPasta: () => {} });
+  const s = criarServicoArquivos({ caminhoDoProjeto: () => process.cwd(), git: () => null, mostrarNaPasta: () => {}, abrirPasta: async () => '' });
   const r = await s.alterados(1, true);
   assert.ok(r.ok);
   assert.deepEqual([r.dados.itens, r.dados.git], [[], 'nao']);

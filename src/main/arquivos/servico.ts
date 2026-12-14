@@ -5,6 +5,7 @@
 // Listar e ler nunca esperam pelo git (num repositório grande o status leva segundos): vão com as marcas que já se tem, ou
 // com git 'lendo', e a tela pede de novo com `esperar`. Quando o status relido muda, as páginas que vigiam são avisadas.
 import { watch } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import type {
   Codificacao, EstadoGit, FormatoGravar, LeituraArquivo, ListaAlterados, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro, Trecho,
 } from '../../shared/arquivos.ts';
@@ -32,6 +33,8 @@ export interface DepsArquivos {
   /** O git do PATH; null: sem marcas. Pedido só quando precisa. */
   git(): ExecutorGit | null;
   mostrarNaPasta(caminho: string): void;
+  /** Abre a pasta no Explorador (shell.openPath): devolve '' se abriu, ou o texto do erro. Nunca recebe um arquivo. */
+  abrirPasta(caminho: string): Promise<string>;
   observar?: Observar;
   /** Espera depois da última mudança antes de avisar a tela, e o máximo desde a primeira. */
   esperaMs?: number;
@@ -457,6 +460,18 @@ export function criarServicoArquivos(d: DepsArquivos) {
     });
   }
 
+  /** "Abrir no Explorador": a pasta abre; o arquivo abre a pasta dele com ele selecionado. `relativo` "" é a raiz do projeto. */
+  async function abrirNoExplorador(id: number, relativo: string): Promise<Resp<null>> {
+    return comRaiz(id, async (raiz) => {
+      const r = await resolverNoProjeto(raiz, relativo);
+      if (!r.ok) return falha(r.motivo === 'ausente' ? 'Esse arquivo ou pasta não existe mais.' : r.motivo === 'fora' ? FORA : INVALIDO);
+      let pasta: boolean;
+      try { pasta = (await stat(r.caminho)).isDirectory(); } catch { return falha('Esse arquivo ou pasta não existe mais.'); }
+      if (!pasta) { d.mostrarNaPasta(r.caminho); return ok(null); } // arquivo: nunca openPath, abriria ou executaria o arquivo
+      return (await d.abrirPasta(r.caminho)) === '' ? ok(null) : falha('Não foi possível abrir a pasta no Explorador.');
+    });
+  }
+
   // ---------- vigia: uma por projeto, enquanto alguma página tem o painel ou um arquivo dele aberto ----------
   function avisarDonos(id: number, m: MudancaArquivos): void {
     for (const dono of vigias.get(id)?.donos.keys() ?? []) {
@@ -565,7 +580,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
   }
 
   return {
-    listar, filtrar, alterados, ler, mostrarNaPasta, vigiar, soltarDono, gravar, desfazer, trazerDeVolta, esquecerArquivo,
+    listar, filtrar, alterados, ler, mostrarNaPasta, abrirNoExplorador, vigiar, soltarDono, gravar, desfazer, trazerDeVolta, esquecerArquivo,
     /** O projeto saiu do app. */
     esquecerProjeto(id: number): void {
       fecharVigia(id); status.delete(id); abertos.delete(id);

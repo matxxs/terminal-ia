@@ -68,7 +68,7 @@ function repoPadrao(): void {
 }
 repoPadrao();
 function servico() {
-  return criarServicoArquivos({ caminhoDoProjeto: (id) => (id === 1 ? proj : null), git: () => gitEm(repo), mostrarNaPasta: () => {} });
+  return criarServicoArquivos({ caminhoDoProjeto: (id) => (id === 1 ? proj : null), git: () => gitEm(repo), mostrarNaPasta: () => {}, abrirPasta: async () => '' });
 }
 const dados = <T>(r: Resp<T>): T => { assert.ok(r.ok, JSON.stringify(r)); return r.dados; };
 async function lerTexto(s: ReturnType<typeof servico>, rel: string): Promise<Extract<LeituraArquivo, { tipo: 'texto' }>> {
@@ -355,7 +355,7 @@ test('Windows-1252 que parece UTF-8 (Ã©): com o commit em Windows-1252, lê e 
 /** O serviço com um relógio que o teste adianta: o status do git guardado vence, e a próxima leitura pergunta de novo. */
 function servicoComRelogio() {
   let relogio = 1_000_000;
-  const s = criarServicoArquivos({ caminhoDoProjeto: (id) => (id === 1 ? proj : null), git: () => gitEm(repo), mostrarNaPasta: () => {}, agora: () => relogio });
+  const s = criarServicoArquivos({ caminhoDoProjeto: (id) => (id === 1 ? proj : null), git: () => gitEm(repo), mostrarNaPasta: () => {}, abrirPasta: async () => '', agora: () => relogio });
   return { s, passar: (): void => { relogio += 3_600_000; } };
 }
 /** "AÃ©" em Windows-1252, "Aé" em UTF-8: só o commit diz qual. */

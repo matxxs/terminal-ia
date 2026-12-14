@@ -76,10 +76,10 @@ test('o Windows vai desligar ou sair da conta: com arquivo não salvo, segura o 
 test('IPC: naoSalvos e podeSair só da página do app, com a contagem conferida; a página que some zera a contagem', async () => {
   const canais = new Map<string, (e: { sender: unknown }, ...a: unknown[]) => unknown>();
   const pagina = Object.assign(new EventEmitter(), { send: () => {}, isDestroyed: () => false });
-  const s = criarServicoArquivos({ caminhoDoProjeto: () => null, git: () => null, mostrarNaPasta: () => {} });
+  const s = criarServicoArquivos({ caminhoDoProjeto: () => null, git: () => null, mostrarNaPasta: () => {}, abrirPasta: async () => '' });
   const g = criarGuardaNaoSalvos(() => true);
   registrarIpcArquivos({ handle: (c, f) => { canais.set(c, f); } }, s, () => ({ isDestroyed: () => false, webContents: pagina }), g);
-  assert.deepEqual([...canais.keys()].sort(), ['arquivos:alterados', 'arquivos:desfazer', 'arquivos:esquecer', 'arquivos:filtrar', 'arquivos:gravar', 'arquivos:ler',
+  assert.deepEqual([...canais.keys()].sort(), ['arquivos:abrirNoExplorador', 'arquivos:alterados', 'arquivos:desfazer', 'arquivos:esquecer', 'arquivos:filtrar', 'arquivos:gravar', 'arquivos:ler',
     'arquivos:listar', 'arquivos:mostrarNaPasta', 'arquivos:naoSalvos', 'arquivos:podeSair', 'arquivos:trazerDeVolta', 'arquivos:vigiar']);
   const pedir = (canal: string, sender: unknown, ...a: unknown[]): unknown => canais.get(`arquivos:${canal}`)!({ sender }, ...a);
   assert.deepEqual(await pedir('naoSalvos', {}, 1), { ok: false, erro: 'Janela inválida.' });

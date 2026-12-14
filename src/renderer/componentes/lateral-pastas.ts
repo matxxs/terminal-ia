@@ -2,9 +2,10 @@
 // botão direito (ou Shift+F10 e a tecla de menu) numa pasta. O resto do menu é de lateral.ts.
 import type { Projeto } from '../../main/db.ts';
 import { comTecla } from '../../shared/atalhos.ts';
-import { indiceDaTecla } from '../a11y.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { el, icone } from './dom.ts';
+import { avisar } from './avisos.ts';
+import { montarMenuContexto, pedidoDeMenuPeloTeclado } from './menu-contexto.ts';
 
 export interface GrupoPastas {
   projetos: Projeto[];
@@ -56,56 +57,16 @@ export interface MenuDaPasta {
 
 /** Fica no body, aberto logo abaixo da pasta, como os menus "+" e "⋯" da tela de terminais. */
 export function montarMenuDaPasta(g: GrupoPastas): MenuDaPasta {
-  const menu = el('div', 'menu menu-contexto');
-  menu.id = 'menu-pasta';
-  menu.popover = 'auto';
-  const caminho = el('p', 'menu-texto');
-  caminho.id = 'menu-pasta-caminho';
-  const lista = el('div', 'menu-itens');
-  lista.setAttribute('role', 'menu');
-  lista.setAttribute('aria-describedby', caminho.id);
-  const item = (texto: string): HTMLButtonElement => {
-    const b = el('button', 'menu-item', texto);
-    b.type = 'button';
-    b.setAttribute('role', 'menuitem');
-    b.tabIndex = -1;
-    return b;
-  };
-  const remover = item('Remover do app…');
-  const organizar = item('Organizar pastas…');
-  remover.autofocus = true; // o popover leva o foco a ele ao aparecer
-  lista.append(remover, organizar);
-  menu.append(caminho, lista);
-  document.body.append(menu);
-  let alvo: number | null = null;
-
-  const aberto = (): boolean => menu.matches(':popover-open');
-  // Fechar devolve o foco à pasta (ela o recebeu ao abrir): a pergunta de remover volta para ela no Cancelar.
-  remover.addEventListener('click', () => { const id = alvo; menu.hidePopover(); if (id !== null) g.aoRemoverPasta(id); });
-  organizar.addEventListener('click', () => { menu.hidePopover(); g.aoOrganizarPastas(); });
-  lista.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab') { menu.hidePopover(); return; } // o foco volta à pasta, e o Tab segue dali
-    const itens = [remover, organizar];
-    const i = indiceDaTecla(e.key, itens.findIndex((x) => x === document.activeElement), itens.length);
-    if (i === null) return;
-    e.preventDefault();
-    itens[i]!.focus();
-  });
-  // O foco foi para outro lugar (F6, um clique que não fecha o popover): o menu não fica aberto para trás.
-  menu.addEventListener('focusout', (e) => {
-    if (e.relatedTarget instanceof Node && !menu.contains(e.relatedTarget) && aberto()) menu.hidePopover();
-  });
-
-  function abrir(pasta: HTMLElement, id: number): void {
+  const menu = montarMenuContexto('menu-pasta');
+  const abrir = (pasta: HTMLElement, id: number): void => {
     const p = g.projetos.find((x) => x.id === id);
     if (!p) return;
-    if (aberto()) menu.hidePopover();
-    alvo = id;
-    lista.setAttribute('aria-label', `Pasta ${p.nome}`);
-    caminho.textContent = p.caminho;
-    pasta.focus();
-    menu.showPopover({ source: pasta });
-  }
+    menu.abrir(pasta, `Pasta ${p.nome}`, p.caminho, [
+      { texto: 'Abrir no Explorador de Arquivos', aoEscolher: () => { void window.api.arquivos.abrirNoExplorador(id, '').then((r) => { if (!r.ok) avisar(r.erro, 'erro'); }); } },
+      { texto: 'Remover do app…', aoEscolher: () => { g.aoRemoverPasta(id); } },
+      { texto: 'Organizar pastas…', aoEscolher: g.aoOrganizarPastas },
+    ]);
+  };
   const daPasta = (e: Event): [HTMLElement, number] | null => {
     const b = e.target instanceof Element ? e.target.closest<HTMLElement>('.nav-projeto') : null;
     const id = Number(b?.dataset.foco?.slice('projeto-'.length));
@@ -121,13 +82,13 @@ export function montarMenuDaPasta(g: GrupoPastas): MenuDaPasta {
         abrir(...p);
       });
       nav.addEventListener('keydown', (e) => {
-        if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey && !e.ctrlKey && !e.altKey)) return;
+        if (!pedidoDeMenuPeloTeclado(e)) return;
         const p = daPasta(e);
         if (!p) return;
         e.preventDefault();
         abrir(...p);
       });
     },
-    fechar() { if (aberto()) menu.hidePopover(); },
+    fechar() { menu.fechar(); },
   };
 }

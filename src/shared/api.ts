@@ -110,6 +110,8 @@ export interface Api {
     ler(projetoId: number, caminho: string, esperar?: boolean): Promise<Resp<LeituraArquivo>>;
     /** O Explorador com o arquivo selecionado; o arquivo nunca é aberto nem executado. */
     mostrarNaPasta(projetoId: number, caminho: string): Promise<Resp<null>>;
+    /** Abre a pasta no Explorador; num arquivo, a pasta dele com ele selecionado. "" é a pasta do projeto. */
+    abrirNoExplorador(projetoId: number, caminho: string): Promise<Resp<null>>;
     /** dados: ao ligar, se a pasta está sendo vigiada (false: a atualização automática não funciona agora). */
     vigiar(projetoId: number, ligar: boolean): Promise<Resp<boolean>>;
     aoMudar(cb: (m: MudancaArquivos) => void): () => void;

@@ -101,6 +101,7 @@ const api: Api = {
     alterados: (projetoId, esperar = false) => ipcRenderer.invoke('arquivos:alterados', projetoId, esperar),
     ler: (projetoId, caminho, esperar = false) => ipcRenderer.invoke('arquivos:ler', projetoId, caminho, esperar),
     mostrarNaPasta: (projetoId, caminho) => ipcRenderer.invoke('arquivos:mostrarNaPasta', projetoId, caminho),
+    abrirNoExplorador: (projetoId, caminho) => ipcRenderer.invoke('arquivos:abrirNoExplorador', projetoId, caminho),
     vigiar: (projetoId, ligar) => ipcRenderer.invoke('arquivos:vigiar', projetoId, ligar),
     aoMudar: (cb) => {
       const h = (_e: unknown, m: unknown) => { if (mudancaValida(m)) cb(m); };

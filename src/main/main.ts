@@ -174,6 +174,7 @@ if (!app.requestSingleInstanceLock()) {
         return git;
       },
       mostrarNaPasta: (c) => { shell.showItemInFolder(c); },
+      abrirPasta: (c) => shell.openPath(c),
     });
     arquivos = arq;
     registrarIpc(b, g, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });

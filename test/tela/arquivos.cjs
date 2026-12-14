@@ -920,6 +920,42 @@ Object.assign(cenarios, {
     assert.equal(await m.js(`document.querySelectorAll('.aq-marca, .aq-contagem').length`), 0);
   },
 
+  async 'arquivos: botão direito e Shift+F10 numa pasta ou arquivo abrem "Abrir no Explorador de Arquivos", na árvore e em "Só alterados"; Esc devolve o foco à linha'(abre) {
+    const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
+    const a = aq(j);
+    const ITEM = '.menu:popover-open .menu-item';
+    const pedidos = async () => (await j.pedidos()).abrirNoExplorador;
+    await a.abrirPainel();
+    // pasta, pelo mouse
+    await j.clicar(LINHA('docs'), 'right');
+    assert.deepEqual([await j.menu(), await j.foco()], [['Abrir no Explorador de Arquivos'], 'Abrir no Explorador de Arquivos']);
+    assert.equal(await j.js(`document.querySelector('.menu:popover-open .menu-texto').textContent`), 'docs');
+    assert.equal(await j.js(`document.querySelector('${LINHA('docs')}').ariaExpanded`), 'false', 'o botão direito não abre nem fecha a pasta');
+    await j.clicar(ITEM);
+    assert.deepEqual([await pedidos(), await j.menu()], [[[1, 'docs']], null]);
+    // arquivo, pelo teclado, e Esc devolve o foco à linha sem mexer na navegação da árvore
+    await j.focar(LINHA('novo.txt')); await j.tecla('F10', ['shift']);
+    assert.deepEqual([await j.menu(), await j.foco()], [['Abrir no Explorador de Arquivos'], 'Abrir no Explorador de Arquivos']);
+    await j.tecla('Escape');
+    assert.deepEqual([await j.menu(), await a.focado()], [null, 'novo.txt']);
+    await j.tecla('Up');
+    assert.equal(await a.focado(), 'sobras', 'as setas seguem andando pela árvore');
+    await j.js(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }))`); // a tecla de menu
+    await j.assentar();
+    assert.deepEqual([await j.menu(), await j.js(`document.querySelector('.menu:popover-open .menu-texto').textContent`)], [['Abrir no Explorador de Arquivos'], 'sobras']);
+    await j.tecla('Enter');
+    assert.deepEqual(await pedidos(), [[1, 'docs'], [1, 'sobras']]);
+    // "Só alterados": a pasta do meio do caminho e o arquivo
+    await j.clicar(SO_ALT);
+    await j.ate(`!!document.querySelector('${LINHA('app/src/Vendas/uPedido.pas')}')`, 'só alterados');
+    await j.clicar(LINHA('app/src'), 'right');
+    await j.clicar(ITEM);
+    await j.focar(LINHA('app/src/Vendas/uPedido.pas')); await j.tecla('F10', ['shift']); await j.tecla('Enter');
+    assert.deepEqual(await pedidos(), [[1, 'docs'], [1, 'sobras'], [1, 'app/src'], [1, 'app/src/Vendas/uPedido.pas']]);
+    await j.focar(LINHA('docs')); await j.tecla('F10', ['shift']); await j.tecla('Escape');
+    assert.deepEqual([await j.menu(), await a.focado()], [null, 'docs']);
+  },
+
   async 'arquivos: textos de 12px ou mais, alvos de 32px, foco à vista e contraste AA nos 13 temas (pastas coloridas, "Só alterados", linha em foco)'(abre) {
     for (const tema of TEMAS) {
       const j = await abre([term(1, 'claude')], { ...dadosDe(COM_MUDANCAS), tema });

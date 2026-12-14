@@ -12,6 +12,8 @@ const ligada = (ids, emUso = 0) => ({ 'projetos.ladoALado': true, 'projetos.lado
 const GRUPO = '[data-foco="pastas-grupo"]';
 const MAIS = '[data-foco="pastas-abrir"]';
 const ORGANIZAR = '[data-foco="pastas-organizar"]';
+const ABRIR_EXPLORADOR = 'Abrir no Explorador de Arquivos';
+const ITENS_PASTA = [ABRIR_EXPLORADOR, 'Remover do app…', 'Organizar pastas…'];
 const PASTA = (id) => `#lateral [data-foco="projeto-${id}"]`;
 const LINHA = (id) => `.og-linha[data-id="${id}"]`;
 const LADO = (i) => `#principal > section.tt:nth-of-type(${i + 1})`;
@@ -209,18 +211,20 @@ const cenarios = {
     assert.deepEqual(await p.linhas(), ['terceiro', 'outro', 'exemplo']);
   },
 
-  async 'pastas, menu: botão direito e Shift+F10 numa pasta abrem "Remover do app…" e "Organizar pastas…"; Esc devolve o foco à pasta'(abre) {
+  async 'pastas, menu: botão direito e Shift+F10 numa pasta abrem "Abrir no Explorador de Arquivos", "Remover do app…" e "Organizar pastas…"; Esc devolve o foco à pasta'(abre) {
     const j = await abre(tres(), { projetos });
     const p = pt(j);
     await j.clicar(PASTA(2), 'right');
     assert.deepEqual([await j.menu(), await j.foco(), await j.js(`document.querySelector('#menu-pasta .menu-texto').textContent`), await p.projetoAberto()],
-      [['Remover do app…', 'Organizar pastas…'], 'Remover do app…', 'C:\\projetos\\outro', 'exemplo']);
+      [ITENS_PASTA, ABRIR_EXPLORADOR, 'C:\\projetos\\outro', 'exemplo']);
     const [pasta, menu] = [await j.caixa(PASTA(2)), await j.caixa('#menu-pasta')];
     assert.ok(menu.y >= pasta.baixo - 1 && menu.y <= pasta.baixo + 8 && Math.abs(menu.x - pasta.x) < 2, JSON.stringify([pasta, menu]));
     await j.tecla('Escape');
     assert.deepEqual([await j.menu(), await p.focoEm()], [null, 'projeto-2']);
     await j.focar(PASTA(3)); await j.tecla('F10', ['shift']);
-    assert.deepEqual([await j.menu(), await j.foco()], [['Remover do app…', 'Organizar pastas…'], 'Remover do app…']);
+    assert.deepEqual([await j.menu(), await j.foco()], [ITENS_PASTA, ABRIR_EXPLORADOR]);
+    await j.tecla('Down');
+    assert.equal(await j.foco(), 'Remover do app…');
     await j.tecla('Down');
     assert.equal(await j.foco(), 'Organizar pastas…');
     await j.tecla('Tab'); // como nos menus "+" e "⋯": fecha, e o Tab segue da pasta
@@ -230,9 +234,18 @@ const cenarios = {
     // Na barra recolhida também, pelas iniciais.
     await j.clicar('.lateral-alternar'); await j.assentar();
     await j.clicar(PASTA(1), 'right');
-    assert.deepEqual([await j.menu(), await j.js(`document.querySelector('#menu-pasta .menu-texto').textContent`)], [['Remover do app…', 'Organizar pastas…'], 'C:\\projetos\\exemplo']);
+    assert.deepEqual([await j.menu(), await j.js(`document.querySelector('#menu-pasta .menu-texto').textContent`)], [ITENS_PASTA, 'C:\\projetos\\exemplo']);
     const m = await j.caixa('#menu-pasta');
     assert.ok(m.x >= 0 && m.direita <= 1280 && m.baixo <= 800, JSON.stringify(m));
+  },
+
+  async 'pastas, menu: "Abrir no Explorador de Arquivos" pede a raiz do projeto, pelo mouse e por Shift+F10, e fecha o menu'(abre) {
+    const j = await abre(tres(), { projetos });
+    await j.clicar(PASTA(2), 'right');
+    await j.clicar('#menu-pasta .menu-item');
+    assert.deepEqual([(await j.pedidos()).abrirNoExplorador, await j.menu()], [[[2, '']], null]);
+    await j.focar(PASTA(3)); await j.tecla('F10', ['shift']); await j.tecla('Enter');
+    assert.deepEqual([(await j.pedidos()).abrirNoExplorador, await j.menu()], [[[2, ''], [3, '']], null]);
   },
 
   async 'pastas, remover pelo menu e pela tela: sempre pergunta (foco em Cancelar); Cancelar não muda nada; Remover tira a pasta e o foco vai à de baixo'(abre) {
@@ -240,18 +253,18 @@ const cenarios = {
     const p = pt(j);
     // O main não removeu: avisa, e nada muda: nem o menu, nem a ordem gravada, nem o projeto aberto.
     await j.falhar('remover');
-    await j.clicar(PASTA(1), 'right'); await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
+    await j.clicar(PASTA(1), 'right'); await j.tecla('Down'); await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
     await j.ate(`document.querySelectorAll('.aviso').length > 0`, 'o aviso');
     assert.deepEqual([await j.avisos(), (await j.pedidos()).remover, await p.menu(), await p.ordens(), await p.projetoAberto(), await p.secoes()],
       [['Falhou.'], [1], ['exemplo', 'outro', 'terceiro'], [], 'exemplo', ['PASTAS', 'EM exemplo', 'MINHA CONTA']]);
     await j.falhar('remover', false);
     // Pelo menu lateral.
-    await j.clicar(PASTA(2), 'right'); await j.tecla('Enter'); await p.esperarPergunta();
+    await j.clicar(PASTA(2), 'right'); await j.tecla('Down'); await j.tecla('Enter'); await p.esperarPergunta();
     assert.deepEqual([await p.pergunta(), await j.foco()], [['Remover "outro" do Terminal IA?', 'A pasta e os arquivos dela continuam no seu computador.',
       'O terminal aberto nela será fechado, e a aba salva dessa pasta some.'], 'Cancelar']);
     await j.tecla('Enter');
     assert.deepEqual([await j.modal(), (await j.pedidos()).remover, await p.menu(), await p.focoEm()], [null, [1], ['exemplo', 'outro', 'terceiro'], 'projeto-2']);
-    await j.clicar(PASTA(2), 'right'); await j.tecla('Enter'); await p.esperarPergunta();
+    await j.clicar(PASTA(2), 'right'); await j.tecla('Down'); await j.tecla('Enter'); await p.esperarPergunta();
     await j.clicar(SIM);
     await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu do menu');
     assert.deepEqual([(await j.pedidos()).remover, await p.menu(), await p.ordens(), await p.focoEm(), (await j.pedidos()).fechar, await p.projetoAberto()],
@@ -275,7 +288,7 @@ const cenarios = {
     const p = pt(j);
     await j.clicar(PASTA(3)); // abrir marca o uso: o banco passa a listar "terceiro" primeiro
     await j.ate(`document.querySelector('.tt-rodape p')?.textContent === 'terceiro'`, 'terceiro aberta');
-    await j.clicar(PASTA(2), 'right'); await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
+    await j.clicar(PASTA(2), 'right'); await j.tecla('Down'); await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
     await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu');
     assert.deepEqual([await p.menu(), await p.ordens(), await p.projetoAberto()], [['exemplo', 'terceiro'], [], 'terceiro']);
   },
@@ -313,7 +326,7 @@ const cenarios = {
     const recentes = () => j.js(`[...document.querySelectorAll('.bv-recente-nome')].map((s) => s.textContent)`);
     await j.ate(`document.querySelectorAll('.bv-recente').length === 2`, 'os recentes');
     assert.deepEqual(await recentes(), ['outro', 'terceiro']);
-    await j.clicar(PASTA(2), 'right'); await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
+    await j.clicar(PASTA(2), 'right'); await j.tecla('Down'); await j.tecla('Enter'); await p.esperarPergunta(); await j.clicar(SIM);
     await j.ate(`document.querySelectorAll('.bv-recente').length === 1`, 'outro saiu dos recentes');
     assert.deepEqual([await recentes(), await p.menu(), await p.focoEm()], [['terceiro'], ['terceiro'], 'projeto-3']);
   },
@@ -352,7 +365,7 @@ const cenarios = {
     // A pasta sem terminais: a pergunta fala só dos arquivos.
     j.fechar();
     const k = await abre([], { projetos: [projeto(1, 'vazia'), projeto(2, 'outra')] });
-    await k.clicar(PASTA(2), 'right'); await k.tecla('Enter');
+    await k.clicar(PASTA(2), 'right'); await k.tecla('Down'); await k.tecla('Enter');
     await k.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
     assert.deepEqual(await pt(k).pergunta(), ['Remover "outra" do Terminal IA?', 'A pasta e os arquivos dela continuam no seu computador.']);
     k.fechar();
@@ -368,8 +381,8 @@ const cenarios = {
     assert.deepEqual([await faixas(j), await p.lados(), await barraDeBaixo(j)],
       [[['exemplo', '20%'], ['outro', '35%'], ['terceiro', '3%']], ['exemplo', 'outro em uso'], '35%']);
     await j.clicar(PASTA(2), 'right');
-    assert.deepEqual([await j.menu(), await j.foco()], [['Remover do app…', 'Organizar pastas…'], 'Remover do app…']);
-    await j.tecla('Enter'); await p.esperarPergunta();
+    assert.deepEqual([await j.menu(), await j.foco()], [ITENS_PASTA, ABRIR_EXPLORADOR]);
+    await j.tecla('Down'); await j.tecla('Enter'); await p.esperarPergunta();
     assert.match((await p.pergunta())[2], /^Os 2 terminais abertos nela serão fechados, e as abas/);
     await j.clicar(SIM);
     await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu');
@@ -435,7 +448,7 @@ if (FOTOS) {
     async 'fotos de pastas: a pergunta de remover, com terminais trabalhando'(abre) {
       for (const tema of ['grafite', 'claro']) {
         const j = await abre(todos(), { projetos: nomes, tema });
-        await j.clicar(PASTA(2), 'right'); await j.tecla('Enter');
+        await j.clicar(PASTA(2), 'right'); await j.tecla('Down'); await j.tecla('Enter');
         await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
         await foto(j, `pergunta-trabalhando-${tema}`);
         j.fechar();

@@ -5,7 +5,9 @@
 // nela) não pode parar numa pasta com milhares de arquivos.
 import type { ListaAlterados, ListaPasta, MarcaGit, MudancaArquivos } from '../../shared/arquivos.ts';
 import { textoMudadosDentro } from '../../shared/arquivos.ts';
+import { avisar } from '../componentes/avisos.ts';
 import { el, icone } from '../componentes/dom.ts';
+import { montarMenuContexto, pedidoDeMenuPeloTeclado } from '../componentes/menu-contexto.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import {
   acaoDaTecla, arvoreDeAlterados, avisosDeCorte, fecharPasta, indiceDoCaminho, linhasVisiveis, pastaDe, pastasVisiveis, type LinhaArvore,
@@ -111,6 +113,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   const semVigia = el('p', 'aq-painel-nota aq-sem-vigia', TEXTO_SEM_VIGIA);
   semVigia.hidden = true;
   const escondidas = el('p', 'aq-escondidas');
+  const menuArquivo = montarMenuContexto(`${o.prefixo}-menu-arquivo`);
   rolagem.append(arvore, nota, cortes, semVigia, escondidas);
 
   const legenda = el('div', 'aq-legenda');
@@ -205,6 +208,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   }
 
   function pintar(): void {
+    menuArquivo.fechar(); // as linhas vão ser trocadas: a de onde o menu abriu pode sumir
     const tinhaFoco = arvore.contains(document.activeElement);
     const raiz = listas.get('');
     linhas = resultado ? resultado.itens : linhasVisiveis(listas, o.abertas);
@@ -353,6 +357,32 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     darTab(item);
   });
 
+  /** O menu de botão direito de uma linha (pasta ou arquivo), aberto abaixo dela. */
+  function abrirMenu(item: HTMLElement): void {
+    const l = linhas[Number(item.dataset.indice)];
+    if (!l) return;
+    focado = l.caminho;
+    darTab(item);
+    menuArquivo.abrir(item, `${l.pasta ? 'Pasta' : 'Arquivo'} ${l.nome}`, l.caminho, [{
+      texto: 'Abrir no Explorador de Arquivos',
+      aoEscolher: () => { void api.arquivos.abrirNoExplorador(o.projetoId, l.caminho).then((r) => { if (!r.ok) avisar(r.erro, 'erro'); }); },
+    }]);
+  }
+  const linhaDoEvento = (e: Event): HTMLElement | null => (e.target instanceof Element ? e.target.closest<HTMLElement>('.aq-item') : null);
+  arvore.addEventListener('contextmenu', (e) => {
+    const item = linhaDoEvento(e);
+    if (!item) return;
+    e.preventDefault();
+    abrirMenu(item);
+  });
+  arvore.addEventListener('keydown', (e) => {
+    if (!pedidoDeMenuPeloTeclado(e)) return;
+    const item = linhaDoEvento(e);
+    if (!item) return;
+    e.preventDefault();
+    abrirMenu(item);
+  });
+
   async function filtrar(): Promise<void> {
     const meu = ++pedidoFiltro;
     if (modoAlt()) { resultado = arvoreAlterados(); pintar(); return; }
@@ -450,6 +480,6 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
       void Promise.all([...pastas].map((p) => carregar(p))).then(() => { if (vivo) pintar(); });
     },
     definirSemVigia(sem) { semVigia.hidden = !sem; },
-    destruir() { vivo = false; clearTimeout(timerFiltro); },
+    destruir() { vivo = false; clearTimeout(timerFiltro); menuArquivo.remover(); },
   };
 }

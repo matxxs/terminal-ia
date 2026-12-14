@@ -64,11 +64,12 @@ const REPO = {
 
 function servico(o: Partial<DepsArquivos> = {}) {
   const mostrados: string[] = [];
+  const abertas: string[] = [];
   const s = criarServicoArquivos({
     caminhoDoProjeto: (id) => (id === 1 ? proj : id === 2 ? path.join(temp, 'sumiu') : null),
-    git: () => gitEm(REPO), mostrarNaPasta: (c) => { mostrados.push(c); }, ...o,
+    git: () => gitEm(REPO), mostrarNaPasta: (c) => { mostrados.push(c); }, abrirPasta: async (c) => { abertas.push(c); return ''; }, ...o,
   });
-  return { s, mostrados };
+  return { s, mostrados, abertas };
 }
 const dados = <T>(r: Resp<T>): T => { assert.ok(r.ok, JSON.stringify(r)); return r.dados; };
 
@@ -277,7 +278,7 @@ test('filtro: em toda a árvore, sem diferenciar maiúsculas e acentos; sem as e
   assert.deepEqual(dados(await s.filtrar(1, 'acao')).itens.map((i) => i.caminho), ['Ação.txt']);
   assert.deepEqual(dados(await s.filtrar(1, 'segredo')).itens, []);
   assert.deepEqual(dados(await s.filtrar(1, '   ')), { itens: [], incompleto: false });
-  const pouco = criarServicoArquivos({ caminhoDoProjeto: () => proj, git: () => null, mostrarNaPasta: () => {}, limitesFiltro: { resultados: 1, pastas: 100, tempoMs: 2000 } });
+  const pouco = criarServicoArquivos({ caminhoDoProjeto: () => proj, git: () => null, mostrarNaPasta: () => {}, abrirPasta: async () => '', limitesFiltro: { resultados: 1, pastas: 100, tempoMs: 2000 } });
   assert.deepEqual(dados(await pouco.filtrar(1, 'pedido')), { itens: [{ caminho: 'scripts/pedidos.sql', marca: null }], incompleto: true });
   assert.deepEqual(await s.filtrar(1, 'x'.repeat(201)), { ok: false, erro: 'Texto do filtro grande demais.' });
 });
@@ -287,6 +288,29 @@ test('mostrar na pasta: o caminho real, de dentro do projeto; o que não existe 
   assert.deepEqual(await s.mostrarNaPasta(1, 'logo.png'), { ok: true, dados: null });
   assert.deepEqual(await s.mostrarNaPasta(1, 'sumiu.png'), { ok: false, erro: 'Esse arquivo não existe mais.' });
   assert.deepEqual(mostrados, [path.join(proj, 'logo.png')]);
+});
+
+test('abrir no Explorador: a pasta abre a pasta, o arquivo abre a pasta com ele selecionado, "" é a raiz; nunca abre um arquivo', async () => {
+  const { s, mostrados, abertas } = servico();
+  const OK = { ok: true, dados: null };
+  assert.deepEqual(await s.abrirNoExplorador(1, 'src/Vendas'), OK);
+  assert.deepEqual([abertas, mostrados], [[path.join(proj, 'src', 'Vendas')], []]);
+  assert.deepEqual(await s.abrirNoExplorador(1, 'logo.png'), OK);
+  assert.deepEqual([abertas.length, mostrados], [1, [path.join(proj, 'logo.png')]], 'arquivo: openPath nunca é chamado');
+  assert.deepEqual(await s.abrirNoExplorador(1, ''), OK);
+  assert.deepEqual(abertas, [path.join(proj, 'src', 'Vendas'), proj]);
+});
+
+test('abrir no Explorador: o que não existe, o que fica fora e o erro do Windows', async () => {
+  const { s, mostrados, abertas } = servico();
+  assert.deepEqual(await s.abrirNoExplorador(1, 'sumiu.png'), { ok: false, erro: 'Esse arquivo ou pasta não existe mais.' });
+  assert.deepEqual(await s.abrirNoExplorador(2, ''), { ok: false, erro: 'A pasta do projeto não existe mais.' });
+  assert.deepEqual(await s.abrirNoExplorador(1, '../fora'), { ok: false, erro: 'Caminho inválido.' });
+  assert.deepEqual(await s.abrirNoExplorador(1, 'atalho'), { ok: false, erro: 'Esse caminho fica fora da pasta do projeto.' });
+  assert.deepEqual(await s.abrirNoExplorador(1, 'atalho/segredo.txt'), { ok: false, erro: 'Esse caminho fica fora da pasta do projeto.' });
+  assert.deepEqual([abertas, mostrados], [[], []]);
+  const { s: ruim } = servico({ abrirPasta: async () => 'Acesso negado' });
+  assert.deepEqual(await ruim.abrirNoExplorador(1, 'src'), { ok: false, erro: 'Não foi possível abrir a pasta no Explorador.' });
 });
 
 /** Tudo o que há na pasta: caminho, tamanho, data de modificação e conteúdo. */
@@ -431,7 +455,7 @@ test('IPC: só a página da janela do app; projeto, caminho e argumentos conferi
   const v = vigiaFalsa();
   const { s } = servico({ observar: v.observar });
   registrarIpcArquivos({ handle: (c, f) => { canais.set(c, f); } }, s, () => janela);
-  assert.deepEqual([...canais.keys()].sort(), ['arquivos:alterados', 'arquivos:desfazer', 'arquivos:esquecer', 'arquivos:filtrar', 'arquivos:gravar', 'arquivos:ler',
+  assert.deepEqual([...canais.keys()].sort(), ['arquivos:abrirNoExplorador', 'arquivos:alterados', 'arquivos:desfazer', 'arquivos:esquecer', 'arquivos:filtrar', 'arquivos:gravar', 'arquivos:ler',
     'arquivos:listar', 'arquivos:mostrarNaPasta', 'arquivos:trazerDeVolta', 'arquivos:vigiar']);
   const pedir = (canal: string, sender: unknown, ...a: unknown[]): unknown => canais.get(`arquivos:${canal}`)!({ sender }, ...a);
   assert.equal(((await pedir('listar', pagina, 1, '')) as Resp<ListaPasta>).ok, true);
@@ -450,6 +474,12 @@ test('IPC: só a página da janela do app; projeto, caminho e argumentos conferi
   assert.deepEqual(await pedir('ler', pagina, 1, 'README.md', true, false), { ok: false, erro: 'Pedido inválido.' });
   assert.deepEqual(await pedir('listar', pagina, 1, '', 1), { ok: false, erro: 'Pedido inválido.' });
   assert.deepEqual(await pedir('mostrarNaPasta', pagina, 1, 'README.md', true), { ok: false, erro: 'Pedido inválido.' }, 'só listar e ler esperam o git');
+  assert.deepEqual(await pedir('abrirNoExplorador', pagina, 1, ''), { ok: true, dados: null }, '"" é a raiz do projeto');
+  assert.deepEqual(await pedir('abrirNoExplorador', pagina, 1, 'src'), { ok: true, dados: null });
+  assert.deepEqual(await pedir('abrirNoExplorador', {}, 1, 'src'), INVALIDA);
+  assert.deepEqual(await pedir('abrirNoExplorador', pagina, '1', 'src'), { ok: false, erro: 'Projeto inválido.' });
+  assert.deepEqual(await pedir('abrirNoExplorador', pagina, 1, '../fora'), { ok: false, erro: 'Caminho inválido.' });
+  assert.deepEqual(await pedir('abrirNoExplorador', pagina, 1, 'src', true), { ok: false, erro: 'Pedido inválido.' });
   assert.equal(((await pedir('ler', pagina, 1, 'README.md', true)) as Resp<LeituraArquivo>).ok, true);
   assert.equal(((await pedir('listar', pagina, 1, 'src', false)) as Resp<ListaPasta>).ok, true);
   assert.deepEqual(await pedir('filtrar', pagina, 1, 5), { ok: false, erro: 'Texto do filtro inválido.' });
