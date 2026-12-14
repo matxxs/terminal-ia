@@ -37,7 +37,7 @@ painel Arquivos (`2026-12-11-terminal-ia-v2-arquivos-design.md`).
   dentro dela; pasta com só uma parte marcada mostra "−" (estado misto, também para leitor de tela). Começa com tudo marcado.
   Marcas M (alterado), A (novo), D (apagado). Clicar no nome abre a aba de leitura com as mudanças marcadas.
 - O commit leva só os arquivos marcados, com a mensagem como está.
-- Com a mensagem já escrita (ou mudada) pela pessoa, a sugestão não a troca: aparece ao lado, com "Usar a sugestão".
+- O ícone de sugerir só aparece com o campo vazio. A sugestão entra no campo e fica só o texto (Ctrl+Z traz o anterior); o aviso de revisar é só para leitor de tela.
   Enquanto a IA escreve, o mesmo botão vira "Parar a sugestão"; parada, uma sugestão nova já pode ser pedida. A IA recebe só
   o texto (sem ferramentas: `--tools ""` no Claude; sem busca na web; uma resposta só); arquivo que costuma guardar senha (.env, chaves, .pem, altis.ini, .ini com senha) vai só pelo nome.
 - O que não vai pelo painel aparece na árvore sem caixinha de marcar, com o porquê embaixo do nome: "repositório dentro da

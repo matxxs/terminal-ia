@@ -316,32 +316,56 @@ const cenarios = {
     assert.equal(await nomeSugerir(j), 'Sugerir a mensagem com a IA');
     assert.equal((await forma())[1], 'Sugerir a mensagem com a IA');
     assert.deepEqual(await pedidosGit(j, 'sugerir'), [['sugerir', 1, ['src/Vendas/uPedido.pas', 'src/Vendas/uCliente.pas', 'scripts/pedidos.sql', 'README.md']]]);
+    // só o texto no campo: o aviso de revisar é só para o leitor de tela (região viva, sem ocupar espaço) e não há caixa "outra sugestão"
     assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await texto(j, '.gc-sugerida'), await j.foco()],
-      ['feat: 4 arquivo(s) com desconto à vista', 'Sugerida pelo Claude. Revise antes do commit.', 'Mensagem do commit']);
+      ['feat: 4 arquivo(s) com desconto à vista', 'Mensagem sugerida pelo Claude. Revise antes do commit.', 'Mensagem do commit']);
+    assert.deepEqual(await j.js(`(() => { const s = document.querySelector('.gc-sugerida'), m = document.querySelector('.gc-mensagem'); return [s.checkVisibility(), s.getBoundingClientRect().width <= 1 && s.getBoundingClientRect().height <= 1, s.getAttribute('role'), document.querySelector('.gc-outra'), m.selectionStart === m.value.length && m.selectionEnd === m.value.length]; })()`),
+      [true, true, 'status', null, true]);
     assert.deepEqual(await pedidosGit(j, 'commit'), []);
+    // com texto no campo (o sugerido) o ícone some sem mexer no layout, fora do Tab e da árvore de acessibilidade; apagar o texto o traz de volta
+    const aparece = () => j.js(`(() => { const b = document.querySelector('.gc-sugerir'); return b.checkVisibility({ visibilityProperty: true }); })()`);
+    const digitar = (t) => j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.focus(); m.select(); document.execCommand(${JSON.stringify(t === '' ? 'delete' : 'insertText')}, false, ${JSON.stringify(t)}); })()`);
+    assert.equal(await aparece(), false, 'com a mensagem sugerida no campo o ícone some');
+    assert.deepEqual(await j.js(`(() => { const b = document.querySelector('.gc-sugerir'); return [b.inert, b.tabIndex]; })()`), [true, 0]);
+    assert.deepEqual(await j.caixa('.gc-sugerir'), cx, 'esconder não desloca o layout');
+    await digitar('');
+    assert.deepEqual([await aparece(), await j.js(`document.querySelector('.gc-mensagem').value`)], [true, ''], 'sem texto o ícone volta');
+    await digitar('   ');
+    assert.equal(await aparece(), true, 'só espaços conta como vazio');
+    await digitar('minha mensagem');
+    assert.equal(await aparece(), false, 'digitar esconde o ícone');
+    await digitar('');
     // erro da IA: o resumo e o texto original
     await j.js(`window.falso.git.responder('sugerir', { ok: false, erro: 'O Claude não respondeu.', detalhe: 'claude: exit 1' })`);
     await j.clicar('.gc-sugerir');
     await j.ate(`!document.querySelector('.gc-erro').hidden`, 'erro');
     assert.deepEqual([await texto(j, '.gc-erro-resumo'), await texto(j, '.gc-erro-texto')], ['O Claude não respondeu.', 'claude: exit 1']);
-    assert.equal(await j.js(`document.querySelector('.gc-mensagem').value`), 'feat: 4 arquivo(s) com desconto à vista', 'a mensagem fica');
+    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await aparece()], ['', true], 'o campo fica vazio e o ícone continua');
     assert.deepEqual(await pedidosGit(j, 'commit'), []);
-    // a mensagem escrita pela pessoa não é trocada: a sugestão fica ao lado, com "Usar a sugestão"
-    await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'minha mensagem'; m.dispatchEvent(new Event('input')); })()`);
+    // durante a sugestão, digitar não esconde o botão de parar; a sugestão que chega substitui o que foi digitado e Ctrl+Z o traz de volta
     await j.clicar('.gc-sugerir');
-    await j.ate(`document.querySelector('.gc-outra')?.checkVisibility()`, 'a outra sugestão');
-    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await texto(j, '.gc-outra-titulo'), await texto(j, '.gc-outra-texto'), await j.foco()],
-      ['minha mensagem', 'O Claude sugeriu outra mensagem. A sua continua no campo.', 'feat: 4 arquivo(s) com desconto à vista', 'Usar a sugestão']);
-    await j.tecla('Enter');
-    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await visivel(j, '.gc-outra'), await j.foco()],
-      ['feat: 4 arquivo(s) com desconto à vista', false, 'Mensagem do commit']);
-    // parar a sugestão: o pedido de parar vai, a mensagem fica e o botão volta
+    assert.equal(await nomeSugerir(j), 'Parar a sugestão');
+    await digitar('minha mensagem');
+    assert.deepEqual([await aparece(), await nomeSugerir(j)], [true, 'Parar a sugestão'], 'o botão de parar fica à vista com texto no campo');
+    await j.ate(`document.querySelector('.gc-mensagem').value === 'feat: 4 arquivo(s) com desconto à vista'`, 'a sugestão substituiu');
+    assert.deepEqual([await texto(j, '.gc-sugerida'), await visivel(j, '.gc-outra'), await aparece(), await j.foco()], ['Mensagem sugerida pelo Claude. Revise antes do commit.', false, false, 'Mensagem do commit']);
+    await j.tecla('z', ['control']);
+    assert.equal(await j.js(`document.querySelector('.gc-mensagem').value`), 'minha mensagem', 'Ctrl+Z traz o texto anterior');
+    await j.tecla('y', ['control']);
+    assert.equal(await j.js(`document.querySelector('.gc-mensagem').value`), 'feat: 4 arquivo(s) com desconto à vista');
+    // sugestão em campo vazio: Ctrl+Z volta ao vazio e o ícone volta
+    await digitar('');
+    await j.clicar('.gc-sugerir');
+    await j.ate(`document.querySelector('.gc-mensagem').value !== ''`, 'mensagem sugerida de novo');
+    await j.tecla('z', ['control']);
+    assert.deepEqual([await j.js(`document.querySelector('.gc-mensagem').value`), await aparece()], ['', true], 'Ctrl+Z volta ao campo vazio e o ícone volta');
+    // parar a sugestão: o pedido de parar vai, o campo fica como está e o botão volta
     await j.clicar('.gc-sugerir');
     assert.equal(await nomeSugerir(j), 'Parar a sugestão');
     await j.clicar('.gc-sugerir');
     await j.ate(`document.querySelector('.gc-situacao').textContent === 'Sugestão parada.'`, 'parada');
-    assert.deepEqual([await pedidosGit(j, 'cancelarSugestao'), await nomeSugerir(j), await j.js(`document.querySelector('.gc-mensagem').value`)],
-      [[['cancelarSugestao', 1]], 'Sugerir a mensagem com a IA', 'feat: 4 arquivo(s) com desconto à vista']);
+    assert.deepEqual([await pedidosGit(j, 'cancelarSugestao'), await nomeSugerir(j), await j.js(`document.querySelector('.gc-mensagem').value`), await aparece()],
+      [[['cancelarSugestao', 1]], 'Sugerir a mensagem com a IA', '', true]);
     assert.ok(!(await j.js(`document.querySelector('.gc-erro').checkVisibility()`)), 'parar não é erro');
     assert.deepEqual(await pedidosGit(j, 'commit'), []);
   },
@@ -909,11 +933,8 @@ const cenarios = {
       await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
       await abrirPainel(j);
       await marcar(j, ('src/Vendas/uPedido.pas'));
-      // a sugestão ao lado da mensagem escrita, as linhas sem marcação e as notas
-      await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'minha'; m.dispatchEvent(new Event('input')); })()`);
-      await j.clicar('.gc-sugerir');
-      await j.ate(`document.querySelector('.gc-outra')?.checkVisibility()`, 'a outra sugestão');
-      assert.deepEqual(await j.js(`['.gc-item-fixo .gc-fixo', '.gc-recusados', '.gc-parcial', '.gc-outra-texto'].map((s) => document.querySelector(s)?.checkVisibility() ?? false)`), [true, true, true, true]);
+      // as linhas sem marcação e as notas
+      assert.deepEqual(await j.js(`['.gc-item-fixo .gc-fixo', '.gc-recusados', '.gc-parcial'].map((s) => document.querySelector(s)?.checkVisibility() ?? false)`), [true, true, true]);
       // o botão da sugestão (só ícone): o desenho com 3:1 sobre o fundo e a dica, ao foco do teclado, com 4,5:1 e 12px ou mais
       await j.tecla('Shift');
       await j.js(`document.querySelector('.gc-sugerir').focus()`);
@@ -1003,7 +1024,7 @@ if (process.env.TELA_FOTOS) {
         j.fechar();
       }
     },
-    async 'git, fotos: linhas sem marcação, notas, a outra sugestão, tipos de conflito e a escolha do lado, em Grafite e em Claro'(abre) {
+    async 'git, fotos: linhas sem marcação, notas, tipos de conflito e a escolha do lado, em Grafite e em Claro'(abre) {
       for (const tema of ['grafite', 'claro']) {
         const j = await abre([term(1, 'claude')], base({ tema }, { mudancas: COM_FIXOS, recusados: 2 }));
         // o aviso dos nomes que o Windows não aceita, antes do botão parado
@@ -1013,8 +1034,6 @@ if (process.env.TELA_FOTOS) {
         await j.js(`window.falso.git.mudar(1, { recusados: 0 })`);
         await j.ate(`document.querySelector('.gc-recusados').hidden`, 'sem o aviso');
         await j.js(`(() => { const m = document.querySelector('.gc-mensagem'); m.value = 'ajusta o pedido'; m.dispatchEvent(new Event('input')); })()`);
-        await j.clicar('.gc-sugerir');
-        await j.ate(`document.querySelector('.gc-outra')?.checkVisibility()`, 'a outra sugestão');
         await j.js(`document.activeElement.blur()`);
         await j.foto(`commit-fixos-${tema}`);
         await j.js(`document.querySelector('.gc-rolagem').scrollTop = 1e6`);

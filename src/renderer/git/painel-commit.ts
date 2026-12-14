@@ -146,7 +146,9 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   mensagem.placeholder = 'Mensagem do commit';
   mensagem.spellcheck = true;
   const rodapeCampo = el('div', 'gc-campo-pe');
+  // Região viva: "A IA está escrevendo…" à vista; a sugestão que chegou é anunciada só para o leitor de tela (so-leitor).
   const sugerida = el('p', 'gc-sugerida');
+  sugerida.setAttribute('role', 'status');
   // Só o ícone: o nome acessível é o texto inteiro (aria-label) e a dica, no mouse e no foco, é o mesmo texto (data-dica, no CSS).
   const btnSugerir = botao('gc-sugerir', '', ICONE_SUGERIR);
   btnSugerir.setAttribute('aria-label', TEXTO_SUGERIR);
@@ -155,15 +157,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   btnSugerir.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !btnSugerir.dataset.oculta) { btnSugerir.dataset.oculta = '1'; e.stopPropagation(); } });
   for (const ev of ['mouseleave', 'blur'] as const) btnSugerir.addEventListener(ev, () => { delete btnSugerir.dataset.oculta; });
   rodapeCampo.append(sugerida, btnSugerir);
-  // A sugestão que chegou com a mensagem já escrita pela pessoa: fica ao lado, até ela escolher usar.
-  const outra = el('div', 'gc-outra');
-  const outraTitulo = el('p', 'gc-outra-titulo');
-  const outraTexto = el('p', 'gc-outra-texto');
-  outraTexto.dir = 'auto';
-  const btnUsar = botao('btn gc-usar', 'Usar a sugestão');
-  outra.append(outraTitulo, outraTexto, btnUsar);
-  outra.hidden = true;
-  campo.append(mensagem, rodapeCampo, outra);
+  campo.append(mensagem, rodapeCampo);
   const dividido = el('div', 'gc-dividido');
   const btnCommit = botao('btn btn-primario gc-fazer', '');
   const btnMais = botao('btn btn-primario gc-mais', '', ICONE_SETA);
@@ -461,9 +455,8 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     aviso.textContent = '';
     if (await a.commit(mensagem.value, caminhos, enviarDepois)) {
       mensagem.value = '';
-      escrita = false;
       sugerida.textContent = '';
-      outra.hidden = true;
+      atualizarSugerir();
       fora.clear(); // o que sobrou começa marcado de novo
       pintarArvore();
     }
@@ -471,22 +464,25 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   btnCommit.addEventListener('click', () => { void fazerCommit(false); });
   itemEnviar.addEventListener('click', () => { void fazerCommit(true); });
   btnMais.addEventListener('click', (e) => { if (btnMais.getAttribute('aria-disabled') === 'true') e.preventDefault(); });
-  // A mensagem que a pessoa escreveu (ou mudou) não é trocada pela sugestão sem ela pedir.
-  let escrita = false;
+  // O ícone de sugerir só aparece com o campo vazio (ou enquanto a IA escreve: parar é o único jeito de cancelar). Escondido não
+  // sai do lugar (visibility), e fica fora do Tab e da árvore de acessibilidade (inert).
+  function atualizarSugerir(): void {
+    btnSugerir.inert = !sugerindo && mensagem.value.trim() !== '';
+  }
   mensagem.addEventListener('input', () => {
-    escrita = mensagem.value.trim() !== '';
+    atualizarSugerir();
     sugerida.textContent = '';
     if (aviso.textContent === 'Escreva a mensagem do commit.') aviso.textContent = '';
   });
+  // A sugestão entra no lugar do que estava como uma edição normal: a pilha de desfazer do campo (Ctrl+Z) guarda o texto anterior.
   function usarSugestao(texto: string, ia: string): void {
-    mensagem.value = texto;
-    escrita = false;
-    outra.hidden = true;
-    sugerida.textContent = `Sugerida pelo ${ia}. Revise antes do commit.`;
     mensagem.focus();
+    mensagem.select();
+    if (!document.execCommand('insertText', false, texto)) mensagem.value = texto;
+    mensagem.setSelectionRange(mensagem.value.length, mensagem.value.length);
+    sugerida.classList.add('so-leitor');
+    sugerida.textContent = `Mensagem sugerida pelo ${ia}. Revise antes do commit.`;
   }
-  let pendente: { mensagem: string; ia: string } | null = null;
-  btnUsar.addEventListener('click', () => { if (pendente) usarSugestao(pendente.mensagem, pendente.ia); });
   function mostrarSugerindo(sim: boolean): void {
     sugerindo = sim;
     btnSugerir.classList.toggle('gc-parar', sim);
@@ -495,6 +491,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     btnSugerir.setAttribute('aria-label', nome);
     btnSugerir.dataset.dica = nome;
     if (sim) btnSugerir.setAttribute('aria-describedby', sugerida.id); else btnSugerir.removeAttribute('aria-describedby');
+    atualizarSugerir();
   }
   sugerida.id = `${o.prefixo}-sugerida`;
   btnSugerir.addEventListener('click', async () => {
@@ -503,17 +500,12 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     const caminhos = vaoNoCommit(estado.mudancas, fora);
     if (caminhos.length === 0) { aviso.textContent = 'Marque o que vai no commit.'; return; }
     mostrarSugerindo(true);
-    outra.hidden = true;
+    sugerida.classList.remove('so-leitor');
     sugerida.textContent = 'A IA está escrevendo a mensagem…';
     const r = await a.sugerir(caminhos).finally(() => { mostrarSugerindo(false); });
     sugerida.textContent = '';
     if (!r) return;
-    if (!escrita) { usarSugestao(r.mensagem, r.ia); return; }
-    pendente = r;
-    outraTitulo.textContent = `O ${r.ia} sugeriu outra mensagem. A sua continua no campo.`;
-    outraTexto.textContent = r.mensagem;
-    outra.hidden = false;
-    btnUsar.focus();
+    usarSugestao(r.mensagem, r.ia);
   });
   listaConflito.addEventListener('click', (e) => {
     const b = e.target instanceof Element ? e.target.closest<HTMLElement>('.gc-escolher') : null;
