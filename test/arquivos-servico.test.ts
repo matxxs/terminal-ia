@@ -283,6 +283,39 @@ test('filtro: em toda a árvore, sem diferenciar maiúsculas e acentos; sem as e
   assert.deepEqual(await s.filtrar(1, 'x'.repeat(201)), { ok: false, erro: 'Texto do filtro grande demais.' });
 });
 
+test('filtro: acha também as pastas pelo nome (sem acento e sem maiúsculas), com pasta: true, antes dos arquivos', async () => {
+  const { s } = servico();
+  await s.listar(1, '', true);
+  const r: ResultadoFiltro = dados(await s.filtrar(1, 'VENDAS'));
+  assert.deepEqual(r, { itens: [{ caminho: 'src/Vendas', marca: null, pasta: true }, { caminho: 'src/Banco/vendas.sql', marca: null }], incompleto: false });
+  assert.ok(!('pasta' in r.itens[1]!), 'o arquivo continua sem o campo pasta');
+  assert.deepEqual(dados(await s.filtrar(1, 'bãnco')).itens, [{ caminho: 'src/Banco', marca: null, pasta: true }], 'sem acento nem maiúscula');
+  // as pastas vêm todas antes dos arquivos, mesmo que o caminho do arquivo viesse antes na ordem alfabética
+  const ordem = dados(await s.filtrar(1, 's')).itens.map((i) => `${i.pasta ? 'pasta' : 'arq'} ${i.caminho}`);
+  const primeiroArquivo = ordem.findIndex((x) => x.startsWith('arq'));
+  assert.ok(primeiroArquivo > 0 && ordem.slice(primeiroArquivo).every((x) => x.startsWith('arq')), ordem.join(' | '));
+  assert.ok(ordem.includes('pasta scripts') && ordem.includes('pasta src'));
+});
+
+test('filtro: pasta escondida (node_modules, .git, __history) e junção não aparecem, nem o que há dentro delas', async () => {
+  const { s } = servico();
+  assert.deepEqual(dados(await s.filtrar(1, 'node_modules')).itens, []);
+  assert.deepEqual(dados(await s.filtrar(1, 'pacote')).itens, [], 'dentro da escondida nem se procura');
+  assert.deepEqual(dados(await s.filtrar(1, '.git')).itens, []);
+  assert.deepEqual(dados(await s.filtrar(1, '__history')).itens, []);
+  assert.deepEqual(dados(await s.filtrar(1, 'atalho')).itens, [], 'a junção para fora não é achada');
+  assert.ok(!dados(await s.filtrar(1, 'fontes')).itens.some((i) => i.pasta), 'a junção para dentro também é pulada');
+});
+
+test('filtro: o limite de resultados vale para pastas e arquivos juntos, depois de ordenar (as pastas ficam)', async () => {
+  const limite = (n: number) => criarServicoArquivos({ caminhoDoProjeto: () => proj, git: () => null, mostrarNaPasta: () => {}, abrirPasta: async () => '', limitesFiltro: { resultados: n, pastas: 100, tempoMs: 2000 } });
+  const todos = dados(await limite(100).filtrar(1, 's')).itens;
+  assert.ok(todos.filter((i) => i.pasta).length >= 2 && todos.some((i) => !i.pasta));
+  const dois = dados(await limite(2).filtrar(1, 's')).itens;
+  assert.deepEqual(dois, todos.slice(0, 2));
+  assert.ok(dois.every((i) => i.pasta === true), 'cortou depois de ordenar: sobram as pastas');
+});
+
 test('mostrar na pasta: o caminho real, de dentro do projeto; o que não existe não vai ao Explorador', async () => {
   const { s, mostrados } = servico();
   assert.deepEqual(await s.mostrarNaPasta(1, 'logo.png'), { ok: true, dados: null });

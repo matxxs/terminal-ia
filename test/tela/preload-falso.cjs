@@ -219,9 +219,14 @@ const apiArquivos = {
   filtrar: async (projetoId, texto) => {
     const p = doProjeto(projetoId);
     const t = semAcento(texto.trim());
-    const itens = Object.keys(p.arquivos).filter((c) => t && semAcento(c.split('/').at(-1)).includes(t)).sort(comparar)
+    const combina = (c) => t && semAcento(c.split('/').at(-1)).includes(t);
+    const arquivos = Object.keys(p.arquivos).filter(combina).sort(comparar)
       .map((caminho) => ({ caminho, marca: gitDe(p, false) === 'sim' ? p.arquivos[caminho].marca ?? null : null }));
-    return ok({ itens, incompleto: false });
+    // as pastas (as de cima dos arquivos) cujo nome combina vêm antes dos arquivos, com pasta: true
+    const pastas = new Set();
+    for (const c of Object.keys(p.arquivos)) for (let i = c.indexOf('/'); i > 0; i = c.indexOf('/', i + 1)) pastas.add(c.slice(0, i));
+    const achadas = [...pastas].filter(combina).sort(comparar).map((caminho) => ({ caminho, marca: null, pasta: true }));
+    return ok({ itens: [...achadas, ...arquivos], incompleto: false });
   },
   alterados: async (projetoId, esperar = false) => {
     pedidos.alterados.push([projetoId, esperar]);

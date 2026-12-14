@@ -4,13 +4,13 @@
 // filtro): andar com as setas e marcar o arquivo à vista só mexem nas linhas envolvidas, porque a janela (e os terminais
 // nela) não pode parar numa pasta com milhares de arquivos.
 import type { ListaAlterados, ListaPasta, MarcaGit, MudancaArquivos } from '../../shared/arquivos.ts';
-import { textoMudadosDentro } from '../../shared/arquivos.ts';
+import { semAcento, textoMudadosDentro } from '../../shared/arquivos.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { el, icone } from '../componentes/dom.ts';
 import { montarMenuContexto, pedidoDeMenuPeloTeclado } from '../componentes/menu-contexto.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import {
-  acaoDaTecla, arvoreDeAlterados, avisosDeCorte, fecharPasta, indiceDoCaminho, linhasVisiveis, pastaDe, pastasVisiveis, type LinhaArvore,
+  acaoDaTecla, arvoreDeAlterados, avisosDeCorte, fecharPasta, indiceDoCaminho, linhasVisiveis, pastaDe, pastasVisiveis, revelarPasta, type LinhaArvore,
 } from './arvore-logica.ts';
 
 const ICONE_LUPA = 'M11 5a6 6 0 1 1 0 12a6 6 0 0 1 0-12zM20 20l-4.5-4.5';
@@ -52,7 +52,8 @@ export interface PainelArquivos {
   destruir(): void;
 }
 
-interface Linha extends LinhaArvore { sub?: string }
+/** `achada`: pasta da lista de resultados da busca (plana): clicar nela a mostra aberta na árvore. */
+interface Linha extends LinhaArvore { sub?: string; achada?: true }
 
 export function montarPainel(o: OpcoesPainel): PainelArquivos {
   const api = window.api;
@@ -184,6 +185,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     nome.dir = 'auto';
     d.append(nome);
     if (l.sub) d.append(el('span', 'aq-sub', l.sub));
+    if (l.achada) d.append(el('span', 'so-leitor', ', pasta'));
     if (l.marca) {
       const m = el('span', `aq-marca aq-marca-${l.marca}`, l.marca);
       m.setAttribute('aria-hidden', 'true');
@@ -306,6 +308,33 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     await carregar(caminho);
     if (vivo) pintar();
   }
+  let revelouEm = 0;
+  /** A linha é uma pasta achada pela busca (lista plana, ou "Só alterados" com o filtro e o nome da pasta combinando)? */
+  const pastaAchada = (l: Linha): boolean => l.pasta && (l.achada === true || (modoAlt() && filtro.trim() !== '' && semAcento(l.nome).includes(semAcento(filtro.trim()))));
+  /** Limpa a busca e mostra a pasta aberta na árvore (ela e as de cima), com o foco e à vista. */
+  async function revelar(caminho: string): Promise<void> {
+    revelouEm = Date.now();
+    clearTimeout(timerFiltro);
+    pedidoFiltro++;
+    entrada.value = filtro = '';
+    focado = caminho;
+    if (modoAlt()) {
+      revelarPasta(fechadasAlt, caminho, 'fechar');
+      resultado = arvoreAlterados();
+    } else {
+      revelarPasta(o.abertas, caminho);
+      resultado = null;
+    }
+    pintar();
+    if (!modoAlt()) {
+      await Promise.all([...o.abertas].filter((c) => !listas.has(c)).map((c) => carregar(c)));
+      if (!vivo) return;
+      pintar();
+    }
+    const linha = porCaminho.get(caminho);
+    linha?.focus();
+    linha?.scrollIntoView({ block: 'nearest' });
+  }
   /** `fixa`: o Enter abre o arquivo na aba fixa; o espaço, na pré-visualização. */
   function executar(acao: NonNullable<ReturnType<typeof acaoDaTecla>>, fixa = false): void {
     const l = linhas[acao.indice];
@@ -331,6 +360,8 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     const l = linhas[i];
     if (!l) return;
     focado = l.caminho;
+    if (l.pasta && e.detail >= 2 && Date.now() - revelouEm < 600) return; // o segundo clique de um duplo, já sobre a árvore nova
+    if (pastaAchada(l)) { void revelar(l.caminho); return; }
     if (l.pasta) executar({ tipo: l.aberta ? 'fechar' : 'abrir', indice: i });
     else if (e.detail < 2) { moverPara(i, true); o.aoAbrirArquivo(l.caminho, false, false); } // o segundo clique: o dblclick
   });
@@ -344,6 +375,12 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
     const item = e.target instanceof Element ? e.target.closest<HTMLElement>('.aq-item') : null;
     if (!item) return;
+    const achada = linhas[Number(item.dataset.indice)];
+    if ((e.key === 'Enter' || e.key === ' ') && achada && pastaAchada(achada)) {
+      e.preventDefault();
+      if (!e.repeat) void revelar(achada.caminho);
+      return;
+    }
     const acao = acaoDaTecla(linhas, Number(item.dataset.indice), e.key);
     if (!acao) return;
     e.preventDefault();
@@ -397,8 +434,8 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
             const nome = i.caminho.split('/').at(-1)!;
             const sub = pastaDe(i.caminho);
             return {
-              caminho: i.caminho, nome, nivel: 1, pasta: false, aberta: false, marca: i.marca, carregando: false, posicao: k + 1, irmaos: todos.length,
-              ...(sub ? { sub } : {}),
+              caminho: i.caminho, nome, nivel: 1, pasta: i.pasta === true, aberta: false, marca: i.marca, carregando: false, posicao: k + 1, irmaos: todos.length,
+              ...(sub ? { sub } : {}), ...(i.pasta ? { achada: true as const } : {}),
             };
           }),
           incompleto: r.dados.incompleto,
@@ -429,7 +466,8 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
       clearTimeout(timerFiltro);
       void filtrar().then(() => {
         const primeiro = resultado?.itens[0];
-        if (primeiro && resultado!.itens.length === 1) o.aoAbrirArquivo(primeiro.caminho, true, true);
+        if (!primeiro || resultado!.itens.length !== 1) return;
+        if (primeiro.pasta) { if (pastaAchada(primeiro)) void revelar(primeiro.caminho); } else o.aoAbrirArquivo(primeiro.caminho, true, true);
       });
     }
   });

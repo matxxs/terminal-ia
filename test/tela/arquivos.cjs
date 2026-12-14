@@ -956,6 +956,86 @@ Object.assign(cenarios, {
     assert.deepEqual([await j.menu(), await a.focado()], [null, 'docs']);
   },
 
+  async 'arquivos: a busca acha pastas (primeiro, com ícone e "pasta" para o leitor); clicar numa pasta limpa a busca e a mostra aberta, com foco e à vista'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const a = aq(j);
+    await a.abrirPainel();
+    await j.focar('.aq-filtro input');
+    await digitar(j, 'VENDAS');
+    await j.ate(`document.querySelectorAll('.aq-item').length === 2`, 'resultado');
+    assert.deepEqual(await a.arvore(), ['> Vendas (src)', 'erp-vendas.dpr']);
+    assert.deepEqual(await j.js(`(() => { const l = document.querySelector('${LINHA('src/Vendas')}');
+      return [l.classList.contains('aq-item-pasta'), !!l.querySelector('svg'), l.querySelector('.so-leitor').textContent, l.getAttribute('aria-level')]; })()`),
+    [true, true, ', pasta', '1'], 'o ícone de pasta da árvore e o aviso ao leitor de tela');
+    assert.equal(await j.js(`!!document.querySelector('${LINHA('erp-vendas.dpr')} .so-leitor')`), false, 'arquivo sem o aviso');
+    await j.clicar(LINHA('src/Vendas'));
+    await j.ate(`!!document.querySelector('${LINHA('src/Vendas/uPedido.pas')}')`, 'pasta aberta na árvore');
+    await j.assentar();
+    assert.equal(await j.js(`document.querySelector('.aq-filtro input').value`), '', 'a busca foi limpa');
+    assert.deepEqual(await a.arvore(), ['> dados', '> docs', '> scripts', 'v src', '  > Banco', '  v Vendas', '    uCliente.pas', '    uPedido.dfm',
+      '    uPedido.pas M', 'erp-vendas.dpr', 'logo.png', 'README.md'], 'a pasta e a de cima abertas, as outras como estavam');
+    assert.equal(await a.focado(), 'src/Vendas');
+    assert.equal(await j.js(`(() => { const r = document.querySelector('.aq-arvore-rolagem').getBoundingClientRect(), i = document.querySelector('${LINHA('src/Vendas')}').getBoundingClientRect();
+      return i.top >= r.top && i.bottom <= r.bottom; })()`), true, 'à vista');
+    // Enter com uma única pasta como resultado: o mesmo
+    await j.focar('.aq-filtro input');
+    await digitar(j, 'banco');
+    await j.tecla('Enter');
+    await j.ate(`!!document.querySelector('${LINHA('src/Banco/uConexao.pas')}')`, 'Banco aberta');
+    await j.assentar();
+    assert.equal(await j.js(`document.querySelector('.aq-filtro input').value`), '');
+    assert.equal(await a.focado(), 'src/Banco');
+    assert.equal(await j.js(`document.querySelector('${LINHA('src/Banco')}').ariaExpanded`), 'true');
+    assert.equal(await j.js(`document.querySelector('${LINHA('src/Vendas')}').ariaExpanded`), 'true', 'a que já estava aberta continua');
+    assert.deepEqual(await j.js(`document.querySelectorAll('${VISTA}').length`), 0, 'nenhum arquivo foi aberto');
+    // Enter numa pasta da lista (com mais de um resultado) também revela
+    await j.focar('.aq-filtro input');
+    await digitar(j, 'vendas');
+    await j.ate(`document.querySelectorAll('.aq-item').length === 2`, 'resultado de novo');
+    await j.tecla('Down'); await j.tecla('Enter');
+    await j.ate(`document.querySelectorAll('.aq-item').length > 2`, 'busca limpa pelo Enter');
+    assert.equal(await a.focado(), 'src/Vendas');
+  },
+
+  async 'arquivos: "Só alterados" também acha a pasta do caminho mudado e a mostra aberta ao clicar'(abre) {
+    const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
+    const a = aq(j);
+    await a.abrirPainel();
+    await j.clicar(SO_ALT);
+    await j.ate(`!!document.querySelector('${LINHA('app/src/Vendas/uPedido.pas')}')`, 'só alterados');
+    await j.clicar(LINHA('app/src/Vendas')); // a pessoa a fechou
+    await j.ate(`document.querySelector('${LINHA('app/src/Vendas')}').ariaExpanded === 'false'`, 'fechada');
+    await j.focar('.aq-filtro input');
+    await digitar(j, 'VENDAS');
+    await j.ate(`document.querySelectorAll('.aq-item').length === 3`, 'pasta achada');
+    assert.deepEqual(await a.arvore(), ['v app', '  v src', '    > Vendas'], 'a pasta achada, fechada como a pessoa a deixou, com o caminho até ela');
+    await j.clicar(LINHA('app/src/Vendas'));
+    await j.ate(`!!document.querySelector('${LINHA('app/src/Vendas/uPedido.pas')}')`, 'Vendas aberta em só alterados');
+    await j.assentar();
+    assert.equal(await j.js(`document.querySelector('.aq-filtro input').value`), '');
+    assert.equal(await a.focado(), 'app/src/Vendas');
+    assert.equal(await j.js(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed')`), 'true', 'continua em só alterados');
+    assert.equal(await j.js(`document.querySelector('${LINHA('sobras')}')`), null);
+  },
+
+  async 'arquivos: botão direito numa pasta ou arquivo da lista de resultados da busca mostra "Abrir no Explorador de Arquivos"'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const a = aq(j);
+    const ITEM = '.menu:popover-open .menu-item';
+    await a.abrirPainel();
+    await j.focar('.aq-filtro input');
+    await digitar(j, 'vendas');
+    await j.ate(`document.querySelectorAll('.aq-item').length === 2`, 'resultado');
+    await j.clicar(LINHA('src/Vendas'), 'right');
+    assert.deepEqual(await j.menu(), ['Abrir no Explorador de Arquivos']);
+    assert.equal(await j.js(`document.querySelector('.menu:popover-open .menu-texto').textContent`), 'src/Vendas');
+    assert.equal(await j.js(`document.querySelector('.aq-filtro input').value`), 'vendas', 'o botão direito não limpa a busca');
+    await j.clicar(ITEM);
+    await j.clicar(LINHA('erp-vendas.dpr'), 'right');
+    await j.clicar(ITEM);
+    assert.deepEqual((await j.pedidos()).abrirNoExplorador, [[1, 'src/Vendas'], [1, 'erp-vendas.dpr']]);
+  },
+
   async 'arquivos: textos de 12px ou mais, alvos de 32px, foco à vista e contraste AA nos 13 temas (pastas coloridas, "Só alterados", linha em foco)'(abre) {
     for (const tema of TEMAS) {
       const j = await abre([term(1, 'claude')], { ...dadosDe(COM_MUDANCAS), tema });

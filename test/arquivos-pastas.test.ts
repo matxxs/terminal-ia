@@ -10,7 +10,7 @@ import { aparecePeloPainel, pastasComMudancas, textoMudadosDentro } from '../src
 import { criarExecutorGit, interpretarStatus, lerStatus } from '../src/main/arquivos/git-status.ts';
 import { listarPasta } from '../src/main/arquivos/listar.ts';
 import { criarServicoArquivos } from '../src/main/arquivos/servico.ts';
-import { arvoreDeAlterados, type LinhaArvore } from '../src/renderer/arquivos/arvore-logica.ts';
+import { arvoreDeAlterados, revelarPasta, type LinhaArvore } from '../src/renderer/arquivos/arvore-logica.ts';
 import { GIT, montarRepos } from './apoio/git-real.ts';
 
 const m = (...pares: [string, MarcaGit][]): Map<string, { marca: MarcaGit; contagem: number }> => pastasComMudancas(pares);
@@ -85,10 +85,35 @@ test('Só alterados: só as pastas que levam a arquivos mudados e esses arquivos
 });
 
 test('Só alterados junto com o filtro por nome: ficam os arquivos que combinam e o caminho até eles', () => {
-  assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'PEDIDO')), ['src/ M3', '  Vendas/ M2', '    uPedido.pas A']);
+  assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'uPedido')), ['src/ M3', '  Vendas/ M2', '    uPedido.pas A']);
   assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'leia')), ['docs/ C1', '  Leia-me.md C'], 'sem acento nem maiúscula');
   assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'não existe')), []);
   assert.deepEqual(ver(arvoreDeAlterados([], {}, '')), []);
+});
+
+test('Só alterados junto com o filtro: a pasta do caminho mudado cujo nome combina também é achada (pastas primeiro)', () => {
+  assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'PEDIDO')), [
+    'src/ M3', '  Vendas/ M2', '    Pedidos/ M1', '    uPedido.pas A',
+  ], 'a pasta Pedidos combina e vem antes do arquivo uPedido.pas');
+  assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'vend')), ['src/ M3', '  Vendas/ M2'], 'só a pasta, sem arquivo que combine');
+  assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'DOCS')), ['docs/ C1']);
+  assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'sr')), ['src/ M3']);
+  assert.deepEqual(ver(arvoreDeAlterados(ALT, PASTAS, 'vend', new Set(['src/Vendas']))), ['src/ M3', '  Vendas/ M2']);
+});
+
+test('revelar pasta: abre a pasta e todas as de cima, sem fechar as que já estavam abertas', () => {
+  const abertas = new Set(['docs', 'src/Outra']);
+  revelarPasta(abertas, 'src/Vendas/Pedidos');
+  assert.deepEqual([...abertas].sort(), ['docs', 'src', 'src/Outra', 'src/Vendas', 'src/Vendas/Pedidos']);
+  revelarPasta(abertas, 'src');
+  assert.equal(abertas.size, 5, 'já aberta: nada muda');
+  const raiz = new Set<string>();
+  revelarPasta(raiz, 'docs');
+  assert.deepEqual([...raiz], ['docs']);
+  // o mesmo para o conjunto das fechadas do "Só alterados": tirar a pasta e as de cima
+  const fechadas = new Set(['src', 'src/Vendas', 'docs']);
+  revelarPasta(fechadas, 'src/Vendas', 'fechar');
+  assert.deepEqual([...fechadas], ['docs']);
 });
 
 test('Só alterados: a pasta que a pessoa fechou fica fechada (aria-expanded falso), sem o que tem dentro; as outras seguem abertas', () => {

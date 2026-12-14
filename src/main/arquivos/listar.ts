@@ -95,9 +95,9 @@ export interface LimitesFiltro { resultados: number; pastas: number; tempoMs: nu
 export const LIMITES_FILTRO: LimitesFiltro = { resultados: LIMITE_RESULTADOS, pastas: 5000, tempoMs: 2000 };
 
 /**
- * Arquivos com `termo` no nome, sem diferenciar maiúsculas e acentos, em toda a árvore (menos as escondidas e os links, que
- * podiam dar voltas; o ponto de nova análise que não é link conta). Pastas mais rasas primeiro; muitos resultados, pastas
- * demais ou tempo demais: `incompleto`.
+ * Pastas e arquivos com `termo` no nome, sem diferenciar maiúsculas e acentos, em toda a árvore (menos as escondidas e os
+ * links, que podiam dar voltas; o ponto de nova análise que não é link conta). Na resposta, as pastas (`pasta: true`) vêm
+ * antes dos arquivos. Percorre as pastas mais rasas primeiro; muitos resultados, pastas demais ou tempo demais: `incompleto`.
  */
 export async function filtrarArvore(raiz: string, termo: string, marcas: ReadonlyMap<string, InfoGit> | null,
   limites: LimitesFiltro = LIMITES_FILTRO, agora: () => number = Date.now, fs: FsLeitura = FS_DE_VERDADE): Promise<ResultadoFiltro> {
@@ -122,11 +122,16 @@ export async function filtrarArvore(raiz: string, termo: string, marcas: Readonl
         tipo = await fs.readlink(c).then(() => null, (e: unknown) => semSerLink(raiz, c, e, fs)).catch(() => null);
       }
       if (tipo === null || some(d, tipo === 'pasta')) continue;
-      if (tipo === 'pasta') fila.push([path.join(abs, d.name), r]);
-      else if (semAcento(d.name).includes(alvo)) itens.push({ caminho: r, marca: marcas?.get(r)?.marca ?? null });
+      const combina = semAcento(d.name).includes(alvo);
+      if (tipo === 'pasta') {
+        fila.push([path.join(abs, d.name), r]);
+        if (combina) itens.push({ caminho: r, marca: null, pasta: true });
+      } else if (combina) itens.push({ caminho: r, marca: marcas?.get(r)?.marca ?? null });
     }
     if (itens.length > limites.resultados) { incompleto = true; break; }
   }
   const col = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
-  return { itens: itens.sort((a, b) => col.compare(a.caminho, b.caminho)).slice(0, limites.resultados), incompleto };
+  const ordem = (a: { caminho: string; pasta?: true }, b: { caminho: string; pasta?: true }): number =>
+    (a.pasta === b.pasta ? col.compare(a.caminho, b.caminho) : a.pasta ? -1 : 1);
+  return { itens: itens.sort(ordem).slice(0, limites.resultados), incompleto };
 }

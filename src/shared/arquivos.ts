@@ -61,8 +61,8 @@ export interface ListaPasta {
 }
 
 export interface ResultadoFiltro {
-  /** Caminhos dentro do projeto, com "/", em ordem alfabética. */
-  itens: { caminho: string; marca: MarcaGit | null }[];
+  /** Caminhos dentro do projeto, com "/": as pastas (`pasta: true`, sem marca) primeiro, depois os arquivos, cada grupo em ordem alfabética. */
+  itens: { caminho: string; marca: MarcaGit | null; pasta?: true }[];
   /** Parou antes do fim (muitos resultados, pastas demais ou tempo): há mais do que os itens. */
   incompleto: boolean;
 }

@@ -105,9 +105,21 @@ export function fecharPasta(abertas: Set<string>, caminho: string): void {
 }
 
 /**
+ * Mostra a pasta na árvore: ela e todas as de cima entram em `conjunto` (as abertas; com 'fechar', o conjunto das fechadas, de
+ * onde elas saem). As que já estavam abertas continuam.
+ */
+export function revelarPasta(conjunto: Set<string>, caminho: string, modo: 'abrir' | 'fechar' = 'abrir'): void {
+  const partes = caminho.split('/');
+  for (let k = 1; k <= partes.length; k++) {
+    const c = partes.slice(0, k).join('/');
+    if (modo === 'abrir') conjunto.add(c); else conjunto.delete(c);
+  }
+}
+
+/**
  * A árvore do botão "Só alterados": só as pastas que levam a arquivos mudados e esses arquivos, abertas a não ser as que a
  * pessoa fechou (`fechadas`, à parte das pastas abertas da árvore normal: desligar o botão a devolve como estava). Com
- * `filtro`, só os arquivos cujo nome o tem (sem diferenciar maiúsculas e acentos) e o caminho até eles. `pastas`: o que cada
+ * `filtro`, só os arquivos e as pastas cujo nome o tem (sem diferenciar maiúsculas e acentos) e o caminho até eles. `pastas`: o que cada
  * pasta leva, contado sobre todos os mudados (o filtro não muda os números da pasta).
  */
 export function arvoreDeAlterados(
@@ -121,17 +133,26 @@ export function arvoreDeAlterados(
     const l = filhos.get(pai);
     if (l) l.push(e); else filhos.set(pai, [e]);
   };
+  /** A pasta `partes[0..k)` e as de cima entram; para na primeira que já entrou (as de cima dela também). */
+  const incluirPastas = (partes: readonly string[], k: number): void => {
+    for (let j = k; j > 0; j--) {
+      const pasta = partes.slice(0, j).join('/');
+      if (vistas.has(pasta)) break;
+      vistas.add(pasta);
+      por(pastaDe(pasta), { nome: partes[j - 1]!, pasta: true, marca: null });
+    }
+  };
+  const combina = (nome: string): boolean => !alvo || semAcento(nome).includes(alvo);
   for (const i of itens) {
     const partes = i.caminho.split('/');
     const nome = partes.at(-1)!;
-    if (alvo && !semAcento(nome).includes(alvo)) continue;
-    por(pastaDe(i.caminho), { nome, pasta: false, marca: i.marca });
-    for (let k = partes.length - 1; k > 0; k--) {
-      const pasta = partes.slice(0, k).join('/');
-      if (vistas.has(pasta)) break;
-      vistas.add(pasta);
-      por(pastaDe(pasta), { nome: partes[k - 1]!, pasta: true, marca: null });
+    if (combina(nome)) {
+      por(pastaDe(i.caminho), { nome, pasta: false, marca: i.marca });
+      incluirPastas(partes, partes.length - 1);
+      continue;
     }
+    // o arquivo não combina, mas uma pasta do caminho dele pode combinar: ela e as de cima entram
+    for (let k = partes.length - 1; k > 0; k--) if (combina(partes[k - 1]!)) { incluirPastas(partes, k); break; }
   }
   const r: LinhaArvore[] = [];
   const descer = (pasta: string, nivel: number): void => {
