@@ -168,9 +168,9 @@ export function montarGit(g: GanchosGit): GitDaTela {
     if (logo) void ler(); else timer = setTimeout(() => { void ler(); }, ESPERA_RELER_MS);
   }
   function lerAgente(): void {
-    Promise.all([api.chatIa.ler(), api.config.obter<unknown>(CHAVE_COMANDO_AGENTE, '')]).then(([r, comando]) => {
-      if (vivo && r.ok) painel.definirAgente(NOME_IA[r.dados.escolhida], comandoDoAgente(comando));
-    }, () => {});
+    const ia = api.chatIa.ler().then((r) => (r.ok ? NOME_IA[r.dados.escolhida] : null), () => null);
+    const cmd = api.config.obter<unknown>(CHAVE_COMANDO_AGENTE, '').then(comandoDoAgente, () => '');
+    void Promise.all([ia, cmd]).then(([nome, comando]) => { if (vivo) painel.definirAgente(nome, comando); });
   }
 
   // ---------- ações ----------

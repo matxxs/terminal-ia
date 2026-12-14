@@ -37,7 +37,7 @@ Um commit (ou mais) e testes por parte, nesta ordem:
   parou: N arquivos com conflito" e "Nada foi perdido" continua.
 - Configurações → Parâmetros: campo "Comando do agente de conflito", chave `conflito.comandoAgente`, vazio por padrão.
   Ajuda: "Vazio: o pedido padrão vai para a IA do Chat. Preenchido (ex.: /altis-git-merge): o comando vai na frente do
-  pedido." Aceita uma linha, até 80 caracteres, sem aspas, `%` nem `!` (a regra de `seguroNoComando`, porque o texto vai como
+  pedido." Aceita uma linha, até 80 caracteres, sem aspas, `%` nem `!` e sem `-` no começo (viraria uma opção da CLI) (a regra de `seguroNoComando`, porque o texto vai como
   argumento da linha de comando). A tela confere ao digitar e o processo principal confere de novo ao salvar (a chave entra
   na lista aceita por `config:salvar`).
 - Ao clicar, abre um terminal novo da IA do Chat no projeto, como hoje:

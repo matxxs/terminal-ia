@@ -53,6 +53,16 @@ test('config:salvar: terminais.ativo só aceita um id de terminal ou null', () =
   assert.equal(banco.obterConfig('terminais.ativo', 'x'), null);
 });
 
+test('config:salvar: conflito.comandoAgente recusa o que não serve e não grava; grava o bom', () => {
+  const msgs: [string, string][] = [['--allowedTools=Bash', 'Comece pelo comando (ex.: /altis-git-merge).'], ['/a "b"', 'Sem aspas, % nem !.']];
+  for (const [ruim, msg] of msgs) {
+    assert.deepEqual(pedir('config:salvar', pagina, 'conflito.comandoAgente', ruim), { ok: false, erro: msg }, ruim);
+    assert.equal(banco.obterConfig('conflito.comandoAgente', null), null);
+  }
+  assert.deepEqual(pedir('config:salvar', pagina, 'conflito.comandoAgente', '/altis-git-merge'), { ok: true, dados: null });
+  assert.equal(banco.obterConfig('conflito.comandoAgente', null), '/altis-git-merge');
+});
+
 test('criarCallbacks: terminal:pronto e terminal:retomada-falhou vão para a página', () => {
   const enviados: unknown[][] = [];
   const cb = criarCallbacks(banco, () => ({ isDestroyed: () => false, webContents: { send: (...a: unknown[]) => { enviados.push(a); } } }) as never);

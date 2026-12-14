@@ -150,9 +150,10 @@ export const seguroNoComando = (t: string): boolean => !/["%!\u0000-\u001f\u007f
 /** Por que o comando do agente não serve (null: serve). Vazio serve: vale o pedido padrão. */
 export function erroDoComandoAgente(v: unknown): string | null {
   if (typeof v !== 'string') return 'Comando inválido.';
-  if (/[\r\n]/.test(v)) return 'Use uma linha só.';
+  if (/[\r\n\u0085\u2028\u2029]/.test(v)) return 'Use uma linha só.';
   if (v.length > MAX_COMANDO_AGENTE) return `Use até ${MAX_COMANDO_AGENTE} caracteres.`;
   if (!seguroNoComando(v)) return 'Sem aspas, % nem !.';
+  if (v.trim().startsWith('-')) return 'Comece pelo comando (ex.: /altis-git-merge).'; // viraria uma opção da CLI
   return null;
 }
 

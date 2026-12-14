@@ -38,7 +38,7 @@ interface Entrada {
 }
 
 /**
- * `pedido`: o primeiro pedido à IA (Claude ou Codex), como último argumento (o "Resolver com a IA" do painel Commit).
+ * `pedido`: o primeiro pedido à IA (Claude ou Codex), como último argumento (o "Corrigir com agente" do painel Commit).
  * `retomar`: o código da conversa guardada, para --resume. Só o main o tem: vem do banco, nunca da tela.
  */
 export interface OpcoesCriar { id: string; tipo: TipoCli; cwd: string; cols: number; rows: number; pedido?: string; retomar?: string }

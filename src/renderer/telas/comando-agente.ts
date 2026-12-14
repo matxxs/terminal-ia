@@ -22,7 +22,7 @@ export function blocoComandoAgente(): HTMLElement {
   entrada.placeholder = '/altis-git-merge';
   entrada.spellcheck = false;
   entrada.autocomplete = 'off';
-  const ajuda = el('p', 'tela-sub', AJUDA);
+  const ajuda = el('p', 'tela-sub cf-comando-agente-ajuda', AJUDA);
   ajuda.id = 'cf-comando-agente-d';
   const salvar = el('button', 'btn btn-primario cf-comando-agente-salvar', 'Salvar comando');
   salvar.type = 'submit';
@@ -38,7 +38,7 @@ export function blocoComandoAgente(): HTMLElement {
     entrada.setAttribute('aria-describedby', comErro ? 'cf-comando-agente-d cf-comando-agente-erro' : 'cf-comando-agente-d');
     if (comErro) entrada.setAttribute('aria-invalid', 'true'); else entrada.removeAttribute('aria-invalid');
   };
-  const mostrarErro = (msg: string): void => { erro.textContent = msg; descrever(msg !== ''); };
+  const mostrarErro = (msg: string): void => { if (erro.textContent !== msg) erro.textContent = msg; descrever(msg !== ''); };
   descrever(false);
 
   void window.api.config.obter<unknown>(CHAVE_COMANDO_AGENTE, '').then(

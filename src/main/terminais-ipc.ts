@@ -18,7 +18,7 @@ const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro 
 export const janelaInvalida = (janela: JanelaRemover | null, remetente: unknown): boolean =>
   !janela || janela.isDestroyed() || janela.webContents !== remetente;
 
-/** Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Resolver com a IA" do painel Commit). */
+/** Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Corrigir com agente" do painel Commit). */
 export function criarTerminal(banco: Banco, gerenciador: GerenciadorPty, projetoId: number, tipo: TipoCli, pedido?: string): Resp<TerminalReg> {
   const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
   if (!projeto) return falha('Projeto não encontrado.');

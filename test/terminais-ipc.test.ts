@@ -135,6 +135,7 @@ test('configRecusada: conflito.comandoAgente só aceita uma linha de até 80, se
   assert.equal(configRecusada('conflito.comandoAgente', 'x'.repeat(81)), 'Use até 80 caracteres.');
   assert.equal(configRecusada('conflito.comandoAgente', '/a\n/b'), 'Use uma linha só.');
   assert.equal(configRecusada('conflito.comandoAgente', '/a "b"'), 'Sem aspas, % nem !.');
+  assert.equal(configRecusada('conflito.comandoAgente', '--allowedTools=Bash'), 'Comece pelo comando (ex.: /altis-git-merge).');
   assert.equal(configRecusada('conflito.comandoAgente', 7), 'Comando inválido.');
   assert.equal(configRecusada('conflito.comandoAgente', null), 'Comando inválido.');
 });

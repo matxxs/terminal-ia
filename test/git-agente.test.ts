@@ -18,6 +18,9 @@ test('erroDoComandoAgente: aceita vazio, o comando com argumentos e 80 caractere
   assert.equal(erroDoComandoAgente('x'.repeat(81)), 'Use até 80 caracteres.');
   assert.equal(erroDoComandoAgente('/a\n/b'), 'Use uma linha só.');
   assert.equal(erroDoComandoAgente('/a\r/b'), 'Use uma linha só.');
+  for (const q of ['\u0085', '\u2028', '\u2029']) assert.equal(erroDoComandoAgente(`/a${q}/b`), 'Use uma linha só.', JSON.stringify(q));
+  for (const ruim of ['-p', '--allowedTools=Bash', '  -x']) assert.equal(erroDoComandoAgente(ruim), 'Comece pelo comando (ex.: /altis-git-merge).', JSON.stringify(ruim));
+  assert.equal(comandoDoAgente('--x'), '');
   for (const ruim of ['/a "b"', '/a %PATH%', '/a !x', '/a\tb', '/a\u0000']) {
     assert.equal(erroDoComandoAgente(ruim), 'Sem aspas, % nem !.', JSON.stringify(ruim));
   }

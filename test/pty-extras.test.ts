@@ -263,7 +263,7 @@ test('extras, aviso de fim e nome da conversa juntos: ao sair sozinho, ao fechar
   } finally { g.encerrarTodos(); }
 });
 
-test('pedido inicial (Resolver com a IA): vai como último argumento do Claude e do Codex, depois dos extras', () => {
+test('pedido inicial (Corrigir com agente): vai como último argumento do Claude e do Codex, depois dos extras', () => {
   const m = montar(() => ({ args: ['--settings', 'C:/x y/s.json'], env: {} }), (t) => (t === 'comum' ? 'cmd.exe' : `C:/bin/${t}.exe`));
   const pedido = 'Resolva os conflitos da junção de feature/desconto em main. Arquivos com conflito: src/a b.ts, c&d.ts. Não faça commit.';
   try {

@@ -105,6 +105,9 @@ const testes = {
       ['Comando do agente de conflito', '', 80, '/altis-git-merge',
         'Vazio: o pedido padrão vai para a IA do Chat. Preenchido (ex.: /altis-git-merge): o comando vai na frente do pedido.']);
     const escrever = (t) => j.js(`(() => { const e = document.getElementById('cf-comando-agente'); e.value = ${JSON.stringify(t)}; e.dispatchEvent(new Event('input')); })()`);
+    // a ajuda fica abaixo da linha do campo, sem sobrepor
+    assert.equal(await j.js(`(() => { const e = document.getElementById('cf-comando-agente'); const d = document.getElementById('cf-comando-agente-d');
+      return d.getBoundingClientRect().top >= e.closest('.bv-linha').getBoundingClientRect().bottom; })()`), true);
     // o que não serve: avisa ao digitar, com o motivo, e Salvar não grava
     await j.js(`document.getElementById('cf-comando-agente').scrollIntoView({ block: 'center' })`); // abaixo da dobra na janela mínima
     await escrever('/altis-git-merge "x"');

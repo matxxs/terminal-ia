@@ -588,6 +588,7 @@ body:has(.ed) #avisos { bottom: 104px; } /* acima da barra de Salvar */
 .cf-bloco { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
 .cf-bloco-t { font-size: var(--fs-nome); }
 .cf-bloco .tela-sub { margin: -8px 0 0; font-size: var(--fs-sm); }
+.cf-bloco .cf-comando-agente-ajuda { margin: 0; }
 .cf-bloco + .cf-bloco { margin-top: 16px; }
 .cf-opcao { display: flex; align-items: center; gap: 10px; width: fit-content; min-height: var(--alvo-min); font-weight: 500; cursor: pointer; }
 .cf-opcao input { appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; border-radius: 4px; cursor: pointer; }

@@ -69,7 +69,7 @@ test('o que vem da tela é conferido antes de chegar ao serviço', async () => {
 });
 
 for (const ia of ['claude', 'codex'] as const) {
-  test(`resolver com a IA (${ia}): terminal da IA do Chat no projeto, com o pedido`, async () => {
+  test(`corrigir com agente (${ia}): terminal da IA do Chat no projeto, com o pedido`, async () => {
     const c = montar(ia);
     const r = await c.pedir('resolverComIa', 4);
     assert.deepEqual(r, { ok: true, dados: { id: 't1' } });

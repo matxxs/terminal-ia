@@ -639,7 +639,7 @@ const cenarios = {
     assert.deepEqual(await pedidosGit(j, 'juntar'), [['juntar', 1, 'main']]);
   },
 
-  async 'git: junção parada: o aviso e "Nada foi perdido"; C e "✓ pronto"; Resolver com a IA do Chat abre o terminal dela; Desfazer pergunta; Concluir só sem C'(abre) {
+  async 'git: junção parada: o aviso e "Nada foi perdido"; C e "✓ pronto"; Corrigir com agente do Chat abre o terminal dela; Desfazer pergunta; Concluir só sem C'(abre) {
     // um trecho desde o último commit, tantos quanto os conflitos: a aba mostra os conflitos, não o trecho
     const trechos = [{ linha: 4, novas: 5, antigas: ['  Result := Soma;'] }];
     const arquivos = { 1: { ...ARQS[1], arquivos: { ...ARQS[1].arquivos, 'src/Vendas/uPedido.pas': { texto: CONFLITO, marca: 'M', trechos } } } };

@@ -1,6 +1,6 @@
 // Painel Commit, no lugar do painel Arquivos (um ou outro): o ramo e as contas com o servidor no alto, a mensagem (com a
 // sugestão da IA dentro do campo), o botão do commit e a árvore das mudanças com uma marcação por linha (a pasta em parte
-// fica "−"). Numa junção parada, o painel mostra os arquivos com conflito e as saídas: resolver com a IA, desfazer ou
+// fica "−"). Numa junção parada, o painel mostra os arquivos com conflito e as saídas: corrigir com agente, desfazer ou
 // concluir. A árvore é a do painel Arquivos (arvore-logica.ts): treeview do APG, com aria-checked em cada linha. O que não vai
 // pelo painel (repositório dentro da pasta, arquivo tirado do git) aparece sem marcação, com o porquê. Conflito que não é de
 // texto mostra o tipo e, quando o app pode resolver, o botão "Escolher…". Com nome que o Windows não aceita no repositório, o
@@ -60,8 +60,8 @@ export interface PainelCommit {
   aberto(): boolean;
   focar(): void;
   pintar(e: EstadoGit | null): void;
-  /** O nome da IA do Chat e o comando do parâmetro, para a dica embaixo de "Corrigir com agente". */
-  definirAgente(nomeIa: string, comando: string): void;
+  /** O nome da IA do Chat (null: mantém o último conhecido) e o comando do parâmetro, para a dica embaixo de "Corrigir com agente". */
+  definirAgente(nomeIa: string | null, comando: string): void;
   /** Resumo do erro e o texto original do git; null: some. */
   mostrarErro(erro: string | null, detalhe?: string): void;
   /** Uma linha de situação ("Puxando…", "Commit feito."), que o leitor de tela lê. */
@@ -579,9 +579,9 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     },
     pintar(e) { estado = e; pintar(); },
     definirAgente(nomeIa, comando) {
-      agente.nomeIa = nomeIa;
+      if (nomeIa !== null) agente.nomeIa = nomeIa;
       agente.comando = comando;
-      dicaAgente.textContent = dicaDoAgente(nomeIa, comando);
+      dicaAgente.textContent = dicaDoAgente(agente.nomeIa, comando);
     },
     mostrarErro,
     situacao,
