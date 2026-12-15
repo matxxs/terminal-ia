@@ -307,6 +307,19 @@ test('filtro: pasta escondida (node_modules, .git, __history) e junção não ap
   assert.ok(!dados(await s.filtrar(1, 'fontes')).itens.some((i) => i.pasta), 'a junção para dentro também é pulada');
 });
 
+test('filtro: pasta que não se deixa ler é pulada e a busca diz que ficou incompleta; a que sumiu no meio, não', async () => {
+  const semLer = (codigo: string): FsLeitura => ({
+    ...FS_DE_VERDADE,
+    readdir: async (p) => { if (path.basename(p) === 'Banco') throw Object.assign(new Error(codigo), { code: codigo }); return FS_DE_VERDADE.readdir(p); },
+  });
+  const achar = async (fs: FsLeitura, termo: string) => { const r = dados(await servico({ fs }).s.filtrar(1, termo)); return [r.itens.map((i) => i.caminho), r.incompleto]; };
+  for (const codigo of ['EPERM', 'EACCES', 'EBUSY']) {
+    assert.deepEqual(await achar(semLer(codigo), 'vendas'), [['src/Vendas'], true], codigo);
+    assert.deepEqual(await achar(semLer(codigo), 'nada com este nome'), [[], true], codigo);
+  }
+  assert.deepEqual(await achar(semLer('ENOENT'), 'vendas'), [['src/Vendas'], false]);
+});
+
 test('filtro: o limite de resultados vale para pastas e arquivos juntos, depois de ordenar (as pastas ficam)', async () => {
   const limite = (n: number) => criarServicoArquivos({ caminhoDoProjeto: () => proj, git: () => null, mostrarNaPasta: () => {}, abrirPasta: async () => '', limitesFiltro: { resultados: n, pastas: 100, tempoMs: 2000 } });
   const todos = dados(await limite(100).filtrar(1, 's')).itens;
@@ -425,6 +438,38 @@ test('vigia: uma por projeto; as mudanças de uma leva chegam juntas, sem as das
   assert.equal(v.abertas[0]!.fechada, false);
   await s.vigiar(a.dono, 1, false);
   assert.deepEqual([v.abertas[0]!.fechada, s.vigiando()], [true, []]);
+});
+
+test('vigia: o arquivo aberto de uma pasta escondida (pelo painel Commit) avisa quando muda; o resto da pasta, não', async () => {
+  const v = vigiaFalsa();
+  const { s } = servico({ observar: v.observar, esperaMs: 0 });
+  const a = donoFalso();
+  escrever('bin/Config.ini', 'x=1\n');
+  await s.vigiar(a.dono, 1, true);
+  const mudar = async (...nomes: string[]): Promise<MudancaArquivos[]> => {
+    a.recebidas.length = 0;
+    for (const n of nomes) v.abertas[0]!.mudar(n);
+    await esperar(30);
+    return [...a.recebidas];
+  };
+  try {
+    assert.deepEqual(await mudar('bin\\Config.ini'), [], 'ainda fechado');
+    assert.ok((await s.ler(1, 'bin/Config.ini')).ok);
+    assert.deepEqual(await mudar('bin\\app.exe', 'bin\\sub\\Config.ini', 'node_modules\\pacote\\pedido.js'), [], 'os outros da pasta');
+    // com o caminho que a página abriu, mesmo que o Windows diga com outras maiúsculas
+    for (const nome of ['bin\\Config.ini', 'BIN\\config.INI']) {
+      assert.deepEqual(await mudar('bin\\app.exe', nome, 'bin\\app.pdb'), [{ projetoId: 1, caminhos: ['bin/Config.ini'], git: false }], nome);
+    }
+    // apagado e criado de novo por uma compilação: a aba continua aberta
+    rmSync(path.join(proj, 'bin/Config.ini'));
+    assert.deepEqual(dados(await s.ler(1, 'bin/Config.ini')), { tipo: 'ausente' });
+    assert.equal((await mudar('bin\\Config.ini')).length, 1);
+    s.esquecerArquivo(1, 'bin/Config.ini');
+    assert.deepEqual(await mudar('bin\\Config.ini'), [], 'a aba fechou');
+  } finally {
+    rmSync(path.join(proj, 'bin/Config.ini'), { force: true });
+    s.parar();
+  }
 });
 
 test('vigia: a página que some e o projeto que sai do app param a vigia; a que falha avisa a tela e é tentada de novo', async () => {

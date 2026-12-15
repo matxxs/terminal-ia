@@ -504,13 +504,21 @@ export function criarServicoArquivos(d: DepsArquivos) {
     if (g) { g.velho = true; g.geracao++; }
     avisarDonos(id, m);
   }
+  /** Os caminhos com que a página tem este arquivo aberto (o Windows não diferencia maiúsculas); vazio: não está aberto. */
+  function abertoComo(id: number, relativo: string): string[] {
+    const k = chave(id, relativo).toLowerCase();
+    return [...reais.keys()].filter((c) => c.toLowerCase() === k).map((c) => c.slice(c.indexOf('\0') + 1));
+  }
   function anotar(id: number, v: Vigia, nome: string | null): void {
     if (vigias.get(id) !== v) return;
     const partes = nome === null ? null : nome.split(/[\\/]/).filter(Boolean);
     if (partes === null || partes.length === 0) v.tudo = true;
     else if (partes[0]!.toLowerCase() === '.git') { v.git = true; if (partes.length === 1) v.caminhos.add('.git'); }
-    else if (partes.slice(0, -1).some(escondida)) return; // dentro de uma pasta que o painel não mostra
-    else v.caminhos.add(partes.join('/'));
+    else if (partes.slice(0, -1).some(escondida)) { // dentro de uma pasta que o painel não mostra: só o arquivo de uma aba
+      const nomes = abertoComo(id, partes.join('/'));
+      if (nomes.length === 0) return;
+      for (const c of nomes) v.caminhos.add(c);
+    } else v.caminhos.add(partes.join('/'));
     if (v.caminhos.size > MAX_CAMINHOS) v.tudo = true;
     const t = agora();
     if (v.timer === null) v.primeira = t; else clearTimeout(v.timer);

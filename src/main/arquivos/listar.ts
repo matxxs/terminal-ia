@@ -97,7 +97,8 @@ export const LIMITES_FILTRO: LimitesFiltro = { resultados: LIMITE_RESULTADOS, pa
 /**
  * Pastas e arquivos com `termo` no nome, sem diferenciar maiúsculas e acentos, em toda a árvore (menos as escondidas e os
  * links, que podiam dar voltas; o ponto de nova análise que não é link conta). Na resposta, as pastas (`pasta: true`) vêm
- * antes dos arquivos. Percorre as pastas mais rasas primeiro; muitos resultados, pastas demais ou tempo demais: `incompleto`.
+ * antes dos arquivos. Percorre as pastas mais rasas primeiro; muitos resultados, pastas demais, tempo demais
+ * ou pasta que não se deixa ler: `incompleto`.
  */
 export async function filtrarArvore(raiz: string, termo: string, marcas: ReadonlyMap<string, InfoGit> | null,
   limites: LimitesFiltro = LIMITES_FILTRO, agora: () => number = Date.now, fs: FsLeitura = FS_DE_VERDADE): Promise<ResultadoFiltro> {
@@ -112,7 +113,10 @@ export async function filtrarArvore(raiz: string, termo: string, marcas: Readonl
     if (++pastas > limites.pastas || agora() > fim) { incompleto = true; break; }
     const [abs, rel] = fila.shift()!;
     let lidas: Item[];
-    try { lidas = await fs.readdir(abs); } catch { continue; }
+    try { lidas = await fs.readdir(abs); } catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') incompleto = true; // não se deixou ler; a que sumiu não tem o que achar
+      continue;
+    }
     for (const d of lidas) {
       const r = juntar(rel, d.name);
       if (!partesDoCaminho(r)) continue;
