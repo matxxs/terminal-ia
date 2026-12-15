@@ -55,7 +55,7 @@ export const VALIDADE_STATUS_MS = 2000;
 export const VALIDADE_VIGIADO_MS = 10_000;
 /** Quantas vezes seguidas o status é lido quando a pasta muda no meio dele (um agente gravando sem parar, num repositório grande). */
 const MAX_LEITURAS_SEGUIDAS = 3;
-/** Sem mudança por este tempo, a pasta está quieta: a tela que ficou com um status lido no meio das mudanças é avisada para pedir de novo. */
+/** Sem mudança por este tempo, ou pelo dobro do último status se for mais, a pasta está quieta: o status lido no meio das mudanças é lido de novo. */
 export const QUIETO_MS = 2000;
 const MAX_CAMINHOS = 200; // mais que isto numa leva: "muitos", e a tela relê o que mostra
 
@@ -79,7 +79,7 @@ interface Vigia {
   git: boolean;
   timer: ReturnType<typeof setTimeout> | null;
   primeira: number;
-  /** O aviso para pedir de novo, à espera de a pasta ficar quieta (QUIETO_MS); null: nenhum devido. */
+  /** A releitura do status, à espera de a pasta ficar quieta (QUIETO_MS); null: nenhuma devida. */
   quieta: ReturnType<typeof setTimeout> | null;
 }
 
@@ -88,6 +88,8 @@ type Git = { estado: 'sim'; st: StatusGit } | { estado: 'nao' } | { estado: 'dem
 interface StatusGuardado {
   valor: Git | null;
   quando: number;
+  /** Quanto tempo o último status levou. */
+  levou: number;
   /** A pasta mudou depois do começo da leitura: vale até chegar o novo. */
   velho: boolean;
   /** Sobe a cada mudança: o status que começou numa geração e terminou em outra não viu tudo. */
@@ -145,7 +147,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
   // ---------- o status do git, guardado por projeto ----------
   function guardado(id: number): StatusGuardado {
     let g = status.get(id);
-    if (!g) { g = { valor: null, quando: 0, velho: false, geracao: 0, porAvisar: false, lendo: null }; status.set(id, g); }
+    if (!g) { g = { valor: null, quando: 0, levou: 0, velho: false, geracao: 0, porAvisar: false, lendo: null }; status.set(id, g); }
     return g;
   }
   function valido(id: number, g: StatusGuardado): boolean {
@@ -167,15 +169,18 @@ export function criarServicoArquivos(d: DepsArquivos) {
   /**
    * O status, lido de novo enquanto a pasta mudar no meio da leitura (o git pode ter passado pelo arquivo antes da mudança). As
    * marcas de cada leitura já valem para quem não espera, e quem vigia é avisado se elas mudaram (a tela relê).
-   * Desiste no limite, ou se o git passou do tempo (outra espera igual só atrasaria o "demorou" na tela). Aí o aviso espera a pasta
-   * ficar quieta: antes da resposta, a aba do arquivo a descartaria para pedir de novo, e com gravação sem parar nunca teria os trechos.
+   * Desiste no limite, ou se o git passou do tempo (outra espera igual só atrasaria o "demorou" na tela). Aí o serviço lê de novo com a
+   * pasta quieta, sem avisar antes: a cada aviso a aba do arquivo descarta o que pediu e o que mostra, e com gravação sem parar ficaria
+   * sem os trechos.
    */
   async function lerSemPerderMudanca(id: number, raiz: string, g: StatusGuardado, git: ExecutorGit): Promise<Git> {
     for (let vez = 1; ; vez++) {
       const geracao = g.geracao;
+      const inicio = agora();
       const r = await lerStatus(git, raiz).catch(() => null);
       const novo: Git = r === null ? { estado: 'nao' } : r === 'demorou' ? { estado: 'demorou' } : { estado: 'sim', st: r };
       if (status.get(id) !== g) return novo; // o projeto foi esquecido enquanto o git respondia
+      g.levou = agora() - inicio;
       const velho = g.geracao !== geracao;
       const desistiu = velho && (vez === MAX_LEITURAS_SEGUIDAS || novo.estado === 'demorou');
       const outra = velho && !desistiu;
@@ -183,7 +188,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
       // ainda sem marcas na tela, quem pediu recebe esta leitura: só avisa se ela não é a última
       const mudaram = g.valor === null ? velho : g.porAvisar || !mesmoGit(g.valor, novo);
       Object.assign(g, { valor: novo, quando: agora(), velho, porAvisar: desistiu && mudaram, lendo: outra ? g.lendo : null });
-      if (desistiu) avisarQuandoQuieta(id);
+      if (desistiu) relerQuandoQuieta(id);
       else {
         if (!velho) soltarQuieta(id); // esta viu tudo: nada mais a pedir
         if (mudaram) avisarDonos(id, { projetoId: id, caminhos: [], git: true });
@@ -191,12 +196,18 @@ export function criarServicoArquivos(d: DepsArquivos) {
       if (!outra) return novo;
     }
   }
-  /** Marca (ou adia) o aviso para a tela pedir de novo. */
-  function avisarQuandoQuieta(id: number): void {
+  /**
+   * Marca (ou adia) a leitura da pasta quieta; a tela só é avisada se ela trouxer outras marcas. A espera é de pelo menos o dobro do
+   * status: com as mudanças mais juntas que isso ela não começa, e com elas mais espaçadas a segunda leitura termina antes da próxima.
+   */
+  function relerQuandoQuieta(id: number): void {
     const v = vigias.get(id);
     if (!v) return; // ninguém a avisar
     soltarQuieta(id);
-    v.quieta = setTimeout(() => { v.quieta = null; avisarDonos(id, { projetoId: id, caminhos: [], git: true }); }, QUIETO_MS);
+    v.quieta = setTimeout(() => {
+      v.quieta = null;
+      void raizDe(id).then((raiz) => { if (raiz !== null && vigias.get(id) === v) gitAgora(id, raiz); }, () => {});
+    }, Math.max(QUIETO_MS, 2 * guardado(id).levou));
   }
   function soltarQuieta(id: number): void {
     const v = vigias.get(id);
@@ -550,7 +561,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
     const t = agora();
     if (v.timer === null) v.primeira = t; else clearTimeout(v.timer);
     v.timer = setTimeout(() => { avisar(id, v); }, Math.max(0, Math.min(espera, v.primeira + esperaMax - t)));
-    if (v.quieta) avisarQuandoQuieta(id);
+    if (v.quieta) relerQuandoQuieta(id);
   }
   /** Abre o observador da pasta; se falhar, a tela é avisada (a atualização automática parou) e ele é tentado de novo depois. */
   function ligarObservador(id: number, v: Vigia, raiz: string): boolean {
@@ -643,7 +654,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
     gitMudou(id: number): void {
       const g = status.get(id);
       if (g) { g.velho = true; g.geracao++; }
-      if (vigias.get(id)?.quieta) avisarQuandoQuieta(id);
+      if (vigias.get(id)?.quieta) relerQuandoQuieta(id);
       avisarDonos(id, { projetoId: id, caminhos: null, git: true });
     },
     /** Quantas vigias estão abertas (para os testes). */

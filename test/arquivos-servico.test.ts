@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Resp } from '../src/shared/api.ts';
@@ -613,11 +612,11 @@ const vendas = (l: ListaPasta): (string | null)[] => l.entradas.map((e) => e.mar
 const SO_MARCAS = { projetoId: 1, caminhos: [], git: true };
 
 /** O serviço com uma página vigiando e o status VELHO já lido: o ponto de partida dos testes abaixo. */
-async function comStatusLido() {
+async function comStatusLido(o: Partial<DepsArquivos> = {}) {
   const g = gitNaMao();
   const v = vigiaFalsa();
   const a = donoFalso();
-  const { s } = servico({ observar: v.observar, esperaMs: 0, git: () => g.git });
+  const { s } = servico({ observar: v.observar, esperaMs: 0, git: () => g.git, ...o });
   await s.vigiar(a.dono, 1, true);
   const primeira = s.listar(1, '', true);
   await g.comecou(1);
@@ -632,9 +631,11 @@ async function comStatusLido() {
   };
   return { ...g, s, a, v, mudarNoDisco };
 }
-/** Com as mudanças que não param: três leituras, cada uma com uma mudança no meio (`log.txt`), e a última diz `ultima`. */
-async function ateOLimite(t: TestContext, ultima: string) {
-  const g = await comStatusLido();
+/** Com as mudanças que não param: três leituras de `statusMs`, cada uma com uma mudança no meio (`log.txt`), e a última diz `ultima`. */
+async function ateOLimite(t: TestContext, ultima: string, statusMs = 0) {
+  let relogio = 0;
+  let raizes = 0;
+  const g = await comStatusLido({ agora: () => relogio, caminhoDoProjeto: (id) => { raizes++; return id === 1 ? proj : null; } });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   /** `log.txt` mudou, e a vigia já avisou (esperaMs 0). */
   const gravar = (): void => { g.v.abertas.at(-1)!.mudar('log.txt'); t.mock.timers.tick(1); };
@@ -643,12 +644,14 @@ async function ateOLimite(t: TestContext, ultima: string) {
   for (const n of [2, 3, 4]) {
     await g.comecou(n);
     gravar();
+    relogio += statusMs;
     g.responder(n === 4 ? ultima : VELHO);
   }
   const resposta = dados(await l);
   await assentar();
-  const marcas = (): MudancaArquivos[] => g.a.recebidas.filter((m) => m.git);
-  return { ...g, resposta, gravar, marcas, passar: (ms: number) => { t.mock.timers.tick(ms); } };
+  /** Os avisos de que só as marcas mudaram (o do gitMudou é outro: caminhos null). */
+  const marcas = (): MudancaArquivos[] => g.a.recebidas.filter((m) => m.git && m.caminhos !== null);
+  return { ...g, resposta, gravar, marcas, raizes: () => raizes, passar: (ms: number) => { t.mock.timers.tick(ms); } };
 }
 
 test('mudança no meio do git status: ele é lido de novo, e todos os que esperavam recebem o novo', async () => {
@@ -738,26 +741,39 @@ test('mudança também no meio da releitura: lê mais uma vez', async () => {
   g.s.parar();
 });
 
-test('mudanças que não param: as releituras têm limite e quem espera recebe a última; a tela só é avisada para pedir de novo com a pasta quieta', async (t) => {
+test('mudanças que não param: as releituras têm limite e quem espera recebe a última; com a pasta quieta, o status é lido mais uma vez', async (t) => {
+  for (const [statusMs, quieto] of [[0, QUIETO_MS], [900, QUIETO_MS], [4000, 8000]] as const) { // o dobro do status, se ele demora
+    const g = await ateOLimite(t, VELHO, statusMs);
+    assert.deepEqual(vendas(g.resposta), [null, 'M']);
+    // cada mudança adia a leitura, também a que o git do app fez
+    for (let i = 0; i < 6; i++) { g.passar(quieto - 10); if (i % 2) g.s.gitMudou(1); else g.gravar(); }
+    g.passar(quieto - 2);
+    await assentar();
+    assert.equal(g.pedidos(), 4, 'com mudanças, e sem ninguém pedir, para por aí');
+    g.passar(2);
+    await g.comecou(5);
+    assert.deepEqual(g.marcas(), [], 'um aviso antes da hora faria a aba aberta jogar fora os trechos que mostra');
+    g.responder(NOVO);
+    await assentar();
+    assert.deepEqual(g.marcas(), [SO_MARCAS], 'as marcas mudaram: a tela relê');
+    assert.deepEqual(vendas(dados(await g.s.listar(1, 'src/Vendas'))), ['M', 'M']);
+    g.passar(10 * quieto);
+    await assentar();
+    assert.deepEqual([g.pedidos(), g.marcas().length], [5, 1]);
+    g.s.parar();
+    t.mock.timers.reset();
+  }
+});
+
+test('com a pasta quieta, a leitura que diz as mesmas marcas não mexe na tela', async (t) => {
   const g = await ateOLimite(t, VELHO);
-  assert.deepEqual(vendas(g.resposta), [null, 'M']);
-  assert.equal(g.pedidos(), 4, 'sem ninguém pedir, para por aí');
-  assert.deepEqual(g.marcas(), [], 'um aviso agora faria a aba aberta descartar a resposta que acabou de sair');
-  // cada mudança adia o aviso
-  for (let i = 0; i < 5; i++) { g.passar(QUIETO_MS - 10); g.gravar(); }
-  assert.deepEqual(g.marcas(), []);
-  g.passar(QUIETO_MS - 2);
-  assert.deepEqual(g.marcas(), []);
-  g.passar(2);
-  assert.deepEqual(g.marcas(), [SO_MARCAS]);
-  // a tela pede de novo; as mudanças pararam: uma leitura basta, e o aviso traz as marcas novas
-  assert.deepEqual(vendas(dados(await g.s.listar(1, 'src/Vendas'))), [null, 'M']);
+  g.passar(QUIETO_MS);
   await g.comecou(5);
-  g.responder(NOVO);
+  g.responder(VELHO);
   await assentar();
-  assert.deepEqual(vendas(dados(await g.s.listar(1, 'src/Vendas', true))), ['M', 'M']);
   g.passar(10 * QUIETO_MS);
-  assert.deepEqual([g.pedidos(), g.marcas()], [5, [SO_MARCAS, SO_MARCAS]]);
+  await assentar();
+  assert.deepEqual([g.pedidos(), g.marcas()], [5, []]);
   g.s.parar();
 });
 
@@ -775,21 +791,22 @@ test('marcas novas na última leitura permitida: a leitura seguinte avisa, mesmo
   g.responder(NOVO);
   await assentar();
   g.passar(10 * QUIETO_MS);
-  assert.deepEqual([g.pedidos(), g.marcas()], [6, [SO_MARCAS]], 'avisada uma vez; a leitura sem mudança no meio dispensa o aviso da pasta quieta');
+  assert.deepEqual([g.pedidos(), g.marcas()], [6, [SO_MARCAS]], 'avisada uma vez; a leitura sem mudança no meio dispensa a da pasta quieta');
   g.s.parar();
 });
 
-test('o aviso que espera a pasta ficar quieta é solto quando o projeto fecha ou sai do app', async (t) => {
+test('a leitura que espera a pasta ficar quieta é solta quando o projeto fecha ou sai do app', async (t) => {
   for (const sair of ['desligar', 'pagina', 'esquecer', 'parar'] as const) {
     const g = await ateOLimite(t, VELHO);
     if (sair === 'desligar') await g.s.vigiar(g.a.dono, 1, false);
     else if (sair === 'pagina') g.s.soltarDono(g.a.dono);
     else if (sair === 'esquecer') g.s.esquecerProjeto(1);
     else g.s.parar();
-    await g.s.vigiar(g.a.dono, 1, true); // aberto de novo: o aviso da vez anterior chegaria aqui
+    await g.s.vigiar(g.a.dono, 1, true); // aberto de novo: a leitura da vez anterior apareceria aqui
+    const antes = g.raizes();
     g.passar(10 * QUIETO_MS);
     await assentar();
-    assert.deepEqual([g.marcas(), g.pedidos()], [[], 4], sair);
+    assert.deepEqual([g.marcas(), g.pedidos(), g.raizes() - antes], [[], 4, 0], `${sair}: nada lido, nem o timer disparou`);
     g.s.parar();
     t.mock.timers.reset();
   }
@@ -815,50 +832,90 @@ function abaFalsa(ler: (esperar: boolean) => Promise<Resp<LeituraArquivo>>) {
   return { aba, dono, recebidas, abrir: () => { void carregar(); } };
 }
 
-for (const [caso, criando] of [['num arquivo só', false], ['criando arquivos (as marcas mudam a cada leitura)', true]] as const) {
-  test(`gravação sem parar, ${caso}: a aba do arquivo alterado recebe os trechos, o git status não roda sem parar, e depois tudo fica em dia`, async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
-    let relogio = 0;
-    let lidos = 0;
-    let marcas = VELHO;
-    const rapido = gitEm(REPO);
-    // o status leva 2 s e diz o que havia quando começou
-    const git: ExecutorGit = (args, pasta, max) => {
-      if (args[0] !== 'status') return rapido(args, pasta, max);
-      lidos++;
-      const r = new Uint8Array(Buffer.from(marcas));
-      return new Promise((f) => { setTimeout(() => { f(r); }, 2000); });
-    };
-    const v = vigiaFalsa();
-    const { s } = servico({ observar: v.observar, git: () => git, agora: () => relogio });
-    const { aba, dono, recebidas, abrir } = abaFalsa((esperar) => s.ler(1, 'src/Vendas/uPedido.pas', esperar));
-    /** Meio segundo do relógio, com uma gravação a cada 100 ms; e, parado ele, tempo de sobra para as leituras do disco em andamento. */
-    const passo = async (gravar?: () => void): Promise<void> => {
-      for (let i = 0; i < 5; i++) { gravar?.(); relogio += 100; t.mock.timers.tick(100); }
-      for (let i = 0; i < 40; i++) await stat(proj);
-    };
-    await s.vigiar(dono, 1, true);
-    abrir();
-    let comTrechos = 0;
-    for (let ms = 0; ms < 20_000; ms += 500) {
-      await passo(() => {
-        if (criando) marcas += `?? novo-${relogio}.txt\0`;
-        v.abertas[0]!.mudar(criando ? `novo-${relogio}.txt` : 'log.txt');
-      });
-      if (aba.trechos === 2) comTrechos += 500;
+/** Com o relógio simulado parado, deixa terminar o que está lendo o disco, demore quanto demorar (a máquina pode estar ocupada). */
+async function discoParado(): Promise<void> {
+  for (let parado = 0; parado < 2; parado++) {
+    await new Promise(setImmediate);
+    if (process.getActiveResourcesInfo().some((r) => /^(FSReq|CloseReq)/.test(r))) parado = -1;
+  }
+}
+interface Gravacoes { statusMs: number; duraMs: number; pausa: () => number; criando?: boolean }
+/**
+ * A aba de um arquivo alterado aberta enquanto algo grava na pasta (a cada `pausa()` ms, por `duraMs`), com um `git status` que leva
+ * `statusMs` e diz o que havia quando começou. A última gravação altera mais um arquivo, e a pasta fica quieta.
+ */
+async function simularAba(t: TestContext, { statusMs, duraMs, pausa, criando = false }: Gravacoes) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let relogio = 0;
+  let lidos = 0;
+  let marcas = VELHO;
+  const rapido = gitEm(REPO);
+  const git: ExecutorGit = (args, pasta, max) => {
+    if (args[0] !== 'status') return rapido(args, pasta, max);
+    lidos++;
+    const r = new Uint8Array(Buffer.from(marcas));
+    return new Promise((f) => { setTimeout(() => { f(r); }, statusMs); });
+  };
+  const v = vigiaFalsa();
+  const { s } = servico({ observar: v.observar, git: () => git, agora: () => relogio });
+  const { aba, dono, recebidas, abrir } = abaFalsa((esperar) => s.ler(1, 'src/Vendas/uPedido.pas', esperar));
+  const passo = async (): Promise<void> => { relogio += 100; t.mock.timers.tick(100); await discoParado(); };
+  await s.vigiar(dono, 1, true);
+  abrir();
+  let primeira = Infinity;
+  let aVista = 0;
+  const pausas: number[] = [];
+  for (let proxima = 0; relogio < duraMs;) {
+    if (relogio >= proxima) {
+      if (criando) marcas += `?? novo-${relogio}.txt\0`;
+      v.abertas[0]!.mudar(criando ? `novo-${relogio}.txt` : 'log.txt');
+      pausas.push(pausa());
+      proxima += pausas.at(-1)!;
     }
-    assert.equal(aba.trechos, 2, `os trechos apareceram (${aba.descartadas} leituras descartadas, ${lidos} git status)`);
-    assert.ok(comTrechos >= 12_000, `e ficam: ${comTrechos} ms de 20 s`);
-    assert.ok(lidos <= 3, `${lidos} git status em 20 s`);
-    // a última gravação muda mais um arquivo, e a pasta fica quieta
-    marcas = NOVO;
-    v.abertas[0]!.mudar('src\\Vendas\\uCliente.pas');
-    for (let ms = 0; ms < 10_000; ms += 500) await passo();
-    assert.deepEqual(vendas(dados(await s.listar(1, 'src/Vendas'))), ['M', 'M']);
-    assert.deepEqual(recebidas.at(-1), SO_MARCAS, 'e a tela soube');
-    assert.equal(aba.trechos, 2);
-    assert.ok(lidos <= 5, `${lidos} git status no total`);
-    s.parar();
+    await passo();
+    if (aba.trechos === 2) { aVista += 100; primeira = Math.min(primeira, relogio); }
+  }
+  const espera = Math.max(QUIETO_MS, 2 * statusMs);
+  const gravando = { primeira, aVista: aVista / (duraMs - primeira + 100), lidos, quietas: pausas.filter((p) => p >= espera).length };
+  recebidas.length = 0;
+  marcas = NOVO;
+  v.abertas[0]!.mudar('src\\Vendas\\uCliente.pas');
+  while (!recebidas.some((m) => m.git) && relogio < duraMs + 60_000) await passo();
+  const soube = relogio - duraMs;
+  await s.listar(1, 'src/Vendas'); // como o painel, que pede a cada mudança
+  for (let i = 0; i < 300; i++) await passo();
+  const depois = { trechos: aba.trechos, lidos: lidos - gravando.lidos, avisos: recebidas.filter((m) => m.git).length };
+  const noPainel = vendas(dados(await s.listar(1, 'src/Vendas')));
+  s.parar();
+  return { gravando, soube, noPainel, depois };
+}
+/** Pausas de 0,5 a 5 s, sempre as mesmas. */
+function irregular(semente = 1): () => number {
+  let n = semente;
+  return () => { n = (n * 1_103_515_245 + 12_345) % 2 ** 31; return 500 + Math.floor((n / 2 ** 31) * 46) * 100; };
+}
+
+for (const [caso, g] of Object.entries<Gravacoes>({
+  'sem parar, num arquivo só; status de 2 s': { statusMs: 2000, duraMs: 20_000, pausa: () => 100 },
+  'sem parar, criando arquivos (as marcas mudam a cada leitura); status de 2 s': { statusMs: 2000, duraMs: 20_000, pausa: () => 100, criando: true },
+  'a cada 2,5 s; status de 4 s': { statusMs: 4000, duraMs: 60_000, pausa: () => 2500 },
+  'a cada 4 s; status de 4 s': { statusMs: 4000, duraMs: 60_000, pausa: () => 4000 },
+  'de 0,5 a 5 s; status de 5 s': { statusMs: 5000, duraMs: 180_000, pausa: irregular() },
+  'a cada 2,5 s; status de 2 s': { statusMs: 2000, duraMs: 60_000, pausa: () => 2500 },
+  'de 0,5 a 5 s, criando arquivos, com pausas em que a pasta fica quieta; status de 2 s': { statusMs: 2000, duraMs: 180_000, pausa: irregular(), criando: true },
+})) {
+  test(`gravação ${caso}: a aba do arquivo alterado recebe os trechos e fica com eles, o git status não roda sem parar, e depois tudo fica em dia`, async (t) => {
+    const r = await simularAba(t, g);
+    const medido = JSON.stringify(r);
+    // as três leituras do primeiro pedido e, a cada pausa do dobro do status (quase nunca há uma), no máximo outras três
+    assert.ok(r.gravando.lidos <= 3 * (1 + r.gravando.quietas), medido);
+    assert.equal(r.gravando.quietas > 0, caso.includes('quieta'), medido);
+    assert.ok(r.gravando.primeira <= 3 * g.statusMs + 500, medido);
+    assert.ok(r.gravando.aVista >= 0.8, medido);
+    // a marca da última gravação aparece sem ninguém pedir: a espera da pasta quieta e mais um status. (Se uma pausa já deixou o
+    // status em dia, só a aba está aberta e ninguém mostra a marca: ela vem quando o painel pede.)
+    if (r.gravando.quietas === 0) assert.ok(r.soube <= Math.max(QUIETO_MS, 2 * g.statusMs) + g.statusMs + 500, medido);
+    assert.deepEqual([r.noPainel, r.depois], [['M', 'M'], { trechos: 2, lidos: 1, avisos: 1 }], medido);
   });
 }
 
@@ -915,8 +972,8 @@ test('git status que falha no meio de uma mudança é lido de novo (a pasta acab
   g.s.parar();
 });
 
-test('git status que passa do tempo no meio de uma mudança: a tela sabe na hora (sem outra espera) e é avisada, com a pasta quieta, para pedir de novo', async (t) => {
-  const g = await comStatusLido();
+test('git status que passa do tempo no meio de uma mudança: a tela sabe na hora (sem outra espera), e ele é lido de novo com a pasta quieta', async (t) => {
+  const g = await comStatusLido({ agora: () => 0 });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   g.s.gitMudou(1);
   const l = g.s.listar(1, 'src/Vendas', true);
@@ -928,20 +985,20 @@ test('git status que passa do tempo no meio de uma mudança: a tela sabe na hora
   await assentar();
   assert.deepEqual([g.pedidos(), g.a.recebidas], [2, []]);
   t.mock.timers.tick(QUIETO_MS);
-  assert.deepEqual([g.pedidos(), g.a.recebidas], [2, [SO_MARCAS]]);
-  // o pedido seguinte lê outra vez; demorou de novo, com outra mudança no meio: nada mudou na tela, e ela é avisada do mesmo jeito
-  const segunda = g.s.listar(1, 'src/Vendas', true);
   await g.comecou(3);
+  assert.deepEqual(g.a.recebidas, []);
+  // demorou de novo, com outra mudança no meio: nada mudou na tela, e ele é lido outra vez quando a pasta se aquieta
   g.s.gitMudou(1);
   g.a.recebidas.length = 0;
   g.responder('demorou');
-  assert.equal(dados(await segunda).git, 'demorou');
   await assentar();
+  assert.deepEqual([g.pedidos(), g.a.recebidas], [3, []]);
   t.mock.timers.tick(QUIETO_MS);
-  assert.deepEqual([g.pedidos(), g.a.recebidas], [3, [SO_MARCAS]]);
-  const outra = g.s.listar(1, 'src/Vendas', true);
   await g.comecou(4);
   g.responder(NOVO);
-  assert.deepEqual(vendas(dados(await outra)), ['M', 'M']);
+  await assentar();
+  assert.deepEqual(g.a.recebidas, [SO_MARCAS]);
+  assert.deepEqual(vendas(dados(await g.s.listar(1, 'src/Vendas', true))), ['M', 'M']);
+  assert.equal(g.pedidos(), 4);
   g.s.parar();
 });
