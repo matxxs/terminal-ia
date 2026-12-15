@@ -3,7 +3,8 @@
 // Daqui saem salvar (com a conferência de que o disco é o que foi lido), a pergunta "Salvar as alterações em <nome>?", a
 // escolha da codificação do arquivo só ASCII que ganha um acento e a escolha entre a versão do disco e a da pessoa quando
 // outro programa gravou o arquivo no meio da edição.
-import type { Codificacao, EscolhaAscii, LeituraArquivo } from '../../shared/arquivos.ts';
+import type { Gravado, Resp } from '../../shared/api.ts';
+import type { Codificacao, EscolhaAscii, FormatoGravar, LeituraArquivo } from '../../shared/arquivos.ts';
 import type { Quebra } from '../../shared/codificar.ts';
 import { invalidoPara, mensagemDoInvalido } from '../../shared/codificar.ts';
 import { trechosDaDiferenca } from '../../shared/diff-linhas.ts';
@@ -11,7 +12,11 @@ import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
 import { el } from '../componentes/dom.ts';
 import { abrirModal } from '../componentes/modal.ts';
+import { listaDeNomes } from './edicao-logica.ts';
 import { opcaoSalvar } from './opcao-salvar.ts';
+
+/** Fechar espera por um gravar no máximo isto; sem resposta (um disco de rede que caiu, por exemplo), pergunta. */
+const ESPERA_GRAVAR_MS = 5000;
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
 
@@ -21,6 +26,14 @@ export interface ProblemaSalvar {
   erro: string;
   /** Falta escolher a codificação (o arquivo só ASCII ganhou um acento). */
   escolher: boolean;
+}
+
+/** Um pedido de gravar que está com o main. */
+interface Gravacao {
+  /** Passou de ESPERA_GRAVAR_MS sem resposta (e segue). */
+  travada: boolean;
+  /** Acabou, ou travou. */
+  limite: Promise<void>;
 }
 
 export interface Edicao {
@@ -36,6 +49,10 @@ export interface Edicao {
   /** Outro programa gravou o arquivo depois da base: salvar vai perguntar qual versão fica. */
   mudouNoDisco: boolean;
   salvando: Promise<ResultadoSalvar> | null;
+  /** O gravar do `salvando`, só enquanto o main não responde: a pergunta da codificação, que espera a pessoa, não conta. */
+  gravando: Gravacao | null;
+  /** "Fechar assim mesmo": a pessoa não espera esta gravação, e sabe que este texto pode não ficar no disco. */
+  semEsperar: { gravacao: Gravacao; texto: string } | null;
   resolvendo: boolean;
   /** Muda a cada vez que a base muda pelo app (salvou, descartou, ficou com a do disco): a leitura pedida antes ficou velha. */
   geracao: number;
@@ -56,11 +73,13 @@ export const comBarraN = (t: string): string => t.replace(/\r\n?/g, '\n');
 
 export const naoSalvo = (e: Edicao): boolean => e.texto !== e.base.texto;
 export const edicaoDe = (projetoId: number, caminho: string): Edicao | undefined => edicoes.get(chave(projetoId, caminho));
+/** O "Fechar assim mesmo" ainda vale: a gravação segue sem resposta, e o texto é o mesmo. */
+const dispensada = (e: Edicao): boolean => e.semEsperar !== null && e.semEsperar.gravacao === e.gravando && e.semEsperar.texto === e.texto;
 /**
  * O disco ainda não tem (ou pode não ter) o texto do editor: não salvo, ou com uma gravação em andamento. Ctrl+Z durante ela
  * devolve o texto da base, mas o disco vai ficar com o que está sendo gravado.
  */
-const pendente = (e: Edicao): boolean => naoSalvo(e) || e.salvando !== null;
+const pendente = (e: Edicao): boolean => (naoSalvo(e) || e.salvando !== null) && !dispensada(e);
 /** Os nomes dos arquivos não salvos de um projeto. */
 export const naoSalvosDoProjeto = (projetoId: number): string[] =>
   [...edicoes.values()].filter((e) => e.projetoId === projetoId && naoSalvo(e)).map((e) => e.nome);
@@ -93,7 +112,7 @@ export function comecarEdicao(projetoId: number, caminho: string, l: Texto): Edi
     const texto = comBarraN(l.texto);
     e = {
       projetoId, caminho, nome: caminho.split('/').at(-1) ?? caminho, base: { versao: l.versao!, texto }, codificacao: l.codificacao,
-      quebra: l.quebra, texto, mudouNoDisco: false, salvando: null, resolvendo: false, geracao: 0, semSalvar: null, problema: null,
+      quebra: l.quebra, texto, mudouNoDisco: false, salvando: null, gravando: null, semEsperar: null, resolvendo: false, geracao: 0, semSalvar: null, problema: null,
     };
     edicoes.set(k, e);
   }
@@ -193,6 +212,22 @@ export interface OpcoesSalvar {
   calado?: boolean;
 }
 
+/** Pede ao main para gravar, com a conta dos 5 s de quem espera para fechar. */
+async function pedirGravar(e: Edicao, texto: string, versao: string, formato: FormatoGravar): Promise<Resp<Gravado>> {
+  const chamada = (async () => {
+    try { return await window.api.arquivos.gravar(e.projetoId, e.caminho, texto, versao, formato); } catch {
+      return { ok: false as const, erro: 'Não foi possível gravar o arquivo.' };
+    }
+  })();
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  const passou = new Promise<void>((ok) => {
+    relogio = setTimeout(() => { gravacao.travada = true; notificar(); ok(); }, ESPERA_GRAVAR_MS);
+  });
+  const gravacao: Gravacao = { travada: false, limite: Promise.race([chamada.then(() => {}), passou]) };
+  e.gravando = gravacao;
+  try { return await chamada; } finally { clearTimeout(relogio); gravacao.travada = false; }
+}
+
 /** Grava o texto do editor. 'mudou': o disco não é mais o lido, e nada foi gravado. Um salvar por vez em cada arquivo. */
 export async function salvar(e: Edicao, o: OpcoesSalvar = {}): Promise<ResultadoSalvar> {
   while (e.salvando) await e.salvando;
@@ -214,10 +249,7 @@ export async function salvar(e: Edicao, o: OpcoesSalvar = {}): Promise<Resultado
   const feito = (async (): Promise<ResultadoSalvar> => {
     for (;;) {
       const formato = { lida: e.codificacao, escolha: escolhas.get(chave(e.projetoId, e.caminho)) ?? null };
-      let r: Awaited<ReturnType<typeof window.api.arquivos.gravar>>;
-      try { r = await window.api.arquivos.gravar(e.projetoId, e.caminho, texto, versao, formato); } catch {
-        r = { ok: false, erro: 'Não foi possível gravar o arquivo.' };
-      }
+      const r = await pedirGravar(e, texto, versao, formato);
       if (r.ok) {
         novaBase(e, r.dados.versao, texto);
         e.codificacao = r.dados.codificacao;
@@ -227,19 +259,33 @@ export async function salvar(e: Edicao, o: OpcoesSalvar = {}): Promise<Resultado
         notificar();
         return 'salvo';
       }
+      // a aba fechou sem esperar ("Fechar assim mesmo"): não há mais o que perguntar, só dizer
+      if (edicaoDe(e.projetoId, e.caminho) !== e) { avisar(`${e.nome} não foi salvo. ${r.erro}`, 'erro'); return 'erro'; }
       if (r.codigo === 'mudou') { e.mudouNoDisco = true; notificar(); return 'mudou'; }
       if (r.codigo !== 'codificacao' || calado) return falhou(r.erro, r.codigo === 'codificacao');
+      e.gravando = null; // daqui em diante quem demora é a pessoa
+      contarAoMain();
       const escolha = await perguntarCodificacao(e.nome);
       if (!escolha) return 'erro'; // voltou: nada gravado, a edição continua
       definirEscolha(e, escolha);
     }
   })();
   e.salvando = feito;
-  try { return await feito; } finally { e.salvando = null; contarAoMain(); }
+  try { return await feito; } finally { e.salvando = null; e.gravando = null; contarAoMain(); }
 }
 /** Espera a gravação em andamento, e as que esperavam por ela. */
 async function semGravar(e: Edicao): Promise<void> {
   while (e.salvando) await e.salvando.catch(() => {});
+}
+const TRAVOU = Symbol('travou');
+/** Espera `p`, que grava `e`. TRAVOU: o gravar passou do limite sem resposta; `p` segue, e quem fecha não espera mais. */
+function ateTravar<T>(e: Edicao, p: Promise<T>): Promise<T | typeof TRAVOU> {
+  return new Promise((sim, nao) => {
+    const ver = (): void => { if (e.gravando?.travada) { soltar(); sim(TRAVOU); } };
+    const soltar = aoMudarEdicoes(ver);
+    p.then((r) => { soltar(); sim(r); }, (x: unknown) => { soltar(); nao(x); });
+    ver();
+  });
 }
 
 // ---------- outro programa gravou o arquivo: qual versão fica ----------
@@ -393,38 +439,76 @@ async function perguntar(e: Edicao): Promise<'salvar' | 'descartar' | 'voltar'> 
   return r;
 }
 
+/** O main não responde ao gravar destes arquivos: fecha sem esperar? O sim vale para cada um com a gravação e o texto de agora. */
+async function fecharSemEsperar(es: readonly Edicao[]): Promise<boolean> {
+  const vistos = es.map((e) => ({ e, gravacao: e.gravando!, texto: e.texto }));
+  const nomes = listaDeNomes(es.map((e) => `“${e.nome}”`));
+  const fim = 'Se você fechar agora, as últimas mudanças podem não ficar no disco.';
+  const sim = await confirmar({
+    titulo: es.length === 1 ? 'O arquivo ainda está sendo salvo' : 'Os arquivos ainda estão sendo salvos',
+    texto: es.length === 1 ? `${nomes} está demorando para ser gravado. ${fim}` : `${nomes} estão demorando para ser gravados. ${fim}`,
+    sim: 'Fechar assim mesmo',
+    nao: 'Voltar',
+  });
+  if (!sim) return false;
+  for (const { e, gravacao, texto } of vistos) e.semEsperar = { gravacao, texto };
+  contarAoMain();
+  return true;
+}
+
 /**
  * Antes de fechar o que mostra o arquivo (a aba, o projeto ou o app). Com "Salvar sozinho", só
- * salva; sem, pergunta. true: pode fechar (o disco tem o texto do editor, ou a pessoa descartou); false: a pessoa voltou, ou
- * não deu para salvar, e nada muda. O editor segue valendo durante a gravação: confere de novo depois de cada uma, e o que se
- * digitou nela vai junto (a escolha de salvar já foi feita). Quem fecha esquece a edição logo em seguida, sem esperar mais nada.
+ * salva; sem, pergunta. true: pode fechar (o disco tem o texto do editor, ou a pessoa descartou ou não quis esperar o disco);
+ * false: a pessoa voltou, ou não deu para salvar, e nada muda. O editor segue valendo durante a gravação: confere de novo depois
+ * de cada uma, e o que se digitou nela vai junto (a escolha de salvar já foi feita). Quem fecha esquece a edição logo em
+ * seguida, sem esperar mais nada. Gravação sem resposta em 5 s: pergunta se fecha assim mesmo, com as outras `travadas`.
  */
-export async function podeFechar(e: Edicao): Promise<boolean> {
+export async function podeFechar(e: Edicao, travadas = async (): Promise<Edicao[]> => [e]): Promise<boolean> {
   let escolheuSalvar = false;
+  let descartado: string | null = null;
   for (;;) {
-    await semGravar(e);
-    if (!naoSalvo(e)) return true;
-    if (escolheuSalvar) {
-      if (!(await salvarResolvendo(e))) return false;
+    if ((await ateTravar(e, semGravar(e))) === TRAVOU) {
+      const es = await travadas();
+      if (!e.gravando?.travada) continue; // respondeu enquanto as outras chegavam aos 5 s
+      if (!(await fecharSemEsperar(es))) return false;
+      if (dispensada(e)) {
+        if (descartado === e.texto) { e.semEsperar!.texto = e.base.texto; descartar(e); } // a escolha de descartar continua valendo
+        return true;
+      }
+      escolheuSalvar = false; // respondeu com a pergunta à vista: o que não ficou no disco tem a pergunta dele
       continue;
     }
-    if (opcaoSalvar.ligada() && !e.semSalvar && (await salvarResolvendo(e))) continue;
+    if (!naoSalvo(e)) return true;
+    if (descartado === e.texto) { descartar(e); return true; }
+    if (escolheuSalvar) {
+      if ((await ateTravar(e, salvarResolvendo(e))) === false) return false;
+      continue;
+    }
+    if (opcaoSalvar.ligada() && !e.semSalvar && (await ateTravar(e, salvarResolvendo(e))) !== false) continue;
     const r = await perguntar(e);
     if (r === 'voltar') return false;
-    if (r === 'descartar') {
-      await semGravar(e); // o "Salvar sozinho" pode ter começado com a pergunta à vista
-      descartar(e);
-      return true;
-    }
-    escolheuSalvar = true;
+    if (r === 'descartar') descartado = e.texto; // o "Salvar sozinho" pode ter começado com a pergunta à vista: espera por ele
+    else escolheuSalvar = true;
   }
 }
-/** Passa pelos pendentes até não sobrar nenhum: enquanto um é gravado, a pessoa pode digitar em outro que já tinha passado. */
+/**
+ * Passa pelos pendentes até não sobrar nenhum: enquanto um é gravado, a pessoa pode digitar em outro que já tinha passado. Se
+ * não fecha, o "Fechar assim mesmo" dado no caminho não vale mais, e os arquivos voltam a segurar o app.
+ */
 async function podeFecharTodos(entra: (e: Edicao) => boolean): Promise<boolean> {
-  for (;;) {
-    const e = [...edicoes.values()].find((x) => entra(x) && pendente(x));
-    if (!e) return true;
-    if (!(await podeFechar(e))) return false;
+  const pendentes = (): Edicao[] => [...edicoes.values()].filter((e) => entra(e) && pendente(e));
+  // as que já estavam com o main: a primeira que trava espera o limite das outras, e vão todas na mesma pergunta
+  const andavam = Promise.all(pendentes().map((e) => e.gravando?.limite));
+  const travadas = async (): Promise<Edicao[]> => { await andavam; return pendentes().filter((e) => e.gravando?.travada); };
+  let pode = false;
+  try {
+    for (;;) {
+      const [e] = pendentes();
+      if (!e) { pode = true; return true; }
+      if (!(await podeFechar(e, travadas))) return false;
+    }
+  } finally {
+    if (!pode) { for (const e of edicoes.values()) if (entra(e)) e.semEsperar = null; contarAoMain(); }
   }
 }
 

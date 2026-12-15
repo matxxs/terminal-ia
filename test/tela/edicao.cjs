@@ -487,6 +487,121 @@ const cenarios = {
     assert.deepEqual([await e.disco(CLIENTE), await e.valor(), await e.abas()], ['da IA\r\n', 'ab' + original, ['uCliente.pas, não salvo *']]);
   },
 
+  async 'edição: a gravação que não responde não prende nada: em 5 s pergunta, com o foco em "Voltar"; "Fechar assim mesmo" fecha a aba, o projeto, a pasta e o app; a resposta tardia não reabre a aba'(abre) {
+    const TRAVADO = 'O arquivo ainda está sendo salvo';
+    const SUMIU = `document.querySelectorAll('${ABA_ARQ}').length === 0`;
+    let j = await abre([term(1, 'claude')], base({ demoras: { gravar: 600_000 } }));
+    let e = ed(j);
+    const original = await e.disco();
+    const texto = original.replace(/\r\n/g, '\n');
+    const pergunta = () => j.ate(`!document.getElementById('modal-fundo').hidden && document.getElementById('modal-titulo').textContent === '${TRAVADO}'`, 'a pergunta');
+    const salvar = async (letra, n) => {
+      await e.digitar(letra);
+      await j.tecla('S', ['control']);
+      await j.ate(`window.falso.pedidos().gravar.length === ${n}`, `gravação ${n}`);
+    };
+    const fecharAba = async () => { await j.mouse(ABA_ARQ); await j.clicar('.ab-item-arquivo .ab-x'); };
+    const naoSalvos = async () => (await j.pedidos()).naoSalvos.at(-1);
+    await e.abrir();
+    await e.editar();
+    await salvar('a', 1);
+    await fecharAba();
+    await esperar(3500);
+    assert.deepEqual([await j.modal(), await e.abas()], [null, ['uPedido.pas, não salvo *']], 'antes dos 5 s, espera');
+    await pergunta();
+    assert.deepEqual([await e.botoes(), await j.foco(), await j.js(`document.getElementById('modal-corpo').textContent`)], [['Voltar', 'Fechar assim mesmo'], 'Voltar',
+      '“uPedido.pas” está demorando para ser gravado. Se você fechar agora, as últimas mudanças podem não ficar no disco.']);
+    await j.foto('gravacao-sem-resposta');
+    // "Voltar", pelo Enter e pelo Esc: a aba fica, e o texto continua a editar; fechar de novo pergunta na hora
+    for (const [tecla, letra, valor] of [['Enter', 'b', 'ab'], ['Escape', 'c', 'abc']]) {
+      await j.tecla(tecla);
+      assert.deepEqual([await j.modal(), await e.abas(), await naoSalvos()], [null, ['uPedido.pas, não salvo *'], 1], tecla);
+      await j.focar(TEXTO);
+      await e.digitar(letra);
+      assert.equal(await e.valor(), valor + texto, tecla);
+      await fecharAba();
+      await esperar(300);
+      assert.equal(await j.modal(), TRAVADO, 'já passou dos 5 s');
+    }
+    await e.clicarNoModal('Fechar assim mesmo');
+    await j.ate(SUMIU, 'aba fechada');
+    assert.deepEqual([await j.modal(), await naoSalvos(), await e.disco()], [null, 0, original]);
+    // o projeto
+    await e.abrir();
+    await e.editar();
+    await salvar('d', 2);
+    await j.clicar('.tt-projeto');
+    await e.clicarTexto('.menu:popover-open .menu-item', 'Fechar projeto');
+    await esperar(3500);
+    await pergunta();
+    await e.clicarNoModal('Fechar assim mesmo');
+    await j.ate(`!document.querySelector('.tt')`, 'projeto fechado');
+    assert.equal(await naoSalvos(), 0);
+    // o app: o main só é avisado de que pode sair com nada mais segurando
+    await j.clicar('[data-foco="projeto-1"]');
+    await j.ate(`document.querySelector('${TEXTO}')?.value === ${JSON.stringify(texto)}`, 'a aba de volta, com o que está no disco');
+    await j.focar(TEXTO);
+    await j.tecla('Home', ['control']);
+    await salvar('e', 3);
+    await j.js('window.falso.pedirParaSair()');
+    await esperar(1000);
+    await j.js('window.falso.pedirParaSair()'); // o X de novo
+    await esperar(2500);
+    await pergunta();
+    assert.deepEqual([(await j.pedidos()).podeSair, await naoSalvos()], [0, 1]);
+    await e.clicarNoModal('Fechar assim mesmo');
+    await j.ate(`window.falso.pedidos().podeSair === 1`, 'liberou a saída');
+    assert.equal(await naoSalvos(), 0);
+    // a pasta; o que se digita depois do "Fechar assim mesmo" pergunta de novo
+    await j.focar(TEXTO);
+    await e.digitar('f');
+    await j.clicar('.tt-projeto');
+    await e.clicarTexto('.menu:popover-open .menu-item', 'Remover do app…');
+    await j.ate(`document.getElementById('modal-titulo').textContent === 'Remover "erp-vendas" do Terminal IA?' && !document.getElementById('modal-fundo').hidden`, 'a pergunta da pasta');
+    await e.clicarNoModal('Remover');
+    await pergunta();
+    await e.clicarNoModal('Fechar assim mesmo');
+    await j.ate(`!document.querySelector('[data-foco="projeto-1"]')`, 'saiu do app');
+    assert.deepEqual([await naoSalvos(), (await j.pedidos()).gravar.length, await j.modal()], [0, 3, null]);
+    j.fechar();
+    // a resposta chega 2 s depois de fechar: o disco fica com o texto, e a aba fechada não volta
+    j = await abre([term(1, 'claude')], base({ demoras: { gravar: 7000 } }));
+    e = ed(j);
+    await e.abrir();
+    await e.editar();
+    await salvar('a', 1);
+    await fecharAba();
+    await esperar(3500);
+    await pergunta();
+    await e.clicarNoModal('Fechar assim mesmo');
+    await j.ate(SUMIU, 'aba fechada');
+    await j.ate(`window.falso.textoArquivo(1, '${PEDIDO_CAMINHO}') === ${JSON.stringify('a' + original)}`, 'gravou depois');
+    await esperar(500);
+    assert.deepEqual([await e.abas(), await j.modal(), await naoSalvos(), (await j.avisos()).filter((a) => a !== 'uPedido.pas salvo.')], [[], null, 0, []]);
+  },
+
+  async 'edição: com "Salvar sozinho" e o disco sem responder, "Voltar" deixa valendo o salvar da pausa: o que foi digitado logo antes do X é gravado quando o disco volta'(abre) {
+    const j = await abre([term(1, 'claude')], base({ config: { 'arquivos.salvarSozinho': true }, demoras: { gravar: 7000 } }));
+    const e = ed(j);
+    const original = await e.disco();
+    await e.abrir();
+    await e.editar();
+    await e.digitar('a');
+    await j.ate(`window.falso.pedidos().gravar.length === 1`, 'a primeira, um segundo depois');
+    await j.demorar('gravar', 0); // só a primeira demora
+    await j.mouse(ABA_ARQ);
+    await j.focar(TEXTO);
+    await e.digitar('b');
+    await j.clicar('.ab-item-arquivo .ab-x');
+    await esperar(3000);
+    await j.ate(`document.getElementById('modal-titulo').textContent === 'O arquivo ainda está sendo salvo' && !document.getElementById('modal-fundo').hidden`, 'a pergunta');
+    assert.equal((await j.pedidos()).gravar.length, 1);
+    await j.tecla('Enter');
+    await j.ate(`window.falso.pedidos().gravar.length === 2`, 'a segunda, sozinha');
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uPedido.pas, editando'`, 'salvo');
+    assert.equal(await e.disco(), 'ab' + original);
+  },
+
   async 'edição: outro programa grava o arquivo no meio da edição: nada por cima; as duas versões; ficar com a do disco ou gravar a minha'(abre) {
     const j = await abre([term(1, 'claude')], base());
     const e = ed(j);

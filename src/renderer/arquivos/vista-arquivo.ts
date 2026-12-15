@@ -75,6 +75,8 @@ export interface VistaArquivo {
   definirSemVigia(sem: boolean): void;
   /** Antes de fechar a aba: o "Salvar sozinho" que esperava a pausa não roda mais (quem salva é a pergunta de fechar). */
   cancelarSalvar(): void;
+  /** A aba não fechou: o "Salvar sozinho" volta a contar a pausa. */
+  agendarSalvar(): void;
   /** Há mudanças desde o último commit para percorrer (lendo, ou no texto do editor). */
   temMudancas(): boolean;
   /** Próxima (1) ou anterior (-1) mudança, como os botões, o F7 e o Ctrl+setas; editando, no editor. */
@@ -753,6 +755,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       pintarAvisos();
     },
     cancelarSalvar() { clearTimeout(timerSalvar); },
+    agendarSalvar,
     temMudancas,
     irParaMudanca: (passo, repetida) => { irParaTrecho(passo, repetida); },
     destruir() {

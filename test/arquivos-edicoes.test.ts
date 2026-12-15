@@ -1,12 +1,14 @@
 // edicoes.ts (a edição guardada de cada arquivo) com um main falso que confere a versão como gravarNoLugar: salvar duas vezes
 // ao mesmo tempo, a geração que diz que uma leitura ficou velha, o formato mandado ao main, o erro do "Salvar sozinho", a
 // mesma versão lida de outro jeito, o "mudou" sem nada mudado e o pedido de sair que chega de novo enquanto a página libera. E
-// fechar (a aba, o projeto, o app): só quando o disco tem o texto do editor, também o que se digitou durante a gravação.
-import { test } from 'node:test';
+// fechar (a aba, o projeto, o app): só quando o disco tem o texto do editor, também o que se digitou durante a gravação. A
+// gravação que não responde em 5 s não prende nada: o app pergunta, e a pessoa volta ou fecha assim mesmo.
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { Codificacao, LeituraArquivo } from '../src/shared/arquivos.ts';
 import type { Quebra } from '../src/shared/codificar.ts';
+import { criarGuardaNaoSalvos, type GuardaNaoSalvos } from '../src/main/arquivos/nao-salvos.ts';
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
 const h = (t: string): string => createHash('sha256').update(t).digest('hex');
@@ -29,6 +31,15 @@ let podeSairChamadas = 0;
 let aoPodeSair = (): void => {};
 /** As contagens de não salvos mandadas ao main. */
 const contagens: number[] = [];
+/** O relógio de verdade, também com o do teste parado (relogioParado). */
+const esperarDeVerdade = globalThis.setTimeout;
+type Resposta = { erro: string; codigo?: string } | null;
+/** Com `prender`, o gravar não responde até o teste mandar: `null` grava; senão, é a recusa. */
+let prender = false;
+const presos: ((r: Resposta) => void)[] = [];
+/** A guarda do main (a de verdade), nos testes de sair do app. */
+let guarda: GuardaNaoSalvos | null = null;
+const teclas: ((e: unknown) => void)[] = [];
 const g = globalThis as unknown as Record<string, unknown>;
 
 /** O bastante de um elemento para as janelas (componentes/modal.ts) abrirem e os botões delas valerem. */
@@ -56,7 +67,7 @@ const pagina: Record<string, Elemento> = {};
 for (const id of ['modal-fundo', 'modal', 'modal-titulo', 'modal-corpo', 'modal-acoes', 'principal', 'avisos']) pagina[id] = new Elemento();
 pagina['modal-fundo']!.hidden = true;
 pagina['avisos']!.append = (x) => { avisados.push(x!.textContent); };
-g.document = { activeElement: null, addEventListener() {}, getElementById: (id: string) => pagina[id] ?? null, createElement: () => new Elemento() };
+g.document = { activeElement: null, addEventListener: (t: string, f: (e: unknown) => void) => { if (t === 'keydown') teclas.push(f); }, getElementById: (id: string) => pagina[id] ?? null, createElement: () => new Elemento() };
 /** O título da janela à vista; null: nenhuma. */
 const janela = (): string | null => (pagina['modal-fundo']!.hidden ? null : pagina['modal-titulo']!.textContent);
 /** Espera a janela com este título e clica no botão dela. */
@@ -68,12 +79,16 @@ async function responder(titulo: string, rotulo: string): Promise<void> {
 }
 
 g.window = { api: { config: { salvar: async () => ({ ok: true, dados: null }) }, arquivos: {
-  naoSalvos: async (q: number) => { contagens.push(q); return { ok: true, dados: null }; },
+  naoSalvos: async (q: number) => { contagens.push(q); guarda?.definir(q); return { ok: true, dados: null }; },
   gravar: async (_p: number, c: string, texto: string, versao: string, formato: unknown) => {
     tentativas++;
-    await new Promise((r) => setTimeout(r, 20)); // um disco devagar
-    const r1 = recusaUnica;
-    recusaUnica = null;
+    let r1: Resposta;
+    if (prender) r1 = await new Promise<Resposta>((r) => { presos.push(r); });
+    else {
+      await new Promise((r) => esperarDeVerdade(r, 20)); // um disco devagar
+      r1 = recusaUnica;
+      recusaUnica = null;
+    }
     if (r1) return { ok: false, ...r1 };
     if (recusa) return { ok: false, ...recusa };
     if (h(discos.get(c) ?? disco) !== versao) return { ok: false, ...MUDOU };
@@ -82,7 +97,7 @@ g.window = { api: { config: { salvar: async () => ({ ok: true, dados: null }) },
     return { ok: true, dados: { versao: h(texto), codificacao: 'Windows-1252', quebra: quebraGravada } };
   },
   ler: async () => ({ ok: true, dados: leitura(disco, codDisco) }),
-  podeSair: async () => { podeSairChamadas++; aoPodeSair(); return { ok: true, dados: null }; },
+  podeSair: async () => { podeSairChamadas++; aoPodeSair(); setImmediate(() => { guarda?.liberar(); }); return { ok: true, dados: null }; },
   aoPedirParaSair: (cb: () => void) => { pedidoDeSair = cb; return () => {}; },
 } } };
 const m = await import('../src/renderer/arquivos/edicoes.ts');
@@ -103,7 +118,7 @@ function nova(texto: string, codificacao: 'UTF-8' | 'ASCII' | 'Windows-1252' = '
   return m.comecarEdicao(1, `x${++n}.txt`, leitura(texto, codificacao));
 }
 const ate = async (cond: () => boolean): Promise<void> => {
-  for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 5));
+  for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => esperarDeVerdade(r, 5));
   assert.ok(cond());
 };
 
@@ -386,4 +401,308 @@ test('fechar o projeto e sair do app: o que se digita num arquivo já salvo, enq
     m.esquecerEdicoesDoProjeto(1);
     await opcaoSalvar.definir(false);
   }
+});
+
+// ---------- a gravação que não responde (o disco de rede que caiu) não prende a aba, o projeto nem o app ----------
+
+const TITULO = 'O arquivo ainda está sendo salvo';
+const ASSIM = 'Fechar assim mesmo';
+const corpoDaJanela = (): string => pagina['modal-corpo']!.filhos.map((f) => f.textContent).join();
+const textoDe = (nome: string): string => `“${nome}” está demorando para ser gravado. Se você fechar agora, as últimas mudanças podem não ficar no disco.`;
+/** Deixa o que já pode andar andar, com o relógio do teste parado. */
+const assentar = (): Promise<void> => new Promise((r) => { esperarDeVerdade(r, 15); });
+/** O relógio do app só anda quando o teste manda, e o gravar só responde quando o teste manda. */
+async function comDiscoPreso(t: TestContext, f: (passar: (ms: number) => Promise<void>) => Promise<void>): Promise<void> {
+  m.esquecerEdicoesDoProjeto(1);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  prender = true;
+  presos.length = 0;
+  podeSairChamadas = 0;
+  try {
+    await f(async (ms) => { await assentar(); t.mock.timers.tick(ms); await assentar(); });
+  } finally {
+    prender = false;
+    for (const r of presos.splice(0)) r(null);
+    await assentar();
+    if (janela()) teclas[0]!({ key: 'Escape', preventDefault() {} });
+    guarda = null;
+    m.esquecerEdicoesDoProjeto(1);
+    await opcaoSalvar.definir(false);
+    t.mock.timers.reset();
+  }
+}
+const digitar = (e: ReturnType<typeof nova>, texto: string): void => { e.texto = texto; m.notificar(); };
+/** Acompanha um fechar: o que ele respondeu, ou 'espera'. */
+function acompanhar(p: Promise<boolean>): () => boolean | 'espera' {
+  let r: boolean | 'espera' = 'espera';
+  void p.then((x) => { r = x; });
+  return () => r;
+}
+
+/** As cinco situações em que 0.2.4 prendia. A última só grava quando a pessoa responde à pergunta de sempre. */
+const SITUACOES: Record<string, { sozinho: boolean; antes: (e: ReturnType<typeof nova>) => void; pergunta?: true }> = {
+  'depois do Ctrl+S': { sozinho: false, antes: (e) => { void m.salvar(e); } },
+  'depois do Ctrl+S e do Ctrl+Z': { sozinho: false, antes: (e) => { void m.salvar(e); digitar(e, 'a\n'); } },
+  'depois de um salvar automático e do Ctrl+Z': { sozinho: true, antes: (e) => { void m.salvar(e, { calado: true }); digitar(e, 'a\n'); } },
+  'depois de um salvar automático': { sozinho: true, antes: (e) => { void m.salvar(e, { calado: true }); } },
+  '"Salvar" na pergunta de fechar': { sozinho: false, antes: () => {}, pergunta: true },
+};
+for (const [quando, s] of Object.entries(SITUACOES)) {
+  test(`gravação que não responde, ${quando}: em 5 s pergunta, e "Fechar assim mesmo" fecha a aba, o projeto, a pasta e o app`, async (t) => {
+    for (const oQue of ['aba', 'projeto', 'pasta', 'app']) {
+      await comDiscoPreso(t, async (passar) => {
+        await opcaoSalvar.definir(s.sozinho);
+        const e = nova('a\n');
+        digitar(e, 'a\nb\n');
+        s.antes(e);
+        let saiu = 0;
+        let fechou: () => boolean | 'espera' = () => saiu > 0 || 'espera';
+        const g1 = guarda = criarGuardaNaoSalvos(() => { pedidoDeSair!(); return true; });
+        g1.definir(contagens.at(-1)!);
+        const apertarX = (): void => { assert.equal(g1.segurar(() => { saiu++; }), true, 'o main segura'); };
+        if (oQue === 'app') apertarX();
+        else fechou = acompanhar(oQue === 'aba' ? m.podeFechar(e) : m.podeFecharProjeto(1));
+        if (s.pergunta) await responder(`Salvar as alterações em ${e.nome}?`, 'Salvar');
+        await gravando(1);
+        if (oQue === 'app') apertarX(); // de novo: continua a esperar, sem outra pergunta
+        await passar(4999);
+        assert.deepEqual([janela(), fechou()], [null, 'espera'], `${oQue}: antes de 5 s, nada`);
+        await passar(1);
+        assert.deepEqual([janela(), corpoDaJanela(), pagina['modal-acoes']!.filhos.map((b) => b.textContent)], [TITULO, textoDe(e.nome), ['Voltar', ASSIM]], oQue);
+        if (oQue === 'app') { apertarX(); await assentar(); assert.equal(janela(), TITULO, 'o X com a pergunta à vista não a fecha'); }
+        await responder(TITULO, ASSIM);
+        await assentar();
+        assert.deepEqual([fechou(), janela(), contagens.at(-1), tentativas], [true, null, 0, 1], oQue);
+        assert.equal(g1.segurar(() => {}), false, `${oQue}: o main não segura mais`);
+        if (oQue === 'pasta') assert.equal(await m.tirarSemEditar(1, async () => true), true);
+      });
+    }
+  });
+}
+
+test('gravação que não responde: "Voltar" e Esc deixam tudo como estava; fechar de novo pergunta na hora, e, gravado, fecha sem pergunta', async (t) => {
+  await comDiscoPreso(t, async (passar) => {
+    const e = nova('a\n');
+    digitar(e, 'a\nb\n');
+    const salvou = m.salvar(e);
+    for (const voltar of [() => responder(TITULO, 'Voltar'), async () => { teclas[0]!({ key: 'Escape', preventDefault() {} }); }]) {
+      const p = acompanhar(m.podeFechar(e));
+      await passar(5000); // na segunda vez, a gravação já passou dos 5 s
+      assert.equal(janela(), TITULO);
+      await voltar();
+      await assentar();
+      assert.deepEqual([p(), janela(), e.texto, m.edicaoDe(1, e.caminho) === e, e.salvando !== null, contagens.at(-1), avisados], [false, null, 'a\nb\n', true, true, 1, []]);
+    }
+    const deNovo = acompanhar(m.podeFechar(e));
+    await assentar();
+    assert.equal(janela(), TITULO, 'já passou dos 5 s: pergunta na hora');
+    await responder(TITULO, 'Voltar');
+    digitar(e, 'a\nb\nc\n'); // o texto continua a editar
+    presos.shift()!(null);
+    assert.equal(await salvou, 'salvo');
+    assert.deepEqual([deNovo(), disco, e.texto, m.naoSalvo(e)], [false, 'a\nb\n', 'a\nb\nc\n', true]);
+    prender = false;
+    assert.equal(await m.salvar(e), 'salvo');
+    assert.deepEqual([await m.podeFechar(e), janela(), disco], [true, null, 'a\nb\nc\n']);
+  });
+});
+
+test('"Fechar assim mesmo" e a resposta que chega depois: nada reabre, nenhuma janela aparece, e a falha vira um aviso com o nome', async (t) => {
+  const casos: [string, Resposta, string[]][] = [
+    ['gravou', null, []],
+    ['falhou', { erro: 'Disco cheio.' }, ['NOME não foi salvo. Disco cheio.']],
+    ['mudou', MUDOU, ['NOME não foi salvo. O arquivo mudou no disco depois que foi aberto.']],
+    ['codificação', { erro: 'Escolha a codificação.', codigo: 'codificacao' }, ['NOME não foi salvo. Escolha a codificação.']],
+  ];
+  for (const sozinho of [false, true]) for (const [caso, resposta, avisos] of casos) {
+    await comDiscoPreso(t, async (passar) => {
+      await opcaoSalvar.definir(sozinho);
+      const e = nova('a\n');
+      digitar(e, 'a\nb\n');
+      const salvou = sozinho ? m.salvar(e, { calado: true }) : m.salvarResolvendo(e);
+      const p = m.podeFechar(e);
+      await passar(5000);
+      await responder(TITULO, ASSIM);
+      assert.equal(await p, true);
+      m.esquecerEdicao(e); // como a aba ao fechar (arquivos-tela.ts)
+      presos.shift()!(resposta);
+      await salvou;
+      await assentar();
+      assert.deepEqual([m.edicaoDe(1, e.caminho), janela(), tentativas, contagens.at(-1), avisados], [undefined, null, 1, 0, avisos.map((a) => a.replace('NOME', e.nome))], `${caso}, sozinho: ${sozinho}`);
+    });
+  }
+});
+
+test('a gravação que leva 6 s e acaba com a pergunta à vista: "Voltar" não fecha; "Fechar assim mesmo" só fecha se o texto está no disco, senão pergunta dele', async (t) => {
+  const salvarAs = (e: { nome: string }): string => `Salvar as alterações em ${e.nome}?`;
+  for (const escolheuSalvar of [false, true]) for (const [falha, digitouMais] of [[null, false], [null, true], [{ erro: 'Disco cheio.' }, false]] as const) {
+    const caso = JSON.stringify({ escolheuSalvar, falha, digitouMais });
+    const ate6s = async (passar: (ms: number) => Promise<void>) => {
+      const e = nova('a\n');
+      digitar(e, 'a\nb\n');
+      if (!escolheuSalvar) void m.salvar(e);
+      const p = acompanhar(m.podeFechar(e));
+      if (escolheuSalvar) await responder(salvarAs(e), 'Salvar');
+      await gravando(1);
+      if (digitouMais) digitar(e, 'a\nb\nc\n');
+      await passar(5000);
+      assert.equal(janela(), TITULO, caso);
+      await passar(1000);
+      presos.shift()!(falha);
+      await assentar();
+      assert.deepEqual([janela(), p()], [TITULO, 'espera'], `${caso}: a pergunta fica até a resposta`);
+      return { e, p };
+    };
+    await comDiscoPreso(t, async (passar) => {
+      const { e, p } = await ate6s(passar);
+      await responder(TITULO, 'Voltar');
+      await assentar();
+      assert.deepEqual([p(), janela(), m.edicaoDe(1, e.caminho) === e, e.texto], [false, null, true, digitouMais ? 'a\nb\nc\n' : 'a\nb\n'], caso);
+    });
+    await comDiscoPreso(t, async (passar) => {
+      const { e, p } = await ate6s(passar);
+      await responder(TITULO, ASSIM);
+      await assentar();
+      if (!falha && !digitouMais) { assert.deepEqual([p(), janela(), disco], [true, null, 'a\nb\n'], caso); return; }
+      assert.deepEqual([p(), janela()], ['espera', salvarAs(e)], `${caso}: o que não está no disco só se perde com a pergunta dele`);
+      prender = false;
+      await responder(salvarAs(e), 'Salvar');
+      await ate(() => p() !== 'espera');
+      assert.deepEqual([p(), disco], [true, digitouMais ? 'a\nb\nc\n' : 'a\nb\n'], caso);
+    });
+  }
+});
+
+test('a pergunta da codificação não é disco devagar: fechar espera a pessoa; o gravar de depois dela tem os 5 s dele', async (t) => {
+  await comDiscoPreso(t, async (passar) => {
+    const e = nova('notas\n', 'ASCII');
+    digitar(e, 'notas ç\n');
+    void m.salvar(e);
+    const p = acompanhar(m.podeFechar(e));
+    await gravando(1);
+    await passar(3000);
+    presos.shift()!({ erro: 'Escolha a codificação.', codigo: 'codificacao' });
+    await assentar();
+    const PERGUNTA = `Em que codificação salvar ${e.nome}?`;
+    await passar(60_000);
+    assert.deepEqual([janela(), p()], [PERGUNTA, 'espera']);
+    await responder(PERGUNTA, 'UTF-8');
+    await gravando(2);
+    await passar(4999);
+    assert.equal(janela(), null);
+    await passar(1);
+    assert.equal(janela(), TITULO);
+    await responder(TITULO, ASSIM);
+    await assentar();
+    assert.equal(p(), true);
+  });
+});
+
+test('"Descartar alterações" com um salvar automático que não responde: pergunta em 5 s; "Voltar" não descarta, e "Fechar assim mesmo" fecha', async (t) => {
+  for (const [resposta, fechou] of [['Voltar', false], [ASSIM, true]] as const) {
+    await comDiscoPreso(t, async (passar) => {
+      const e = nova('a\n');
+      digitar(e, 'a\nb\n');
+      const p = acompanhar(m.podeFechar(e));
+      await ate(() => janela() !== null);
+      void m.salvar(e, { calado: true }); // chegou com a pergunta à vista
+      await responder(`Salvar as alterações em ${e.nome}?`, 'Descartar alterações');
+      await passar(5000);
+      await responder(TITULO, resposta);
+      await assentar();
+      // descartado, o texto da edição é o do disco: um salvar que ainda esperasse a vez não grava o que a pessoa descartou
+      assert.deepEqual([p(), janela(), e.texto, contagens.at(-1)], [fechou, null, fechou ? 'a\n' : 'a\nb\n', fechou ? 0 : 1], resposta);
+    });
+  }
+});
+
+test('"Fechar assim mesmo" com outro Ctrl+S esperando a vez: quando o disco volta, o texto todo é gravado, mesmo que a gravação de antes tenha falhado', async (t) => {
+  for (const [resposta, avisos] of [[null, []], [{ erro: 'Disco cheio.' }, ['NOME não foi salvo. Disco cheio.']]] as const) {
+    await comDiscoPreso(t, async (passar) => {
+      const e = nova('a\n');
+      digitar(e, 'a\nb\n');
+      void m.salvar(e);
+      await gravando(1);
+      const p = m.podeFechar(e);
+      digitar(e, 'a\nb\nc\n');
+      const segundo = m.salvar(e);
+      await passar(5000);
+      await responder(TITULO, ASSIM);
+      assert.equal(await p, true);
+      m.esquecerEdicao(e);
+      prender = false;
+      presos.shift()!(resposta);
+      assert.equal(await segundo, 'salvo');
+      await assentar();
+      assert.deepEqual([disco, [...avisados], janela(), m.edicaoDe(1, e.caminho)], ['a\nb\nc\n', avisos.map((a) => a.replace('NOME', e.nome)), null, undefined]);
+    });
+  }
+});
+
+test('vários arquivos sem resposta: uma pergunta só, com os nomes; voltar atrás em outro arquivo faz todos contarem de novo', async (t) => {
+  const abrir = (...nomes: string[]) => nomes.map((c) => {
+    discos.set(c, 'a\n');
+    const e = m.comecarEdicao(1, c, leitura('a\n', 'UTF-8'));
+    digitar(e, 'a\nb\n');
+    return e;
+  });
+  try {
+    await comDiscoPreso(t, async (passar) => {
+      nova('');
+      const [um, dois] = abrir('um.txt', 'dois.txt');
+      void m.salvar(um!);
+      await passar(1000);
+      void m.salvar(dois!);
+      let saiu = 0;
+      const g1 = guarda = criarGuardaNaoSalvos(() => { pedidoDeSair!(); return true; });
+      g1.definir(contagens.at(-1)!);
+      assert.equal(g1.segurar(() => { saiu++; }), true);
+      await passar(4000);
+      assert.equal(janela(), null, 'a do segundo ainda está nos 5 s dela');
+      await passar(1000);
+      assert.deepEqual([janela(), corpoDaJanela()], ['Os arquivos ainda estão sendo salvos',
+        '“um.txt” e “dois.txt” estão demorando para ser gravados. Se você fechar agora, as últimas mudanças podem não ficar no disco.']);
+      await responder('Os arquivos ainda estão sendo salvos', ASSIM);
+      await assentar();
+      assert.deepEqual([saiu, janela(), contagens.at(-1)], [1, null, 0]);
+    });
+    await comDiscoPreso(t, async (passar) => {
+      nova('');
+      const [um, dois] = abrir('um.txt', 'dois.txt');
+      void m.salvar(um!);
+      await assentar();
+      const p = acompanhar(m.podeFecharProjeto(1));
+      await passar(5000);
+      await responder(TITULO, ASSIM);
+      await ate(() => janela() === 'Salvar as alterações em dois.txt?');
+      assert.equal(contagens.at(-1), 1, 'só o outro');
+      await responder('Salvar as alterações em dois.txt?', 'Salvar');
+      await gravando(2);
+      digitar(um!, 'a\nb\nmais\n'); // digitado depois do "Fechar assim mesmo": a resposta não valia para isto
+      await passar(5000);
+      assert.equal(janela(), 'Os arquivos ainda estão sendo salvos');
+      await responder('Os arquivos ainda estão sendo salvos', 'Voltar');
+      await assentar();
+      assert.deepEqual([p(), contagens.at(-1), um!.texto, dois!.texto], [false, 2, 'a\nb\nmais\n', 'a\nb\n']);
+    });
+    // fechar assim mesmo um, e voltar na pergunta do outro: o primeiro volta a segurar o app
+    await comDiscoPreso(t, async (passar) => {
+      nova('');
+      const [um] = abrir('um.txt', 'dois.txt');
+      void m.salvar(um!);
+      await assentar();
+      const p = acompanhar(m.podeFecharProjeto(1));
+      await passar(5000);
+      await responder(TITULO, ASSIM);
+      await responder('Salvar as alterações em dois.txt?', 'Voltar');
+      await assentar();
+      assert.deepEqual([p(), contagens.at(-1)], [false, 2]);
+      const deNovo = acompanhar(m.podeFechar(um!));
+      await assentar();
+      assert.equal(janela(), TITULO, 'pergunta de novo');
+      await responder(TITULO, 'Voltar');
+      await assentar();
+      assert.equal(deNovo(), false);
+    });
+  } finally { discos.clear(); }
 });

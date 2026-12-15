@@ -359,8 +359,12 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
       const v = vistas.get(id);
       const e = v ? edicaoDe(g.projetoId, v.caminho) : undefined;
       if (!e) return true;
+      const gravava = e.gravando !== null;
       v?.cancelarSalvar(); // quem salva agora é a pergunta (ou, com "Salvar sozinho", o salvar dela)
-      if (!(await podeFechar(e))) return false;
+      if (!(await podeFechar(e))) {
+        if (gravava) v?.agendarSalvar(); // voltou sem esperar o disco: o digitado depois daquela gravação ainda vai ser salvo
+        return false;
+      }
       esquecerEdicao(e);
       return true;
     },
