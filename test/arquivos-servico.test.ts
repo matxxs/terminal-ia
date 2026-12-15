@@ -807,9 +807,17 @@ test('git status que passa do tempo no meio de uma mudança: a tela sabe na hora
   assert.equal(dados(await l).git, 'demorou');
   await assentar();
   assert.deepEqual([g.pedidos(), g.a.recebidas], [2, [SO_MARCAS]]);
-  // o pedido seguinte lê outra vez, e não fica com o "demorou"
-  const outra = g.s.listar(1, 'src/Vendas', true);
+  // o pedido seguinte lê outra vez; demorou de novo, com outra mudança no meio: nada mudou na tela, e ela é avisada do mesmo jeito
+  const segunda = g.s.listar(1, 'src/Vendas', true);
   await g.comecou(3);
+  g.s.gitMudou(1);
+  g.a.recebidas.length = 0;
+  g.responder('demorou');
+  assert.equal(dados(await segunda).git, 'demorou');
+  await assentar();
+  assert.deepEqual([g.pedidos(), g.a.recebidas], [3, [SO_MARCAS]]);
+  const outra = g.s.listar(1, 'src/Vendas', true);
+  await g.comecou(4);
   g.responder(NOVO);
   assert.deepEqual(vendas(dados(await outra)), ['M', 'M']);
   g.s.parar();
