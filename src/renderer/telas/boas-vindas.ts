@@ -10,8 +10,8 @@ export interface ContextoBoasVindas {
   nomeSalvo: string;
   aoSalvarNome: (nome: string) => void;
   aoAbrirProjeto: (projeto: Projeto) => Promise<void> | void;
-  /** Pasta de um recente sumiu: remove o projeto, recarrega as listas e avisa. */
-  aoRemoverProjeto: (id: number, aviso: string) => Promise<void>;
+  /** Pasta de um recente sumiu: remove o projeto, recarrega as listas e avisa. false: a pessoa preferiu mantê-lo, e nada mudou. */
+  aoRemoverProjeto: (id: number, caminho: string, aviso: string) => Promise<boolean>;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -190,7 +190,7 @@ export function montarBoasVindas(raiz: HTMLElement, aoConcluir: () => void, ctx:
       if (d.acao === 'nada') return; // diálogo cancelado
       if (d.acao === 'avisar') { avisar(d.aviso, 'erro'); return; }
       if (d.acao === 'remover') {
-        await ctx.aoRemoverProjeto(d.id, d.aviso);
+        if (!(await ctx.aoRemoverProjeto(d.id, d.caminho, d.aviso))) return;
         if (!raiz.contains(secao)) return; // a tela foi trocada enquanto removia
         await carregarRecentes();
         botaoPasta.focus(); // o botão clicado saiu da lista

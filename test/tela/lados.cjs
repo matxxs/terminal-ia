@@ -226,20 +226,26 @@ const cenarios = {
   async 'lado a lado: projeto removido à vista sai da vista com o aviso; o outro fica; sem nenhum, vai para o Início'(abre) {
     const j = await abre(dois(), { projetos, config: ligada([1, 2]), xterms: 4 });
     const l = ld(j);
+    // A pasta sumiu e tem terminais guardados: a pergunta antes de sair (os textos estão em listagens.cjs).
+    const removerDoApp = async (id) => {
+      await projetoNoMenu(j, id);
+      await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
+      await j.clicar('#modal-acoes .btn-primario');
+    };
     await l.pronto(4);
     await j.js(`window.falso.sumir('C:\\\\projetos\\\\outro')`);
-    await projetoNoMenu(j, 2);
+    await removerDoApp(2);
     await j.ate(`${TODOS('.xterm-screen')}.length === 2`, 'outro saiu');
     assert.deepEqual([await l.lados(), await l.menu(), await l.onde()], [['exemplo em uso'], ['*exemplo', 'terceiro'], 'exemplo t2']);
     assert.deepEqual(await j.avisos(), ['A pasta C:\\projetos\\outro não existe mais e foi removida dos recentes.']);
     assert.deepEqual((await l.gravados()).at(-1), ['projetos.lados', { ids: [1], proporcao: 0.5, emUso: 0 }]);
     await projetoNoMenu(j, 3); await l.pronto(3);
     await j.js(`window.falso.sumir('C:\\\\projetos\\\\exemplo')`);
-    await projetoNoMenu(j, 1);
+    await removerDoApp(1);
     await j.ate(`${TODOS('.xterm-screen')}.length === 1`, 'exemplo saiu');
     assert.deepEqual([await l.lados(), await l.onde()], [['terceiro em uso'], 'terceiro t5']);
     await j.js(`window.falso.sumir('C:\\\\projetos\\\\terceiro')`);
-    await projetoNoMenu(j, 3);
+    await removerDoApp(3);
     await j.ate(`document.querySelector('[data-foco="nav-inicio"]').getAttribute('aria-current') === 'page'`, 'Início');
     assert.equal((await j.pedidos()).fechar.length, 0);
   },

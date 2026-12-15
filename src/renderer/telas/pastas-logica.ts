@@ -1,5 +1,6 @@
-// Ordem das pastas no menu e a pergunta de remover uma do app. Lógica pura; quem aplica é pastas-estado.ts, o menu lateral e
-// telas/pastas.ts. Toda função que move devolve a própria lista recebida quando nada muda.
+// Ordem das pastas no menu e as perguntas antes de uma sair do app. Lógica pura; quem aplica é pastas-estado.ts, o menu lateral,
+// telas/pastas.ts e app.ts. Toda função que move devolve a própria lista recebida quando nada muda.
+import { textoTerminais } from '../componentes/lateral-estado.ts';
 
 /** Os ids das pastas, na ordem que a pessoa escolheu. Sem valor gravado, vale a ordem de hoje (a do banco). */
 export const CHAVE_ORDEM = 'pastas.ordem';
@@ -94,4 +95,21 @@ export function perguntaRemover(nome: string, terminais: number | null, trabalha
     texto.push(`Os ${terminais} terminais abertos nela serão fechados${agora}, e as abas salvas dessa pasta somem.`);
   }
   return { titulo: `Remover "${nome}" do Terminal IA?`, texto };
+}
+
+/**
+ * A pasta de um projeto salvo não responde: pode ser só o pendrive fora ou a rede desconectada, e tirá-la do app apaga as abas e
+ * o que retoma as conversas delas. `guardado` null: não deu para conferir o que ela tem.
+ */
+export function perguntaPastaSumida(caminho: string, guardado: { terminais: number; conversas: number } | null): { titulo: string; texto: string[] } {
+  const perda = (): string => {
+    if (guardado === null) return `${SEM_CONFERIR} Se você a remover do app, os terminais e as conversas dela serão perdidos.`;
+    const { terminais, conversas } = guardado;
+    const oque = textoTerminais(terminais) + (conversas === 0 ? '' : ` e ${conversas} ${conversas === 1 ? 'conversa' : 'conversas'}`);
+    return `Se você a remover do app, ${oque} ${terminais === 1 && conversas === 0 ? 'será perdido' : 'serão perdidos'}.`;
+  };
+  return {
+    titulo: 'Pasta não encontrada',
+    texto: [`A pasta ${caminho} não foi encontrada. Ela pode estar num disco ou numa unidade de rede que está desconectada.`, perda()],
+  };
 }

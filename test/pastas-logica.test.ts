@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aplicarOrdem, destinoDoArraste, incluirPasta, lerGrupoAberto, lerOrdem, moverPara, moverUm, ordenarPorNome, perguntaRemover, semPasta,
+  aplicarOrdem, destinoDoArraste, incluirPasta, lerGrupoAberto, lerOrdem, moverPara, moverUm, ordenarPorNome, perguntaPastaSumida, perguntaRemover, semPasta,
   textoPosicao, vizinhaAoRemover,
 } from '../src/renderer/telas/pastas-logica.ts';
 
@@ -120,4 +120,18 @@ test('pergunta de remover, com terminais: quantos fecham e, se houver, quantos e
 test('pergunta de remover, sem poder conferir os terminais: diz isso, e nunca que não há nenhum', () => {
   assert.deepEqual(perguntaRemover('x', null, 0).texto,
     ['A pasta e os arquivos dela continuam no seu computador.', 'Não foi possível conferir os terminais desta pasta.']);
+});
+
+test('pergunta da pasta que não responde: o caminho, o disco ou a rede fora e o que seria perdido', () => {
+  const perda = (terminais: number, conversas: number): string | undefined => perguntaPastaSumida('E:\\dev', { terminais, conversas }).texto[1];
+  assert.deepEqual(perguntaPastaSumida('E:\\dev', { terminais: 3, conversas: 2 }), {
+    titulo: 'Pasta não encontrada',
+    texto: ['A pasta E:\\dev não foi encontrada. Ela pode estar num disco ou numa unidade de rede que está desconectada.',
+      'Se você a remover do app, 3 terminais e 2 conversas serão perdidos.'],
+  });
+  assert.equal(perda(1, 1), 'Se você a remover do app, 1 terminal e 1 conversa serão perdidos.');
+  assert.equal(perda(2, 0), 'Se você a remover do app, 2 terminais serão perdidos.');
+  assert.equal(perda(1, 0), 'Se você a remover do app, 1 terminal será perdido.');
+  assert.equal(perguntaPastaSumida('E:\\dev', null).texto[1],
+    'Não foi possível conferir os terminais desta pasta. Se você a remover do app, os terminais e as conversas dela serão perdidos.');
 });

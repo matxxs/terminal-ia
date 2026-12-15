@@ -18,8 +18,11 @@ export const MAX_ULTIMA_LINHA = 300;
 
 /** Terceiro argumento de terminal:criar: retomar a aba pausada ou começar uma conversa nova no lugar da que não voltou. */
 export type OpcaoCriar = { retomar: string } | { substituir: string };
-/** Aba listada pelo main. `pausada`: aba de IA com conversa guardada e sem processo nesta execução do app. */
-export type TerminalLista = TerminalReg & { pausada: boolean };
+/**
+ * Aba listada pelo main. `temConversa`: aba de IA com conversa guardada; `pausada`: e sem processo nesta execução do app. O código
+ * da conversa não vem.
+ */
+export type TerminalLista = TerminalReg & { pausada: boolean; temConversa: boolean };
 
 export function conversaValida(c: unknown): c is string {
   return typeof c === 'string' && CONVERSA_VALIDA.test(c);

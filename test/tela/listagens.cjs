@@ -1,20 +1,25 @@
-// Testes do que a tela faz quando não dá para ler os projetos ou os terminais: nunca dizer que não há nada. Quem roda é
-// janela.cjs. Nenhuma tecla de copiar, recortar ou colar.
+// Testes do que a tela faz quando não dá para ler os projetos ou os terminais (nunca dizer que não há nada) e da pasta que não
+// responde com terminais guardados (disco ou rede fora: pergunta antes de apagar). Quem roda é janela.cjs. Nenhuma tecla de
+// copiar, recortar ou colar.
 const assert = require('node:assert/strict');
 const { esperar, projeto, term, TODOS, UM } = require('./apoio.cjs');
 
 const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro'), projeto(3, 'terceiro')];
 const de = (projetoId) => (n, tipo, o = {}) => term(n, tipo, { projetoId, ...o });
 const [p1, p2] = [de(1), de(2)];
-/** exemplo com dois terminais; outro com três; terceiro sem nenhum. */
-const todos = () => [p1(1, 'claude'), p1(2, 'codex'), p2(3, 'claude', { pausada: true }), p2(4, 'codex'), p2(5, 'claude')];
+/** exemplo com dois terminais; outro com três e duas conversas (uma pausada e uma rodando); terceiro sem nenhum. */
+const todos = () => [p1(1, 'claude'), p1(2, 'codex'), p2(3, 'claude', { pausada: true }), p2(4, 'codex'), p2(5, 'claude', { temConversa: true })];
 
 const PASTA = (id) => `#lateral [data-foco="projeto-${id}"]`;
 const ABRIR = '[data-foco="pastas-abrir"]';
 const SIM = '#modal-acoes .btn-primario';
+const NAO = '#modal-acoes .btn:not(.btn-primario)';
 const CARTAO = '.tt-vazio:not([hidden])';
 const TENTAR = `${CARTAO} > .btn`;
 const FALHA_LISTA = 'Não foi possível listar os terminais deste projeto.';
+const SAIU = 'A pasta C:\\projetos\\outro não existe mais e foi removida dos recentes.';
+const PERGUNTA = ['Pasta não encontrada', 'A pasta C:\\projetos\\outro não foi encontrada. Ela pode estar num disco ou numa unidade de rede que está desconectada.',
+  'Se você a remover do app, 3 terminais e 2 conversas serão perdidos.'];
 const SEM_CONFERIR = 'Não foi possível conferir os terminais desta pasta.';
 
 function ls(j) {
@@ -29,6 +34,8 @@ function ls(j) {
     pergunta: () => j.js(`document.getElementById('modal-fundo').hidden ? null
       : [document.getElementById('modal-titulo').textContent, ...[...document.querySelectorAll('#modal-corpo p')].map((p) => p.textContent)]`),
     esperarPergunta: () => j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta'),
+    botoes: () => j.js(`[...document.querySelectorAll('#modal-acoes button')].map((b) => b.textContent)`),
+    focoEm: () => j.js(`document.activeElement.dataset.foco ?? document.activeElement.textContent`),
     notaRecentes: () => j.js(`[...document.querySelectorAll('.bv-recentes ~ .bv-desc:not([hidden])')].map((p) => p.textContent)`),
     recentes: () => j.js(`[...document.querySelectorAll('.bv-recente-nome')].map((s) => s.textContent)`),
     /** O que foi pedido ao main que apaga alguma coisa. */
@@ -142,5 +149,61 @@ module.exports = {
     await j.clicar(SIM);
     await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu');
     assert.deepEqual([await l.apagou(), await l.contadores()], [[[2], []], [2, 0]]);
+  },
+
+  async 'pasta que não responde, menu: com terminais guardados pergunta antes; "Manter", com o foco, e Esc não mudam nada; "Remover do app" tira'(abre) {
+    const j = await abre(todos(), { projetos });
+    const l = ls(j);
+    await j.js(`window.falso.sumir('C:\\\\projetos\\\\outro')`);
+    for (const tecla of ['Enter', 'Escape']) {
+      await j.clicar(PASTA(2));
+      await l.esperarPergunta();
+      assert.deepEqual([await l.pergunta(), await l.botoes(), await j.foco()], [PERGUNTA, ['Manter', 'Remover do app'], 'Manter']);
+      await j.foto('pasta-nao-encontrada');
+      await j.tecla(tecla);
+      assert.deepEqual([await l.pergunta(), await l.apagou(), await l.menu(), await l.contadores(), await l.focoEm(), await j.avisos()],
+        [null, [[], []], ['exemplo', 'outro', 'terceiro'], [2, 3, 0], 'projeto-2', []], tecla);
+      assert.equal(await j.js(`${UM('.tt-rodape p')}.textContent`), 'exemplo', 'a tela aberta fica');
+    }
+    // Sem poder conferir, também pergunta.
+    await j.falhar('listarTerminais');
+    await j.clicar(PASTA(2));
+    await l.esperarPergunta();
+    assert.deepEqual(await l.pergunta(), [...PERGUNTA.slice(0, 2), `${SEM_CONFERIR} Se você a remover do app, os terminais e as conversas dela serão perdidos.`]);
+    await j.clicar(NAO);
+    assert.deepEqual([await l.apagou(), await l.menu()], [[[], []], ['exemplo', 'outro', 'terceiro']]);
+    await j.falhar('listarTerminais', false);
+    await j.clicar(PASTA(2));
+    await l.esperarPergunta();
+    await j.clicar(SIM);
+    await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu');
+    assert.deepEqual([await l.apagou(), await l.menu(), await j.avisos()], [[[2], []], ['exemplo', 'terceiro'], [SAIU]]);
+    // Sem nenhum terminal, sai na hora, com o aviso.
+    await j.js(`window.falso.sumir('C:\\\\projetos\\\\terceiro')`);
+    await j.clicar(PASTA(3));
+    await j.ate(`!document.querySelector('${PASTA(3)}')`, 'terceiro saiu');
+    assert.deepEqual([await l.pergunta(), (await j.pedidos()).remover, await j.avisos()], [null, [2, 3], [SAIU, SAIU.replace('outro', 'terceiro')]]);
+  },
+
+  async 'pasta que não responde, recentes do Início: a mesma pergunta; "Manter" deixa o recente na lista, com o foco nele'(abre) {
+    const j = await abre(todos(), { projetos });
+    const l = ls(j);
+    await j.js(`window.falso.sumir('C:\\\\projetos\\\\outro')`);
+    await j.clicar('[data-foco="nav-inicio"]');
+    await j.ate(`document.querySelectorAll('.bv-recente').length === 3`, 'os recentes');
+    const OUTRO = '.bv-recentes > li:nth-child(2) > .bv-recente';
+    await j.js(`document.querySelector('${OUTRO}').scrollIntoView({ block: 'center' })`);
+    await j.clicar(OUTRO);
+    await l.esperarPergunta();
+    assert.deepEqual([await l.pergunta(), await j.foco()], [PERGUNTA, 'Manter']);
+    await j.tecla('Enter');
+    await esperar(100);
+    assert.deepEqual([await l.apagou(), await l.recentes(), await l.menu(), await j.foco()],
+      [[[], []], ['exemplo', 'outro', 'terceiro'], ['exemplo', 'outro', 'terceiro'], 'outro, C:\\projetos\\outro']);
+    await j.tecla('Enter');
+    await l.esperarPergunta();
+    await j.clicar(SIM);
+    await j.ate(`document.querySelectorAll('.bv-recente').length === 2`, 'outro saiu dos recentes');
+    assert.deepEqual([await l.apagou(), await l.menu(), await j.foco(), await j.avisos()], [[[2], []], ['exemplo', 'terceiro'], 'Escolher pasta…', [SAIU]]);
   },
 };

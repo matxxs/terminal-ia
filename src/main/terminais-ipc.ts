@@ -77,16 +77,19 @@ export function tratarCriarTerminal(
   return ok(novo);
 }
 
-/** As abas do projeto; `pausada`: aba que retoma conversa, com uma guardada e sem processo nesta execução do app. */
+/**
+ * As abas do projeto. `temConversa`: aba que retoma conversa, com uma guardada; `pausada`: e sem processo nesta execução do app.
+ * O banco que não responde lança: quem chama (ipc.ts) leva a falha à tela.
+ */
 export function listarTerminais(
   banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: JanelaRemover | null, remetente: unknown, projetoId: unknown,
 ): TerminalLista[] {
   if (janelaInvalida(janela, remetente)) return [];
   if (typeof projetoId !== 'number' || !Number.isInteger(projetoId)) return [];
-  return banco.listarTerminais(projetoId).map((t) => ({
-    ...nomes.atualizado(t),
-    pausada: podeRetomar(t.tipo) && !gerenciador.existe(t.id) && banco.obterConversa(t.id) !== null,
-  }));
+  return banco.listarTerminais(projetoId).map((t) => {
+    const temConversa = podeRetomar(t.tipo) && banco.obterConversa(t.id) !== null;
+    return { ...nomes.atualizado(t), temConversa, pausada: temConversa && !gerenciador.existe(t.id) };
+  });
 }
 
 /**

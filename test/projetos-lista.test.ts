@@ -13,7 +13,7 @@ test('decidirAbertura: sucesso abre, diálogo cancelado não faz nada', () => {
 
 test('decidirAbertura: pasta inexistente de um recente remove dos recentes e avisa com o caminho', () => {
   const d = decidirAbertura({ ok: false, erro: 'A pasta não existe.', codigo: 'inexistente' }, p(7, 'sumiu'));
-  assert.deepEqual(d, { acao: 'remover', id: 7, aviso: 'A pasta C:/sumiu não existe mais e foi removida dos recentes.' });
+  assert.deepEqual(d, { acao: 'remover', id: 7, caminho: 'C:/sumiu', aviso: 'A pasta C:/sumiu não existe mais e foi removida dos recentes.' });
 });
 
 test('decidirAbertura: outros erros (ou pasta inexistente sem recente) só avisam', () => {

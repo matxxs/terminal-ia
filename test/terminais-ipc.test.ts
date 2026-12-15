@@ -104,7 +104,7 @@ test('pedido inválido: outra página, janela fechada, argumentos a mais ou de t
   assert.deepEqual(m.criados, []);
 });
 
-test('terminal:listar: pausada é a aba do Claude com conversa e sem processo nesta execução; o código nunca vai junto', () => {
+test('terminal:listar: pausada é a aba do Claude com conversa e sem processo nesta execução; temConversa, com ou sem processo; o código nunca vai junto', () => {
   const m = montar();
   m.novo('a', 'claude', 1, K1);
   m.novo('b', 'claude', 2);
@@ -114,6 +114,7 @@ test('terminal:listar: pausada é a aba do Claude com conversa e sem processo ne
   const nomes = { atualizado: (t: TerminalReg) => (t.id === 'a' ? { ...t, nome: 'Conversa' } : t) };
   const lista = listarTerminais(m.b, m.g as never, nomes as never, janela, pagina, m.p.id);
   assert.deepEqual(lista.map((t) => [t.id, t.nome, t.pausada]), [['a', 'Conversa', true], ['b', null, false], ['c', null, false], ['d', null, false]]);
+  assert.deepEqual(lista.map((t) => t.temConversa), [true, false, false, true], 'remover a pasta perde também a conversa do que está rodando');
   assert.equal(JSON.stringify(lista).includes(K1), false);
   assert.deepEqual(listarTerminais(m.b, m.g as never, nomes as never, janela, {}, m.p.id), []);
   assert.deepEqual(listarTerminais(m.b, m.g as never, nomes as never, janela, pagina, '1'), []);

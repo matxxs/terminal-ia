@@ -6,7 +6,7 @@ import { avisar } from './componentes/avisos.ts';
 import { confirmar } from './componentes/confirmar.ts';
 import { decidirAbertura, trocarProjeto } from './projetos-lista.ts';
 import { criarPastas } from './pastas-estado.ts';
-import { incluirPasta, perguntaRemover, vizinhaAoRemover } from './telas/pastas-logica.ts';
+import { incluirPasta, perguntaPastaSumida, perguntaRemover, vizinhaAoRemover } from './telas/pastas-logica.ts';
 import { montarPastas, type TelaPastas } from './telas/pastas.ts';
 import { nomeDaConfig } from '../shared/nome.ts';
 import { CHAVE_ATALHOS, mapaEfetivo } from '../shared/atalhos.ts';
@@ -186,9 +186,15 @@ async function iniciar(): Promise<void> {
     return true;
   }
 
-  // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade). Com arquivo editado e não
-  // salvo (que não dá mais para gravar), pergunta antes: a pessoa pode voltar e copiar o texto. false: voltou.
-  async function removerRecente(id: number, aviso: string): Promise<boolean> {
+  // Pasta de um projeto salvo sumiu: sai dos recentes (terminais dele saem junto, pelo cascade). Com terminais guardados, ou sem
+  // poder conferir, pergunta antes: pode ser só o pendrive ou a rede fora. Com arquivo editado e não salvo (que não dá mais para
+  // gravar), também: a pessoa pode voltar e copiar o texto. false: manteve ou voltou, e nada mudou.
+  async function removerRecente(id: number, caminho: string, aviso: string): Promise<boolean> {
+    const terminais = await terminaisDe(id);
+    if (terminais === null || terminais.length > 0) {
+      const guardado = terminais && { terminais: terminais.length, conversas: terminais.filter((t) => t.temConversa).length };
+      if (!(await confirmar({ ...perguntaPastaSumida(caminho, guardado), sim: 'Remover do app', nao: 'Manter' }))) return false;
+    }
     const nomes = naoSalvosDoProjeto(id);
     if (nomes.length > 0 && !(await confirmar({
       titulo: 'A pasta do projeto não existe mais',
@@ -197,7 +203,7 @@ async function iniciar(): Promise<void> {
       sim: 'Remover e perder as alterações',
       nao: 'Voltar',
     }))) return false;
-    if (!(await tirarDoApp(id, (await terminaisDe(id)) ?? []))) return false;
+    if (!(await tirarDoApp(id, terminais ?? []))) return false;
     for (const x of lados.vista().ids) if (x === id || !projetos.some((p) => p.id === x)) lados.mudar(tirar(lados.vista(), x));
     telas?.pintar(); // o outro lado, se há, fica com a largura toda
     telaPastas?.pintar();
@@ -306,7 +312,7 @@ async function iniciar(): Promise<void> {
       try { r = await window.api.projetos.adicionar(p.caminho); } catch { r = { ok: false, erro: 'Não foi possível abrir o projeto.' }; }
       const d = decidirAbertura(r, p);
       if (d.acao === 'remover') {
-        if (!(await removerRecente(d.id, d.aviso))) return; // voltou para copiar o texto não salvo: a tela fica
+        if (!(await removerRecente(d.id, d.caminho, d.aviso))) return; // manteve, ou voltou para copiar o texto não salvo: a tela fica
         if (terminaisAberta && lados.vista().ligada && lados.vista().ids.length > 0) terminaisAbertos?.focar(); else irPara('inicio');
         return;
       }
@@ -338,7 +344,7 @@ async function iniciar(): Promise<void> {
       await recontar();
       redesenhar();
     },
-    aoRemoverProjeto: async (id, aviso) => { await removerRecente(id, aviso); },
+    aoRemoverProjeto: removerRecente,
   });
   // Getters: cada seção lê o valor da hora em que abre.
   const configuracoes = (raiz: HTMLElement): (() => void) => montarConfiguracoes(raiz, {

@@ -663,16 +663,21 @@ Object.assign(cenarios, {
     await e.editar();
     await e.digitar('z');
     await j.js(`window.falso.sumir('C:\\\\projetos\\\\erp-vendas')`);
-    await j.clicar('[data-foco="projeto-1"]');
-    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
+    // O projeto tem um terminal guardado: primeiro a pergunta de tirar do app; depois, a do texto não salvo.
+    const removerDoApp = async () => {
+      await j.clicar('[data-foco="projeto-1"]');
+      await j.ate(`document.getElementById('modal-titulo').textContent === 'Pasta não encontrada'`, 'a pergunta da pasta');
+      await e.clicarNoModal('Remover do app');
+      await j.ate(`document.getElementById('modal-titulo').textContent === 'A pasta do projeto não existe mais' && !document.getElementById('modal-fundo').hidden`, 'a pergunta do texto');
+    };
+    await removerDoApp();
     assert.deepEqual([await j.modal(), await e.botoes()], ['A pasta do projeto não existe mais', ['Voltar', 'Remover e perder as alterações']]);
     assert.match(await j.js(`document.getElementById('modal-corpo').textContent`), /^As alterações não salvas em uCliente\.pas serão perdidas/);
     // Voltar: o projeto e o texto ficam, para copiar
     await e.clicarNoModal('Voltar');
     assert.deepEqual([await j.modal(), await e.abas(), await j.js(`!!document.querySelector('[data-foco="projeto-1"]')`), await j.avisos()],
       [null, ['uCliente.pas, não salvo *'], true, []]);
-    await j.clicar('[data-foco="projeto-1"]');
-    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta de novo');
+    await removerDoApp();
     await e.clicarNoModal('Remover e perder as alterações');
     await j.ate(`!document.querySelector('[data-foco="projeto-1"]')`, 'saiu dos recentes');
     assert.deepEqual(await j.avisos(), ['A pasta C:\\projetos\\erp-vendas não existe mais e foi removida dos recentes.']);

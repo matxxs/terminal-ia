@@ -608,7 +608,7 @@ contextBridge.exposeInMainWorld('api', {
         await demora('criar');
         const i = terminais.findIndex((x) => x.id === opcao.substituir);
         if (i < 0) return { ok: false, erro: 'Terminal não encontrado.' };
-        const t = { ...terminais[i], id: `${opcao.substituir}r`, nome: null, pausada: false, estado: 'ocioso' };
+        const t = { ...terminais[i], id: `${opcao.substituir}r`, nome: null, pausada: false, temConversa: false, estado: 'ocioso' };
         terminais.splice(i, 1, t);
         return ok(registro(t));
       }
@@ -621,7 +621,7 @@ contextBridge.exposeInMainWorld('api', {
     listar: async (projetoId) => {
       await demora('listar');
       recusarLista('listarTerminais', 'Não foi possível listar os terminais.');
-      return terminais.filter((t) => t.projetoId === projetoId).map(registro);
+      return terminais.filter((t) => t.projetoId === projetoId).map((t) => ({ ...registro(t), temConversa: t.temConversa === true }));
     },
     escrever: (id, dados) => { pedidos.escrever.push([id, dados]); },
     redimensionar: (id, cols, rows) => { pedidos.redimensionar.push([id, cols, rows]); },
