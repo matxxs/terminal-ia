@@ -449,6 +449,7 @@ async function fecharSemEsperar(es: readonly Edicao[]): Promise<boolean> {
     texto: es.length === 1 ? `${nomes} está demorando para ser gravado. ${fim}` : `${nomes} estão demorando para ser gravados. ${fim}`,
     sim: 'Fechar assim mesmo',
     nao: 'Voltar',
+    esperaDoMouse: 500, // a pergunta aparece depois de uma espera: um clique que já vinha a caminho jogaria o texto fora
   });
   if (!sim) return false;
   for (const { e, gravacao, texto } of vistos) e.semEsperar = { gravacao, texto };

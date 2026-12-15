@@ -487,7 +487,7 @@ const cenarios = {
     assert.deepEqual([await e.disco(CLIENTE), await e.valor(), await e.abas()], ['da IA\r\n', 'ab' + original, ['uCliente.pas, não salvo *']]);
   },
 
-  async 'edição: a gravação que não responde não prende nada: em 5 s pergunta, com o foco em "Voltar"; "Fechar assim mesmo" fecha a aba, o projeto, a pasta e o app; a resposta tardia não reabre a aba'(abre) {
+  async 'edição: a gravação que não responde não prende nada: em 5 s pergunta, com o foco em "Voltar"; "Fechar assim mesmo" fecha a aba, o projeto, a pasta e o app, e o mouse só vale nele meio segundo depois; a resposta tardia não reabre a aba'(abre) {
     const TRAVADO = 'O arquivo ainda está sendo salvo';
     const SUMIU = `document.querySelectorAll('${ABA_ARQ}').length === 0`;
     let j = await abre([term(1, 'claude')], base({ demoras: { gravar: 600_000 } }));
@@ -502,6 +502,8 @@ const cenarios = {
     };
     const fecharAba = async () => { await j.mouse(ABA_ARQ); await j.clicar('.ab-item-arquivo .ab-x'); };
     const naoSalvos = async () => (await j.pedidos()).naoSalvos.at(-1);
+    /** Com o mouse, já passado o meio segundo em que o botão não conta. */
+    const fecharAssim = async () => { await esperar(550); await e.clicarNoModal('Fechar assim mesmo'); };
     await e.abrir();
     await e.editar();
     await salvar('a', 1);
@@ -523,7 +525,34 @@ const cenarios = {
       await esperar(300);
       assert.equal(await j.modal(), TRAVADO, 'já passou dos 5 s');
     }
-    await e.clicarNoModal('Fechar assim mesmo');
+    // a pergunta aparece depois de uma espera: o clique que já vinha a caminho, e cai em "Fechar assim mesmo", não joga o texto fora
+    const [assim, voltar] = [await j.meio('#modal-acoes .btn-primario'), await j.meio('#modal-acoes .btn:not(.btn-primario)')];
+    await j.tecla('Escape');
+    await j.js(`(() => {
+      const fundo = document.getElementById('modal-fundo');
+      new MutationObserver(() => { if (!fundo.hidden) window.__abriu = performance.now(); }).observe(fundo, { attributes: true, attributeFilter: ['hidden'] });
+      window.addEventListener('mousedown', (ev) => { window.__desceu = ev.timeStamp; }, true);
+    })()`);
+    /** Fecha a aba e clica em `ponto` assim que a pergunta aparece; numa máquina ocupada o clique pode chegar tarde: aí, de novo. */
+    const cedo = async (ponto) => {
+      for (let vez = 0; vez < 6; vez++) {
+        await j.mouse(ABA_ARQ);
+        j.apertar(await j.meio('.ab-item-arquivo .ab-x'));
+        await pergunta();
+        j.apertar(ponto);
+        await esperar(100);
+        if (await j.js('window.__desceu > window.__abriu && window.__desceu - window.__abriu < 450')) return;
+        if (await j.modal()) await j.tecla('Escape');
+        assert.equal((await e.abas()).length, 1, 'o clique chegou tarde, e já fechou');
+      }
+      assert.fail('máquina ocupada demais: nenhum clique chegou nos primeiros 450 ms');
+    };
+    await cedo(voltar);
+    assert.deepEqual([await j.modal(), await e.abas()], [null, ['uPedido.pas, não salvo *']], '"Voltar" vale na hora');
+    await cedo(assim);
+    assert.deepEqual([await j.modal(), await j.foco(), await e.abas(), await naoSalvos()], [TRAVADO, 'Voltar', ['uPedido.pas, não salvo *'], 1], 'a pergunta e a aba ficam');
+    assert.equal(await e.valor(), 'abc' + texto, 'o texto fica');
+    await fecharAssim();
     await j.ate(SUMIU, 'aba fechada');
     assert.deepEqual([await j.modal(), await naoSalvos(), await e.disco()], [null, 0, original]);
     // o projeto
@@ -534,7 +563,8 @@ const cenarios = {
     await e.clicarTexto('.menu:popover-open .menu-item', 'Fechar projeto');
     await esperar(3500);
     await pergunta();
-    await e.clicarNoModal('Fechar assim mesmo');
+    await j.focar('#modal-acoes .btn-primario');
+    await j.tecla('Enter'); // pelo teclado, vale na hora
     await j.ate(`!document.querySelector('.tt')`, 'projeto fechado');
     assert.equal(await naoSalvos(), 0);
     // o app: o main só é avisado de que pode sair com nada mais segurando
@@ -549,7 +579,7 @@ const cenarios = {
     await esperar(2500);
     await pergunta();
     assert.deepEqual([(await j.pedidos()).podeSair, await naoSalvos()], [0, 1]);
-    await e.clicarNoModal('Fechar assim mesmo');
+    await fecharAssim();
     await j.ate(`window.falso.pedidos().podeSair === 1`, 'liberou a saída');
     assert.equal(await naoSalvos(), 0);
     // a pasta; o que se digita depois do "Fechar assim mesmo" pergunta de novo
@@ -560,7 +590,7 @@ const cenarios = {
     await j.ate(`document.getElementById('modal-titulo').textContent === 'Remover "erp-vendas" do Terminal IA?' && !document.getElementById('modal-fundo').hidden`, 'a pergunta da pasta');
     await e.clicarNoModal('Remover');
     await pergunta();
-    await e.clicarNoModal('Fechar assim mesmo');
+    await fecharAssim();
     await j.ate(`!document.querySelector('[data-foco="projeto-1"]')`, 'saiu do app');
     assert.deepEqual([await naoSalvos(), (await j.pedidos()).gravar.length, await j.modal()], [0, 3, null]);
     j.fechar();
@@ -573,7 +603,7 @@ const cenarios = {
     await fecharAba();
     await esperar(3500);
     await pergunta();
-    await e.clicarNoModal('Fechar assim mesmo');
+    await fecharAssim();
     await j.ate(SUMIU, 'aba fechada');
     await j.ate(`window.falso.textoArquivo(1, '${PEDIDO_CAMINHO}') === ${JSON.stringify('a' + original)}`, 'gravou depois');
     await esperar(500);
