@@ -78,6 +78,31 @@ module.exports = {
     assert.deepEqual(linhas, linhas.map((_l, i) => `achado ${181 - linhas.length + i}`), 'as últimas linhas, sem sobra da tela antiga');
   },
 
+  async 'subagente: painel que perde linhas numa aba fora da vista volta no fim do texto e continua acompanhando'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'claude')]);
+    const s = sub(j);
+    const achados = (de, ate) => Array.from({ length: ate - de + 1 }, (_v, i) => `achado ${de + i}\r\n`).join('');
+    const conferir = async (ultimo, quando) => {
+      const linhas = (await s.linhas('a1')).filter(Boolean); // a última fica em branco: o texto acaba com uma quebra de linha
+      assert.ok(linhas.length > 15, `${quando}: ${linhas.length} linhas`);
+      assert.deepEqual(linhas, linhas.map((_l, i) => `achado ${ultimo - linhas.length + 1 + i}`), quando);
+    };
+    await j.clicar(aba('t1')); await s.iniciar('a1');
+    await j.ate(`!!document.querySelector('${P('a1')} .xterm-rows > div')`, 'painel aberto');
+    await s.escrever('a1', achados(1, 200)); await s.ateTexto('a1', 'achado 200'); await j.assentar();
+    await conferir(200, 'antes de esconder');
+    const antes = (await s.linhas('a1')).length;
+    await j.clicar(aba('t2')); await j.assentar();
+    j.janela.setContentSize(1280, 560);
+    await j.ate(`document.querySelector('${P('a1')} .xterm-rows').children.length < ${antes}`, 'o painel, escondido, perdeu linhas');
+    await j.assentar();
+    await s.escrever('a1', achados(201, 240)); await j.assentar();
+    await j.clicar(aba('t1')); await j.assentar();
+    await conferir(240, 'ao voltar');
+    await s.escrever('a1', achados(241, 260)); await j.assentar();
+    await conferir(260, 'à vista');
+  },
+
   async 'subagente: o primeiro quadro do painel que reaparece já tem o texto de agora, ao voltar à aba e pelo "+N subagentes"'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'claude')], { desenhar: true });
     const s = sub(j);

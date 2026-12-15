@@ -85,7 +85,7 @@ const testes = {
       ['Mostrar consumo na barra de baixo', 'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.'],
       ['Abrir painéis dos subagentes do Claude', 'Vale para os próximos terminais do Claude que você abrir.'],
       ['Mostrar dois projetos lado a lado', 'Na tela de terminais, clique em outro projeto no menu para abrir ao lado.'],
-      ['Abrir o Codex em tela cheia', 'Desligado, a conversa do Codex fica no histórico do terminal e a roda do mouse rola como no Claude. Vale para os próximos terminais.'],
+      ['Abrir o Codex em tela cheia', 'Desligado, a conversa do Codex fica no histórico do terminal e a roda do mouse rola como no Claude. Vale para os próximos terminais. Se o seu Codex não abrir, ligue esta opção.'],
       ['Salvar sozinho os arquivos editados', 'Grava o arquivo um segundo depois que você para de digitar e ao trocar de aba. Desmarcado, você salva com Ctrl+S e o app pergunta antes de fechar um arquivo não salvo.'],
     ]);
     assert.equal(await j.js(`document.getElementById('cf-salvar-sozinho').closest('.cf-bloco').getAttribute('aria-labelledby')`), 'cf-arquivos-t');
@@ -164,7 +164,7 @@ const testes = {
     const campo = () => j.js(`(() => { const e = document.getElementById('cf-codex-tela-cheia');
       return [e.type, e.labels[0].textContent, e.checked, e.closest('.cf-bloco').getAttribute('aria-labelledby'), document.getElementById(e.getAttribute('aria-describedby')).textContent]; })()`);
     assert.deepEqual(await campo(), ['checkbox', 'Abrir o Codex em tela cheia', false, 'cf-terminais-t',
-      'Desligado, a conversa do Codex fica no histórico do terminal e a roda do mouse rola como no Claude. Vale para os próximos terminais.']);
+      'Desligado, a conversa do Codex fica no histórico do terminal e a roda do mouse rola como no Claude. Vale para os próximos terminais. Se o seu Codex não abrir, ligue esta opção.']);
     await j.js(`document.getElementById('cf-codex-tela-cheia').scrollIntoView({ block: 'center' })`);
     assert.equal(await j.js(`(() => { const e = document.getElementById('cf-codex-tela-cheia'); const l = e.labels[0]; const d = document.getElementById('cf-codex-tela-cheia-d');
       const p = document.getElementById('principal'); const b = e.closest('.cf-bloco').getBoundingClientRect();

@@ -94,6 +94,27 @@ const linhasDe = (j, id) => j.js(`[...document.querySelectorAll('#ct-${id}-corpo
 const enviarLinhas = (j, id, de, ate) => j.js(`(() => { let s = ''; for (let i = ${de}; i <= ${ate}; i++) s += (i > 1 ? '\\r\\n' : '') + 'linha ' + i; window.falso.dados('${id}', s); return 0; })()`);
 /** Uma tela de `n` linhas que acaba na linha `ultima`. */
 const telaAte = (ultima, n) => Array.from({ length: n }, (_v, i) => `linha ${ultima - n + 1 + i}`);
+/**
+ * t1, aba de exemplo, enche a tela, sai da vista (t2 no lugar dele) e, em `encolher`, perde linhas. A saída que chega depois tem de
+ * estar no fim da tela quando ele volta, e a seguinte também: ninguém rolou nada. Começa e acaba com exemplo na tela.
+ */
+async function perderLinhasEscondido(j, encolher) {
+  await j.clicar('#ct-t1-aba');
+  await enviarLinhas(j, 't1', 1, 300); await j.assentar();
+  const antes = (await linhasDe(j, 't1')).length;
+  assert.deepEqual(await linhasDe(j, 't1'), telaAte(300, antes), 'antes de esconder');
+  await j.clicar('#ct-t2-aba'); await j.assentar();
+  await encolher();
+  await j.ate(`document.querySelector('#ct-t1-corpo .xterm-rows').children.length < ${antes}`, 't1, escondido, perdeu linhas');
+  await j.assentar();
+  await enviarLinhas(j, 't1', 301, 340); await j.assentar();
+  assert.equal(await j.js(`document.getElementById('ct-t1-corpo').inert`), true, 't1 continua escondido');
+  await j.clicar('#ct-t1-aba'); await j.assentar();
+  const agora = (await linhasDe(j, 't1')).length;
+  assert.deepEqual(await linhasDe(j, 't1'), telaAte(340, agora), 'ao voltar: as últimas linhas');
+  await enviarLinhas(j, 't1', 341, 360); await j.assentar();
+  assert.deepEqual(await linhasDe(j, 't1'), telaAte(360, agora), 'à vista: continua acompanhando a saída');
+}
 
 const cenarios = {
   async 'terminais escondidos: a saída não desenha nada na aba fora da vista nem na pasta guardada; o terminal à vista continua desenhando'(abre) {
@@ -242,6 +263,51 @@ const cenarios = {
     assert.deepEqual(await deLado(), [], 'Configurações');
     await j.clicar('[data-foco="nav-terminais"]'); await t.pronto('outro', 4);
     assert.deepEqual((await j.pedidos()).redimensionar, antes, 'nenhum pedido de tamanho');
+  },
+
+  async 'terminais escondidos: perde linhas fora da vista e volta no fim da saída: outra aba, com a janela diminuindo'(abre) {
+    const j = await abre(todos(), { projetos });
+    await perderLinhasEscondido(j, async () => { j.janela.setContentSize(1280, 560); });
+  },
+
+  async 'terminais escondidos: perde linhas fora da vista e volta no fim da saída: outra aba de uma pasta guardada, com a janela diminuindo'(abre) {
+    const j = await abre(todos(), { projetos });
+    const t = tl(j);
+    await perderLinhasEscondido(j, async () => {
+      await ir(j, 2); await t.pronto('outro', 4);
+      j.janela.setContentSize(1280, 560); await j.assentar(); await j.assentar();
+      await ir(j, 1); await t.pronto('exemplo', 2); // só aqui t1 ganha o tamanho novo, ainda atrás de t2
+    });
+  },
+
+  async 'terminais escondidos: perde linhas fora da vista e volta no fim da saída: outra aba, com o segundo projeto aberto ao lado'(abre) {
+    const j = await abre(todos(), { projetos, config: ligada([1]) });
+    await perderLinhasEscondido(j, async () => {
+      await ir(j, 2); // a linha com o nome de cada projeto tira altura dos dois
+      await j.ate(`document.querySelectorAll('#principal > section.tt:not([inert]) .xterm-screen').length === 6`, 'os dois projetos à vista');
+    });
+  },
+
+  async 'terminais escondidos: quem rolou para cima antes de esconder volta ao mesmo lugar, mesmo com menos linhas e mais saída'(abre) {
+    const j = await abre(todos(), { projetos });
+    await j.clicar('#ct-t1-aba');
+    await enviarLinhas(j, 't1', 1, 300); await j.assentar();
+    j.descer('PageUp', ['shift']); await j.assentar();
+    const antes = await linhasDe(j, 't1');
+    const ultima = Number(antes.at(-1).replace('linha ', ''));
+    assert.ok(ultima < 300 && antes.length > 20, `rolou para cima: ${antes.at(-1)}`);
+    assert.deepEqual(antes, telaAte(ultima, antes.length));
+    await j.clicar('#ct-t2-aba'); await j.assentar();
+    j.janela.setContentSize(1280, 560);
+    await j.ate(`document.querySelector('#ct-t1-corpo .xterm-rows').children.length < ${antes.length}`, 't1, escondido, perdeu linhas');
+    await j.assentar();
+    await enviarLinhas(j, 't1', 301, 340); await j.assentar();
+    await j.clicar('#ct-t1-aba'); await j.assentar();
+    // Com menos linhas, o xterm mantém a de baixo no lugar: é o que faz também com o terminal à vista.
+    const agora = (await linhasDe(j, 't1')).length;
+    assert.deepEqual(await linhasDe(j, 't1'), telaAte(ultima, agora), 'ao voltar');
+    await enviarLinhas(j, 't1', 341, 360); await j.assentar();
+    assert.deepEqual(await linhasDe(j, 't1'), telaAte(ultima, agora), 'com mais saída à vista');
   },
 
   async 'troca de pasta: a tela do projeto que sai fica montada e escondida; voltar a ela não reproduz a saída de novo nem refaz os terminais'(abre) {

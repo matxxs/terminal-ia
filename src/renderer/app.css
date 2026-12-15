@@ -333,8 +333,9 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* O xterm só para de desenhar quando nada dele aparece na janela (RenderService dele, com um IntersectionObserver), e para isso
    visibility não conta, mas o recorte conta. O terminal que ninguém vê (aba fora da vista, pasta guardada, lado escondido) fica
    recortado a um triângulo fora da caixa dele: no mesmo lugar e do mesmo tamanho, sem nada à mostra. O triângulo precisa ter área
-   e não encostar na caixa. O resto da pausa está em componentes/xterm-pausa.ts. */
-.ct-corpo[inert], .tt[inert] .ct-corpo { clip-path: polygon(-9px -9px, -8px -9px, -8px -8px); }
+   e não encostar na caixa. O resto da pausa está em componentes/xterm-pausa.ts, que põe .ct-pausa no elemento do xterm (o do
+   terminal e o de cada painel de subagente) só quando esse resto funciona: sem ele, o terminal continua desenhando. */
+.ct-corpo[inert] .ct-pausa, .tt[inert] .ct-pausa { clip-path: polygon(-9px -9px, -8px -9px, -8px -8px); }
 .ct-linha { flex: 1; min-height: 0; display: flex; }
 /* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
 .ct-xterm-caixa { flex: 1; min-width: 0; min-height: 0; padding: 4px 2px 2px 8px; overflow: hidden; background: var(--fundo); contain: size; }
