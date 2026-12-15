@@ -99,8 +99,8 @@ export const MAX_NOME_RAMO = 200;
 /** Até quanto das mudanças marcadas vai para a IA, em caracteres. */
 export const LIMITE_SUGESTAO = 24_000;
 
-/** Nome de ramo que a tela pode mandar: o resto quem confere é o git (check-ref-format) ou a lista de ramos. */
-export function nomeDeRamoAceito(v: unknown): v is string {
+/** Nome de ramo ou de servidor (remote) que a tela pode mandar: o resto quem confere é o git (check-ref-format) ou a lista de ramos. */
+export function nomeDeRefAceito(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0 && v.length <= MAX_NOME_RAMO && !v.startsWith('-') && !/[\u0000- \u007f\\]/.test(v);
 }
 

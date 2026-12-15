@@ -5,7 +5,7 @@
 import type { TerminalReg } from '../../main/db.ts';
 import type { Resp } from '../../shared/api.ts';
 import { NOME_IA } from '../../shared/chat.ts';
-import { CHAVE_COMANDO_AGENTE, comandoDoAgente, nomeDeRamoAceito, type ArquivoConflito, type EstadoGit, type EstadoRepo, type Feito } from '../../shared/git.ts';
+import { CHAVE_COMANDO_AGENTE, comandoDoAgente, nomeDeRefAceito, type ArquivoConflito, type EstadoGit, type EstadoRepo, type Feito } from '../../shared/git.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
 import { el } from '../componentes/dom.ts';
@@ -284,7 +284,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
   async function criar(): Promise<void> {
     const nome = await pedirNomeRamo(estadoGit()?.ramo ?? null);
     if (!nome || !vivo) return;
-    if (!nomeDeRamoAceito(nome)) { erro('Criar ramo', 'Esse nome não serve para ramo: sem espaços, sem "\\" e sem começar com "-".'); return; }
+    if (!nomeDeRefAceito(nome)) { erro('Criar ramo', 'Esse nome não serve para ramo: sem espaços, sem "\\" e sem começar com "-".'); return; }
     await fazer('Criando o ramo…', 'Criar ramo', () => api.git.criarRamo(id, nome));
   }
   async function juntar(): Promise<void> {

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registrarIpcGit } from '../src/main/git/ipc.ts';
 import type { ServicoGit } from '../src/main/git/servico.ts';
+import { MAX_NOME_RAMO, nomeDeRefAceito } from '../src/shared/git.ts';
 import type { Resp } from '../src/shared/api.ts';
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;
@@ -26,6 +27,11 @@ function montar(ia: 'claude' | 'codex' = 'claude', comando = '') {
   const pedir = (canal: string, ...args: unknown[]): Promise<Resp<unknown>> => Promise.resolve(canais.get(`git:${canal}`)!({ sender: pagina }, ...args) as Resp<unknown>);
   return { canais, chamadas, pagina, janela, pedir, terminais };
 }
+
+test('nomeDeRefAceito: a mesma regra para o nome do ramo e o do servidor', () => {
+  for (const bom of ['main', 'feature/desconto', 'origin', 'x'.repeat(MAX_NOME_RAMO)]) assert.equal(nomeDeRefAceito(bom), true, bom);
+  for (const ruim of ['', '-f', 'a b', 'a\\b', 'a\nb', 'x'.repeat(MAX_NOME_RAMO + 1), null, 3]) assert.equal(nomeDeRefAceito(ruim), false, String(ruim));
+});
 
 test('todos os canais existem e recusam outra página', async () => {
   const c = montar();

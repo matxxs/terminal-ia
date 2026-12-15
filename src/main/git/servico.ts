@@ -9,7 +9,7 @@ import type { Resp } from '../../shared/api.ts';
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 import type { IaChat } from '../../shared/chat.ts';
 import {
-  ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, seguroNoComando, textoArquivos, textoCommits, textoNomesInvalidos, TEXTO_NOMES_NAO_CONFERIDOS,
+  ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRefAceito, seguroNoComando, textoArquivos, textoCommits, textoNomesInvalidos, TEXTO_NOMES_NAO_CONFERIDOS,
   type ArquivoConflito, type EscolhaConflito, type EstadoGit, type EstadoRepo, type Feito, type ListaRamos, type MarcaMudanca, type Mudanca,
   type MudancaFixa, type Puxado, type Sugestao, type TipoConflito,
 } from '../../shared/git.ts';
@@ -547,7 +547,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
   });
 
   const publicar = (id: number, remoto: unknown): Promise<Resp<Feito>> => naFila(id, async () => {
-    if (!nomeDeRamoAceito(remoto)) recusar('Servidor inválido.');
+    if (!nomeDeRefAceito(remoto)) recusar('Servidor inválido.');
     const c = await abrirRepo(id);
     const { estado: e } = await lerEstado(c);
     if (e.juncao) recusar(EM_JUNCAO);
@@ -601,7 +601,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
   });
 
   const trocar = (id: number, ramo: unknown): Promise<Resp<Feito>> => naFila(id, async () => {
-    if (!nomeDeRamoAceito(ramo)) recusar('Ramo inválido.');
+    if (!nomeDeRefAceito(ramo)) recusar('Ramo inválido.');
     const c = await abrirRepo(id);
     const l = await lerRamos(c);
     const nome = ramo as string;
@@ -629,7 +629,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
   });
 
   const criarRamo = (id: number, ramo: unknown): Promise<Resp<Feito>> => naFila(id, async () => {
-    if (!nomeDeRamoAceito(ramo)) recusar('Esse nome de ramo não vale no git. Evite espaços, "..", "~", "^", ":" e "?".');
+    if (!nomeDeRefAceito(ramo)) recusar('Esse nome de ramo não vale no git. Evite espaços, "..", "~", "^", ":" e "?".');
     const c = await abrirRepo(id);
     const nome = ramo as string;
     const v = await git(GIT.validarRamo(nome), c);
@@ -641,7 +641,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
   });
 
   const juntar = (id: number, ramo: unknown): Promise<Resp<Feito>> => naFila(id, async () => {
-    if (!nomeDeRamoAceito(ramo)) recusar('Ramo inválido.');
+    if (!nomeDeRefAceito(ramo)) recusar('Ramo inválido.');
     const c = await abrirRepo(id);
     const l = await lerRamos(c);
     const nome = ramo as string;

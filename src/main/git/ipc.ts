@@ -3,7 +3,7 @@
 import type { Resp } from '../../shared/api.ts';
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 import type { IaChat } from '../../shared/chat.ts';
-import { ESCOLHAS_CONFLITO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRamoAceito, pedidoAoAgente, type EscolhaConflito } from '../../shared/git.ts';
+import { ESCOLHAS_CONFLITO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRefAceito, pedidoAoAgente, type EscolhaConflito } from '../../shared/git.ts';
 import type { TerminalReg } from '../db.ts';
 import type { ServicoGit } from './servico.ts';
 
@@ -46,15 +46,15 @@ export function registrarIpcGit(ipc: ReceptorIpc, servico: ServicoGit, janela: (
   canal('buscar', [], (id) => servico.buscar(id));
   canal('puxar', [ehBooleano], (id, juntar: boolean) => servico.puxar(id, juntar));
   canal('enviar', [], (id) => servico.enviar(id));
-  canal('publicar', [nomeDeRamoAceito], (id, remoto: string) => servico.publicar(id, remoto));
+  canal('publicar', [nomeDeRefAceito], (id, remoto: string) => servico.publicar(id, remoto));
   canal('commit', [ehMensagem, ehCaminhos], (id, mensagem: string, caminhos: string[]) => servico.commit(id, mensagem, caminhos));
   canal('sugerir', [ehCaminhos], (id, caminhos: string[]) => servico.sugerir(id, caminhos));
   canal('cancelarSugestao', [], (id) => servico.cancelarSugestao(id));
   canal('escolher', [ehCaminho, ehEscolha], (id, caminho: string, escolha: EscolhaConflito) => servico.escolher(id, caminho, escolha));
   canal('ramos', [], (id) => servico.ramos(id));
-  canal('trocar', [nomeDeRamoAceito], (id, ramo: string) => servico.trocar(id, ramo));
-  canal('criarRamo', [nomeDeRamoAceito], (id, ramo: string) => servico.criarRamo(id, ramo));
-  canal('juntar', [nomeDeRamoAceito], (id, ramo: string) => servico.juntar(id, ramo));
+  canal('trocar', [nomeDeRefAceito], (id, ramo: string) => servico.trocar(id, ramo));
+  canal('criarRamo', [nomeDeRefAceito], (id, ramo: string) => servico.criarRamo(id, ramo));
+  canal('juntar', [nomeDeRefAceito], (id, ramo: string) => servico.juntar(id, ramo));
   canal('desfazerJuncao', [], (id) => servico.desfazerJuncao(id));
   canal('concluirJuncao', [], (id) => servico.concluirJuncao(id));
   canal('resolverComIa', [], async (id) => {
