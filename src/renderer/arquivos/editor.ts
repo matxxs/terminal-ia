@@ -57,6 +57,8 @@ export interface OpcoesEditor {
   aoMudarTrechos(trechos: Trecho[] | null, conflitos: number | null): void;
   /** Numa junção parada com este arquivo em conflito, os nomes dos dois ramos (null: fora dela). */
   conflito?: () => NomesConflito | null;
+  /** O botão "Desfazer este trecho" sumiu com o foco nele: para onde o foco vai (não o texto: outro Enter escreveria nele). */
+  receberFoco(): void;
   /** O desfazer do arquivo, que vive fora do editor (a tela ir e voltar não o perde). */
   historico: Historico;
 }
@@ -309,6 +311,15 @@ export function montarEditor(o: OpcoesEditor): Editor {
     btnTrecho.style.top = `${Math.max(0, y - 6)}px`;
     btnTrecho.style.right = '16px';
     btnTrecho.classList.toggle('aq-fora', (y < -ALTURA || y > ta.clientHeight - 8) && document.activeElement !== btnTrecho);
+  }
+  /** O texto ou a referência vieram de fora: o trecho do botão era dos de antes, e agora pode ser outro. Some, mesmo com o foco. */
+  function soltarTrecho(): void {
+    trechoMarcado = null;
+    linhaDoMouse = null;
+    const tinhaFoco = document.activeElement === btnTrecho;
+    btnTrecho.hidden = true;
+    delete btnTrecho.dataset.trecho;
+    if (tinhaFoco) o.receberFoco();
   }
   /** Desfaz o trecho do botão no texto: uma troca do editor, um passo do Ctrl+Z; não grava (o arquivo fica não salvo). */
   function desfazerTrecho(): void {
@@ -714,12 +725,19 @@ export function montarEditor(o: OpcoesEditor): Editor {
       ta.setRangeText(d.depois, d.inicio, d.inicio + d.antes.length, 'preserve');
       [ta.scrollTop, ta.scrollLeft] = [topo, esquerda];
       h.registrar(t, antes, selecao(), 'outro'); // como no VS Code, a troca é um passo: Ctrl+Z traz de volta o texto de antes
+      soltarTrecho();
       relinhar(t);
       colorirAgora();
       marcarAgora();
       if (!busca.hidden) recontar();
     },
-    definirReferencia(r, d) { referencia = r; desfaz = d; marcarAgora(); },
+    definirReferencia(r, d) {
+      // a cada releitura ela vem de novo, quase sempre igual: aí o botão fica
+      if (r?.length !== referencia?.length || r?.some((l, i) => l !== referencia![i])) soltarTrecho();
+      referencia = r;
+      desfaz = d;
+      marcarAgora();
+    },
     definirSoLeitura(sim) {
       if (ta.readOnly === sim) return;
       ta.readOnly = sim;

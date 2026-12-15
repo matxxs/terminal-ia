@@ -15,7 +15,7 @@ export interface OpcoesDesfazer {
   /** A área que rola (.aq-texto) e onde as linhas estão (.aq-linhas). */
   rolagem: HTMLElement;
   folha: HTMLElement;
-  /** Onde pôr os botões (por cima da área, fora da rolagem). */
+  /** Onde pôr os botões (por cima da área, fora da rolagem); recebe o foco do botão que some ao reler. */
   sobre: HTMLElement;
   /** O que está à vista; null: não dá para desfazer (sem git, sem mudanças, arquivo que não edita, editando). */
   dados(): { vista: Vista; trechos: readonly Trecho[] } | null;
@@ -153,8 +153,17 @@ export function montarDesfazer(o: OpcoesDesfazer): DesfazerNaVista {
   const aoRolar = (): void => { if (!btnTrecho.hidden) pintarTrecho(); if (!barra.hidden) pintarSelecao(); };
   o.rolagem.addEventListener('scroll', aoRolar, { passive: true });
 
+  /** O arquivo foi relido: o trecho do botão era da leitura de antes, e agora pode ser outro. Some, mesmo com o foco. */
+  function soltarTrecho(): void {
+    const tinhaFoco = btnTrecho.contains(document.activeElement);
+    btnTrecho.hidden = true;
+    delete btnTrecho.dataset.trecho;
+    if (tinhaFoco) o.sobre.focus({ preventScroll: true }); // não no texto: ali outro Enter fixaria a pré-visualização
+  }
+
   return {
     atualizar() {
+      soltarTrecho();
       const d = o.dados();
       if (trechoSob !== null && !d?.trechos[trechoSob]) trechoSob = null;
       if (trechoMarcado !== null && !d?.trechos[trechoMarcado]) trechoMarcado = null;

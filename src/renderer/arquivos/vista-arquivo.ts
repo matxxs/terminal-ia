@@ -537,6 +537,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
       aoSalvar: () => { historicoDe(projetoId, caminho).quebrar(); void salvarAgora(); }, // o que se digita depois é outro passo
       aoMudarTrechos: (t, c) => { trechosEditando = t; conflitosEditando = c; if (editor) pintarCab(); },
       conflito: () => conflito?.() ?? null,
+      receberFoco: () => { secao.focus({ preventScroll: true }); },
       historico: historicoDe(projetoId, caminho),
     });
     editor = ed;

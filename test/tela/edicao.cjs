@@ -1233,6 +1233,72 @@ const xNoEditor = (j, l, col) => j.js(`(() => {
 })()`);
 
 Object.assign(cenarios, {
+  async 'edição: o arquivo mudou no disco com o foco em "Desfazer este trecho": relido, o botão some, e o segundo clique (ou Enter) não desfaz o trecho que surgiu acima'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    /** A IA escreve mais `n` linhas (um trecho novo acima dos outros) no disco. */
+    const daIa = (n) => { const l = [...INICIO]; l.splice(3, 0, ...Array.from({ length: n }, (_v, i) => `// da IA ${i}`)); return pas({ texto: crlf(l) }); };
+    const mudar = async (n) => {
+      await j.js(`window.falso.mudarArquivo(1, '${PEDIDO_CAMINHO}', ${JSON.stringify(daIa(n))})`);
+      return e.disco();
+    };
+    const botaoSumiu = async (sel, oQue) => {
+      assert.deepEqual(await j.js(`(() => { const b = document.querySelector('${sel}'); return [b.hidden, b.dataset.trecho ?? null]; })()`), [true, null], oQue);
+      assert.equal(await j.js(`document.activeElement.matches('${VISTA}')`), true, `${oQue}: o foco fica na vista (${await j.foco()})`);
+    };
+    const recusado = async (n) => {
+      await j.ate(`document.querySelectorAll('#avisos .aviso-erro').length === ${n}`, 'o aviso');
+      await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '3 trechos desde o último commit'`, 'relido');
+      await j.assentar();
+    };
+    await j.demorar('desfazer', 500);
+    // lendo, pelo teclado: F7, Tab e Enter; o disco muda antes de o main desfazer
+    await j.focar(`${VISTA} .aq-texto`);
+    await j.tecla('F7');
+    await j.tecla('Tab');
+    assert.equal(await j.foco(), 'Desfazer este trecho: volta as linhas ao último commit (trecho 1 de 2)');
+    await j.tecla('Enter');
+    let disco = await mudar(1);
+    await recusado(1);
+    assert.match((await j.avisos())[0], /O texto foi lido de novo; confira e tente outra vez\.$/);
+    await botaoSumiu(BTN, 'lendo, pelo teclado');
+    await j.tecla('Enter');
+    await esperar(700);
+    assert.deepEqual([(await j.pedidos()).desfazer.length, await e.disco(), await e.abas()], [1, disco, ['uPedido.pas, pré-visualização *']], 'o segundo Enter não desfaz nada');
+    // pelo mouse: o segundo clique cai onde o botão estava
+    await j.mouse(NA_VISTA(14));
+    await j.ate(`!document.querySelector('${BTN}').hidden`, 'o botão do trecho');
+    const ponto = await j.meio(BTN);
+    j.apertar(ponto);
+    await j.ate(`window.falso.pedidos().desfazer.length === 2`, 'o primeiro clique');
+    disco = await mudar(2);
+    await recusado(2);
+    await botaoSumiu(BTN, 'lendo, pelo mouse');
+    j.apertar(ponto);
+    await esperar(700);
+    assert.deepEqual([(await j.pedidos()).desfazer.length, await e.disco()], [2, disco], 'o segundo clique não desfaz nada');
+    // editando (sem nada a salvar, o editor fica com o texto do disco): o trecho visitado pelo F7 não é mais o mesmo
+    await e.editar();
+    await j.tecla('Home', ['control']);
+    await j.tecla('F7');
+    await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'o botão no editor');
+    await j.tecla('F6');
+    for (let passos = 0; !(await j.foco()).startsWith('Desfazer este trecho'); passos++) {
+      assert.ok(passos < 15 && !(await j.foco()).startsWith('Texto de'), `o Tab não chegou ao botão: ${await j.foco()}`);
+      await j.tecla('Tab');
+    }
+    disco = await mudar(4);
+    await j.ate(`document.querySelector('${TEXTO}').value.includes('// da IA 3')`, 'o editor com o texto do disco');
+    await j.assentar();
+    await botaoSumiu(BTN_ED, 'editando');
+    await j.tecla('Enter');
+    assert.deepEqual([await e.valor(), await e.abas()], [disco.replace(/\r\n/g, '\n'), ['uPedido.pas, editando *']], 'o Enter não desfaz nem escreve');
+    // e ele volta com o F7, no trecho certo
+    await j.tecla('F7');
+    await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'o botão de novo');
+  },
+
   async 'edição: arquivo novo (A) na aba fixa: o arquivo todo é um trecho, e não há "Desfazer este trecho" (desfazê-lo esvaziaria o arquivo)'(abre) {
     const NOVO = 'src/Vendas/uNovo.pas';
     const linhas = ['unit uNovo;', '', 'interface', '', 'implementation', '', 'end.'];
