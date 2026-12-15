@@ -911,6 +911,46 @@ Object.assign(cenarios, {
 
 // Rodada de correção 2: o mesmo arquivo (os mesmos bytes) lido de outro jeito no meio da edição nunca some em silêncio.
 Object.assign(cenarios, {
+  // Esta janela não tem a espera do mouse da "Pasta não encontrada": quem segura o segundo clique aqui é só o "clique duplo não conta".
+  async 'edição: clique duplo num recente com a pasta sumida e texto não salvo: o segundo clique cai em "Remover e perder as alterações" e não conta; um clique simples, na hora, conta'(abre) {
+    const j = await abre([], base());
+    const e = ed(j);
+    const SIM = '#modal-acoes .btn-primario';
+    const RECENTE = '.bv-recentes .bv-recente';
+    const aberta = () => j.ate(`document.getElementById('modal-titulo').textContent === 'A pasta do projeto não existe mais' && !document.getElementById('modal-fundo').hidden`, 'a pergunta do texto');
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('z');
+    await j.js(`window.falso.sumir('C:\\\\projetos\\\\erp-vendas')`);
+    await j.clicar('[data-foco="nav-inicio"]');
+    await j.ate(`document.querySelectorAll('${RECENTE}').length === 1`, 'o recente');
+    await j.js(`document.querySelector('${RECENTE}').scrollIntoView({ block: 'center' })`);
+    // sem terminais, a pergunta do texto é a primeira: onde fica o "Remover e perder as alterações"
+    await j.clicar(RECENTE);
+    await aberta();
+    const p = await j.meio(SIM);
+    await j.tecla('Escape');
+    // a lista dos recentes fica com o recente bem nesse lugar (na tela de cada um depende da altura e da rolagem)
+    const r = await j.meio(RECENTE);
+    await j.js(`document.querySelector('.bv-recentes').style.transform = 'translate(${p.x - r.x}px, ${p.y - r.y}px)'`);
+    await j.assentar();
+    const sob = (seletor) => j.js(`!!document.elementFromPoint(${p.x}, ${p.y})?.closest('${seletor}')`);
+    assert.equal(await sob(RECENTE), true, 'o mouse está no recente');
+    j.apertar(p, 1);
+    await aberta();
+    assert.equal(await sob(SIM), true, 'o segundo clique cai no botão');
+    j.apertar(p, 2);
+    await esperar(200);
+    assert.deepEqual([await j.modal(), (await j.pedidos()).remover, (await j.pedidos()).naoSalvos.at(-1), await j.foco()],
+      ['A pasta do projeto não existe mais', [], 1, 'Voltar'], 'o texto não se perde');
+    await j.tecla('Escape');
+    j.apertar(p, 1);
+    await aberta();
+    j.apertar(p, 1);
+    await j.ate(`!document.querySelector('[data-foco="projeto-1"]')`, 'um clique simples remove');
+    assert.deepEqual([(await j.pedidos()).remover, (await j.pedidos()).naoSalvos.at(-1)], [[1], 0]);
+  },
+
   async 'edição: o main passa a ler os mesmos bytes de outro jeito no meio da edição: Ctrl+S mostra as duas versões, e "Gravar a minha por cima" grava'(abre) {
     const AMBIGUO = 'docs/parece.txt';
     const V = 'ab'.repeat(32);
