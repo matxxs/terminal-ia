@@ -9,7 +9,7 @@ import type { OpcoesCriar } from '../src/main/pty-manager.ts';
 type Tratador = (e: { sender: unknown }, ...a: unknown[]) => unknown;
 const canais = new Map<string, Tratador>();
 (globalThis as unknown as Record<string, unknown>).canaisFalsos = canais;
-const ELECTRON = 'export const ipcMain = { handle: (c, f) => { globalThis.canaisFalsos.set(c, f); }, on() {} }; export const dialog = {};';
+const ELECTRON = 'export const ipcMain = { handle: (c, f) => { globalThis.canaisFalsos.set(c, f); }, on: (c, f) => { globalThis.canaisFalsos.set(c, f); } }; export const dialog = {};';
 registerHooks({
   resolve: (nome, contexto, seguir) =>
     (nome === 'electron' ? { url: `data:text/javascript,${encodeURIComponent(ELECTRON)}`, shortCircuit: true } : seguir(nome, contexto)),
@@ -23,13 +23,17 @@ banco.criarTerminal({ id: 't1', projetoId: projeto.id, tipo: 'claude', titulo: '
 banco.gravarConversa('t1', K1);
 const criados: OpcoesCriar[] = [];
 const estados: Record<string, string | null> = { t1: 'ocupado', t2: null };
+const tocados: unknown[][] = []; // o que fechar, escrever e redimensionar fizeram
 const g = {
-  criar: (o: OpcoesCriar) => { criados.push(o); }, existe: (id: string) => criados.some((o) => o.id === id), estaVivo: () => false, fechar() {},
+  criar: (o: OpcoesCriar) => { criados.push(o); }, existe: (id: string) => criados.some((o) => o.id === id), estaVivo: () => false,
+  fechar: (id: string) => { tocados.push(['fechar', id]); },
+  escrever: (id: string, dados: string) => { tocados.push(['escrever', id, dados]); },
+  redimensionar: (id: string, cols: number, rows: number) => { tocados.push(['redimensionar', id, cols, rows]); },
   estado: (id: string) => (id in estados ? estados[id] : 'encerrado'),
   reproduzir: () => { throw new Error('remover a pasta não pede a saída guardada'); },
 };
 const pagina = {};
-const janela = { isDestroyed: () => false, webContents: pagina };
+let janela: unknown = { isDestroyed: () => false, webContents: pagina };
 registrarIpc(banco, g as never, { atualizado: (t: unknown) => t } as never, () => janela as never, null);
 const pedir = (canal: string, sender: unknown, ...a: unknown[]): unknown => canais.get(canal)!({ sender }, ...a);
 
@@ -38,6 +42,30 @@ test('terminal:criar, terminal:listar e config:salvar recusam outra página', ()
   assert.deepEqual(pedir('terminal:listar', {}, projeto.id), []);
   assert.deepEqual(pedir('config:salvar', {}, 'tema', 'x'), { ok: false, erro: 'Janela inválida.' });
   assert.deepEqual(criados, []);
+});
+
+test('terminal:fechar, renomear, escrever e redimensionar recusam outra página e a janela que não existe, sem tocar em nada', () => {
+  const x = banco.criarTerminal({ id: 'x1', projetoId: projeto.id, tipo: 'codex', titulo: '2 · Codex' }, 2);
+  const pedidos: [string, unknown[]][] = [
+    ['terminal:fechar', ['x1']], ['terminal:renomear', ['x1', 'outro']], ['terminal:escrever', ['x1', 'ls\r']], ['terminal:redimensionar', ['x1', 100, 30]],
+  ];
+  const aberta = janela;
+  const recusados = (sender: unknown): unknown[] => pedidos.map(([canal, a]) => pedir(canal, sender, ...a));
+  const recusa = { ok: false, erro: 'Janela inválida.' };
+  assert.deepEqual(recusados({}), [recusa, recusa, undefined, undefined]);
+  for (const j of [null, { isDestroyed: () => true, webContents: pagina }]) {
+    janela = j;
+    assert.deepEqual(recusados(pagina), [recusa, recusa, undefined, undefined]);
+  }
+  janela = aberta;
+  assert.deepEqual([tocados, banco.obterTerminal('x1')], [[], x]);
+  // a página do app continua atendida
+  assert.equal((pedir('terminal:renomear', pagina, 'x1', 'revisor') as { ok: boolean }).ok, true);
+  assert.equal(banco.obterTerminal('x1')?.nome, 'revisor');
+  pedir('terminal:escrever', pagina, 'x1', 'ls\r');
+  pedir('terminal:redimensionar', pagina, 'x1', 100, 30);
+  assert.deepEqual(pedir('terminal:fechar', pagina, 'x1'), { ok: true, dados: null });
+  assert.deepEqual([tocados, banco.obterTerminal('x1')], [[['escrever', 'x1', 'ls\r'], ['redimensionar', 'x1', 100, 30], ['fechar', 'x1']], null]);
 });
 
 test('terminal:listar diz quais abas estão pausadas; terminal:criar retoma pelo id da aba', () => {

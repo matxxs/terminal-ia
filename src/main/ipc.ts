@@ -107,14 +107,17 @@ export function registrarIpc(
     (e: IpcMainInvokeEvent, ...args: unknown[]) => tratarCriarTerminal(banco, gerenciador, janela(), e.sender, args)));
   ipcMain.handle('terminal:listar', lista((e: IpcMainInvokeEvent, projetoId: unknown) =>
     listarTerminais(banco, gerenciador, nomes, janela(), e.sender, projetoId)));
-  ipcMain.handle('terminal:fechar', proteger('Não foi possível fechar o terminal.', (_e: unknown, id: unknown) => {
+  ipcMain.handle('terminal:fechar', proteger('Não foi possível fechar o terminal.', (e: IpcMainInvokeEvent, id: unknown) => {
+    if (janelaInvalida(janela(), e.sender)) return falha('Janela inválida.');
     if (typeof id !== 'string') return falha('Terminal inválido.');
     gerenciador.fechar(id);
     banco.removerTerminal(id);
     return ok(null);
   }));
-  ipcMain.handle('terminal:renomear', proteger('Não foi possível renomear o terminal.',
-    (_e: unknown, id: unknown, nome: unknown) => tratarRenomear(banco, id, nome)));
+  ipcMain.handle('terminal:renomear', proteger('Não foi possível renomear o terminal.', (e: IpcMainInvokeEvent, id: unknown, nome: unknown) => {
+    if (janelaInvalida(janela(), e.sender)) return falha('Janela inválida.');
+    return tratarRenomear(banco, id, nome);
+  }));
   ipcMain.handle('terminal:colar', proteger('Não foi possível colar no terminal.',
     (e: IpcMainInvokeEvent, ...argumentos: unknown[]) => tratarColar(janela(), e.sender, argumentos)));
   ipcMain.handle('terminal:reproduzir', (_e, id: unknown): Reproducao => {
@@ -132,10 +135,12 @@ export function registrarIpc(
       return null;
     }
   });
-  ipcMain.on('terminal:escrever', (_e, id: unknown, dados: unknown) => {
+  ipcMain.on('terminal:escrever', (e, id: unknown, dados: unknown) => {
+    if (janelaInvalida(janela(), e.sender)) return;
     if (typeof id === 'string' && typeof dados === 'string') gerenciador.escrever(id, dados);
   });
-  ipcMain.on('terminal:redimensionar', (_e, id: unknown, cols: unknown, rows: unknown) => {
+  ipcMain.on('terminal:redimensionar', (e, id: unknown, cols: unknown, rows: unknown) => {
+    if (janelaInvalida(janela(), e.sender)) return;
     const t = limitarTamanho(cols, rows);
     if (typeof id === 'string' && t) gerenciador.redimensionar(id, t.cols, t.rows);
   });
