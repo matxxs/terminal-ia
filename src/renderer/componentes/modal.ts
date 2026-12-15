@@ -51,7 +51,7 @@ export function abrirModal(opts: {
       b.textContent = a.rotulo;
       let cedo = false;
       b.addEventListener('mousedown', (e) => {
-        cedo = e.timeStamp - apareceu < (a.esperaDoMouse ?? 0);
+        cedo = a.esperaDoMouse !== undefined && e.timeStamp - apareceu < a.esperaDoMouse;
         if (e.detail > 1 || cedo) e.preventDefault(); // nem leva o foco para o botão
       });
       b.addEventListener('click', (e) => {

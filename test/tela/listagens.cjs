@@ -292,6 +292,26 @@ module.exports = {
     await cedo(NAO, (p) => { j.apertar(p); });
     await j.ate(`document.getElementById('modal-fundo').hidden`, 'manteve');
     assert.deepEqual([await l.apagou(), await l.menu()], [[[], []], ['exemplo', 'outro', 'terceiro']]);
+    // mesmo apertado antes de a pergunta aparecer, com a página ocupada: a espera é só do "Remover do app"
+    const manter = await (async () => {
+      await j.clicar(PASTA(2)); await l.esperarPergunta();
+      const p = await j.meio(NAO);
+      await j.tecla('Escape');
+      return p;
+    })();
+    await j.demorar('travarAoListar', 600);
+    let antes = false;
+    for (let vez = 0; vez < 6 && !antes; vez++) {
+      j.apertar(await j.meio(PASTA(2)));
+      await esperar(900); // 600 da unidade, e a página já travada
+      j.apertar(manter);
+      await esperar(600);
+      antes = await j.js('window.__abriu - window.__desceu > 50');
+      if (!antes && await l.pergunta()) await j.tecla('Escape');
+    }
+    assert.ok(antes, 'máquina ocupada demais: nenhum aperto chegou com a página travada');
+    assert.deepEqual([await l.pergunta(), await l.apagou()], [null, [[], []]], '"Manter" apertado antes de a pergunta aparecer');
+    await j.demorar('travarAoListar', 0);
     // passado o meio segundo, o mesmo botão remove
     await j.clicar(PASTA(2));
     await l.esperarPergunta();

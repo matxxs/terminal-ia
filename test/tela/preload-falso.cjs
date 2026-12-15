@@ -630,6 +630,7 @@ contextBridge.exposeInMainWorld('api', {
     listar: async (projetoId) => {
       await demora('listar');
       recusarLista('listarTerminais', 'Não foi possível listar os terminais.');
+      for (const ate = Date.now() + (esperas.travarAoListar ?? 0); Date.now() < ate;); // a página ocupada: nada é atendido
       return terminais.filter((t) => t.projetoId === projetoId).map((t) => ({ ...registro(t), temConversa: t.temConversa === true }));
     },
     escrever: (id, dados) => { pedidos.escrever.push([id, dados]); },
