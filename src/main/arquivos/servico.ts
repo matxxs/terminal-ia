@@ -407,21 +407,25 @@ export function criarServicoArquivos(d: DepsArquivos) {
    * Feito → resposta, e o formato dos bytes gravados fica anotado. O que foi gravado deixa de poder ser trazido de volta, a não
    * ser que `desfeitoDe` (como os bytes de antes eram lidos) diga o contrário.
    */
-  function respostaDe(id: number, caminho: string, r: Feito<{ versao: string; antes: Uint8Array }>, codificacao: Codificacao,
+  function respostaDe(id: number, caminho: string, r: Feito<{ versao: string; antes: Uint8Array }>, formato: FormatoGravado,
     desfeitoDe?: Codificacao): Resp<Gravado> {
     if (!r.ok) return r;
     const a = abertos.get(id)?.get(caminho);
-    if (a) anotarLida(a, r.dados.versao, { codificacao, certa: true }); // o app sabe como gravou
+    if (a) anotarLida(a, r.dados.versao, { codificacao: formato.codificacao, certa: true }); // o app sabe como gravou
     if (desfeitoDe) desfeitos.set(chave(id, caminho), { antes: r.dados.antes, codificacao: desfeitoDe, depois: r.dados.versao });
     else desfeitos.delete(chave(id, caminho));
-    return ok({ versao: r.dados.versao, codificacao });
+    return ok({ versao: r.dados.versao, ...formato });
   }
+  /** O formato em que os bytes gravados ficaram, para o rodapé. */
+  type FormatoGravado = Omit<Gravado, 'versao'>;
+  const formatoGravado = (bytes: Uint8Array, codificacao: Codificacao): FormatoGravado =>
+    ({ codificacao, quebra: quebraDoTexto(decodificar(bytes, false, codificacao === 'Windows-1252').texto) });
   /** Os bytes de agora ainda podem ser lidos e gravados sem perda? (o hash já confere com a leitura; isto é só garantia) */
   const editavel = (atuais: Uint8Array): { ok: false; erro: string } | null => (semPerda(atuais) && !ehBinario(atuais) ? null : falha(NAO_EDITAVEL));
   /** bytesNovos → Feito; falta a escolha da codificação: o pedido diz de qual arquivo. */
-  function feitoDe(relativo: string, b: ReturnType<typeof bytesNovos>, anotar: (c: Codificacao) => void): Feito<Uint8Array> {
+  function feitoDe(relativo: string, b: ReturnType<typeof bytesNovos>, anotar: (f: FormatoGravado) => void): Feito<Uint8Array> {
     if (!b.ok) return b.codigo ? { ok: false, erro: `Escolha a codificação para salvar ${nomeDe(relativo)}.`, codigo: b.codigo } : b;
-    anotar(b.codificacao);
+    anotar(formatoGravado(b.bytes, b.codificacao));
     return { ok: true, dados: b.bytes };
   }
 
@@ -445,14 +449,14 @@ export function criarServicoArquivos(d: DepsArquivos) {
       if (formato.lida === 'ASCII' && /[^\u0000-\u007f]/.test(texto)) {
         alvoAscii = formatoParaAscii(relativo, await commitDoMudado(id, raiz, relativo), formato.escolha);
       }
-      let codificacao = formato.lida;
+      let ficou: FormatoGravado = { codificacao: formato.lida, quebra: null };
       const r = await gravarNoLugar(caminho, versao, (atuais) => {
         const nao = editavel(atuais);
         if (nao) return nao;
         if (lidaDe(id, caminho, atuais) !== formato.lida) return { ok: false, erro: MUDOU, codigo: 'mudou' };
-        return feitoDe(relativo, bytesNovos(atuais, texto, { lida: formato.lida, alvoAscii }), (c) => { codificacao = c; });
+        return feitoDe(relativo, bytesNovos(atuais, texto, { lida: formato.lida, alvoAscii }), (f) => { ficou = f; });
       });
-      return respostaDe(id, caminho, r, codificacao);
+      return respostaDe(id, caminho, r, ficou);
     });
   }
 
@@ -467,7 +471,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
       if (head === 'demorou') return falha('O git demorou para responder. Tente de novo.');
       if (!head) return falha(SEM_COMMIT);
       let lida: Codificacao = 'UTF-8';
-      let codificacao: Codificacao = 'UTF-8';
+      let ficou: FormatoGravado = { codificacao: 'UTF-8', quebra: null };
       const r = await gravarNoLugar(caminho, versao, (atuais) => {
         const nao = editavel(atuais);
         if (nao) return nao;
@@ -479,9 +483,9 @@ export function criarServicoArquivos(d: DepsArquivos) {
         const trechos = trechosDaDiferenca(separarLinhas(doHead), separarLinhas(texto));
         if (!trechos || !pedacos.every((p) => trechos.some((t) => mesmoTrecho(t, p.trecho)))) return { ok: false, erro: MARCAS_MUDARAM, codigo: 'mudou' };
         const alvoAscii = lida === 'ASCII' ? formatoParaAscii(relativo, head, null) : null; // o acento que volta: o formato do commit
-        return feitoDe(relativo, bytesNovos(atuais, textoDesfeito(texto, doHead, pedacos), { lida, alvoAscii }), (c) => { codificacao = c; });
+        return feitoDe(relativo, bytesNovos(atuais, textoDesfeito(texto, doHead, pedacos), { lida, alvoAscii }), (f) => { ficou = f; });
       });
-      return respostaDe(id, caminho, r, codificacao, lida);
+      return respostaDe(id, caminho, r, ficou, lida);
     });
   }
 
@@ -490,7 +494,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
     return comAberto(id, relativo, async (_raiz, caminho) => {
       const s = desfeitos.get(chave(id, caminho));
       if (!s || s.depois !== versao) return falha('Não há o que trazer de volta.');
-      return respostaDe(id, caminho, await gravarNoLugar(caminho, versao, () => ({ ok: true, dados: s.antes })), s.codificacao);
+      return respostaDe(id, caminho, await gravarNoLugar(caminho, versao, () => ({ ok: true, dados: s.antes })), formatoGravado(s.antes, s.codificacao));
     });
   }
 

@@ -3,6 +3,7 @@ import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
 import type { OpcaoCriar, TerminalLista } from './retomada.ts';
 import type { Codificacao, FormatoGravar, LeituraArquivo, ListaAlterados, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
+import type { Quebra } from './codificar.ts';
 import type { ApiGit } from './git.ts';
 import type { EstadoAtualizacao, EventoAtualizacao, ResultadoInstalar, SituacaoAtualizacao } from './atualizacao.ts';
 
@@ -12,8 +13,8 @@ import type { EstadoAtualizacao, EventoAtualizacao, ResultadoInstalar, SituacaoA
  * nada foi gravado; 'codificacao': o arquivo só ASCII ganhou um acento e a pessoa precisa escolher o formato, e nada foi gravado).
  */
 export type CodigoErro = 'inexistente' | 'cancelado' | 'mudou' | 'codificacao';
-/** O que gravar, desfazer e trazer de volta devolvem: a versão nova e o formato em que o arquivo ficou. */
-export interface Gravado { versao: string; codificacao: Codificacao }
+/** O que gravar, desfazer e trazer de volta devolvem: a versão nova e o formato em que o arquivo ficou (`quebra` null: nenhuma). */
+export interface Gravado { versao: string; codificacao: Codificacao; quebra: Quebra | null }
 /** `detalhe`: o texto original de quem falhou (o git), para mostrar abaixo do resumo em `erro`. */
 export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro; detalhe?: string };
 export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }

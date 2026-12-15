@@ -221,6 +221,7 @@ export async function salvar(e: Edicao, o: OpcoesSalvar = {}): Promise<Resultado
       if (r.ok) {
         novaBase(e, r.dados.versao, texto);
         e.codificacao = r.dados.codificacao;
+        e.quebra = r.dados.quebra;
         e.mudouNoDisco = false;
         e.problema = null;
         notificar();

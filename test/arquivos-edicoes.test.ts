@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { Codificacao, LeituraArquivo } from '../src/shared/arquivos.ts';
+import type { Quebra } from '../src/shared/codificar.ts';
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
 const h = (t: string): string => createHash('sha256').update(t).digest('hex');
@@ -19,6 +20,8 @@ let recusa: { erro: string; codigo?: string } | null = null;
 /** Recusa só o próximo gravar. */
 let recusaUnica: { erro: string; codigo?: string } | null = null;
 let tentativas = 0;
+/** A quebra de linha com que o main diz que o arquivo ficou. */
+let quebraGravada: Quebra | null = 'LF';
 const gravados: { texto: string; versao: string; formato: unknown }[] = [];
 const avisados: string[] = [];
 let pedidoDeSair: (() => void) | null = null;
@@ -76,7 +79,7 @@ g.window = { api: { config: { salvar: async () => ({ ok: true, dados: null }) },
     if (h(discos.get(c) ?? disco) !== versao) return { ok: false, ...MUDOU };
     if (discos.has(c)) discos.set(c, texto); else disco = texto;
     gravados.push({ texto, versao, formato });
-    return { ok: true, dados: { versao: h(texto), codificacao: 'Windows-1252' } };
+    return { ok: true, dados: { versao: h(texto), codificacao: 'Windows-1252', quebra: quebraGravada } };
   },
   ler: async () => ({ ok: true, dados: leitura(disco, codDisco) }),
   podeSair: async () => { podeSairChamadas++; aoPodeSair(); return { ok: true, dados: null }; },
@@ -145,6 +148,17 @@ test('salvar manda ao main como o texto foi lido e a codificação escolhida; o 
   f.texto = 'notas ç\n';
   await m.salvar(f);
   assert.deepEqual(gravados[0]!.formato, { lida: 'ASCII', escolha: 'UTF-8' });
+});
+
+test('salvar o arquivo que não tinha quebra de linha nenhuma: a edição passa a dizer a que o main gravou', async () => {
+  const e = nova('uma');
+  e.quebra = null;
+  e.texto = 'uma\noutra\n';
+  quebraGravada = 'CRLF';
+  try {
+    assert.equal(await m.salvar(e), 'salvo');
+    assert.equal(e.quebra, 'CRLF');
+  } finally { quebraGravada = 'LF'; }
 });
 
 test('calado ("Salvar sozinho"): o erro fica na edição, sem aviso a cada pausa, e só volta a tentar com outro texto', async () => {

@@ -273,6 +273,26 @@ test('não grava: somente leitura no Windows, arquivo grande, caractere fora do 
   assert.equal(readFileSync(path.join(fora, 'segredo.txt'), 'utf8'), 'não pode ser gravado');
 });
 
+test('gravar, desfazer e trazer de volta dizem com que quebra de linha o arquivo ficou', async () => {
+  const s = servico();
+  const gravar = async (rel: string, de: string | Buffer, para: string, lida: Codificacao) => {
+    escrever(rel, de);
+    const r = await lerTexto(s, rel);
+    return [r.quebra, dados(await s.gravar(1, rel, para, r.versao!, F(lida))).quebra];
+  };
+  assert.deepEqual(await gravar('docs/uma.txt', 'uma linha', 'uma linha\noutra\n', 'ASCII'), [null, 'CRLF'], 'não tinha nenhuma');
+  assert.equal(disco('docs/uma.txt').toString(), 'uma linha\r\noutra\r\n');
+  assert.deepEqual(await gravar('docs/uma16.txt', utf16('uma', 'be'), 'uma\noutra', 'UTF-16'), [null, 'CRLF']);
+  assert.deepEqual(await gravar('docs/lf.txt', 'a\nb\n', 'a\nb\nc\n', 'ASCII'), ['LF', 'LF']);
+  assert.deepEqual(await gravar('docs/lf.txt', 'a\nb\n', 'ab', 'ASCII'), ['LF', null], 'ficou sem nenhuma');
+  // o desfazer e o trazer de volta
+  repoPadrao();
+  escrever('src/uPedido.pas', cp1252(PEDIDO));
+  const r = await lerTexto(s, 'src/uPedido.pas');
+  const d = dados(await s.desfazer(1, 'src/uPedido.pas', r.versao!, [{ trecho: r.trechos![0]!, unidades: null }]));
+  assert.deepEqual([d.quebra, dados(await s.trazerDeVolta(1, 'src/uPedido.pas', d.versao)).quebra], ['CRLF', 'CRLF']);
+});
+
 test('gravar não cria arquivo: o que sumiu depois de aberto continua sumido', async () => {
   const s = servico();
   escrever('docs/some.txt', 'a\n');

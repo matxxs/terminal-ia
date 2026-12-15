@@ -167,6 +167,7 @@ const gitDe = (p, esperar) => {
   if (esperar) p.gitLido = true;
   return p.gitEstado ?? 'sim';
 };
+const quebraDe = (texto) => (/\r\n/.test(texto) ? 'CRLF' : /\n/.test(texto) ? 'LF' : null);
 /** A leitura do arquivo agora, como o main responderia. */
 function lerAgora(projetoId, caminho, esperar) {
   const p = doProjeto(projetoId);
@@ -181,7 +182,7 @@ function lerAgora(projetoId, caminho, esperar) {
   const trechos = d.demais ? null : d.trechos ?? (marca === 'A' ? [{ linha: 0, novas: linhas, antigas: [] }] : null);
   // como o main: a versão (hash) só vai para o arquivo que dá para editar; o bloqueio diz por que não dá
   const bloqueio = d.bloqueio ? BLOQUEIOS[d.bloqueio] : d.cortado ? BLOQUEIOS.grande : null;
-  const edicao = { versao: bloqueio ? null : versaoDeD(d), quebra: /\r\n/.test(texto) ? 'CRLF' : /\n/.test(texto) ? 'LF' : null, bloqueio };
+  const edicao = { versao: bloqueio ? null : versaoDeD(d), quebra: quebraDe(texto), bloqueio };
   // como o main: sem esperar, o arquivo alterado vem sem a comparação, que precisa do git
   if (p.gitDevagar && !esperar && marca === 'M') return ok({ tipo: 'texto', texto, codificacao: d.codificacao ?? 'UTF-8', cortado: d.cortado ?? null, marca, trechos: null, git: 'lendo', demais: false, ...edicao });
   // como o main com bytes que só o commit diz como ler: sem esperar, o texto vem sem versão (não edita até o git responder)
@@ -385,7 +386,7 @@ function gravarNoFalso(projetoId, caminho, versao, fazer, recusa) {
   if (d.bloqueio || d.cortado) return { ok: false, erro: d.bloqueio === 'so-leitura' ? 'O arquivo está marcado como somente leitura no Windows.' : 'Este arquivo não pode ser editado no app.' };
   const atual = textoDe(d);
   if (versaoDeD(d) !== versao) return { ok: false, erro: 'O arquivo mudou no disco depois que foi aberto.', codigo: 'mudou' };
-  const novo = fazer(atual, /\r\n/.test(atual) ? '\r\n' : '\n');
+  const novo = fazer(atual, /\r\n/.test(atual) || !/\n/.test(atual) ? '\r\n' : '\n'); // sem quebra nenhuma: CRLF, como o main
   if (novo === null) return { ok: false, erro: recusa, codigo: 'mudou' };
   antesDoUltimo = atual;
   d.texto = novo;
@@ -394,7 +395,7 @@ function gravarNoFalso(projetoId, caminho, versao, fazer, recusa) {
   delete d.lida;
   refazerMarcas(d);
   if (vigiaAoGravar) setTimeout(() => { for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: [caminho], git: false }); }, 30);
-  return ok({ versao: versaoDe(novo), codificacao: d.codificacao ?? 'UTF-8' });
+  return ok({ versao: versaoDe(novo), codificacao: d.codificacao ?? 'UTF-8', quebra: quebraDe(novo) });
 }
 // Git de cada projeto, em memória: { [projetoId]: estado como o main manda, mais `diverge` (puxar pergunta se junta),
 // `conflitos` (juntar para com eles), `ramos` (a lista de ramos) }. Nenhum git de verdade: ele está em

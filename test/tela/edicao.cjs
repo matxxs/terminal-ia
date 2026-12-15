@@ -713,6 +713,22 @@ Object.assign(cenarios, {
     assert.deepEqual([await j.modal(), (await j.pedidos()).gravar[4][4]], [null, { lida: 'ASCII', escolha: 'Windows-1252' }]);
   },
 
+  async 'edição: salvo o arquivo que não tinha quebra de linha nenhuma, o rodapé passa a dizer a que ele ganhou'(abre) {
+    const UMA = 'docs/uma.txt';
+    const j = await abre([term(1, 'claude')], base({ arquivos: { 1: { ...ARQUIVOS[1], arquivos: { ...ARQUIVOS[1].arquivos, [UMA]: { texto: 'uma linha', codificacao: 'ASCII' } } } } }));
+    const e = ed(j);
+    await e.abrir(UMA);
+    await e.editar();
+    assert.match(await j.rodape(), / · ASCII · salvo · Ctrl\+S salva$/);
+    await j.tecla('End');
+    await j.tecla('Enter');
+    await e.digitar('b');
+    await j.tecla('S', ['control']);
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uma.txt, editando'`, 'salvo');
+    assert.equal(await e.disco(UMA), 'uma linha\r\nb');
+    assert.match(await j.rodape(), / · ASCII · CRLF · salvo · Ctrl\+S salva$/);
+  },
+
   async 'edição: com "Salvar sozinho", o que impede de salvar vira uma nota que fica até o texto mudar, sem um aviso a cada pausa'(abre) {
     const j = await abre([term(1, 'claude')], base({ config: { 'arquivos.salvarSozinho': true } }));
     const e = ed(j);
