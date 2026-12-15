@@ -5,7 +5,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -87,8 +87,20 @@ test('git de verdade: o commit que passa do tempo num pre-commit para o gancho t
     await c.ligou('gancho');
     t.mock.timers.tick(TEMPO_ESCRITA_MS);
     const resposta = await feito;
-    assert.ok(!resposta.ok && /demorou demais/.test(resposta.erro), JSON.stringify(resposta));
+    assert.ok(!resposta.ok && /demorou demais e foi parado\..*index\.lock/.test(resposta.erro), JSON.stringify(resposta));
     assert.ok(resposta.detalhe?.includes('checagens do projeto rodando'));
     await c.saiu('gancho');
     assert.equal(r.git(r.pasta, 'log', '-1', '--format=%s').trim(), 'Primeiro');
+  });
+
+// A trava é posta aqui: o git parado quase sempre deixa a dele, mas às vezes o gancho morre antes, e o git ainda a apaga ao sair.
+test('git de verdade: com a trava que um git parado deixou, o commit diz o que fazer, e o app não a apaga',
+  { ...LIMITE, skip: GIT ? false : 'sem git no PATH' }, async (t) => {
+    const r = montarRepos(t);
+    const trava = path.join(r.pasta, '.git', 'index.lock');
+    writeFileSync(trava, '');
+    r.escrever(r.pasta, 'src/a.ts', 'mudou\n');
+    const resposta = await criarServicoGit({ rodar: () => r.rodar, pastaDoProjeto: () => r.pasta }).commit(1, 'Não chega a entrar', ['src/a.ts']);
+    assert.ok(!resposta.ok && /^O git deste projeto está travado.*apague o arquivo index\.lock/.test(resposta.erro), JSON.stringify(resposta));
+    assert.ok(existsSync(trava));
   });

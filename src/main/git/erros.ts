@@ -14,6 +14,13 @@ const LOGIN = 'O servidor pediu login. Faça o login uma vez pelo git (por exemp
  * "already exists"), e não o git: só valem os padrões com `true`, do que o próprio git diz ao fazer um commit.
  */
 const COM_GANCHOS: readonly OperacaoGit[] = ['commit', 'concluir'];
+/**
+ * Um commit parado no tempo limite quase sempre deixa a trava do git. O app não a apaga: um gancho que escapou, ou outro git, pode
+ * ainda estar usando o índice.
+ */
+const COMMIT_PARADO = 'O git demorou demais e foi parado. Se a próxima tentativa disser que o git está travado, confira que nenhum git está rodando e apague o arquivo index.lock da pasta .git.';
+/** A trava de que o git reclama: index.lock, HEAD.lock, a de um ramo. */
+const NOME_DA_TRAVA = /Unable to create '[^']*?([^/\\']+\.lock)'/i;
 /** Do mais específico ao mais geral. `true`: vale também no commit (COM_GANCHOS). */
 const CONHECIDOS: [RegExp, string, true?][] = [
   [/Authentication failed|could not read (Username|Password)|terminal prompts disabled|Permission denied \(publickey|Logon failed|HTTP (Basic: Access denied|401|403)|returned error: 40[13]|invalid credentials/i, LOGIN],
@@ -26,7 +33,7 @@ const CONHECIDOS: [RegExp, string, true?][] = [
   [/Please tell me who you are|Author identity unknown|unable to auto-detect email address|empty ident name/i,
     'O git não sabe seu nome e e-mail. Configure uma vez pelo git (git config --global user.name e user.email) e tente de novo.', true],
   [/index\.lock|Unable to create '.*\.lock'|Another git process seems to be running/i,
-    'Outro programa está usando o git deste projeto. Espere ele terminar e tente de novo.', true],
+    'O git deste projeto está travado: outro programa está usando, ou um git foi parado no meio. Espere um pouco e tente de novo. Se continuar, confira que nenhum git está rodando e apague o arquivo index.lock da pasta .git.', true],
   [/a branch named '.*' already exists|already exists/i, 'Já existe um ramo com esse nome.'],
   [/is not a valid branch name|not a valid branch name/i, 'Esse nome de ramo não vale no git. Evite espaços, "..", "~", "^", ":" e "?".'],
   [/There is no tracking information|has no upstream branch|no upstream configured/i, 'Este ramo ainda não está no servidor.'],
@@ -67,9 +74,11 @@ export function textoDoGit(r: RespostaGit): string {
 export function resumirErro(op: OperacaoGit, r: RespostaGit): ErroGit {
   const detalhe = textoDoGit(r);
   const com = (erro: string): ErroGit => (detalhe ? { ok: false, erro, detalhe } : { ok: false, erro });
-  if (r.demorou) return com('O git demorou demais e foi parado. Tente de novo.');
-  if (r.codigo === null && !detalhe) return { ok: false, erro: 'Não deu para rodar o git. Confira se ele está instalado.' };
   const comGanchos = COM_GANCHOS.includes(op);
-  for (const [padrao, texto, noCommit] of CONHECIDOS) if ((noCommit || !comGanchos) && padrao.test(detalhe)) return com(texto);
+  if (r.demorou) return com(comGanchos ? COMMIT_PARADO : 'O git demorou demais e foi parado. Tente de novo.');
+  if (r.codigo === null && !detalhe) return { ok: false, erro: 'Não deu para rodar o git. Confira se ele está instalado.' };
+  for (const [padrao, texto, noCommit] of CONHECIDOS) {
+    if ((noCommit || !comGanchos) && padrao.test(detalhe)) return com(texto.replace('index.lock', (a) => NOME_DA_TRAVA.exec(detalhe)?.[1] ?? a));
+  }
   return com(DA_OPERACAO[op]);
 }
