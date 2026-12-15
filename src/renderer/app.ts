@@ -193,7 +193,8 @@ async function iniciar(): Promise<void> {
     const terminais = await terminaisDe(id);
     if (terminais === null || terminais.length > 0) {
       const guardado = terminais && { terminais: terminais.length, conversas: terminais.filter((t) => t.temConversa).length };
-      if (!(await confirmar({ ...perguntaPastaSumida(caminho, guardado), sim: 'Remover do app', nao: 'Manter' }))) return false;
+      // a unidade pode ter demorado a responder: outro clique no recente, dado nessa espera, cairia em "Remover do app"
+      if (!(await confirmar({ ...perguntaPastaSumida(caminho, guardado), sim: 'Remover do app', nao: 'Manter', esperaDoMouse: 500 }))) return false;
     }
     const nomes = naoSalvosDoProjeto(id);
     if (nomes.length > 0 && !(await confirmar({

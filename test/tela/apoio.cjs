@@ -99,6 +99,8 @@ async function abrir(terminais, {
       for (const type of ['mouseDown', 'mouseUp']) pagina.sendInputEvent({ type, x, y, button, clickCount });
     },
     async clicar(seletor, button = 'left') { j.apertar(await j.meio(seletor), 1, button); await esperar(150); },
+    /** "Remover do app" da pergunta "Pasta não encontrada", já à vista: o mouse só vale nele 500 ms depois de ela aparecer. */
+    async clicarRemoverDoApp() { await esperar(550); await j.clicar('#modal-acoes .btn-primario'); },
     async cliqueDuplo(seletor) {
       const p = await j.meio(seletor);
       j.apertar(p, 1); await esperar(140); await j.assentar();

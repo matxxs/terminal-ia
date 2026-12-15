@@ -423,7 +423,7 @@ module.exports = {
     await j.js(`window.falso.sumir('C:\\\\projetos\\\\outro')`);
     await j.clicar(LINHA(2));
     await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
-    await j.clicar('#modal-acoes .btn-primario');
+    await j.clicarRemoverDoApp();
     await j.ate(`!document.querySelector('${LINHA(2)}')`, 'pasta removida dos recentes');
     assert.deepEqual((await linhas(j)).map((l) => [l.nome, l.numero]), [['exemplo', null], ['terceiro', '3%']]);
     await j.consumo({ porTerminal: {} });

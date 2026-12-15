@@ -230,7 +230,7 @@ const cenarios = {
     const removerDoApp = async (id) => {
       await projetoNoMenu(j, id);
       await j.ate(`!document.getElementById('modal-fundo').hidden`, 'a pergunta');
-      await j.clicar('#modal-acoes .btn-primario');
+      await j.clicarRemoverDoApp();
     };
     await l.pronto(4);
     await j.js(`window.falso.sumir('C:\\\\projetos\\\\outro')`);

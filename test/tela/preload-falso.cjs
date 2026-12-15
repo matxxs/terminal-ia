@@ -567,7 +567,10 @@ contextBridge.exposeInMainWorld('api', {
       return ok(p ? usar(projetos.find((x) => x.id === p.id)) : null);
     },
     listar: async () => { recusarLista('listarProjetos', 'Não foi possível ler os projetos.'); return [...projetos].sort((a, b) => uso(b) - uso(a)); },
-    adicionar: async (caminho) => (sumidos.has(caminho) ? { ok: false, erro: 'A pasta não existe.', codigo: 'inexistente' } : ok(usar(projetos.find((p) => p.caminho === caminho)))),
+    adicionar: async (caminho) => {
+      if (esperas.adicionar) await demora('adicionar'); // a unidade que demora a responder
+      return sumidos.has(caminho) ? { ok: false, erro: 'A pasta não existe.', codigo: 'inexistente' } : ok(usar(projetos.find((p) => p.caminho === caminho)));
+    },
     // Como o main: fecha os terminais da pasta (sem o evento de encerrado, que não vem quando é a pessoa que fecha) e apaga as abas.
     remover: async (id) => {
       pedidos.remover.push(id);

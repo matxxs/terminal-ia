@@ -26,12 +26,16 @@ function aoTeclar(e: KeyboardEvent): void {
 // Os botões de ação fecham o modal depois que aoClicar roda. O segundo clique de um clique duplo não conta: o primeiro pode ter
 // aberto esta janela, com o botão embaixo do mouse, e a pessoa ainda não leu nada. Pelo teclado, detail é 0.
 // `foco`: o índice da ação que começa com o foco (sem ele, o primeiro controle do modal).
+// `esperaDoMouse` numa ação: por quantos ms, desde que a janela aparece, o clique do mouse nesse botão não conta. É para a janela
+// que abre depois de uma espera: um segundo clique separado (detail 1), dado enquanto nada acontecia, pode cair nele. Vale o
+// momento em que o botão do mouse desceu; o teclado e as outras ações valem desde o início.
 export function abrirModal(opts: {
   titulo: string; corpo: HTMLElement;
-  acoes: { rotulo: string; primaria?: boolean; aoClicar: () => void }[];
+  acoes: { rotulo: string; primaria?: boolean; esperaDoMouse?: number; aoClicar: () => void }[];
   foco?: number;
 }): Promise<void> {
   fechar?.();
+  const apareceu = performance.now();
   return new Promise((resolve) => {
     gatilho = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     gatilhoFoco = gatilho?.getAttribute('data-foco') ?? null;
@@ -45,9 +49,13 @@ export function abrirModal(opts: {
       b.type = 'button';
       b.className = a.primaria ? 'btn btn-primario' : 'btn';
       b.textContent = a.rotulo;
-      b.addEventListener('mousedown', (e) => { if (e.detail > 1) e.preventDefault(); }); // nem leva o foco para o botão
+      let cedo = false;
+      b.addEventListener('mousedown', (e) => {
+        cedo = e.timeStamp - apareceu < (a.esperaDoMouse ?? 0);
+        if (e.detail > 1 || cedo) e.preventDefault(); // nem leva o foco para o botão
+      });
       b.addEventListener('click', (e) => {
-        if (e.detail > 1) return;
+        if (e.detail > 1 || (e.detail > 0 && cedo)) return;
         const minha = instancia; // fecha só esta instância, nunca um modal aberto depois
         void executarAcao(a.aoClicar, () => minha?.(), () => fechar === minha, (t) => avisar(t, 'erro'),
           (p) => { for (const x of acoes.querySelectorAll('button')) x.disabled = p; });

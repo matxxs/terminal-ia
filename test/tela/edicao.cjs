@@ -776,7 +776,7 @@ Object.assign(cenarios, {
     const removerDoApp = async () => {
       await j.clicar('[data-foco="projeto-1"]');
       await j.ate(`document.getElementById('modal-titulo').textContent === 'Pasta não encontrada'`, 'a pergunta da pasta');
-      await e.clicarNoModal('Remover do app');
+      await j.clicarRemoverDoApp();
       await j.ate(`document.getElementById('modal-titulo').textContent === 'A pasta do projeto não existe mais' && !document.getElementById('modal-fundo').hidden`, 'a pergunta do texto');
     };
     await removerDoApp();

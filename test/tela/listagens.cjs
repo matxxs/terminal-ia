@@ -175,7 +175,7 @@ module.exports = {
     await j.falhar('listarTerminais', false);
     await j.clicar(PASTA(2));
     await l.esperarPergunta();
-    await j.clicar(SIM);
+    await j.clicarRemoverDoApp();
     await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu');
     assert.deepEqual([await l.apagou(), await l.menu(), await j.avisos()], [[[2], []], ['exemplo', 'terceiro'], [SAIU]]);
     // Sem nenhum terminal, sai na hora, com o aviso.
@@ -202,7 +202,7 @@ module.exports = {
       [[[], []], ['exemplo', 'outro', 'terceiro'], ['exemplo', 'outro', 'terceiro'], 'outro, C:\\projetos\\outro']);
     await j.tecla('Enter');
     await l.esperarPergunta();
-    await j.clicar(SIM);
+    await j.clicarRemoverDoApp();
     await j.ate(`document.querySelectorAll('.bv-recente').length === 2`, 'outro saiu dos recentes');
     assert.deepEqual([await l.apagou(), await l.menu(), await j.foco(), await j.avisos()], [[[2], []], ['exemplo', 'terceiro'], 'Escolher pasta…', [SAIU]]);
   },
@@ -211,7 +211,7 @@ module.exports = {
   async 'pasta que não responde, clique duplo num recente: o segundo clique cai em "Remover do app", não remove nem leva o foco; um clique simples e o Enter nele removem'(abre) {
     const cinco = ['exemplo', 'outro', 'terceiro', 'quarto', 'quinto'].map((nome, i) => projeto(i + 1, nome));
     const nomes = cinco.map((p) => p.nome);
-    const remover = { 'clique simples': (j) => j.clicar(SIM), Enter: async (j) => { await j.focar(SIM); await j.tecla('Enter'); } };
+    const remover = { 'clique simples': (j) => j.clicarRemoverDoApp(), Enter: async (j) => { await j.focar(SIM); await j.tecla('Enter'); } };
     for (const [largura, altura, como] of [[1264, 761, 'clique simples'], [900, 600, 'Enter']]) {
       const caso = `${largura}x${altura}, ${como}`;
       const j = await abre(cinco.map((p) => term(p.id, 'claude', { projetoId: p.id, temConversa: true })), { projetos: cinco, largura, altura });
@@ -246,6 +246,64 @@ module.exports = {
       assert.deepEqual([await l.apagou(), await l.pergunta(), await l.menu()], [[[nomes.indexOf(nome) + 1], []], null, nomes.filter((n) => n !== nome)], caso);
       j.fechar();
     }
+  },
+
+  // A unidade demora a responder, e o segundo clique vem separado (para o Chromium, um clique simples) quando a pergunta aparece.
+  async 'pasta que não responde, clique lento: o clique que cai em "Remover do app" quando a pergunta aparece não remove; meio segundo depois, remove; teclado e "Manter" valem na hora'(abre) {
+    const j = await abre(todos(), { projetos, demoras: { adicionar: 600 } });
+    const l = ls(j);
+    await j.js(`window.falso.sumir('C:\\\\projetos\\\\outro')`);
+    // quando a pergunta apareceu, e quando o botão do mouse desceu (o relógio dos eventos é o mesmo)
+    await j.js(`(() => {
+      const fundo = document.getElementById('modal-fundo');
+      new MutationObserver(() => { if (!fundo.hidden) window.__abriu = performance.now(); }).observe(fundo, { attributes: true, attributeFilter: ['hidden'] });
+      window.addEventListener('mousedown', (e) => { window.__desceu = e.timeStamp; }, true);
+    })()`);
+    /** Aperta `seletor` assim que a pergunta aparece; numa máquina ocupada, o aperto pode chegar tarde: aí pergunta de novo. */
+    const cedo = async (seletor, apertar) => {
+      for (let vez = 0; vez < 6; vez++) {
+        j.apertar(await j.meio(PASTA(2)));
+        await l.esperarPergunta();
+        await apertar(await j.meio(seletor));
+        await esperar(60);
+        if (await j.js('window.__desceu - window.__abriu < 450')) return;
+        if (await l.pergunta()) await j.tecla('Escape');
+        assert.deepEqual(await l.apagou(), [[], []], 'o aperto chegou tarde, e já removeu');
+      }
+      assert.fail('máquina ocupada demais: nenhum aperto chegou nos primeiros 450 ms');
+    };
+    const intacta = async (oQue) => {
+      await esperar(150);
+      assert.deepEqual([await l.apagou(), await l.pergunta(), await j.foco(), await l.menu()], [[[], []], PERGUNTA, 'Manter', ['exemplo', 'outro', 'terceiro']], oQue);
+    };
+    await cedo(SIM, (p) => { j.apertar(p); });
+    await intacta('o clique lento');
+    await j.tecla('Escape');
+    // desceu cedo e subiu tarde: ainda é o clique de quem não leu
+    await cedo(SIM, async (p) => {
+      j.pagina.sendInputEvent({ type: 'mouseMove', ...p });
+      j.pagina.sendInputEvent({ type: 'mouseDown', ...p, button: 'left', clickCount: 1 });
+      await esperar(600);
+      j.pagina.sendInputEvent({ type: 'mouseUp', ...p, button: 'left', clickCount: 1 });
+    });
+    await intacta('o aperto longo');
+    await j.tecla('Escape');
+    // "Manter" com o mouse vale na hora
+    await cedo(NAO, (p) => { j.apertar(p); });
+    await j.ate(`document.getElementById('modal-fundo').hidden`, 'manteve');
+    assert.deepEqual([await l.apagou(), await l.menu()], [[[], []], ['exemplo', 'outro', 'terceiro']]);
+    // passado o meio segundo, o mesmo botão remove
+    await j.clicar(PASTA(2));
+    await l.esperarPergunta();
+    await j.clicarRemoverDoApp();
+    await j.ate(`!document.querySelector('${PASTA(2)}')`, 'outro saiu');
+    // e o teclado, na hora
+    await j.js(`window.falso.sumir('C:\\\\projetos\\\\exemplo')`);
+    await j.clicar(PASTA(1));
+    await l.esperarPergunta();
+    await j.focar(SIM); await j.tecla('Enter');
+    await j.ate(`!document.querySelector('${PASTA(1)}')`, 'exemplo saiu');
+    assert.deepEqual(await l.apagou(), [[2, 1], []]);
   },
 
   async '"Abrir pasta…" do menu com clique duplo abre um seletor só; fechado, abre de novo'(abre) {
