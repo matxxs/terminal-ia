@@ -1,0 +1,21 @@
+---
+slug: bash-spike-heredoc-exit-1
+vezes: 14
+ultima: 2026-12-10
+---
+## O que aconteceu
+Em 2026-12-10, comandos Bash com `Exit code 1` misturavam `cd`, variáveis, `node` e heredoc `cat > arquivo <<'EOF'` numa mesma chamada: 09:07 e 09:08 (`scratchpad/spike-hooks`), 10:10 (`scratchpad/plano/t11.md`) e 10:13 (`scratchpad/rv`); em 12:52 (`terminal_ia_v2_titulo`) o harness recusou um heredoc longo com a mesma mensagem de 10:10; em 14:15 (`terminal_ia_v2_subagentes`, script Python em heredoc) e em 15:15 (`terminal_ia_v2_atalhos`, arquivo TypeScript em heredoc) a recusa se repetiu; em 15:56 (`scratchpad/chat`, arquivo `parte8.mts` em heredoc) a chamada saiu com `Exit code 2`, causa não registrada.
+Em 10:45 e 10:55, chamadas encadeadas com `cd`, `grep`/`ls`, `;` e `| head` também saíram com `Exit code 1`; em 10:55 a primeira listagem apareceu e a segunda não, então a saída parcial enganava.
+Em 11:15, dois comandos encadeados com `&&` e `;` (`ls`, `wc`, `sed -n`, `cat` em `scratchpad/grupos` e em `terminal_ia_v2_cpu`) saíram com `Exit code 2`; em 11:45, `wc -l` com `cat` e `tail` via `&&` e `;` (`scratchpad/atalhos`) saiu com `Exit code 1`.
+Em 12:24, um comando Bash encadeado com `;` (`cd`, `rm -rf` com curinga em `Temp`, `cd`, `echo`) saiu com `Exit code 2`; a saída mostrou testes em falha e `EPERM` no PTY real, e a causa do `EPERM` não foi registrada.
+
+## Causa
+Causa não registrada nos casos de 09:07, 09:08, 10:45, 10:55, 11:15 e 11:45: o diário guarda o comando sem quebras de linha e não mostra o erro completo.
+Nos casos de 10:10 e 12:52, o erro registrado diz que o comando era longo demais para o shell do Windows de uma vez, e que também não cabe em pedaços.
+No caso de 10:13, o stack aponta `ERR_HTTP_HEADERS_SENT` em `node:_http_server`: o script de servidor escreveu headers duas vezes.
+
+## O que fazer da próxima vez
+Ao rodar script multilinha ou comando longo pelo Bash, grave o arquivo com Write fora de `/tmp` e execute `node <arquivo>` em comando separado.
+Confira o exit code de cada passo antes de ler a saída; não trate a saída de um comando com exit code diferente de 0 como resultado válido.
+Vale também para comandos encadeados com `;` ou `|`: rode um `ls` por caminho ou use Glob para checar que cada pasta existe.
+Se o erro vier do próprio script (como `ERR_HTTP_HEADERS_SENT`), corrija o script e rode de novo; não reescreva o heredoc às cegas.
