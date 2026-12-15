@@ -394,6 +394,99 @@ const cenarios = {
     assert.deepEqual((await j.pedidos()).naoSalvos, [1, 0, 1, 0, 1, 0]);
   },
 
+  async 'edição: "Salvar" ao fechar com o disco devagar: o que se digita durante a gravação também vai ao disco, na aba, no projeto e na pasta removida'(abre) {
+    const j = await abre([term(1, 'claude')], base({ demoras: { gravar: 900 } }));
+    const e = ed(j);
+    const original = await e.disco();
+    const gravou = async (n) => j.ate(`window.falso.pedidos().gravar.length === ${n}`, `gravação ${n}`);
+    /** "Salvar" na pergunta e, com a gravação número `n` em andamento, a pessoa volta ao texto e digita. */
+    const salvarDigitando = async (n, texto) => {
+      await j.ate(`document.getElementById('modal-titulo').textContent === 'Salvar as alterações em uPedido.pas?' && !document.getElementById('modal-fundo').hidden`, 'a pergunta');
+      await e.clicarNoModal('Salvar');
+      await gravou(n);
+      await j.focar(TEXTO);
+      await e.digitar(texto);
+      assert.equal((await j.pedidos()).gravar.length, n, 'digitado durante a gravação');
+    };
+    // a aba: só fecha com o "b" no disco
+    await e.abrir();
+    await e.editar();
+    await e.digitar('a');
+    await j.mouse(ABA_ARQ);
+    await j.clicar('.ab-item-arquivo .ab-x');
+    await salvarDigitando(1, 'b');
+    await j.ate(`document.querySelectorAll('${ABA_ARQ}').length === 0`, 'aba fechada');
+    assert.deepEqual([await e.disco(), (await j.pedidos()).gravar.length, await j.modal()], ['ab' + original, 2, null]);
+    // o projeto
+    await e.abrir();
+    await e.editar();
+    await e.digitar('c');
+    await j.clicar('.tt-projeto');
+    await e.clicarTexto('.menu:popover-open .menu-item', 'Fechar projeto');
+    await salvarDigitando(3, 'd');
+    await j.ate(`!document.querySelector('.tt')`, 'projeto fechado');
+    assert.deepEqual([await e.disco(), (await j.pedidos()).gravar.length], ['cdab' + original, 4]);
+    // a pasta: enquanto o main a remove não há editor onde digitar o que se perderia; se ele não remove, o arquivo volta a editar
+    await j.clicar('[data-foco="projeto-1"]');
+    await j.ate(`!!document.querySelector('${TEXTO}') && document.querySelector('${TEXTO}').value.startsWith('cdab')`, 'a aba de volta');
+    const remover = async (n, antes, durante) => {
+      await j.focar(TEXTO);
+      await j.tecla('Home', ['control']);
+      await e.digitar(antes);
+      await j.clicar('.tt-projeto');
+      await e.clicarTexto('.menu:popover-open .menu-item', 'Remover do app…');
+      await j.ate(`document.getElementById('modal-titulo').textContent === 'Remover "erp-vendas" do Terminal IA?' && !document.getElementById('modal-fundo').hidden`, 'a pergunta da pasta');
+      await e.clicarNoModal('Remover');
+      await salvarDigitando(n, durante);
+      await gravou(n + 1);
+      await j.ate(`window.falso.pedidos().remover.length === ${n === 5 ? 1 : 2}`, 'removendo');
+      assert.equal(await j.js(`document.querySelector('${TEXTO}')`), null, 'sem editor enquanto remove');
+    };
+    await j.demorar('remover', 900);
+    await j.falhar('remover');
+    await remover(5, 'e', 'f');
+    await j.ate(`window.falso.pedidos().remover.length === 1 && document.querySelectorAll('#avisos .aviso-erro').length === 1`, 'não removeu');
+    await j.ate(`document.querySelector('${TEXTO}')?.value.startsWith('efcdab')`, 'volta a editar, com o que está no disco');
+    assert.deepEqual([await e.disco(), await e.abas()], ['efcdab' + original, ['uPedido.pas, editando *']]);
+    await j.falhar('remover', false);
+    await remover(7, 'g', 'h');
+    await j.ate(`!document.querySelector('[data-foco="projeto-1"]')`, 'saiu do app');
+    assert.deepEqual([await e.disco(), (await j.pedidos()).naoSalvos.at(-1)], ['ghefcdab' + original, 0]);
+  },
+
+  async 'edição: "Salvar" ao fechar com o disco cheio ou com outro programa gravando no meio: a aba fica, com o texto, e o conflito aparece'(abre) {
+    const j = await abre([term(1, 'claude')], base({ demoras: { gravar: 700 } }));
+    const e = ed(j);
+    const original = (await e.disco(CLIENTE)).replace(/\r\n/g, '\n');
+    await e.abrir(CLIENTE);
+    await e.editar();
+    const fechar = async () => {
+      await j.mouse(ABA_ARQ);
+      await j.clicar('.ab-item-arquivo .ab-x');
+      await j.ate(`document.getElementById('modal-titulo').textContent === 'Salvar as alterações em uCliente.pas?' && !document.getElementById('modal-fundo').hidden`, 'a pergunta');
+      await e.clicarNoModal('Salvar');
+    };
+    // a gravação falha: um aviso, uma tentativa, e a aba continua editando
+    await e.digitar('a');
+    await j.falhar('gravar');
+    await fechar();
+    await j.ate(`document.querySelectorAll('#avisos .aviso-erro').length === 1`, 'o erro');
+    await esperar(1000);
+    assert.deepEqual([(await j.pedidos()).gravar.length, await j.modal(), await e.abas(), await e.valor()], [1, null, ['uCliente.pas, não salvo *'], 'a' + original]);
+    await j.falhar('gravar', false);
+    // outro programa grava o arquivo entre a primeira gravação e a do que se digitou durante ela: as duas versões, nada por cima
+    await fechar();
+    await j.ate(`window.falso.pedidos().gravar.length === 2`, 'gravando');
+    await j.focar(TEXTO);
+    await e.digitar('b');
+    await j.ate(`window.falso.pedidos().gravar.length === 3`, 'gravando de novo');
+    assert.equal(await e.disco(CLIENTE), ('a' + original).replace(/\n/g, '\r\n'));
+    await j.js(`window.falso.mudarArquivo(1, '${CLIENTE}', { texto: 'da IA\\r\\n', codificacao: 'Windows-1252' })`);
+    await j.ate(`document.getElementById('modal-titulo').textContent === 'O arquivo mudou no disco' && !document.getElementById('modal-fundo').hidden`, 'as duas versões');
+    await e.clicarNoModal('Voltar');
+    assert.deepEqual([await e.disco(CLIENTE), await e.valor(), await e.abas()], ['da IA\r\n', 'ab' + original, ['uCliente.pas, não salvo *']]);
+  },
+
   async 'edição: outro programa grava o arquivo no meio da edição: nada por cima; as duas versões; ficar com a do disco ou gravar a minha'(abre) {
     const j = await abre([term(1, 'claude')], base());
     const e = ed(j);

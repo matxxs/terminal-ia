@@ -568,6 +568,7 @@ contextBridge.exposeInMainWorld('api', {
     // Como o main: fecha os terminais da pasta (sem o evento de encerrado, que não vem quando é a pessoa que fecha) e apaga as abas.
     remover: async (id) => {
       pedidos.remover.push(id);
+      if (esperas.remover) await demora('remover');
       if (falhas.has('remover')) return erro;
       const i = projetos.findIndex((p) => p.id === id);
       if (i >= 0) projetos.splice(i, 1);

@@ -15,7 +15,7 @@ import { botao, rotular } from '../componentes/pecas.ts';
 import { ICONE_DESFAZER, montarDesfazer } from './desfazer-ui.ts';
 import { desfazTrechosEditando, referenciaDaLeitura, textoDoRodapeEditando } from './edicao-logica.ts';
 import {
-  aoLerDoDisco, aoMudarEdicoes, comecarEdicao, definirSemSalvar, edicaoDe, naoSalvo, notificar, problemaDe, resolverConflito, salvar,
+  aoLerDoDisco, aoMudarEdicoes, comecarEdicao, definirSemSalvar, edicaoDe, naoSalvo, notificar, problemaDe, projetoSaindo, resolverConflito, salvar,
   salvarResolvendo, type Edicao,
 } from './edicoes.ts';
 import { montarEditor, type Editor } from './editor.ts';
@@ -494,7 +494,7 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
     try {
       const l = textoLido();
       let e = fixa ? edicaoDe(projetoId, caminho) ?? null : null; // a pré-visualização não edita
-      if (!e && comecar && fixa && l && l.versao !== null && !l.bloqueio && erro === null) e = comecarEdicao(projetoId, caminho, l);
+      if (!e && comecar && fixa && l && l.versao !== null && !l.bloqueio && erro === null && !projetoSaindo(projetoId)) e = comecarEdicao(projetoId, caminho, l);
       edicao = e;
       if (!e) { if (editor) fecharEditor(); return; }
       // a leitura sem o git de um arquivo que só o commit diz como ler (sem versão ainda): espera a que vem com o git

@@ -56,7 +56,11 @@ export const comBarraN = (t: string): string => t.replace(/\r\n?/g, '\n');
 
 export const naoSalvo = (e: Edicao): boolean => e.texto !== e.base.texto;
 export const edicaoDe = (projetoId: number, caminho: string): Edicao | undefined => edicoes.get(chave(projetoId, caminho));
-export const quantosNaoSalvos = (): number => [...edicoes.values()].filter(naoSalvo).length;
+/**
+ * O disco ainda não tem (ou pode não ter) o texto do editor: não salvo, ou com uma gravação em andamento. Ctrl+Z durante ela
+ * devolve o texto da base, mas o disco vai ficar com o que está sendo gravado.
+ */
+const pendente = (e: Edicao): boolean => naoSalvo(e) || e.salvando !== null;
 /** Os nomes dos arquivos não salvos de um projeto. */
 export const naoSalvosDoProjeto = (projetoId: number): string[] =>
   [...edicoes.values()].filter((e) => e.projetoId === projetoId && naoSalvo(e)).map((e) => e.nome);
@@ -64,13 +68,17 @@ export const naoSalvosDoProjeto = (projetoId: number): string[] =>
 export const problemaDe = (e: Edicao): ProblemaSalvar | null => (e.problema && e.problema.texto === e.texto ? e.problema : null);
 
 let avisados = 0;
-/** Algo mudou (texto, salvo, começou ou acabou a edição): a aba, o rodapé e o main (que segura o fechar do app) ficam sabendo. */
-export function notificar(): void {
-  for (const f of ouvintes) { try { f(); } catch { /* um ouvinte com erro não impede os outros */ } }
-  const n = quantosNaoSalvos();
+/** O main segura o fechar do app enquanto houver algum arquivo pendente. */
+function contarAoMain(): void {
+  const n = [...edicoes.values()].filter(pendente).length;
   if (n === avisados) return;
   avisados = n;
   void window.api.arquivos.naoSalvos(n).catch(() => {});
+}
+/** Algo mudou (texto, salvo, começou ou acabou a edição): a aba, o rodapé e o main ficam sabendo. */
+export function notificar(): void {
+  for (const f of ouvintes) { try { f(); } catch { /* um ouvinte com erro não impede os outros */ } }
+  contarAoMain();
 }
 export function aoMudarEdicoes(f: () => void): () => void {
   ouvintes.add(f);
@@ -143,6 +151,19 @@ export function esquecerEdicoesDoProjeto(projetoId: number): void {
   for (const k of [...escolhas.keys()]) if (k.startsWith(`${projetoId}\0`)) escolhas.delete(k);
   notificar();
 }
+export const projetoEditando = (projetoId: number): boolean => [...edicoes.values()].some((e) => e.projetoId === projetoId);
+/** Projetos saindo do app agora: nenhuma aba deles começa a editar. */
+const saindo = new Set<number>();
+export const projetoSaindo = (projetoId: number): boolean => saindo.has(projetoId);
+/**
+ * Tira o projeto do app (`tirar`, que espera o main), com tudo já no disco (podeFecharProjeto): os editores fecham antes, e a
+ * releitura do arquivo recém-gravado não os abre de novo. O que se digitasse nesse meio se perderia.
+ */
+export async function tirarSemEditar<T>(projetoId: number, tirar: () => Promise<T>): Promise<T> {
+  saindo.add(projetoId);
+  esquecerEdicoesDoProjeto(projetoId);
+  try { return await tirar(); } finally { saindo.delete(projetoId); }
+}
 
 // ---------- a codificação do arquivo só ASCII que ganha um acento ----------
 export function definirEscolha(e: Edicao, escolha: EscolhaAscii): void { escolhas.set(chave(e.projetoId, e.caminho), escolha); }
@@ -213,7 +234,11 @@ export async function salvar(e: Edicao, o: OpcoesSalvar = {}): Promise<Resultado
     }
   })();
   e.salvando = feito;
-  try { return await feito; } finally { e.salvando = null; }
+  try { return await feito; } finally { e.salvando = null; contarAoMain(); }
+}
+/** Espera a gravação em andamento, e as que esperavam por ela. */
+async function semGravar(e: Edicao): Promise<void> {
+  while (e.salvando) await e.salvando.catch(() => {});
 }
 
 // ---------- outro programa gravou o arquivo: qual versão fica ----------
@@ -369,22 +394,41 @@ async function perguntar(e: Edicao): Promise<'salvar' | 'descartar' | 'voltar'> 
 
 /**
  * Antes de fechar o que mostra o arquivo (a aba, o projeto ou o app). Com "Salvar sozinho", só
- * salva; sem, pergunta. true: pode fechar (salvo ou descartado); false: a pessoa voltou, e nada muda.
+ * salva; sem, pergunta. true: pode fechar (o disco tem o texto do editor, ou a pessoa descartou); false: a pessoa voltou, ou
+ * não deu para salvar, e nada muda. O editor segue valendo durante a gravação: confere de novo depois de cada uma, e o que se
+ * digitou nela vai junto (a escolha de salvar já foi feita). Quem fecha esquece a edição logo em seguida, sem esperar mais nada.
  */
 export async function podeFechar(e: Edicao): Promise<boolean> {
-  if (!naoSalvo(e)) return true;
-  if (opcaoSalvar.ligada() && !e.semSalvar && (await salvarResolvendo(e))) return true;
-  const r = await perguntar(e);
-  if (r === 'voltar') return false;
-  if (r === 'descartar') { descartar(e); return true; }
-  return salvarResolvendo(e);
+  let escolheuSalvar = false;
+  for (;;) {
+    await semGravar(e);
+    if (!naoSalvo(e)) return true;
+    if (escolheuSalvar) {
+      if (!(await salvarResolvendo(e))) return false;
+      continue;
+    }
+    if (opcaoSalvar.ligada() && !e.semSalvar && (await salvarResolvendo(e))) continue;
+    const r = await perguntar(e);
+    if (r === 'voltar') return false;
+    if (r === 'descartar') {
+      await semGravar(e); // o "Salvar sozinho" pode ter começado com a pergunta à vista
+      descartar(e);
+      return true;
+    }
+    escolheuSalvar = true;
+  }
+}
+/** Passa pelos pendentes até não sobrar nenhum: enquanto um é gravado, a pessoa pode digitar em outro que já tinha passado. */
+async function podeFecharTodos(entra: (e: Edicao) => boolean): Promise<boolean> {
+  for (;;) {
+    const e = [...edicoes.values()].find((x) => entra(x) && pendente(x));
+    if (!e) return true;
+    if (!(await podeFechar(e))) return false;
+  }
 }
 
 /** Todos os não salvos de um projeto (fechar ou remover o projeto); para no primeiro "Voltar". */
-export async function podeFecharProjeto(projetoId: number): Promise<boolean> {
-  for (const e of [...edicoes.values()]) if (e.projetoId === projetoId && !(await podeFechar(e))) return false;
-  return true;
-}
+export const podeFecharProjeto = (projetoId: number): Promise<boolean> => podeFecharTodos((e) => e.projetoId === projetoId);
 
 /** 'perguntando': as perguntas estão à vista (outro pedido é o mesmo fechar, de novo); 'liberando': podeSair a caminho. */
 let saida: 'parada' | 'perguntando' | 'liberando' = 'parada';
@@ -401,7 +445,7 @@ export function instalarSaida(): void {
     saida = 'perguntando';
     void (async () => {
       try {
-        for (const e of [...edicoes.values()]) if (!(await podeFechar(e))) return;
+        if (!(await podeFecharTodos(() => true))) return;
         saida = 'liberando';
         await window.api.arquivos.podeSair();
       } catch { /* sem resposta, o app continua aberto */ } finally {

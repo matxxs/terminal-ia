@@ -19,7 +19,7 @@ import { opcaoPaineis } from './opcao-paineis.ts';
 import { opcaoCodex } from './opcao-codex.ts';
 import { opcaoHistorico } from './opcao-historico.ts';
 import { listaDeNomes } from './arquivos/edicao-logica.ts';
-import { esquecerEdicoesDoProjeto, instalarSaida, naoSalvosDoProjeto, podeFecharProjeto } from './arquivos/edicoes.ts';
+import { esquecerEdicoesDoProjeto, instalarSaida, naoSalvosDoProjeto, podeFecharProjeto, projetoEditando, tirarSemEditar } from './arquivos/edicoes.ts';
 import { opcaoSalvar } from './arquivos/opcao-salvar.ts';
 import { atualizacao } from './atualizacao-estado.ts';
 import { ligarAvisoAtualizacao } from './componentes/aviso-atualizacao.ts';
@@ -225,7 +225,11 @@ async function iniciar(): Promise<void> {
       const pergunta = perguntaRemover(p.nome, terminais?.length ?? null, estados.filter((e) => e === 'ocupado').length);
       if (!(await confirmar({ ...pergunta, sim: 'Remover' }))) return false;
       if (!(await podeFecharProjeto(id))) return false; // arquivo editado e não salvo: a pessoa salva, descarta ou volta
-      if (!(await tirarDoApp(id, terminais ?? []))) return false;
+      const editava = projetoEditando(id);
+      if (!(await tirarSemEditar(id, () => tirarDoApp(id, terminais ?? [])))) {
+        if (editava) { telas?.fechar(id); telas?.pintar(); } // não removeu: a tela dele é refeita, e os arquivos voltam a editar
+        return false;
+      }
       if (lados.vista().ids.includes(id)) {
         if (tela === 'terminais') tirarDaVista(id); else lados.mudar(tirar(lados.vista(), id));
       }
