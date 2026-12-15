@@ -548,6 +548,7 @@ contextBridge.exposeInMainWorld('api', {
       pedidos.salvar.push([chave, valor]);
       await demora('salvar');
       if (falhas.has('salvar')) return erro;
+      if (falhas.has('salvarRejeita')) throw new Error('sem resposta');
       config[chave] = valor;
       if (lembrar) sessionStorage.setItem('falso.config', JSON.stringify(config));
       return ok(null);

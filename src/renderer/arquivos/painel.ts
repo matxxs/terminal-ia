@@ -21,6 +21,7 @@ const ICONE_MARCADO = 'M5 12l5 5L20 7';
 const NOME_MARCA: Readonly<Record<MarcaGit, string>> = { M: 'alterado', A: 'novo', C: 'em conflito' };
 /** A opção do botão "Só alterados" (Configurações, guardada entre aberturas). */
 export const CHAVE_SO_ALTERADOS = 'arquivos.soAlterados';
+const FALHA_SO_ALTERADOS = 'Não foi possível salvar a opção "Só alterados".';
 export const TEXTO_SEM_VIGIA = 'Atualização automática desligada: o app não está conseguindo acompanhar esta pasta.';
 
 export interface OpcoesPainel {
@@ -277,7 +278,10 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   async function definirSoAlt(ligar: boolean, guardar: boolean): Promise<void> {
     soAlt = ligar;
     btnSoAlt.setAttribute('aria-pressed', String(ligar));
-    if (guardar) void api.config.salvar(CHAVE_SO_ALTERADOS, ligar).catch(() => {});
+    if (guardar) {
+      const falhou = (): void => { avisar(FALHA_SO_ALTERADOS, 'erro'); };
+      api.config.salvar(CHAVE_SO_ALTERADOS, ligar).then((r) => { if (!r.ok) falhou(); }, falhou);
+    }
     if (ligar) {
       alterados = null;
       erroAlt = null;

@@ -920,6 +920,40 @@ Object.assign(cenarios, {
     assert.equal(await m.js(`document.querySelectorAll('.aq-marca, .aq-contagem').length`), 0);
   },
 
+  async 'arquivos: o painel aberto e o "Só alterados" que não foram gravados (o main recusou ou não respondeu) avisam, e na tela valem assim mesmo'(abre) {
+    const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
+    const a = aq(j);
+    const PAINEL_NAO = (qual) => `Não foi possível salvar se o painel ${qual} fica aberto ou fechado. Vale só até fechar o app.`;
+    const SO_ALT_NAO = 'Não foi possível salvar a opção "Só alterados".';
+    const limpar = () => j.js(`document.getElementById('avisos').replaceChildren()`);
+    const erros = async (lista) => {
+      await j.ate(`document.querySelectorAll('#avisos .aviso-erro').length >= ${lista.length}`, `aviso: ${lista[0]}`);
+      await esperar(200);
+      assert.deepEqual(await j.avisos(), lista);
+      await limpar();
+    };
+    for (const falha of ['salvar', 'salvarRejeita']) {
+      await j.falhar(falha);
+      await j.clicar(BOTAO); // abre
+      await erros([PAINEL_NAO('Arquivos')]);
+      assert.equal(await a.painelAberto(), true);
+      await j.ate(`document.querySelectorAll('.aq-item').length > 0`, 'árvore');
+      await j.clicar(SO_ALT); // liga
+      await erros([SO_ALT_NAO]);
+      assert.equal(await j.js(`document.querySelector('${SO_ALT}').getAttribute('aria-pressed')`), 'true');
+      await j.clicar(SO_ALT);
+      await erros([SO_ALT_NAO]);
+      await j.clicar(BOTAO);
+      await erros([PAINEL_NAO('Arquivos')]);
+      await j.falhar(falha, false);
+    }
+    // gravou: nenhum aviso
+    await j.clicar(BOTAO);
+    await j.clicar(SO_ALT);
+    await esperar(300);
+    assert.deepEqual([await j.avisos(), (await salvos(j)).at(-1)], [[], ['arquivos.soAlterados', true]]);
+  },
+
   async 'arquivos: botão direito e Shift+F10 numa pasta ou arquivo abrem "Abrir no Explorador de Arquivos", na árvore e em "Só alterados"; Esc devolve o foco à linha'(abre) {
     const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
     const a = aq(j);

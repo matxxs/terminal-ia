@@ -5,6 +5,7 @@
 import type { TerminalReg } from '../../main/db.ts';
 import type { MudancaArquivos } from '../../shared/arquivos.ts';
 import type { EstadoRepo } from '../../shared/git.ts';
+import { avisar } from '../componentes/avisos.ts';
 import type { AbaArquivo } from '../componentes/barra-abas.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
 import { montarGit } from '../git/git-tela.ts';
@@ -27,6 +28,10 @@ interface Memoria { caminhos: string[]; vista: string | null; pastas: Set<string
 const memorias = new Map<number, Memoria>();
 type QualPainel = 'arquivos' | 'commit';
 const CHAVES: Readonly<Record<QualPainel, string>> = { arquivos: CHAVE_PAINEL, commit: CHAVE_COMMIT };
+const FALHA_SALVAR: Readonly<Record<QualPainel, string>> = {
+  arquivos: 'Não foi possível salvar se o painel Arquivos fica aberto ou fechado. Vale só até fechar o app.',
+  commit: 'Não foi possível salvar se o painel Commit fica aberto ou fechado. Vale só até fechar o app.',
+};
 /** Projetos com cada painel aberto (config); null: ainda não lido. */
 let comPainel: Record<QualPainel, Set<number>> | null = null;
 let lendo: Promise<void> | null = null;
@@ -39,7 +44,9 @@ function lerComPainel(): Promise<void> {
   return lendo;
 }
 function salvarComPainel(qual: QualPainel): void {
-  if (comPainel) void window.api.config.salvar(CHAVES[qual], [...comPainel[qual]]).catch(() => {});
+  if (!comPainel) return;
+  const falhou = (): void => { avisar(FALHA_SALVAR[qual], 'erro'); };
+  window.api.config.salvar(CHAVES[qual], [...comPainel[qual]]).then((r) => { if (!r.ok) falhou(); }, falhou);
 }
 
 /** O projeto saiu do app: as abas de arquivo dele e o painel lembrado vão junto. */
