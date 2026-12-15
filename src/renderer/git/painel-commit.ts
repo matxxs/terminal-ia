@@ -453,11 +453,16 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
       return;
     }
     aviso.textContent = '';
-    if (await a.commit(mensagem.value, caminhos, enviarDepois)) {
-      mensagem.value = '';
-      sugerida.textContent = '';
-      atualizarSugerir();
-      fora.clear(); // o que sobrou começa marcado de novo
+    // Um gancho do projeto pode levar minutos: o que a pessoa escreve e desmarca nesse tempo já é do próximo commit.
+    const enviada = mensagem.value;
+    const deFora = [...fora];
+    if (await a.commit(enviada, caminhos, enviarDepois)) {
+      if (mensagem.value === enviada) {
+        mensagem.value = '';
+        sugerida.textContent = '';
+        atualizarSugerir();
+      }
+      for (const c of deFora) fora.delete(c); // o que sobrou começa marcado de novo
       pintarArvore();
     }
   }

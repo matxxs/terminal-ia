@@ -342,6 +342,40 @@ const cenarios = {
     assert.deepEqual([await disco(j), await j.modal()], ['z' + original, null]);
   },
 
+  async 'git: o que se digita e se desmarca durante o commit (um gancho demorado) fica; sem nada digitado, o campo recomeça vazio e o que tinha ficado de fora volta marcado'(abre) {
+    const j = await abre([term(1, 'claude')], base({ demoras: { 'git.commit': 1500 } }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    const digitar = async (t) => { await j.focar('.gc-mensagem'); await j.tecla('End', ['control']); for (const c of t) await j.tecla(c); };
+    const mensagem = () => j.js(`document.querySelector('.gc-mensagem').value`);
+    const marcacao = (c) => j.js(`document.querySelector('${LINHA(c)}').getAttribute('aria-checked')`);
+    const PRONTO = `document.querySelector('.gc-situacao').textContent.startsWith('Commit feito')`;
+    await marcar(j, 'scripts/pedidos.sql');
+    await marcar(j, 'README.md');
+    await digitar('abc');
+    await j.clicar('.gc-fazer');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'commit')`, 'commit pedido');
+    // com o commit em andamento: escreve a próxima mensagem por cima e tira outro arquivo (que já foi no commit, mas mudou de novo)
+    await digitar('def');
+    await marcar(j, 'src/Vendas/uCliente.pas');
+    assert.equal(await j.js(PRONTO), false, 'ainda no commit');
+    await j.ate(PRONTO, 'commit feito');
+    assert.deepEqual(await pedidosGit(j, 'commit'), [['commit', 1, 'abc', ['src/Vendas/uPedido.pas', 'src/Vendas/uCliente.pas', 'src/Banco/uConexao.pas']]]);
+    assert.deepEqual([await mensagem(), await marcacao('scripts/pedidos.sql'), await marcacao('README.md')], ['abcdef', 'true', 'true'], 'o que estava fora antes volta marcado');
+    // o mesmo, com o arquivo desmarcado que não ia no commit
+    await marcar(j, 'scripts/pedidos.sql');
+    await j.js(`window.falso.git.mudar(1, { mudancas: ${JSON.stringify(MUDANCAS.slice(0, 4))}.concat({ caminho: 'README.md', marca: 'M' }) })`);
+    await j.ate(`document.querySelector('.gc-fazer').textContent === 'Commit de 4 arquivos'`, 'mudanças novas');
+    await j.clicar('.gc-fazer');
+    await j.ate(`window.falso.pedidos().git.filter(([n]) => n === 'commit').length === 2`, 'segundo commit');
+    // a vigia traz uma mudança nova no meio, e a pessoa a tira do próximo commit
+    await j.js(`window.falso.git.mudar(1, { mudancas: ${JSON.stringify([...MUDANCAS, { caminho: 'docs/notas.txt', marca: 'A' }])} })`);
+    await j.ate(`!!document.querySelector('${LINHA('docs/notas.txt')}')`, 'mudança nova');
+    await marcar(j, 'docs/notas.txt');
+    await j.ate(`document.querySelectorAll('.gc-item').length === 4`, 'segundo commit feito');
+    assert.deepEqual([await marcacao('docs/notas.txt'), await marcacao('scripts/pedidos.sql'), await mensagem()], ['false', 'true', '']);
+  },
+
   async 'git: um clique no nome abre a pré-visualização com as mudanças marcadas; clique duplo e Enter, a aba fixa que edita; a linha do arquivo à vista fica marcada'(abre) {
     const j = await abre([term(1, 'claude')], base());
     const abas = () => j.js(`[...document.querySelectorAll('.ab-item-arquivo .ab-aba')].map((a) => a.getAttribute('aria-label') + (a.ariaSelected === 'true' ? ' *' : ''))`);
