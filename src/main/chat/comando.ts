@@ -46,12 +46,9 @@ export function versaoServe(versao: string): boolean {
   return versao.localeCompare(VERSAO_MINIMA, 'en', { numeric: true }) >= 0;
 }
 
-/** Entrada relativa do PATH (".", "bin", "C:bin", "\bin") depende da pasta atual e não vale. */
+/** Só o que o Chat sabe abrir (montarComando): .exe, .cmd e .bat, qualquer que seja o PATHEXT da pessoa. */
 export function acharPrograma(nome: string, env: Ambiente = process.env): string | null {
-  if (process.platform !== 'win32') return acharNoPath(nome, env, process.platform);
-  const pastas = (variavel(env, 'PATH') ?? '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1'))
-    .filter((d) => /^([a-z]:[\\/]|\\\\)/i.test(d));
-  return acharNoPath(nome, { PATH: pastas.join(';'), PATHEXT: '.EXE;.CMD;.BAT' }, 'win32');
+  return acharNoPath(nome, { PATH: variavel(env, 'PATH'), PATHEXT: '.EXE;.CMD;.BAT' }, process.platform);
 }
 
 export const acharClaude = (env: Ambiente = process.env): string | null => acharPrograma('claude', env);

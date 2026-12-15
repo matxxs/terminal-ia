@@ -7,6 +7,7 @@ import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { MarcaGit, MudadosDaPasta } from '../../shared/arquivos.ts';
 import { pastasComMudancas } from '../../shared/arquivos.ts';
+import { pastasDoPath } from '../clis.ts';
 import { caminhoDeRede } from '../git.ts';
 import { ambienteGit, execGit } from '../git/executor.ts';
 
@@ -23,17 +24,14 @@ export const TEMPO_STATUS_MS = 20_000;
 export const ARGS_SEGUROS = ['--no-optional-locks', '-c', 'core.fsmonitor=false'] as const;
 
 type Env = Record<string, string | undefined>;
-const variavel = (env: Env, nome: string): string | undefined =>
-  env[Object.keys(env).find((k) => k.toLowerCase() === nome.toLowerCase()) ?? nome];
 const ehArquivo = (c: string): boolean => { try { return statSync(c, { throwIfNoEntry: false })?.isFile() ?? false; } catch { return false; } };
 
-/** O git.exe do PATH (só pastas absolutas e locais; nunca um .cmd ou .bat, que precisaria de shell). */
+/** O git.exe do PATH (só pastas locais; nunca um .cmd ou .bat, que precisaria de shell). */
 export function acharGit(env: Env = process.env, plataforma: string = process.platform, existe = ehArquivo): string | null {
   const win = plataforma === 'win32';
   const p = win ? path.win32 : path.posix;
-  for (const pasta of (variavel(env, 'PATH') ?? '').split(win ? ';' : ':')) {
-    const d = pasta.trim().replace(/^"(.*)"$/, '$1');
-    if (!d || !p.isAbsolute(d) || caminhoDeRede(d)) continue;
+  for (const d of pastasDoPath(env, plataforma)) {
+    if (caminhoDeRede(d)) continue;
     const c = p.join(d, win ? 'git.exe' : 'git');
     if (existe(c)) return c;
   }

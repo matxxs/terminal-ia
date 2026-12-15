@@ -20,9 +20,19 @@ function variavel(env: Env, nome: string): string | undefined {
   return k ? env[k] : undefined;
 }
 
+/**
+ * As pastas do PATH onde o app procura um programa (as CLIs, o Chat e o git), sem as aspas em volta. Entrada relativa (".", "bin",
+ * "C:bin", "\bin") depende da pasta atual e não vale.
+ */
+export function pastasDoPath(env: Env, plataforma: string): string[] {
+  const win = plataforma === 'win32';
+  return (variavel(env, 'PATH') ?? '').split(win ? ';' : ':').map((d) => d.trim().replace(/^"(.*)"$/, '$1'))
+    .filter((d) => (win ? /^([a-z]:[\\/]|\\\\)/i.test(d) : d.startsWith('/')));
+}
+
 export function acharNoPath(nome: string, env: Env, plataforma: string): string | null {
   const win = plataforma === 'win32';
-  const dirs = (variavel(env, 'PATH') ?? '').split(win ? ';' : ':').filter(Boolean);
+  const dirs = pastasDoPath(env, plataforma);
   const exts = win ? (variavel(env, 'PATHEXT') ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean) : [];
   for (const d of dirs) {
     const base = path.join(d, nome);
