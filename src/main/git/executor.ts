@@ -2,7 +2,8 @@
 // pessoa. Sem shell, com tempo limite, só listas que permitido() aceita. GIT_TERMINAL_PROMPT=0: o git nunca espera uma
 // pergunta que ninguém vê (o Git Credential Manager ainda pode abrir a janela dele). LC_ALL=C: as mensagens vêm em inglês, e
 // erros.ts as resume em português. GIT_EDITOR=true: nenhum editor abre e prende o comando.
-import { execFile } from 'node:child_process';
+import { execFile, type ExecFileException } from 'node:child_process';
+import { matarArvore } from '../chat/filho.ts';
 import { ARGS_GLOBAIS, permitido } from './comandos.ts';
 
 export interface RespostaGit {
@@ -41,6 +42,27 @@ export function ambienteGit(env: Env): Env {
   return { ...limpo, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', LANGUAGE: 'C', GIT_EDITOR: 'true' };
 }
 
+/**
+ * O execFile do git (deste painel e do painel Arquivos), com o tempo limite feito aqui: no Windows, o `timeout` do execFile encerra
+ * só o git, e o gancho do projeto continuaria rodando. `demorou`: foi parado pelo tempo limite. Não há como achar quem já perdeu o pai
+ * (num gancho sh que chama outro sh, o Git for Windows troca o processo do meio): ele fica, mas não prende a resposta.
+ */
+export function execGit(programa: string, args: readonly string[], o: { pasta: string; tempoMs: number; maxBytes: number; env: Env },
+  pronto: (falha: ExecFileException | null, saida: Uint8Array, erro: Uint8Array, demorou: boolean) => void): void {
+  let estourou = false;
+  const filho = execFile(programa, args, {
+    cwd: o.pasta, maxBuffer: o.maxBytes, encoding: 'buffer', windowsHide: true, shell: false, env: o.env,
+  }, (falha, saida, erro) => {
+    clearTimeout(relogio);
+    // a saída grande demais também para o git, e não é demora
+    pronto(falha, saida, erro, estourou && falha !== null && falha.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
+  });
+  const relogio = setTimeout(() => {
+    estourou = true;
+    void matarArvore(filho).then(() => { filho.stdout?.destroy(); filho.stderr?.destroy(); });
+  }, o.tempoMs);
+}
+
 /** `programa`: o git.exe; `prefixo`: argumentos antes dos do git (nos testes, nada). */
 export function criarRodarGit(programa: string, env: Env = process.env, prefixo: readonly string[] = []): RodarGit {
   const ambiente = ambienteGit(env);
@@ -50,15 +72,12 @@ export function criarRodarGit(programa: string, env: Env = process.env, prefixo:
       return;
     }
     try {
-      execFile(programa, [...prefixo, ...ARGS_GLOBAIS, ...args], {
-        cwd: pasta, timeout: o.tempoMs ?? TEMPO_LEITURA_MS, maxBuffer: o.maxBytes ?? MAX_BYTES, encoding: 'buffer',
-        windowsHide: true, shell: false, env: ambiente,
-      }, (e, saida, erro) => {
-        const falha = e as (Error & { code?: unknown; killed?: boolean }) | null;
+      execGit(programa, [...prefixo, ...ARGS_GLOBAIS, ...args], {
+        pasta, tempoMs: o.tempoMs ?? TEMPO_LEITURA_MS, maxBytes: o.maxBytes ?? MAX_BYTES, env: ambiente,
+      }, (falha, saida, erro, demorou) => {
         const texto = { saida: Buffer.from(saida ?? '').toString('utf8'), erro: Buffer.from(erro ?? '').toString('utf8') };
         if (!falha) { resolver({ ok: true, codigo: 0, ...texto, demorou: false }); return; }
-        const demorou = Boolean(falha.killed) && falha.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
-        resolver({ ok: false, codigo: typeof falha.code === 'number' ? falha.code : null, ...texto, demorou });
+        resolver({ ok: false, codigo: typeof falha.code === 'number' && !demorou ? falha.code : null, ...texto, demorou });
       });
     } catch {
       resolver({ ok: false, codigo: null, saida: '', erro: '', demorou: false });

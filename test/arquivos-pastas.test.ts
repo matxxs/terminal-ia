@@ -175,6 +175,26 @@ test('git de verdade: pasta fechada com arquivo alterado três níveis abaixo le
   assert.deepEqual([d.cortado, d.git, d.pastas.a], [false, 'sim', { marca: 'M', contagem: 2 }]);
 });
 
+test('git de verdade: GIT_DIR e companhia no ambiente da pessoa não levam o painel nem o "Desfazer" a outro repositório', COM_GIT, async (t) => {
+  const r = montarRepos(t);
+  const outro = r.clonar('outro');
+  r.escrever(outro, 'leia-me.txt', 'do outro\ndois\ntrês\n');
+  r.git(outro, 'commit', '-qam', 'Do outro');
+  r.escrever(r.pasta, 'leia-me.txt', 'mudado aqui\ndois\ntrês\n');
+  const doutro = { GIT_DIR: path.join(outro, '.git'), GIT_INDEX_FILE: path.join(outro, '.git', 'index') };
+  for (const env of [doutro, { ...doutro, GIT_WORK_TREE: outro }]) { // como num gancho do git, e com a pasta de trabalho também
+    const git = criarExecutorGit(GIT!, [], 20_000, { ...r.env, ...env });
+    const s = criarServicoArquivos({ caminhoDoProjeto: () => r.pasta, git: () => git, mostrarNaPasta: () => {}, abrirPasta: async () => '' });
+    const l = await s.ler(1, 'leia-me.txt', true);
+    assert.ok(l.ok && l.dados.tipo === 'texto' && l.dados.versao !== null);
+    assert.deepEqual([l.dados.marca, l.dados.trechos], ['M', [{ linha: 0, novas: 1, antigas: ['um'] }]]);
+    const d = await s.desfazer(1, 'leia-me.txt', l.dados.versao, [{ trecho: l.dados.trechos![0]!, unidades: null }]);
+    assert.ok(d.ok, JSON.stringify(d));
+    assert.equal(r.ler(r.pasta, 'leia-me.txt'), 'um\ndois\ntrês\n', 'o último commit deste projeto');
+    r.escrever(r.pasta, 'leia-me.txt', 'mudado aqui\ndois\ntrês\n');
+  }
+});
+
 test('git de verdade: arquivo em conflito só ASCII que ganha acento: o HEAD decide a codificação (Windows-1252), sem perguntar', COM_GIT, async (t) => {
   const r = montarRepos(t);
   const { writeFileSync: gravarBytes, readFileSync: lerBytes } = await import('node:fs');

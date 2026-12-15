@@ -3,12 +3,12 @@
 // --no-optional-locks: o status não regrava o índice; core.fsmonitor=false: a configuração do repositório não roda nada.
 // Sem git, fora de um repositório ou qualquer falha: null, e a tela fica sem marcas e sem aviso. Passou do tempo: 'demorou', e a
 // tela diz isso.
-import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { MarcaGit, MudadosDaPasta } from '../../shared/arquivos.ts';
 import { pastasComMudancas } from '../../shared/arquivos.ts';
 import { caminhoDeRede } from '../git.ts';
+import { ambienteGit, execGit } from '../git/executor.ts';
 
 /**
  * Roda o git com estes argumentos na pasta: a saída; null se falhou ou passou de `maxBytes`; 'demorou' se passou do tempo
@@ -40,18 +40,14 @@ export function acharGit(env: Env = process.env, plataforma: string = process.pl
   return null;
 }
 
-/** Executor de verdade: `programa` é o git (nos testes, o node com um git falso em `prefixo`). */
+/** Executor de verdade: `programa` é o git (nos testes, o node com um git falso em `prefixo`). O ambiente é o do painel Commit: com o
+ * GIT_DIR de outro repositório, "Desfazer" gravaria o conteúdo dele. */
 export function criarExecutorGit(programa: string, prefixo: readonly string[] = [], tempoMs = TEMPO_GIT_MS, env: Env = process.env): ExecutorGit {
+  const ambiente = ambienteGit(env);
   return (args, pasta, maxBytes, tempo = tempoMs) => new Promise((resolver) => {
     try {
-      execFile(programa, [...prefixo, ...ARGS_SEGUROS, ...args], {
-        cwd: pasta, timeout: tempo, maxBuffer: maxBytes, encoding: 'buffer', windowsHide: true, shell: false,
-        env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' },
-      }, (erro, saida) => {
-        // parado pelo tempo limite: `killed` sem ser pela saída grande demais (que também para o processo)
-        const e = erro as (Error & { killed?: boolean; code?: unknown }) | null;
-        if (e) resolver(e.killed && e.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'demorou' : null);
-        else resolver(new Uint8Array(saida));
+      execGit(programa, [...prefixo, ...ARGS_SEGUROS, ...args], { pasta, tempoMs: tempo, maxBytes, env: ambiente }, (falha, saida, _erro, demorou) => {
+        resolver(demorou ? 'demorou' : falha ? null : new Uint8Array(saida));
       });
     } catch {
       resolver(null);

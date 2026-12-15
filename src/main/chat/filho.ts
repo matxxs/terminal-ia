@@ -1,6 +1,7 @@
-// Abrir e encerrar processos do Chat no Windows, sem janela e com a árvore inteira.
+// Abrir e encerrar processos do Chat no Windows, sem janela e com a árvore inteira. O git no tempo limite (git/executor.ts) é
+// encerrado por aqui também.
 import { spawn } from 'node:child_process';
-import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcess, ChildProcessWithoutNullStreams } from 'node:child_process';
 import path from 'node:path';
 import type { Comando } from './comando.ts';
 
@@ -22,7 +23,7 @@ export function abrirFilho(c: Comando, pasta: string): ChildProcessWithoutNullSt
 /** Medido: uns 0,2 s. Travado, não pode prender a saída do app. */
 const PRAZO_TASKKILL = 5_000;
 
-const saiu = (f: ChildProcessWithoutNullStreams): boolean => f.pid === undefined || f.exitCode !== null || f.signalCode !== null;
+const saiu = (f: ChildProcess): boolean => f.pid === undefined || f.exitCode !== null || f.signalCode !== null;
 
 /**
  * Mata o processo e os filhos: com o claude.cmd do npm, o primeiro é um cmd.exe, e matar só ele deixaria o Claude órfão.
@@ -30,7 +31,7 @@ const saiu = (f: ChildProcessWithoutNullStreams): boolean => f.pid === undefined
  * processo, e o número é só dele; por isso o taskkill só começa com o filho vivo e é cancelado no instante em que ele sai.
  * Medido: a árvore já morreu inteira quando o filho sai, e quem só tem um pai morto com o mesmo número não é atingido.
  */
-export function matarArvore(f: ChildProcessWithoutNullStreams): Promise<void> {
+export function matarArvore(f: ChildProcess): Promise<void> {
   return new Promise((pronto) => {
     const direto = (): void => {
       try { if (!saiu(f)) f.kill('SIGKILL'); } catch { /* já saiu */ }
