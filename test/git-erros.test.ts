@@ -31,6 +31,30 @@ test('os erros comuns viram um resumo em português, com o texto do git no detal
   }
 });
 
+test('commit e concluir a junção: o texto de um gancho do projeto não vira erro de rede, de login nem de ramo', () => {
+  const dosGanchos = [
+    'Error: connect ECONNREFUSED 127.0.0.1:5432\nConnection refused', 'ERROR:  relation "clientes" already exists', 'API respondeu HTTP 401',
+    'Permission denied (publickey).', 'git diff: unknown revision origin/main', 'error: Your local changes to the following files would be overwritten by merge',
+    'your branch has no upstream branch', 'No such remote: origin', 'fatal: not a git repository (or any of the parent directories): .git', '[rejected] versão velha',
+  ];
+  for (const texto of dosGanchos) {
+    assert.match(resumirErro('commit', resp(texto)).erro, /^O commit não foi feito\. .*checagens do projeto/, texto);
+    assert.match(resumirErro('concluir', resp(texto)).erro, /^A junção não foi concluída\. .*checagens do projeto/, texto);
+    assert.equal(resumirErro('commit', resp(texto)).detalhe, texto);
+  }
+  // o que o próprio git diz ao fazer um commit continua reconhecido
+  const doGit: [string, RegExp][] = [
+    ['*** Please tell me who you are.', /nome e e-mail/], ["fatal: Unable to create 'C:/x/.git/index.lock': File exists.", /Outro programa está usando o git/],
+    ['error: Committing is not possible because you have unmerged files.', /arquivos com conflito/], ['nothing to commit, working tree clean', /Não há o que pôr no commit/],
+    ["fatal: pathspec 'x.txt' did not match any files", /arquivos marcados não está mais lá/],
+  ];
+  for (const [texto, esperado] of doGit) for (const op of ['commit', 'concluir'] as const) assert.match(resumirErro(op, resp(texto)).erro, esperado, `${op}: ${texto}`);
+  // nas outras operações, nada muda
+  assert.match(resumirErro('publicar', resp('Connection refused')).erro, /falar com o servidor/);
+  assert.match(resumirErro('juntar', resp('merge: x - not something we can merge')).erro, /Ramo não encontrado/);
+  assert.match(resumirErro('estado', resp('fatal: not a git repository')).erro, /não é um repositório git/);
+});
+
 test('sem texto no stderr, usa o da saída; demorou e git ausente têm resumo próprio', () => {
   assert.equal(resumirErro('commit', resp('', { saida: 'nothing to commit, working tree clean\n' })).detalhe, 'nothing to commit, working tree clean');
   assert.match(resumirErro('buscar', resp('', { demorou: true, codigo: null })).erro, /demorou demais/);

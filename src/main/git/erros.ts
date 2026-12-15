@@ -9,8 +9,13 @@ export interface ErroGit { ok: false; erro: string; detalhe?: string }
 const MAX_DETALHE = 8000;
 
 const LOGIN = 'O servidor pediu login. Faça o login uma vez pelo git (por exemplo, rodando git fetch num terminal) e tente de novo.';
-/** Do mais específico ao mais geral. */
-const CONHECIDOS: [RegExp, string][] = [
+/**
+ * No commit e ao concluir a junção, quem fala no stderr costuma ser um gancho do projeto (um teste com "Connection refused", um lint com
+ * "already exists"), e não o git: só valem os padrões com `true`, do que o próprio git diz ao fazer um commit.
+ */
+const COM_GANCHOS: readonly OperacaoGit[] = ['commit', 'concluir'];
+/** Do mais específico ao mais geral. `true`: vale também no commit (COM_GANCHOS). */
+const CONHECIDOS: [RegExp, string, true?][] = [
   [/Authentication failed|could not read (Username|Password)|terminal prompts disabled|Permission denied \(publickey|Logon failed|HTTP (Basic: Access denied|401|403)|returned error: 40[13]|invalid credentials/i, LOGIN],
   [/Could not resolve host|unable to access|Connection (refused|timed out|reset)|Failed to connect|Network is unreachable|Could not read from remote repository|early EOF|unexpected disconnect/i,
     'Não deu para falar com o servidor. Confira a internet e o endereço do servidor e tente de novo.'],
@@ -19,20 +24,20 @@ const CONHECIDOS: [RegExp, string][] = [
   [/would be overwritten by|Your local changes to the following files|untracked working tree files would be/i,
     'Há mudanças sem commit que seriam sobrescritas. Faça o commit delas antes.'],
   [/Please tell me who you are|Author identity unknown|unable to auto-detect email address|empty ident name/i,
-    'O git não sabe seu nome e e-mail. Configure uma vez pelo git (git config --global user.name e user.email) e tente de novo.'],
+    'O git não sabe seu nome e e-mail. Configure uma vez pelo git (git config --global user.name e user.email) e tente de novo.', true],
   [/index\.lock|Unable to create '.*\.lock'|Another git process seems to be running/i,
-    'Outro programa está usando o git deste projeto. Espere ele terminar e tente de novo.'],
+    'Outro programa está usando o git deste projeto. Espere ele terminar e tente de novo.', true],
   [/a branch named '.*' already exists|already exists/i, 'Já existe um ramo com esse nome.'],
   [/is not a valid branch name|not a valid branch name/i, 'Esse nome de ramo não vale no git. Evite espaços, "..", "~", "^", ":" e "?".'],
   [/There is no tracking information|has no upstream branch|no upstream configured/i, 'Este ramo ainda não está no servidor.'],
   [/No configured push destination|does not appear to be a git repository|No such remote|no remote repository specified/i,
     'O projeto não tem servidor configurado.'],
   [/not a git repository/i, 'Esta pasta não é um repositório git.'],
-  [/unmerged files|unresolved conflict|You have not concluded your merge/i, 'Ainda há arquivos com conflito.'],
-  [/nothing to commit|no changes added to commit|nothing added to commit/i, 'Não há o que pôr no commit.'],
+  [/unmerged files|unresolved conflict|You have not concluded your merge/i, 'Ainda há arquivos com conflito.', true],
+  [/nothing to commit|no changes added to commit|nothing added to commit/i, 'Não há o que pôr no commit.', true],
   [/refusing to merge unrelated histories/i, 'Os dois ramos não têm nada em comum; o app não junta ramos assim.'],
   [/invalid reference|not something we can merge|unknown revision/i, 'Ramo não encontrado.'],
-  [/pathspec '.*' did not match/i, 'Um dos arquivos marcados não está mais lá. Confira as mudanças e tente de novo.'],
+  [/pathspec '.*' did not match/i, 'Um dos arquivos marcados não está mais lá. Confira as mudanças e tente de novo.', true],
 ];
 
 /** Quando o texto do git não diz nada que o app conheça. */
@@ -64,6 +69,7 @@ export function resumirErro(op: OperacaoGit, r: RespostaGit): ErroGit {
   const com = (erro: string): ErroGit => (detalhe ? { ok: false, erro, detalhe } : { ok: false, erro });
   if (r.demorou) return com('O git demorou demais e foi parado. Tente de novo.');
   if (r.codigo === null && !detalhe) return { ok: false, erro: 'Não deu para rodar o git. Confira se ele está instalado.' };
-  for (const [padrao, texto] of CONHECIDOS) if (padrao.test(detalhe)) return com(texto);
+  const comGanchos = COM_GANCHOS.includes(op);
+  for (const [padrao, texto, noCommit] of CONHECIDOS) if ((noCommit || !comGanchos) && padrao.test(detalhe)) return com(texto);
   return com(DA_OPERACAO[op]);
 }
