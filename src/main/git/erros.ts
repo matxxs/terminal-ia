@@ -19,8 +19,8 @@ const COM_GANCHOS: readonly OperacaoGit[] = ['commit', 'concluir'];
  * ainda estar usando o índice.
  */
 const COMMIT_PARADO = 'O git demorou demais e foi parado. Se a próxima tentativa disser que o git está travado, confira que nenhum git está rodando e apague o arquivo index.lock da pasta .git.';
-/** A trava de que o git reclama: index.lock, HEAD.lock, a de um ramo. */
-const NOME_DA_TRAVA = /Unable to create '[^']*?([^/\\']+\.lock)'/i;
+/** A trava de que o git reclama, a partir da .git: index.lock, HEAD.lock, refs/heads/x.lock. Fora dela (o composer.lock de um gancho), não é do git. */
+const NOME_DA_TRAVA = /Unable to create '[^']*?[/\\]\.git[/\\]([^']+\.lock)'/i;
 /** Do mais específico ao mais geral. `true`: vale também no commit (COM_GANCHOS). */
 const CONHECIDOS: [RegExp, string, true?][] = [
   [/Authentication failed|could not read (Username|Password)|terminal prompts disabled|Permission denied \(publickey|Logon failed|HTTP (Basic: Access denied|401|403)|returned error: 40[13]|invalid credentials/i, LOGIN],

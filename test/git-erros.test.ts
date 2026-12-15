@@ -65,14 +65,25 @@ test('sem texto no stderr, usa o da saída; demorou e git ausente têm resumo pr
   assert.equal(sem.detalhe, undefined);
 });
 
-test('git travado (index.lock): diz o que fazer, com o nome da trava de que o git reclamou', () => {
+test('git travado (index.lock): diz o que fazer, com o caminho, dentro da .git, da trava de que o git reclamou', () => {
   for (const op of ['commit', 'concluir', 'trocar', 'puxar', 'escolher'] as const) {
     assert.equal(resumirErro(op, resp("fatal: Unable to create 'C:/x/.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository")).erro, TRAVADO, op);
   }
-  assert.equal(resumirErro('trocar', resp("error: Unable to create 'C:/x y/.git/worktrees/b/HEAD.lock': File exists.")).erro, TRAVADO.replace('index.lock', 'HEAD.lock'));
-  assert.equal(resumirErro('criar', resp("fatal: cannot lock ref 'refs/heads/x': Unable to create 'C:/x/.git/refs/heads/x.lock': File exists.")).erro, TRAVADO.replace('index.lock', 'x.lock'));
-  // sem o nome, ou com o de outra coisa no texto de um gancho: a trava de sempre
-  assert.equal(resumirErro('commit', resp('yarn.lock mudou\nAnother git process seems to be running in this repository')).erro, TRAVADO);
+  for (const [op, linha, trava] of [
+    ['trocar', "error: Unable to create 'C:/x y/.git/HEAD.lock': File exists.", 'HEAD.lock'],
+    ['criar', "fatal: cannot lock ref 'refs/heads/x': Unable to create 'C:/x/.git/refs/heads/x.lock': File exists.", 'refs/heads/x.lock'],
+    ['commit', "fatal: Unable to create 'C:\\x\\.git\\worktrees\\b\\index.lock': File exists.", 'worktrees\\b\\index.lock'],
+    // um gancho falou antes da trava dele, que não é do git
+    ['commit', "Unable to create 'C:/x/composer.lock'\nfatal: Unable to create 'C:/x/.git/HEAD.lock': File exists.", 'HEAD.lock'],
+  ] as const) assert.equal(resumirErro(op, resp(linha)).erro, TRAVADO.replace('index.lock', () => trava), linha);
+  // sem o nome, ou com o de um arquivo do projeto no texto de um gancho (que não é para apagar): a trava de sempre
+  for (const linha of [
+    'yarn.lock mudou\nAnother git process seems to be running in this repository',
+    "Unable to create 'C:/x/composer.lock': Permission denied",
+    "Unable to create './composer.lock'",
+    "Unable to create 'C:/x/projeto.git/composer.lock'",
+    "Unable to create 'C:/x/.github/composer.lock'",
+  ]) assert.equal(resumirErro('commit', resp(linha)).erro, TRAVADO, linha);
 });
 
 test('parado no tempo limite: o commit e a junção avisam da trava que pode ter ficado; as outras operações, como antes', () => {
