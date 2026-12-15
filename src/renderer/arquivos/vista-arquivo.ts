@@ -505,7 +505,8 @@ export function montarVistaArquivo(projetoId: number, id: string, caminho: strin
         ed.definirSoLeitura(false);
         definirSemSalvar(e, null);
         if (aoLerDoDisco(e, l) === 'trocou' && ed.texto() !== e.texto) ed.definirTexto(e.texto);
-        if (!novo) ed.definirReferencia(referenciaDaLeitura(l, atuais), desfazTrechosEditando(l));
+        // com o git ainda lendo, o commit não veio: as marcas ficam como estão até a leitura que espera por ele (carregar)
+        if (!novo && l.git !== 'lendo') ed.definirReferencia(referenciaDaLeitura(l, atuais), desfazTrechosEditando(l));
         return;
       }
       // o arquivo sumiu, ficou somente leitura, deixou de ser texto ou não deu para ler. Sem nada a perder, o editor fecha (e

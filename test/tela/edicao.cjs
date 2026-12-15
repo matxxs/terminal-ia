@@ -1233,6 +1233,41 @@ const xNoEditor = (j, l, col) => j.js(`(() => {
 })()`);
 
 Object.assign(cenarios, {
+  async 'edição: salvar não apaga e refaz as marcas da margem nem a contagem enquanto o git é lido de novo'(abre) {
+    // gitDevagar: como no main, a leitura que não espera o git vem com ele "lendo", e outra leitura traz a comparação
+    const j = await abre([term(1, 'claude')], base({ arquivos: { 1: { ...ARQUIVOS[1], gitDevagar: true } } }));
+    const e = ed(j);
+    await e.abrir();
+    await e.editar();
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '2 trechos desde o último commit'`, 'a contagem');
+    await j.assentar();
+    const marcas = () => j.js(`(() => { const c = document.querySelector('${VISTA} .aq-conta'); return [c.hidden ? null : c.textContent,
+      ...[...document.querySelectorAll('${VISTA} .ed-n:is(.nova, .alterada, .apagada)')].map((n) => n.textContent)]; })()`);
+    // uma linha a mais no começo: as marcas descem uma linha, e ela é um trecho novo
+    await inserir(j, '// nova\n');
+    const certas = ['3 trechos desde o último commit', '1', '15', '28', '29', '30'];
+    await j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '3 trechos desde o último commit'`, 'o trecho novo');
+    await j.assentar();
+    assert.deepEqual(await marcas(), certas);
+    // salvar: a vigia faz reler; com a leitura do git presa, as marcas continuam as mesmas
+    await j.demorar('arquivos.lerComGit', 1500);
+    const lidas = (await j.pedidos()).ler.length;
+    await j.tecla('S', ['control']);
+    await j.ate(`window.falso.pedidos().ler.length >= ${lidas + 2}`, 'relendo, à espera do git');
+    await j.assentar();
+    assert.equal((await j.pedidos()).ler.at(-1)[2], true);
+    assert.deepEqual(await marcas(), certas, 'enquanto o git é lido');
+    await esperar(1800);
+    await j.assentar();
+    assert.deepEqual(await marcas(), certas, 'depois do git');
+    // o commit feito por fora troca a referência, como antes: sem mudanças
+    await j.demorar('arquivos.lerComGit', 0);
+    const disco = await e.disco();
+    await j.js(`window.falso.mudarArquivo(1, '${PEDIDO_CAMINHO}', { texto: window.falso.textoArquivo(1, '${PEDIDO_CAMINHO}'), codificacao: 'Windows-1252' })`);
+    await j.ate(`document.querySelectorAll('${VISTA} .ed-n:is(.nova, .alterada, .apagada)').length === 0`, 'sem marcas depois do commit');
+    assert.equal(await e.disco(), disco);
+  },
+
   async 'edição: o arquivo mudou no disco com o foco em "Desfazer este trecho": relido, o botão some, e o segundo clique (ou Enter) não desfaz o trecho que surgiu acima'(abre) {
     const j = await abre([term(1, 'claude')], base());
     const e = ed(j);
