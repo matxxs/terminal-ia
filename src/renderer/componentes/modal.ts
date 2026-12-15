@@ -23,7 +23,8 @@ function aoTeclar(e: KeyboardEvent): void {
 
 // Política: abrirModal com outro modal já aberto fecha o anterior primeiro (resolve a promessa dele
 // e devolve o foco ao gatilho dele); o novo modal então guarda seu próprio gatilho.
-// Os botões de ação fecham o modal depois que aoClicar roda.
+// Os botões de ação fecham o modal depois que aoClicar roda. O segundo clique de um clique duplo não conta: o primeiro pode ter
+// aberto esta janela, com o botão embaixo do mouse, e a pessoa ainda não leu nada. Pelo teclado, detail é 0.
 // `foco`: o índice da ação que começa com o foco (sem ele, o primeiro controle do modal).
 export function abrirModal(opts: {
   titulo: string; corpo: HTMLElement;
@@ -44,7 +45,8 @@ export function abrirModal(opts: {
       b.type = 'button';
       b.className = a.primaria ? 'btn btn-primario' : 'btn';
       b.textContent = a.rotulo;
-      b.addEventListener('click', () => {
+      b.addEventListener('click', (e) => {
+        if (e.detail > 1) return;
         const minha = instancia; // fecha só esta instância, nunca um modal aberto depois
         void executarAcao(a.aoClicar, () => minha?.(), () => fechar === minha, (t) => avisar(t, 'erro'),
           (p) => { for (const x of acoes.querySelectorAll('button')) x.disabled = p; });

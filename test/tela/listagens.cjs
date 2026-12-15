@@ -207,6 +207,41 @@ module.exports = {
     assert.deepEqual([await l.apagou(), await l.menu(), await j.foco(), await j.avisos()], [[[2], []], ['exemplo', 'terceiro'], 'Escolher pasta…', [SAIU]]);
   },
 
+  // Com a lista rolada até o fim, o "Remover do app" da pergunta abre bem embaixo do mouse que acabou de clicar no recente.
+  async 'pasta que não responde, clique duplo num recente: o segundo clique cai em "Remover do app" e não remove; um clique simples e o Enter removem'(abre) {
+    const cinco = ['exemplo', 'outro', 'terceiro', 'quarto', 'quinto'].map((nome, i) => projeto(i + 1, nome));
+    const nomes = cinco.map((p) => p.nome);
+    const remover = { 'clique simples': (j) => j.clicar(SIM), Enter: async (j) => { await j.focar(SIM); await j.tecla('Enter'); } };
+    for (const [largura, altura, como] of [[1264, 761, 'clique simples'], [900, 600, 'Enter']]) {
+      const caso = `${largura}x${altura}, ${como}`;
+      const j = await abre(cinco.map((p) => term(p.id, 'claude', { projetoId: p.id, temConversa: true })), { projetos: cinco, largura, altura });
+      const l = ls(j);
+      for (const p of cinco) await j.js(`window.falso.sumir(${JSON.stringify(p.caminho)})`);
+      await j.clicar('[data-foco="nav-inicio"]');
+      await j.ate(`document.querySelectorAll('.bv-recente').length === 5`, 'os recentes');
+      const rolar = () => j.js(`document.getElementById('principal').scrollTo(0, 1e6)`);
+      // onde o "Remover do app" aparece, e o recente que fica nesse lugar com a lista no fim
+      await rolar();
+      await j.clicar('.bv-recentes > li:last-child > .bv-recente');
+      await l.esperarPergunta();
+      const p = await j.meio(SIM);
+      await j.tecla('Escape');
+      await rolar(); await j.assentar();
+      const nome = await j.js(`document.elementFromPoint(${p.x}, ${p.y})?.closest('.bv-recente')?.querySelector('.bv-recente-nome').textContent ?? null`);
+      assert.ok(nomes.includes(nome), `${caso}: o mouse está num recente: ${nome}`);
+      j.apertar(p, 1); await esperar(120);
+      assert.equal(await j.js(`document.elementFromPoint(${p.x}, ${p.y})?.closest('${SIM}')?.textContent ?? null`), 'Remover do app', `${caso}: o segundo clique cai no botão`);
+      j.apertar(p, 2); await esperar(200);
+      const pergunta = async () => (await l.pergunta())?.slice(0, 2);
+      assert.deepEqual([await l.apagou(), await pergunta(), await l.menu(), await l.contadores()],
+        [[[], []], ['Pasta não encontrada', PERGUNTA[1].replace('outro', nome)], nomes, [1, 1, 1, 1, 1]], caso);
+      await remover[como](j);
+      await j.ate(`document.querySelectorAll('.bv-recente').length === 4`, `${caso}: saiu dos recentes`);
+      assert.deepEqual([await l.apagou(), await l.pergunta(), await l.menu()], [[[nomes.indexOf(nome) + 1], []], null, nomes.filter((n) => n !== nome)], caso);
+      j.fechar();
+    }
+  },
+
   async '"Abrir pasta…" do menu com clique duplo abre um seletor só; fechado, abre de novo'(abre) {
     const j = await abre(todos(), { projetos });
     await j.demorar('escolher', 500);
