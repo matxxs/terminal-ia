@@ -540,3 +540,232 @@ test('o git do app mudou o projeto (commit, puxar, trocar de ramo): as marcas s�
   assert.equal(chamadas.filter((c) => c === STATUS).length, 2, 'o status guardado ficou velho');
   await s.vigiar(a.dono, 1, false);
 });
+
+// ---------- mudança no meio do `git status`: o que começou antes dela não vale como o de agora ----------
+/** Git com o status na mão do teste: cada `git status` espera `responder`. A ordem é do teste, sem esperar o relógio. */
+function gitNaMao() {
+  const abertos: ((r: string | null | 'demorou') => void)[] = [];
+  let pedidos = 0;
+  const rapido = gitEm(REPO);
+  const git: ExecutorGit = (args, pasta, max) => {
+    if (args[0] !== 'status') return rapido(args, pasta, max);
+    pedidos++;
+    return new Promise((f) => { abertos.push((r) => { f(r === null || r === 'demorou' ? r : new Uint8Array(Buffer.from(r))); }); });
+  };
+  /** Espera o `git status` de número `n` (desde o começo) ser pedido. */
+  const comecou = async (n: number): Promise<void> => {
+    const fim = Date.now() + 10_000;
+    while (pedidos < n) { assert.ok(Date.now() < fim, `o git status ${n} não começou`); await new Promise(setImmediate); }
+  };
+  return { git, comecou, pedidos: () => pedidos, responder: (r: string | null | 'demorou') => { abertos.shift()!(r); } };
+}
+/** Deixa correr o que já está na fila (promessas e o disco), para provar que nada mais acontece. */
+const assentar = async (): Promise<void> => { for (let i = 0; i < 50; i++) await new Promise(setImmediate); };
+const VELHO = ' M src/Vendas/uPedido.pas\0';
+const NOVO = ' M src/Vendas/uPedido.pas\0 M src/Vendas/uCliente.pas\0';
+const vendas = (l: ListaPasta): (string | null)[] => l.entradas.map((e) => e.marca); // uCliente.pas, uPedido.pas
+const SO_MARCAS = { projetoId: 1, caminhos: [], git: true };
+
+/** O serviço com uma página vigiando e o status VELHO já lido: o ponto de partida dos testes abaixo. */
+async function comStatusLido() {
+  const g = gitNaMao();
+  const v = vigiaFalsa();
+  const a = donoFalso();
+  const { s } = servico({ observar: v.observar, esperaMs: 0, git: () => g.git });
+  await s.vigiar(a.dono, 1, true);
+  const primeira = s.listar(1, '', true);
+  await g.comecou(1);
+  g.responder(VELHO);
+  await primeira;
+  /** Um arquivo mudou no disco: a vigia avisa a página. */
+  const mudarNoDisco = async (): Promise<void> => {
+    const antes = a.recebidas.length;
+    v.abertas[0]!.mudar('src\\Vendas\\uCliente.pas');
+    const fim = Date.now() + 10_000;
+    while (a.recebidas.length === antes) { assert.ok(Date.now() < fim, 'a vigia não avisou'); await new Promise(setImmediate); }
+  };
+  return { ...g, s, a, mudarNoDisco };
+}
+
+test('mudança no meio do git status: ele é lido de novo, e todos os que esperavam recebem o novo', async () => {
+  const g = await comStatusLido();
+  await g.mudarNoDisco();
+  const antesDaMudanca = g.s.listar(1, 'src/Vendas', true);
+  await g.comecou(2);
+  await g.mudarNoDisco(); // com o status 2 em andamento
+  const depois = [g.s.listar(1, 'src/Vendas', true), g.s.listar(1, 'src/Vendas', true)];
+  const alterados = g.s.alterados(1, true);
+  await assentar();
+  g.responder(VELHO); // começou antes da mudança: não a viu
+  await g.comecou(3);
+  g.responder(NOVO);
+  for (const l of [antesDaMudanca, ...depois]) assert.deepEqual([dados(await l).git, vendas(dados(await l))], ['sim', ['M', 'M']]);
+  assert.deepEqual(dados(await alterados).itens.map((i) => i.caminho), ['src/Vendas/uCliente.pas', 'src/Vendas/uPedido.pas']);
+  // a leitura nova vale: ninguém lê outra vez
+  assert.deepEqual(vendas(dados(await g.s.listar(1, 'src/Vendas', true))), ['M', 'M']);
+  assert.equal(g.pedidos(), 3);
+  g.s.parar();
+});
+
+test('mudança no meio do git status pedido por trás (a tela não espera): quem vigia é avisado das marcas novas', async () => {
+  const g = await comStatusLido();
+  await g.mudarNoDisco();
+  assert.deepEqual(vendas(dados(await g.s.listar(1, 'src/Vendas'))), [null, 'M'], 'vão as que se tem');
+  await g.comecou(2);
+  await g.mudarNoDisco();
+  await g.s.listar(1, 'src/Vendas'); // a tela relê com as de antes, e não pede mais
+  const avisos = g.a.recebidas.length;
+  g.responder(VELHO);
+  await g.comecou(3);
+  assert.equal(g.a.recebidas.length, avisos, 'a velha, igual à de antes, não diz nada de novo');
+  g.responder(NOVO);
+  await assentar();
+  assert.deepEqual(g.a.recebidas.slice(avisos), [SO_MARCAS]);
+  assert.deepEqual(vendas(dados(await g.s.listar(1, 'src/Vendas'))), ['M', 'M']);
+  assert.equal(g.pedidos(), 3);
+  g.s.parar();
+});
+
+test('mudança no meio do git status e a leitura nova igual à anterior: vale como a de agora, sem aviso a mais', async () => {
+  const g = await comStatusLido();
+  await g.mudarNoDisco();
+  const l = g.s.listar(1, 'src/Vendas', true);
+  await g.comecou(2);
+  await g.mudarNoDisco();
+  const avisos = g.a.recebidas.length;
+  g.responder(VELHO);
+  await g.comecou(3);
+  g.responder(VELHO);
+  assert.deepEqual(vendas(dados(await l)), [null, 'M']);
+  await g.s.listar(1, 'src/Vendas', true);
+  await assentar();
+  assert.deepEqual([g.pedidos(), g.a.recebidas.length], [3, avisos]);
+  g.s.parar();
+});
+
+test('o git do app muda o projeto no meio do git status (o commit terminou): ele é lido de novo', async () => {
+  const g = await comStatusLido();
+  g.s.gitMudou(1);
+  const l = g.s.listar(1, 'src/Vendas', true);
+  await g.comecou(2);
+  g.s.gitMudou(1);
+  g.responder(VELHO);
+  await g.comecou(3);
+  g.responder('');
+  assert.deepEqual(vendas(dados(await l)), [null, null], 'depois do commit, sem marcas');
+  assert.equal(g.pedidos(), 3);
+  g.s.parar();
+});
+
+test('mudança também no meio da releitura: lê mais uma vez', async () => {
+  const g = await comStatusLido();
+  g.s.gitMudou(1);
+  const l = g.s.listar(1, 'src/Vendas', true);
+  await g.comecou(2);
+  g.s.gitMudou(1);
+  g.responder(VELHO);
+  await g.comecou(3);
+  g.s.gitMudou(1);
+  g.responder(VELHO);
+  await g.comecou(4);
+  g.responder(NOVO);
+  assert.deepEqual(vendas(dados(await l)), ['M', 'M']);
+  assert.equal(g.pedidos(), 4);
+  g.s.parar();
+});
+
+test('mudanças que não param: as releituras têm limite, quem espera recebe a última e a tela é avisada para pedir de novo', async () => {
+  const g = await comStatusLido();
+  g.s.gitMudou(1);
+  const l = g.s.listar(1, 'src/Vendas', true);
+  for (const n of [2, 3, 4]) {
+    await g.comecou(n);
+    g.s.gitMudou(1);
+    if (n === 4) g.a.recebidas.length = 0;
+    g.responder(VELHO); // as mesmas marcas: sem o limite, nada seria dito
+  }
+  assert.deepEqual(vendas(dados(await l)), [null, 'M']);
+  await assentar();
+  assert.equal(g.pedidos(), 4, 'sem ninguém pedir, para por aí');
+  assert.deepEqual(g.a.recebidas, [SO_MARCAS]);
+  // a tela pede de novo; as mudanças pararam: uma leitura basta, e o aviso traz as marcas novas
+  assert.deepEqual(vendas(dados(await g.s.listar(1, 'src/Vendas'))), [null, 'M']);
+  await g.comecou(5);
+  g.responder(NOVO);
+  await assentar();
+  assert.deepEqual(vendas(dados(await g.s.listar(1, 'src/Vendas', true))), ['M', 'M']);
+  assert.deepEqual([g.pedidos(), g.a.recebidas], [5, [SO_MARCAS, SO_MARCAS]]);
+  g.s.parar();
+});
+
+test('releitura demorada: as marcas que já chegaram aparecem (com o aviso), sem esperar pela última', async () => {
+  const g = gitNaMao();
+  const a = donoFalso();
+  const { s } = servico({ observar: vigiaFalsa().observar, git: () => g.git });
+  await s.vigiar(a.dono, 1, true);
+  assert.equal(dados(await s.listar(1, 'src/Vendas')).git, 'lendo');
+  await g.comecou(1);
+  s.gitMudou(1);
+  a.recebidas.length = 0;
+  g.responder(VELHO);
+  await g.comecou(2);
+  assert.deepEqual(a.recebidas, [SO_MARCAS]);
+  const l = dados(await s.listar(1, 'src/Vendas'));
+  assert.deepEqual([l.git, vendas(l)], ['sim', [null, 'M']]);
+  g.responder(VELHO);
+  await assentar();
+  assert.deepEqual([g.pedidos(), a.recebidas.length], [2, 1], 'a última, igual, não avisa de novo');
+  s.parar();
+});
+
+test('projeto que sai do app no meio do git status, com mudança: a resposta vem, sem reler nem avisar', async () => {
+  for (const sair of ['esquecer', 'fechar'] as const) {
+    const g = await comStatusLido();
+    g.s.gitMudou(1);
+    const l = g.s.listar(1, 'src/Vendas', true);
+    await g.comecou(2);
+    g.s.gitMudou(1);
+    g.a.recebidas.length = 0;
+    if (sair === 'esquecer') g.s.esquecerProjeto(1); else await g.s.vigiar(g.a.dono, 1, false);
+    g.responder(NOVO);
+    assert.deepEqual(vendas(dados(await l)), ['M', 'M']);
+    await assentar();
+    assert.deepEqual([g.pedidos(), g.a.recebidas], [2, []], sair);
+    g.s.parar();
+  }
+});
+
+test('git status que falha no meio de uma mudança é lido de novo (a pasta acabou de virar um repositório)', async () => {
+  const g = await comStatusLido();
+  g.s.gitMudou(1);
+  const l = g.s.listar(1, 'src/Vendas', true);
+  await g.comecou(2);
+  g.s.gitMudou(1);
+  g.a.recebidas.length = 0;
+  g.responder(null);
+  await g.comecou(3);
+  const enquanto = dados(await g.s.listar(1, 'src/Vendas'));
+  assert.deepEqual([enquanto.git, vendas(enquanto), g.a.recebidas], ['sim', [null, 'M'], []], 'as marcas da tela não somem por uma falha no meio');
+  g.responder(NOVO);
+  assert.deepEqual([dados(await l).git, vendas(dados(await l))], ['sim', ['M', 'M']]);
+  g.s.parar();
+});
+
+test('git status que passa do tempo no meio de uma mudança: a tela sabe na hora (sem outra espera) e é avisada para pedir de novo', async () => {
+  const g = await comStatusLido();
+  g.s.gitMudou(1);
+  const l = g.s.listar(1, 'src/Vendas', true);
+  await g.comecou(2);
+  g.s.gitMudou(1);
+  g.a.recebidas.length = 0;
+  g.responder('demorou');
+  assert.equal(dados(await l).git, 'demorou');
+  await assentar();
+  assert.deepEqual([g.pedidos(), g.a.recebidas], [2, [SO_MARCAS]]);
+  // o pedido seguinte lê outra vez, e não fica com o "demorou"
+  const outra = g.s.listar(1, 'src/Vendas', true);
+  await g.comecou(3);
+  g.responder(NOVO);
+  assert.deepEqual(vendas(dados(await outra)), ['M', 'M']);
+  g.s.parar();
+});

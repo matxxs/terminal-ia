@@ -53,6 +53,8 @@ export const CANAL_MUDOU = 'arquivos:mudou';
  * ficar fora da pasta do projeto, e um commit lá não chega à vigia). */
 export const VALIDADE_STATUS_MS = 2000;
 export const VALIDADE_VIGIADO_MS = 10_000;
+/** Quantas vezes seguidas o status é lido quando a pasta muda no meio dele (um agente gravando sem parar, num repositório grande). */
+const MAX_LEITURAS_SEGUIDAS = 3;
 const MAX_CAMINHOS = 200; // mais que isto numa leva: "muitos", e a tela relê o que mostra
 
 /** Vigia de verdade: fs.watch recursivo (no Windows, uma só alça para a pasta inteira). */
@@ -82,8 +84,9 @@ type Git = { estado: 'sim'; st: StatusGit } | { estado: 'nao' } | { estado: 'dem
 interface StatusGuardado {
   valor: Git | null;
   quando: number;
-  /** A pasta mudou depois da leitura: vale até chegar o novo. */
+  /** A pasta mudou depois do começo da leitura: vale até chegar o novo. */
   velho: boolean;
+  /** Sobe a cada mudança: o status que começou numa geração e terminou em outra não viu tudo. */
   geracao: number;
   lendo: Promise<Git> | null;
 }
@@ -143,26 +146,38 @@ export function criarServicoArquivos(d: DepsArquivos) {
     const prazo = vigias.get(id)?.observador ? VALIDADE_VIGIADO_MS : VALIDADE_STATUS_MS;
     return g.valor !== null && !g.velho && agora() - g.quando < prazo;
   }
-  /** Lê o status (um por vez por projeto). Se ele mudou, avisa quem vigia: a tela relê com as marcas novas. */
+  /** Lê o status (um por vez por projeto): quem pede com uma leitura em andamento recebe a dela, já com o que mudou no meio. */
   function reler(id: number, raiz: string): Promise<Git> {
     const g = guardado(id);
     if (g.lendo) return g.lendo;
-    const geracao = g.geracao;
     const git = d.git();
     if (!git) { // sem git no PATH: já se sabe, sem esperar
       Object.assign(g, { valor: { estado: 'nao' }, quando: agora(), velho: false });
       return Promise.resolve(g.valor!);
     }
-    const lido = lerStatus(git, raiz).catch(() => null);
-    g.lendo = lido.then((r): Git => {
+    g.lendo = lerSemPerderMudanca(id, raiz, g, git);
+    return g.lendo;
+  }
+  /**
+   * O status, lido de novo enquanto a pasta mudar no meio da leitura (o git pode ter passado pelo arquivo antes da mudança). As
+   * marcas de cada leitura já valem para quem não espera. Quem vigia é avisado, e a tela relê, se elas mudaram e quando se desiste
+   * de reler: no limite, ou se o git passou do tempo (outra espera igual só atrasaria o "demorou" na tela).
+   */
+  async function lerSemPerderMudanca(id: number, raiz: string, g: StatusGuardado, git: ExecutorGit): Promise<Git> {
+    for (let vez = 1; ; vez++) {
+      const geracao = g.geracao;
+      const r = await lerStatus(git, raiz).catch(() => null);
       const novo: Git = r === null ? { estado: 'nao' } : r === 'demorou' ? { estado: 'demorou' } : { estado: 'sim', st: r };
       if (status.get(id) !== g) return novo; // o projeto foi esquecido enquanto o git respondia
-      const mudou = g.valor !== null && !mesmoGit(g.valor, novo);
-      Object.assign(g, { valor: novo, quando: agora(), velho: g.geracao !== geracao, lendo: null });
-      if (mudou) avisarDonos(id, { projetoId: id, caminhos: [], git: true });
-      return novo;
-    });
-    return g.lendo;
+      const velho = g.geracao !== geracao;
+      const acabou = !velho || vez === MAX_LEITURAS_SEGUIDAS || novo.estado === 'demorou';
+      if (!acabou && novo.estado !== 'sim') continue; // falhou no meio da mudança: a tela fica com as marcas que tem, e a próxima diz
+      // ainda sem marcas na tela, quem pediu recebe esta leitura: só avisa se ela ainda não é a última, ou se é preciso pedir de novo
+      const avisa = g.valor === null ? velho : !mesmoGit(g.valor, novo) || (velho && acabou);
+      Object.assign(g, { valor: novo, quando: agora(), velho, lendo: acabou ? null : g.lendo });
+      if (avisa) avisarDonos(id, { projetoId: id, caminhos: [], git: true });
+      if (acabou) return novo;
+    }
   }
   /** O que já se sabe, sem esperar (null: ainda nada); vencido, o git é relido por trás. */
   function gitAgora(id: number, raiz: string): Git | null {
