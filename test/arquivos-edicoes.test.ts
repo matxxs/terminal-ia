@@ -725,3 +725,150 @@ test('vários arquivos sem resposta: uma pergunta só, com os nomes; voltar atr�
     });
   } finally { discos.clear(); }
 });
+
+// ---------- antes do commit (o painel Commit, git-tela.ts): o que está só no editor ----------
+
+const NAO_SALVOS = 'Há arquivos não salvos';
+/** Os textos da janela à vista, também os de dentro de um bloco. */
+const textosDaJanela = (): string[] => {
+  const de = (x: Elemento): string[] => (x.filhos.length ? x.filhos.flatMap(de) : [x.textContent]);
+  return pagina['modal-corpo']!.filhos.flatMap(de);
+};
+const botoesDaJanela = (): string[] => pagina['modal-acoes']!.filhos.map((b) => b.textContent);
+/** Vários arquivos de um projeto, cada um com o disco dele, já mudados no editor. */
+function mudados(projetoId: number, ...nomes: string[]) {
+  nova(''); // zera as contas
+  return nomes.map((c) => {
+    discos.set(c, 'a\n');
+    const e = m.comecarEdicao(projetoId, c, leitura('a\n', 'UTF-8'));
+    digitar(e, 'a\nb\n');
+    return e;
+  });
+}
+const limpar = (): void => { discos.clear(); m.esquecerEdicoesDoProjeto(1); m.esquecerEdicoesDoProjeto(2); };
+
+test('antes do commit: sem nada por salvar neste projeto, segue sem pergunta; o não salvo de outro projeto não conta', async () => {
+  limpar();
+  try {
+    assert.equal(await m.salvarAntesDoCommit(1, 'commit'), null);
+    mudados(2, 'outro/um.txt');
+    assert.deepEqual([await m.salvarAntesDoCommit(1, 'commit'), janela(), gravados.length], [null, null, 0]);
+  } finally { limpar(); }
+});
+
+test('antes do commit: pergunta com os nomes, e o foco em "Salvar e continuar"; Cancelar e Esc não salvam nem seguem; "Continuar sem salvar" segue sem salvar', async () => {
+  limpar();
+  try {
+    const [um, dois] = mudados(1, 'src/um.txt', 'dois.txt');
+    for (const sair of [() => responder(NAO_SALVOS, 'Cancelar'), async () => { teclas[0]!({ key: 'Escape', preventDefault() {} }); }]) {
+      const p = m.salvarAntesDoCommit(1, 'commit');
+      await ate(() => janela() === NAO_SALVOS);
+      assert.deepEqual(botoesDaJanela(), ['Cancelar', 'Continuar sem salvar', 'Salvar e continuar']);
+      assert.equal((g.document as { activeElement: Elemento }).activeElement.textContent, 'Salvar e continuar');
+      assert.match(textosDaJanela()[0]!, /^um\.txt e dois\.txt têm mudanças que ainda não estão no disco/);
+      await sair();
+      assert.equal((await p)?.codigo, 'cancelado');
+    }
+    const p = m.salvarAntesDoCommit(1, 'commit');
+    await responder(NAO_SALVOS, 'Continuar sem salvar');
+    assert.deepEqual([await p, gravados.length, um!.texto, m.naoSalvo(um!), m.naoSalvo(dois!), janela(), avisados], [null, 0, 'a\nb\n', true, true, null, []]);
+  } finally { limpar(); }
+});
+
+test('antes do commit: "Salvar e continuar" só segue com tudo no disco, também o que se digitou enquanto outro era gravado', async () => {
+  limpar();
+  try {
+    const [um, dois] = mudados(1, 'um.txt', 'dois.txt');
+    const p = m.salvarAntesDoCommit(1, 'commit');
+    await responder(NAO_SALVOS, 'Salvar e continuar');
+    await gravando(2);
+    digitar(um!, 'a\nb\nmais\n');
+    assert.deepEqual([await p, discos.get('um.txt'), discos.get('dois.txt'), m.naoSalvo(um!), m.naoSalvo(dois!), janela()], [null, 'a\nb\nmais\n', 'a\nb\n', false, false, null]);
+  } finally { limpar(); }
+});
+
+test('antes do commit, com "Salvar sozinho": salva sem perguntar', async () => {
+  limpar();
+  await opcaoSalvar.definir(true);
+  try {
+    mudados(1, 'um.txt', 'dois.txt');
+    assert.deepEqual([await m.salvarAntesDoCommit(1, 'commit'), janela(), [...discos.values()]], [null, null, ['a\nb\n', 'a\nb\n']]);
+    // e o que não salva segura o commit do mesmo jeito
+    const [e] = mudados(1, 'tres.txt');
+    recusa = { erro: 'Disco cheio.' };
+    assert.deepEqual([(await m.salvarAntesDoCommit(1, 'commit'))?.erro, janela(), e!.texto], ['“tres.txt” não foi salvo. O commit não foi feito.', null, 'a\nb\n']);
+  } finally { recusa = null; await opcaoSalvar.definir(false); limpar(); }
+});
+
+test('antes do commit: o que não salva segura, com o nome e o texto no editor: falhou, sumiu, mudou no disco (sem abrir outra janela) ou a pessoa voltou na codificação', async () => {
+  limpar();
+  try {
+    const casos: [string, (e: ReturnType<typeof nova>) => void, RegExp, string[]][] = [
+      ['falhou', () => { recusa = { erro: 'Disco cheio.' }; }, /^“um\.txt” não foi salvo\. O commit não foi feito\.$/, ['Disco cheio.']],
+      ['sumiu', (e) => { m.definirSemSalvar(e, 'O arquivo não existe mais.'); }, /^“um\.txt” não foi salvo\. O commit não foi feito\.$/, ['O arquivo não existe mais.']],
+      ['mudou no disco', () => { discos.set('um.txt', 'outro programa\n'); }, /^“um\.txt” mudou no disco depois que foi aberto\. O commit não foi feito: .*qual versão fica/, []],
+    ];
+    for (const [caso, antes, erro, avisos] of casos) {
+      limpar();
+      const [e] = mudados(1, 'um.txt');
+      antes(e!);
+      const p = m.salvarAntesDoCommit(1, 'commit');
+      await responder(NAO_SALVOS, 'Salvar e continuar');
+      const r = await p;
+      assert.match(r?.erro ?? '', erro, caso);
+      assert.deepEqual([r?.codigo, janela(), e!.texto, m.naoSalvo(e!), gravados.length, avisados], [undefined, null, 'a\nb\n', true, 0, avisos], caso);
+      recusa = null;
+    }
+    limpar();
+    const [e] = mudados(1, 'um.txt');
+    recusa = { erro: 'Escolha a codificação.', codigo: 'codificacao' };
+    const p = m.salvarAntesDoCommit(1, 'commit');
+    await responder(NAO_SALVOS, 'Salvar e continuar');
+    await responder('Em que codificação salvar um.txt?', 'Voltar');
+    assert.deepEqual([(await p)?.erro, m.naoSalvo(e!)], ['“um.txt” não foi salvo. O commit não foi feito.', true]);
+    // o mesmo ao concluir a junção, com o texto dela
+    const q = m.salvarAntesDoCommit(1, 'juncao');
+    await ate(() => janela() === NAO_SALVOS);
+    assert.match(textosDaJanela()[1]!, /junção/);
+    await responder(NAO_SALVOS, 'Salvar e continuar');
+    await responder('Em que codificação salvar um.txt?', 'Voltar');
+    assert.equal((await q)?.erro, '“um.txt” não foi salvo. A junção não foi concluída.');
+  } finally { recusa = null; limpar(); }
+});
+
+test('antes do commit: espera a gravação em andamento (também com o texto já igual ao da base); sem resposta em 5 s, o commit não segue e o texto fica', async (t) => {
+  const PRESO = '“NOME” está demorando para ser gravado. O commit não foi feito: tente de novo quando ele estiver salvo.';
+  // a gravação já estava a caminho
+  for (const ctrlZ of [false, true]) {
+    await comDiscoPreso(t, async (passar) => {
+      const e = nova('a\n');
+      digitar(e, 'a\nb\n');
+      const salvou = m.salvar(e);
+      if (ctrlZ) digitar(e, 'a\n');
+      let r: Awaited<ReturnType<typeof m.salvarAntesDoCommit>> | 'espera' = 'espera';
+      void m.salvarAntesDoCommit(1, 'commit').then((x) => { r = x; });
+      await passar(4999);
+      assert.deepEqual([r, janela()], ['espera', null]);
+      await passar(1);
+      assert.deepEqual([(r as unknown as { erro: string }).erro, janela(), e.texto], [PRESO.replace('NOME', e.nome), null, ctrlZ ? 'a\n' : 'a\nb\n']);
+      // o disco voltou: com o texto do editor nele, segue sem pergunta; com outro, pergunta
+      presos.shift()!(null);
+      assert.equal(await salvou, 'salvo');
+      prender = false;
+      const p = m.salvarAntesDoCommit(1, 'commit');
+      if (ctrlZ) await responder(NAO_SALVOS, 'Salvar e continuar');
+      assert.deepEqual([await p, disco], [null, ctrlZ ? 'a\n' : 'a\nb\n']);
+    });
+  }
+  // a gravação que a própria pergunta começou
+  await comDiscoPreso(t, async (passar) => {
+    const e = nova('a\n');
+    digitar(e, 'a\nb\n');
+    let r: Awaited<ReturnType<typeof m.salvarAntesDoCommit>> | 'espera' = 'espera';
+    void m.salvarAntesDoCommit(1, 'commit').then((x) => { r = x; });
+    await responder(NAO_SALVOS, 'Salvar e continuar');
+    await gravando(1);
+    await passar(5000);
+    assert.deepEqual([(r as unknown as { erro: string }).erro, janela(), e.texto, m.naoSalvo(e)], [PRESO.replace('NOME', e.nome), null, 'a\nb\n', true]);
+  });
+});

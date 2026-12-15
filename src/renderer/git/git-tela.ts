@@ -6,6 +6,7 @@ import type { TerminalReg } from '../../main/db.ts';
 import type { Resp } from '../../shared/api.ts';
 import { NOME_IA } from '../../shared/chat.ts';
 import { CHAVE_COMANDO_AGENTE, comandoDoAgente, nomeDeRefAceito, type ArquivoConflito, type EstadoGit, type EstadoRepo, type Feito } from '../../shared/git.ts';
+import { salvarAntesDoCommit } from '../arquivos/edicoes.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
 import { el } from '../componentes/dom.ts';
@@ -111,7 +112,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
       puxar: () => { void puxar(); },
       enviar: () => { void enviar(); },
       commit: async (mensagem, caminhos, enviarDepois) => {
-        const r = await fazer('Fazendo o commit…', 'Commit', () => api.git.commit(id, mensagem, caminhos));
+        const r = await fazer('Fazendo o commit…', 'Commit', async () => (await salvarAntesDoCommit(id, 'commit')) ?? api.git.commit(id, mensagem, caminhos));
         if (!r) return false;
         if (enviarDepois) void enviar();
         return true;
@@ -128,7 +129,9 @@ export function montarGit(g: GanchosGit): GitDaTela {
       cancelarSugestao: () => { api.git.cancelarSugestao(id).catch(() => {}); },
       resolver: () => { void resolver(); },
       desfazer: () => { void desfazer(); },
-      concluir: () => { void fazer('Concluindo a junção…', 'Concluir a junção', () => api.git.concluirJuncao(id)); },
+      concluir: () => {
+        void fazer('Concluindo a junção…', 'Concluir a junção', async () => (await salvarAntesDoCommit(id, 'juncao')) ?? api.git.concluirJuncao(id));
+      },
       escolher: (c) => { void escolher(c); },
     },
   });
@@ -200,6 +203,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     if (!vivo) return null;
     painel.ocupado(false);
     situacao('', false);
+    if (!r.ok && r.codigo === 'cancelado') return null; // a pessoa cancelou: não é um erro
     if (!r.ok) { if (!quieto) erro(titulo, r.erro, r.detalhe); return null; }
     versao++;
     aplicar(r.dados.estado);

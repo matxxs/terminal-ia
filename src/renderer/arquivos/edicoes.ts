@@ -517,6 +517,64 @@ async function podeFecharTodos(entra: (e: Edicao) => boolean): Promise<boolean> 
 /** Todos os não salvos de um projeto (fechar ou remover o projeto); para no primeiro "Voltar". */
 export const podeFecharProjeto = (projetoId: number): Promise<boolean> => podeFecharTodos((e) => e.projetoId === projetoId);
 
+// ---------- antes de um commit ----------
+
+/** O que está só no editor não entra no commit: salva antes, segue sem ele ou não segue. */
+async function perguntarAntesDoCommit(nomes: readonly string[], oQue: 'commit' | 'juncao'): Promise<'salvar' | 'sem' | 'cancelar'> {
+  let r: 'salvar' | 'sem' | 'cancelar' = 'cancelar';
+  const corpo = el('div');
+  corpo.append(
+    el('p', 'confirmar-texto', `${listaDeNomes(nomes)} ${nomes.length === 1 ? 'tem' : 'têm'} mudanças que ainda não estão no disco, e o git só leva o que está no disco.`),
+    el('p', 'confirmar-texto', oQue === 'commit'
+      ? 'Salvar não muda o que você marcou: um arquivo que não estava na lista aparece nela depois, fora deste commit.'
+      : 'Salvar só põe na junção os arquivos com conflito: outro arquivo fica como mudança, para um commit depois.'),
+  );
+  await abrirModal({
+    titulo: 'Há arquivos não salvos',
+    corpo,
+    acoes: [
+      { rotulo: 'Cancelar', aoClicar: () => {} },
+      { rotulo: 'Continuar sem salvar', aoClicar: () => { r = 'sem'; } },
+      { rotulo: 'Salvar e continuar', primaria: true, aoClicar: () => { r = 'salvar'; } },
+    ],
+    foco: 2,
+  });
+  return r;
+}
+
+/**
+ * Antes do commit (e de concluir a junção): o texto que está só no editor dos arquivos deste projeto. Com "Salvar sozinho", só
+ * salva; sem, pergunta uma vez, e o que se digita durante as gravações vai junto. null: pode seguir. Senão, por que o commit não
+ * segue, com o texto ainda no editor: um arquivo não foi salvo, não respondeu em 5 s ou mudou no disco (a aba dele mostra as
+ * duas versões). 'cancelado': a pessoa cancelou, e não há o que dizer.
+ */
+export async function salvarAntesDoCommit(projetoId: number, oQue: 'commit' | 'juncao'): Promise<{ ok: false; erro: string; codigo?: 'cancelado' } | null> {
+  const naoFoi = oQue === 'commit' ? 'O commit não foi feito' : 'A junção não foi concluída';
+  const doProjeto = (): Edicao[] => [...edicoes.values()].filter((e) => e.projetoId === projetoId);
+  const preso = (e: Edicao): { ok: false; erro: string } => ({ ok: false, erro: `“${e.nome}” está demorando para ser gravado. ${naoFoi}: tente de novo quando ele estiver salvo.` });
+  let escolheuSalvar = opcaoSalvar.ligada();
+  for (;;) {
+    const gravando = doProjeto().find((e) => e.salvando !== null);
+    if (gravando) {
+      if ((await ateTravar(gravando, semGravar(gravando))) === TRAVOU) return preso(gravando);
+      continue;
+    }
+    const [e] = doProjeto().filter(naoSalvo);
+    if (!e) return null;
+    if (!escolheuSalvar) {
+      const r = await perguntarAntesDoCommit(naoSalvosDoProjeto(projetoId), oQue);
+      if (r === 'cancelar') return { ok: false, erro: '', codigo: 'cancelado' };
+      if (r === 'sem') return null;
+      escolheuSalvar = true;
+      continue;
+    }
+    const r = await ateTravar(e, salvar(e));
+    if (r === TRAVOU) return preso(e);
+    if (r === 'mudou') return { ok: false, erro: `“${e.nome}” mudou no disco depois que foi aberto. ${naoFoi}: abra o arquivo, escolha qual versão fica e tente de novo.` };
+    if (r !== 'salvo') return { ok: false, erro: `“${e.nome}” não foi salvo. ${naoFoi}.` };
+  }
+}
+
 /** 'perguntando': as perguntas estão à vista (outro pedido é o mesmo fechar, de novo); 'liberando': podeSair a caminho. */
 let saida: 'parada' | 'perguntando' | 'liberando' = 'parada';
 /** O main pediu de novo enquanto a página liberava: ao liberar, ainda havia o que salvar (digitado no meio). */

@@ -261,6 +261,87 @@ const cenarios = {
     assert.equal(await j.js(`document.querySelector('${BOTAO}').getAttribute('aria-label')`), 'Commit, 2 arquivos mudados');
   },
 
+  async 'git: commit e concluir a junção com texto não salvo no editor: pergunta com os nomes; Cancelar e o que não salva deixam a mensagem no campo; "Salvar e continuar" grava antes; com "Salvar sozinho", sem pergunta'(abre) {
+    const PEDIDO = 'src/Vendas/uPedido.pas';
+    const TITULO = 'Há arquivos não salvos';
+    const PERGUNTOU = `!document.getElementById('modal-fundo').hidden && document.getElementById('modal-titulo').textContent === '${TITULO}'`;
+    const preparar = async (config = {}) => {
+      const j = await abre([term(1, 'claude')], base({ config }));
+      await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+      await abrirPainel(j);
+      await j.cliqueDuplo(LINHA(PEDIDO));
+      await j.ate(`document.activeElement?.matches('${VISTA} .ed-texto')`, 'editor');
+      return j;
+    };
+    const digitar = async (j, letra) => { await j.focar(`${VISTA} .ed-texto`); await j.tecla('Home', ['control']); await j.tecla(letra); };
+    const disco = (j) => j.js(`window.falso.textoArquivo(1, '${PEDIDO}')`);
+    const mensagem = (j) => j.js(`document.querySelector('.gc-mensagem').value`);
+    const commits = async (j) => (await pedidosGit(j, 'commit')).length;
+    const semNada = `document.getElementById('modal-fundo').hidden && document.querySelector('.gc-erro').hidden`;
+    let j = await preparar();
+    const original = await disco(j);
+    await digitar(j, 'x');
+    await j.focar('.gc-mensagem');
+    for (const c of 'abc') await j.tecla(c);
+    await j.clicar('.gc-fazer');
+    await j.ate(PERGUNTOU, 'a pergunta');
+    assert.deepEqual([await j.js(`[...document.querySelectorAll('#modal-acoes button')].map((b) => b.textContent)`), await j.foco()],
+      [['Cancelar', 'Continuar sem salvar', 'Salvar e continuar'], 'Salvar e continuar']);
+    assert.ok((await corpoModal(j))[0].startsWith('uPedido.pas tem mudanças que ainda não estão no disco'));
+    await j.foto('commit-nao-salvos');
+    await j.tecla('Escape');
+    assert.deepEqual([await j.js(semNada), await commits(j), await mensagem(j), await j.foco()], [true, 0, 'abc', 'Commit de 5 arquivos'], 'Cancelar');
+    // não grava: o commit não segue, o painel diz qual arquivo e a mensagem fica
+    await j.falhar('gravar');
+    await j.clicar('.gc-fazer');
+    await j.ate(PERGUNTOU, 'a pergunta');
+    await noModal(j, 'Salvar e continuar');
+    await j.ate(`!document.querySelector('.gc-erro').hidden`, 'erro no painel');
+    assert.deepEqual([await texto(j, '.gc-erro-resumo'), await commits(j), await mensagem(j), await disco(j)], ['“uPedido.pas” não foi salvo. O commit não foi feito.', 0, 'abc', original]);
+    await j.falhar('gravar', false);
+    // salva e continua: o commit só é pedido com o texto já no disco
+    await j.demorar('gravar', 500);
+    await j.clicar('.gc-fazer');
+    await j.ate(PERGUNTOU, 'a pergunta');
+    await noModal(j, 'Salvar e continuar');
+    assert.deepEqual([await commits(j), await disco(j)], [0, original], 'ainda gravando');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'commit')`, 'commit pedido');
+    assert.equal(await disco(j), 'x' + original);
+    await j.ate(`document.querySelector('.gc-mensagem').value === ''`, 'a mensagem recomeça');
+    // continuar sem salvar: o commit segue com o que está no disco, e o texto fica no editor
+    await j.js(`window.falso.git.mudar(1, { mudancas: ${JSON.stringify(MUDANCAS)} })`);
+    await j.ate(`document.querySelector('.gc-fazer').textContent === 'Commit de 5 arquivos'`, 'mudanças de novo');
+    await digitar(j, 'y');
+    await j.focar('.gc-mensagem');
+    await j.tecla('d');
+    await j.clicar('.gc-fazer');
+    await j.ate(PERGUNTOU, 'a pergunta');
+    await noModal(j, 'Continuar sem salvar');
+    await j.ate(`window.falso.pedidos().git.filter(([n]) => n === 'commit').length === 2`, 'segundo commit');
+    assert.deepEqual([await disco(j), await j.js(`document.querySelector('${VISTA} .ed-texto').value[0]`)], ['x' + original, 'y']);
+    // concluir a junção: a mesma pergunta
+    await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify({ ...JUNCAO, conflitos: JUNCAO.conflitos.map((c) => ({ ...c, pronto: true })) })} })`);
+    await j.ate(`document.querySelector('.gc-concluir')?.checkVisibility() && document.querySelector('.gc-concluir').getAttribute('aria-disabled') === 'false'`, 'concluir livre');
+    await j.clicar('.gc-concluir');
+    await j.ate(PERGUNTOU, 'a pergunta');
+    await noModal(j, 'Cancelar');
+    assert.deepEqual([await j.js(semNada), await pedidosGit(j, 'concluirJuncao')], [true, []]);
+    await j.clicar('.gc-concluir');
+    await j.ate(PERGUNTOU, 'a pergunta');
+    await noModal(j, 'Salvar e continuar');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'concluirJuncao')`, 'concluiu');
+    assert.equal(await disco(j), 'yx' + original);
+    j.fechar();
+    // "Salvar sozinho": grava na hora, sem esperar o segundo de pausa e sem perguntar
+    j = await preparar({ 'arquivos.salvarSozinho': true });
+    await j.focar('.gc-mensagem');
+    await j.tecla('a');
+    await digitar(j, 'z');
+    await j.clicar('.gc-fazer');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'commit')`, 'commit pedido');
+    assert.deepEqual([await disco(j), await j.modal()], ['z' + original, null]);
+  },
+
   async 'git: um clique no nome abre a pré-visualização com as mudanças marcadas; clique duplo e Enter, a aba fixa que edita; a linha do arquivo à vista fica marcada'(abre) {
     const j = await abre([term(1, 'claude')], base());
     const abas = () => j.js(`[...document.querySelectorAll('.ab-item-arquivo .ab-aba')].map((a) => a.getAttribute('aria-label') + (a.ariaSelected === 'true' ? ' *' : ''))`);
