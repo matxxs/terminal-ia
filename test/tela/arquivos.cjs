@@ -954,6 +954,21 @@ Object.assign(cenarios, {
     assert.deepEqual([await j.avisos(), (await salvos(j)).at(-1)], [[], ['arquivos.soAlterados', true]]);
   },
 
+  async 'arquivos: "Só alterados" com o git que demorou demais diz isso, e não "Nenhum arquivo mudado."'(abre) {
+    const j = await abre([term(1, 'claude')], dadosDe({ ...COM_MUDANCAS, gitEstado: 'demorou' }));
+    await aq(j).abrirPainel();
+    const nota = () => j.js(`document.querySelector('.aq-painel-nota').textContent`);
+    const DEMOROU = 'O git demorou para responder. Tente de novo daqui a pouco.';
+    await j.clicar(SO_ALT);
+    await j.ate(`!['', 'Carregando…'].includes(document.querySelector('.aq-painel-nota').textContent)`, 'a nota');
+    assert.deepEqual([await nota(), await j.js(`document.querySelectorAll('.aq-item').length`)], [DEMOROU, 0]);
+    // com um nome no filtro, idem: não se sabe o que mudou
+    await j.focar('.aq-filtro input');
+    await digitar(j, 'leia');
+    await esperar(500);
+    assert.equal(await nota(), DEMOROU);
+  },
+
   async 'arquivos: botão direito e Shift+F10 numa pasta ou arquivo abrem "Abrir no Explorador de Arquivos", na árvore e em "Só alterados"; Esc devolve o foco à linha'(abre) {
     const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
     const a = aq(j);

@@ -264,6 +264,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   function textoDosAlterados(): string {
     if (erroAlt) return erroAlt;
     if (!alterados) return 'Carregando…';
+    if (alterados.git === 'demorou') return 'O git demorou para responder. Tente de novo daqui a pouco.'; // não se sabe o que mudou
     const t = filtro.trim();
     if (!resultado || resultado.itens.length === 0) return t ? `Nenhum arquivo mudado com “${t}” no nome.` : 'Nenhum arquivo mudado.';
     return resultado.incompleto ? `Mostrando os primeiros ${alterados.itens.length.toLocaleString('pt-BR')} arquivos mudados.` : '';
