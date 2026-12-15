@@ -55,6 +55,8 @@ export const VALIDADE_STATUS_MS = 2000;
 export const VALIDADE_VIGIADO_MS = 10_000;
 /** Quantas vezes seguidas o status é lido quando a pasta muda no meio dele (um agente gravando sem parar, num repositório grande). */
 const MAX_LEITURAS_SEGUIDAS = 3;
+/** Sem mudança por este tempo, a pasta está quieta: a tela que ficou com um status lido no meio das mudanças é avisada para pedir de novo. */
+export const QUIETO_MS = 2000;
 const MAX_CAMINHOS = 200; // mais que isto numa leva: "muitos", e a tela relê o que mostra
 
 /** Vigia de verdade: fs.watch recursivo (no Windows, uma só alça para a pasta inteira). */
@@ -77,6 +79,8 @@ interface Vigia {
   git: boolean;
   timer: ReturnType<typeof setTimeout> | null;
   primeira: number;
+  /** O aviso para pedir de novo, à espera de a pasta ficar quieta (QUIETO_MS); null: nenhum devido. */
+  quieta: ReturnType<typeof setTimeout> | null;
 }
 
 /** O que o git disse da pasta do projeto. */
@@ -88,6 +92,8 @@ interface StatusGuardado {
   velho: boolean;
   /** Sobe a cada mudança: o status que começou numa geração e terminou em outra não viu tudo. */
   geracao: number;
+  /** As marcas mudaram na última leitura de um pedido que desistiu de reler, e a tela ainda não foi avisada. */
+  porAvisar: boolean;
   lendo: Promise<Git> | null;
 }
 
@@ -139,7 +145,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
   // ---------- o status do git, guardado por projeto ----------
   function guardado(id: number): StatusGuardado {
     let g = status.get(id);
-    if (!g) { g = { valor: null, quando: 0, velho: false, geracao: 0, lendo: null }; status.set(id, g); }
+    if (!g) { g = { valor: null, quando: 0, velho: false, geracao: 0, porAvisar: false, lendo: null }; status.set(id, g); }
     return g;
   }
   function valido(id: number, g: StatusGuardado): boolean {
@@ -160,8 +166,9 @@ export function criarServicoArquivos(d: DepsArquivos) {
   }
   /**
    * O status, lido de novo enquanto a pasta mudar no meio da leitura (o git pode ter passado pelo arquivo antes da mudança). As
-   * marcas de cada leitura já valem para quem não espera. Quem vigia é avisado, e a tela relê, se elas mudaram e quando se desiste
-   * de reler: no limite, ou se o git passou do tempo (outra espera igual só atrasaria o "demorou" na tela).
+   * marcas de cada leitura já valem para quem não espera, e quem vigia é avisado se elas mudaram (a tela relê).
+   * Desiste no limite, ou se o git passou do tempo (outra espera igual só atrasaria o "demorou" na tela). Aí o aviso espera a pasta
+   * ficar quieta: antes da resposta, a aba do arquivo a descartaria para pedir de novo, e com gravação sem parar nunca teria os trechos.
    */
   async function lerSemPerderMudanca(id: number, raiz: string, g: StatusGuardado, git: ExecutorGit): Promise<Git> {
     for (let vez = 1; ; vez++) {
@@ -170,14 +177,32 @@ export function criarServicoArquivos(d: DepsArquivos) {
       const novo: Git = r === null ? { estado: 'nao' } : r === 'demorou' ? { estado: 'demorou' } : { estado: 'sim', st: r };
       if (status.get(id) !== g) return novo; // o projeto foi esquecido enquanto o git respondia
       const velho = g.geracao !== geracao;
-      const acabou = !velho || vez === MAX_LEITURAS_SEGUIDAS || novo.estado === 'demorou';
-      if (!acabou && novo.estado !== 'sim') continue; // falhou no meio da mudança: a tela fica com as marcas que tem, e a próxima diz
-      // ainda sem marcas na tela, quem pediu recebe esta leitura: só avisa se ela ainda não é a última, ou se é preciso pedir de novo
-      const avisa = g.valor === null ? velho : !mesmoGit(g.valor, novo) || (velho && acabou);
-      Object.assign(g, { valor: novo, quando: agora(), velho, lendo: acabou ? null : g.lendo });
-      if (avisa) avisarDonos(id, { projetoId: id, caminhos: [], git: true });
-      if (acabou) return novo;
+      const desistiu = velho && (vez === MAX_LEITURAS_SEGUIDAS || novo.estado === 'demorou');
+      const outra = velho && !desistiu;
+      if (outra && novo.estado !== 'sim') continue; // falhou no meio da mudança: a tela fica com as marcas que tem, e a próxima diz
+      // ainda sem marcas na tela, quem pediu recebe esta leitura: só avisa se ela não é a última
+      const mudaram = g.valor === null ? velho : g.porAvisar || !mesmoGit(g.valor, novo);
+      Object.assign(g, { valor: novo, quando: agora(), velho, porAvisar: desistiu && mudaram, lendo: outra ? g.lendo : null });
+      if (desistiu) avisarQuandoQuieta(id);
+      else {
+        if (!velho) soltarQuieta(id); // esta viu tudo: nada mais a pedir
+        if (mudaram) avisarDonos(id, { projetoId: id, caminhos: [], git: true });
+      }
+      if (!outra) return novo;
     }
+  }
+  /** Marca (ou adia) o aviso para a tela pedir de novo. */
+  function avisarQuandoQuieta(id: number): void {
+    const v = vigias.get(id);
+    if (!v) return; // ninguém a avisar
+    soltarQuieta(id);
+    v.quieta = setTimeout(() => { v.quieta = null; avisarDonos(id, { projetoId: id, caminhos: [], git: true }); }, QUIETO_MS);
+  }
+  function soltarQuieta(id: number): void {
+    const v = vigias.get(id);
+    if (!v?.quieta) return;
+    clearTimeout(v.quieta);
+    v.quieta = null;
   }
   /** O que já se sabe, sem esperar (null: ainda nada); vencido, o git é relido por trás. */
   function gitAgora(id: number, raiz: string): Git | null {
@@ -489,6 +514,8 @@ export function criarServicoArquivos(d: DepsArquivos) {
 
   // ---------- vigia: uma por projeto, enquanto alguma página tem o painel ou um arquivo dele aberto ----------
   function avisarDonos(id: number, m: MudancaArquivos): void {
+    const g = status.get(id);
+    if (g && m.git) g.porAvisar = false; // a tela relê tudo, com as marcas que se tem
     for (const dono of vigias.get(id)?.donos.keys() ?? []) {
       try { if (!dono.isDestroyed()) dono.send(CANAL_MUDOU, m); } catch { /* página fechando */ }
     }
@@ -523,6 +550,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
     const t = agora();
     if (v.timer === null) v.primeira = t; else clearTimeout(v.timer);
     v.timer = setTimeout(() => { avisar(id, v); }, Math.max(0, Math.min(espera, v.primeira + esperaMax - t)));
+    if (v.quieta) avisarQuandoQuieta(id);
   }
   /** Abre o observador da pasta; se falhar, a tela é avisada (a atualização automática parou) e ele é tentado de novo depois. */
   function ligarObservador(id: number, v: Vigia, raiz: string): boolean {
@@ -557,6 +585,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
   function fecharVigia(id: number): void {
     const v = vigias.get(id);
     if (!v) return;
+    soltarQuieta(id);
     vigias.delete(id);
     if (v.timer) clearTimeout(v.timer);
     if (v.retentar) clearTimeout(v.retentar);
@@ -583,7 +612,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
     }
     const nova: Vigia = {
       donos: new Map([[dono, 1]]), ligando: Promise.resolve(false), observador: null, vez: {}, retentar: null,
-      caminhos: new Set(), tudo: false, git: false, timer: null, primeira: 0,
+      caminhos: new Set(), tudo: false, git: false, timer: null, primeira: 0, quieta: null,
     };
     vigias.set(id, nova);
     nova.ligando = raizDe(id).then((raiz) => {
@@ -614,6 +643,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
     gitMudou(id: number): void {
       const g = status.get(id);
       if (g) { g.velho = true; g.geracao++; }
+      if (vigias.get(id)?.quieta) avisarQuandoQuieta(id);
       avisarDonos(id, { projetoId: id, caminhos: null, git: true });
     },
     /** Quantas vigias estão abertas (para os testes). */
