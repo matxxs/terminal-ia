@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { Resp } from '../src/shared/api.ts';
 import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } from '../src/shared/arquivos.ts';
 import { resolverNoProjeto } from '../src/main/arquivos/confinar.ts';
-import type { ExecutorGit } from '../src/main/arquivos/git-status.ts';
+import { TEMPO_STATUS_MS, type ExecutorGit } from '../src/main/arquivos/git-status.ts';
 import { registrarIpcArquivos } from '../src/main/arquivos/ipc.ts';
 import { FS_DE_VERDADE, filtrarArvore, listarPasta, type FsLeitura } from '../src/main/arquivos/listar.ts';
 import { CANAL_MUDOU, QUIETO_MS, criarServicoArquivos, observarPasta, type DepsArquivos, type Dono, type Observar } from '../src/main/arquivos/servico.ts';
@@ -742,7 +742,8 @@ test('mudança também no meio da releitura: lê mais uma vez', async () => {
 });
 
 test('mudanças que não param: as releituras têm limite e quem espera recebe a última; com a pasta quieta, o status é lido mais uma vez', async (t) => {
-  for (const [statusMs, quieto] of [[0, QUIETO_MS], [900, QUIETO_MS], [4000, 8000]] as const) { // o dobro do status, se ele demora
+  // o dobro do status, se ele demora, até 15 s: o do computador que dormiu no meio da leitura "leva" horas
+  for (const [statusMs, quieto] of [[0, QUIETO_MS], [900, QUIETO_MS], [4000, 8000], [8 * 3_600_000, 15_000]] as const) {
     const g = await ateOLimite(t, VELHO, statusMs);
     assert.deepEqual(vendas(g.resposta), [null, 'M']);
     // cada mudança adia a leitura, também a que o git do app fez
@@ -839,12 +840,13 @@ async function discoParado(): Promise<void> {
     if (process.getActiveResourcesInfo().some((r) => /^(FSReq|CloseReq)/.test(r))) parado = -1;
   }
 }
-interface Gravacoes { statusMs: number; duraMs: number; pausa: () => number; criando?: boolean }
+/** `demorou`: o primeiro `git status` passa do tempo limite. */
+interface Gravacoes { statusMs: number; duraMs: number; pausa: () => number; criando?: boolean; demorou?: boolean }
 /**
  * A aba de um arquivo alterado aberta enquanto algo grava na pasta (a cada `pausa()` ms, por `duraMs`), com um `git status` que leva
  * `statusMs` e diz o que havia quando começou. A última gravação altera mais um arquivo, e a pasta fica quieta.
  */
-async function simularAba(t: TestContext, { statusMs, duraMs, pausa, criando = false }: Gravacoes) {
+async function simularAba(t: TestContext, { statusMs, duraMs, pausa, criando = false, demorou = false }: Gravacoes) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let relogio = 0;
   let lidos = 0;
@@ -854,6 +856,7 @@ async function simularAba(t: TestContext, { statusMs, duraMs, pausa, criando = f
     if (args[0] !== 'status') return rapido(args, pasta, max);
     lidos++;
     const r = new Uint8Array(Buffer.from(marcas));
+    if (demorou && lidos === 1) return new Promise((f) => { setTimeout(() => { f('demorou'); }, TEMPO_STATUS_MS); });
     return new Promise((f) => { setTimeout(() => { f(r); }, statusMs); });
   };
   const v = vigiaFalsa();
@@ -916,6 +919,16 @@ for (const [caso, g] of Object.entries<Gravacoes>({
     // status em dia, só a aba está aberta e ninguém mostra a marca: ela vem quando o painel pede.)
     if (r.gravando.quietas === 0) assert.ok(r.soube <= Math.max(QUIETO_MS, 2 * g.statusMs) + g.statusMs + 500, medido);
     assert.deepEqual([r.noPainel, r.depois], [['M', 'M'], { trechos: 2, lidos: 1, avisos: 1 }], medido);
+  });
+}
+
+for (const statusMs of [300, 2000]) {
+  test(`git status que passa do tempo com gravação no meio, e depois leva ${statusMs / 1000} s: gravando a cada 30 s, os trechos aparecem e ficam`, async (t) => {
+    let gravacoes = 0;
+    const r = await simularAba(t, { statusMs, duraMs: 180_000, pausa: () => (gravacoes++ === 0 ? 10_000 : 30_000), demorou: true });
+    const medido = JSON.stringify(r);
+    assert.ok(r.gravando.primeira <= TEMPO_STATUS_MS + 15_000 + statusMs + 500, medido);
+    assert.ok(r.gravando.aVista >= 0.8, medido);
   });
 }
 

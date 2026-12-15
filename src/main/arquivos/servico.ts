@@ -57,6 +57,8 @@ export const VALIDADE_VIGIADO_MS = 10_000;
 const MAX_LEITURAS_SEGUIDAS = 3;
 /** Sem mudança por este tempo, ou pelo dobro do último status se for mais, a pasta está quieta: o status lido no meio das mudanças é lido de novo. */
 export const QUIETO_MS = 2000;
+/** O máximo dessa espera: o status que passou do tempo limite, ou no meio do qual o computador dormiu, não diz quanto o próximo leva. */
+const QUIETO_MAX_MS = 15_000;
 const MAX_CAMINHOS = 200; // mais que isto numa leva: "muitos", e a tela relê o que mostra
 
 /** Vigia de verdade: fs.watch recursivo (no Windows, uma só alça para a pasta inteira). */
@@ -198,7 +200,8 @@ export function criarServicoArquivos(d: DepsArquivos) {
   }
   /**
    * Marca (ou adia) a leitura da pasta quieta; a tela só é avisada se ela trouxer outras marcas. A espera é de pelo menos o dobro do
-   * status: com as mudanças mais juntas que isso ela não começa, e com elas mais espaçadas a segunda leitura termina antes da próxima.
+   * status (até QUIETO_MAX_MS): com as mudanças mais juntas que isso ela não começa, e com elas mais espaçadas a segunda leitura
+   * termina antes da próxima.
    */
   function relerQuandoQuieta(id: number): void {
     const v = vigias.get(id);
@@ -207,7 +210,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
     v.quieta = setTimeout(() => {
       v.quieta = null;
       void raizDe(id).then((raiz) => { if (raiz !== null && vigias.get(id) === v) gitAgora(id, raiz); }, () => {});
-    }, Math.max(QUIETO_MS, 2 * guardado(id).levou));
+    }, Math.min(QUIETO_MAX_MS, Math.max(QUIETO_MS, 2 * guardado(id).levou)));
   }
   function soltarQuieta(id: number): void {
     const v = vigias.get(id);
