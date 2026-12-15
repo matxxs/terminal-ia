@@ -299,12 +299,28 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     if (!bloqueado && aviso.textContent === BLOQUEADO) aviso.textContent = '';
   }
 
+  /**
+   * A lista é refeita a cada releitura do git: o foco do teclado volta ao mesmo botão do mesmo arquivo; se o "Escolher…" dele
+   * sumiu, ao arquivo; se o arquivo saiu da lista, ao que ficou no lugar dele (ou ao último); sem nenhum, a "Concluir".
+   */
+  function devolverFoco(antes: { arquivo: string; indice: number; escolher: boolean }): void {
+    const novas = [...listaConflito.querySelectorAll<HTMLElement>('.gc-conflito-linha')];
+    const mesma = novas.find((li) => li.dataset.arquivo === antes.arquivo);
+    const alvo = (antes.escolher ? mesma?.querySelector<HTMLElement>('.gc-escolher') : null)
+      ?? (mesma ?? novas[Math.min(antes.indice, novas.length - 1)])?.querySelector<HTMLElement>('.gc-conflito') ?? btnConcluir;
+    alvo.focus({ preventScroll: true });
+  }
   function pintarConflitos(e: EstadoGit): void {
     const j = e.juncao!;
+    const comFoco = listaConflito.contains(document.activeElement) ? document.activeElement!.closest<HTMLElement>('.gc-conflito-linha') : null;
+    const foco = comFoco && {
+      arquivo: comFoco.dataset.arquivo!, indice: [...listaConflito.children].indexOf(comFoco), escolher: document.activeElement!.matches('.gc-escolher'),
+    };
     const faltam = j.conflitos.filter((c) => !c.pronto).length;
     parouTitulo.textContent = textoParou(j.conflitos.length);
     listaConflito.replaceChildren(...j.conflitos.map((c) => {
       const li = el('li', 'gc-conflito-linha');
+      li.dataset.arquivo = `${c.fora ? 'fora' : 'projeto'}:${c.caminho}`; // o de fora é a partir da raiz do repositório
       // Submódulo e "outro" não abrem na aba de leitura: não há arquivo de texto para ler.
       const naoAbre = c.fora || c.tipo === 'submodulo' || c.tipo === 'outro';
       const b = botao(c.fora ? 'gc-conflito gc-fora' : 'gc-conflito', '');
@@ -326,12 +342,14 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
       if (!c.fora && !c.pronto && c.tipo && ESCOLHAS_DO_TIPO[c.tipo].length > 0) {
         const escolher = botao('btn gc-escolher', 'Escolher…');
         escolher.dataset.caminho = c.caminho;
+        escolher.dataset.foco = `${o.prefixo}-escolher-${c.caminho}`; // a janela de escolher devolve o foco a ele, mesmo refeito (modal.ts)
         escolher.setAttribute('aria-label', `Escolher o que fica em ${c.caminho}`);
         if (emAndamento) escolher.setAttribute('aria-disabled', 'true');
         li.append(escolher);
       }
       return li;
     }));
+    if (foco) devolverFoco(foco);
     btnConcluir.textContent = textoConcluir(faltam);
     btnConcluir.setAttribute('aria-disabled', String(faltam > 0 || emAndamento));
     btnConcluir.classList.toggle('btn-primario', faltam === 0);

@@ -1004,6 +1004,66 @@ const cenarios = {
     assert.equal(await j.js(`document.querySelector('.gc-erro').hidden`), true, 'o erro de antes some');
   },
 
+  async 'git: a lista de conflitos não perde o foco do teclado a cada releitura: o mesmo item, o vizinho se ele saiu, e "Escolher…" também com a janela aberta'(abre) {
+    const c = (caminho, o = {}) => ({ caminho, pronto: false, ...o });
+    const [A, B, D] = [c('src/a.pas'), c('src/b.pas'), c('src/d.pas')];
+    const com = (...conflitos) => ({ juncao: { chega: 'feature/desconto', conflitos }, mudancas: [] });
+    const j = await abre([term(1, 'claude')], base({}, com(A, BINARIO, B, D)));
+    /** O elemento com foco: "item <caminho>", "escolher <caminho>" ou o texto dele. */
+    const foco = () => j.js(`(() => { const e = document.activeElement; const c = e.dataset.caminho;
+      return e.matches('.gc-conflito') ? 'item ' + c : e.matches('.gc-escolher') ? 'escolher ' + c : e === document.body ? 'body' : e.textContent; })()`);
+    /** Muda os conflitos e espera a lista ser refeita. */
+    const reler = async (...conflitos) => {
+      await j.js(`document.querySelector('.gc-conflitos').firstElementChild?.setAttribute('data-velho', '')`);
+      await j.js(`window.falso.git.mudar(1, ${JSON.stringify(com(...conflitos))})`);
+      await j.ate(`!document.querySelector('[data-velho]')`, 'lista refeita');
+    };
+    const ITEM = (x) => `.gc-conflito[data-caminho="${x}"]`;
+    const ESCOLHER = `.gc-escolher[data-caminho="${BINARIO.caminho}"]`;
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await j.clicar(BOTAO);
+    await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção parada');
+    await j.focar(ITEM('src/b.pas'));
+    await reler(A, BINARIO, B, D);
+    assert.equal(await foco(), 'item src/b.pas', 'o mesmo item');
+    await reler(B, BINARIO, D);
+    assert.equal(await foco(), 'item src/b.pas', 'o mesmo item, noutro lugar');
+    await reler({ ...B, pronto: true }, BINARIO, D);
+    assert.equal(await foco(), 'item src/b.pas', 'o mesmo item, pronto');
+    // saiu da lista: o que ficou no lugar dele; era o último: o de antes
+    await reler(A, BINARIO, D);
+    assert.equal(await foco(), 'item src/a.pas');
+    await j.focar(ITEM('src/d.pas'));
+    await reler(A, B);
+    assert.equal(await foco(), 'item src/b.pas');
+    // "Escolher…": fica nele; resolvido, o botão some e o foco vai para o item
+    await reler(A, BINARIO, B);
+    await j.focar(ESCOLHER);
+    await reler(A, B, BINARIO);
+    assert.equal(await foco(), `escolher ${BINARIO.caminho}`);
+    // com a janela de escolher aberta, a lista é refeita por baixo: ao fechar, o foco volta ao botão
+    await j.tecla('Enter');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'janela de escolher');
+    await reler(B, A, BINARIO);
+    assert.equal(await j.js(`document.getElementById('modal').contains(document.activeElement)`), true, 'o foco não sai da janela');
+    await j.tecla('Escape');
+    assert.equal(await foco(), `escolher ${BINARIO.caminho}`);
+    await reler(B, A, { ...BINARIO, pronto: true });
+    assert.equal(await foco(), `item ${BINARIO.caminho}`);
+    // uma ação também refaz a lista (ocupado e depois): o foco fica; e quem está com o foco fora dela não o perde para ela
+    await j.focar(ITEM('src/a.pas'));
+    await j.js(`document.querySelector('.gc-conflitos').firstElementChild.setAttribute('data-velho', '')`);
+    await j.js(`document.querySelector('.gc-resolver').click()`);
+    await j.ate(`!document.querySelector('[data-velho]') && document.querySelectorAll('.xterm-screen').length === 2`, 'terminal novo');
+    await j.focar('.gc-desfazer');
+    await reler(A, B);
+    assert.equal(await foco(), 'Desfazer a junção');
+    // a lista ficou vazia: Concluir
+    await j.focar(ITEM('src/b.pas'));
+    await reler();
+    assert.equal(await foco(), 'Concluir a junção');
+  },
+
   async 'git: arquivo com conflito, lendo: Ctrl+↓/↑ e F7 vão de conflito em conflito ("Conflito i de n"); "Último conflito." uma vez com a tecla segurada'(abre) {
     const j = await abreConflitos(abre);
     assert.equal(await texto(j, `${VISTA} .aq-conta`), '2 conflitos neste arquivo');
