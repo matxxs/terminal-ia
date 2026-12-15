@@ -20,9 +20,10 @@ export type RodarGit = (args: readonly string[], pasta: string, o?: OpcoesRodar)
 
 /** Ler (status, ramos, diferença). */
 export const TEMPO_LEITURA_MS = 30_000;
-/** Falar com o servidor: buscar, puxar, enviar. */
+/** Buscar do servidor, que também roda sozinho quando o painel abre. */
 export const TEMPO_REDE_MS = 180_000;
-/** Commit e junção: as checagens do projeto (ganchos) podem rodar testes demorados. */
+/** Commit e junção: as checagens do projeto (ganchos) podem rodar testes demorados. Puxar e enviar também: o puxar grava os
+ * arquivos junto com o download, e parado no meio deixaria a pasta pela metade, com a trava do git. */
 export const TEMPO_ESCRITA_MS = 600_000;
 const MAX_BYTES = 64 * 1024 * 1024;
 

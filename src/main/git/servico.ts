@@ -517,7 +517,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     if (!antes.servidor) recusar('Este ramo ainda não está no servidor: não há de onde puxar.');
     if (juntar && await temMudancas(c)) recusar(`${SUJO} juntar com o servidor.`);
     const args = juntar ? GIT.puxarJuntando() : GIT.puxar();
-    const r = await git(args, c, { tempoMs: juntar ? TEMPO_ESCRITA_MS : TEMPO_REDE_MS });
+    const r = await git(args, c, { tempoMs: TEMPO_ESCRITA_MS });
     if (!r.ok) {
       if (!juntar && /Not possible to fast-forward|Diverging branches/i.test(r.erro)) {
         return ok({ estado: (await lerEstado(c)).estado, aviso: null, divergiu: true });
@@ -541,7 +541,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     if (!par || par.remoto === '.' || par.remoto.startsWith('-') || !par.ref.startsWith('refs/heads/')) {
       recusar('O par deste ramo não é um ramo do servidor. Envie pelo git.');
     }
-    const r = await git(GIT.enviar(par!.remoto, e.ramo!, par!.ref), c, { tempoMs: TEMPO_REDE_MS });
+    const r = await git(GIT.enviar(par!.remoto, e.ramo!, par!.ref), c, { tempoMs: TEMPO_ESCRITA_MS });
     if (!r.ok) falhou('enviar', r);
     return feito(c, `${textoCommits(e.enviar)} para ${e.servidor}.`);
   });
@@ -555,7 +555,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     if (e.servidor) recusar('Este ramo já está no servidor.');
     if (e.remotos.length === 0) recusar('O projeto não tem servidor configurado.');
     if (!e.remotos.includes(remoto as string)) recusar(`O projeto não tem um servidor chamado ${remoto as string}.`);
-    const p = await git(GIT.publicar(remoto as string, e.ramo!), c, { tempoMs: TEMPO_REDE_MS });
+    const p = await git(GIT.publicar(remoto as string, e.ramo!), c, { tempoMs: TEMPO_ESCRITA_MS });
     if (!p.ok) falhou('publicar', p);
     return feito(c, `Ramo ${e.ramo} publicado em ${remoto as string}.`);
   });

@@ -175,6 +175,36 @@ test('enviar recusado pelo servidor: resumo em português e o texto do git abaix
   assert.ok(!r.ok && /rejected/.test(r.detalhe ?? ''));
 });
 
+test('tempo limite: puxar, enviar e publicar têm o das operações que gravam (10 min); buscar, que também roda sozinho, o de rede (3 min)', SEM_GIT, async (t) => {
+  const limites: string[] = [];
+  const c = montar(t);
+  const s = criarServicoGit({
+    pastaDoProjeto: (id) => c.pastas.get(id) ?? null,
+    rodar: () => (args, pasta, o) => {
+      if (['fetch', 'pull', 'push'].includes(args[0]!)) limites.push(`${args.includes('--ff-only') ? 'pull --ff-only' : args[0]!} ${o?.tempoMs}`);
+      return c.rodar(args, pasta, o);
+    },
+  });
+  const deFora = c.clonar('outra');
+  const chega = (texto: string): void => {
+    c.escrever(deFora, 'src/b.ts', texto);
+    c.git(deFora, 'commit', '-q', '-am', 'Da outra');
+    c.git(deFora, 'push', '-q');
+  };
+  const daqui = (): void => { c.escrever(c.pasta, 'src/a.ts', 'daqui\n'); c.git(c.pasta, 'commit', '-q', '-am', 'Daqui'); };
+  chega('um\n');
+  dados(await s.buscar(1));
+  dados(await s.puxar(1, false));
+  chega('dois\n');
+  daqui();
+  dados(await s.puxar(1, true));
+  dados(await s.enviar(1));
+  c.git(c.pasta, 'switch', '-q', '-c', 'feature/x');
+  dados(await s.publicar(1, 'origin'));
+  // O puxar grava os arquivos na mesma operação do download: parado no meio, deixaria a pasta pela metade e a trava do git.
+  assert.deepEqual(limites, ['fetch 180000', 'pull --ff-only 600000', 'pull 600000', 'push 600000', 'push 600000']);
+});
+
 test('ramos: trocar recusa com mudanças sem commit; criar confere o nome', SEM_GIT, async (t) => {
   const c = montar(t);
   dados(await c.s.criarRamo(1, 'feature/x'));
