@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Banco, TerminalReg } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
+import { verificarPastaProjeto } from './pasta-projeto.ts';
 import type { JanelaRemover } from './remover-projeto.ts';
 import type { Resp } from '../shared/api.ts';
 import { ID_TERMINAL, TIPOS_CLI, type TipoCli } from '../shared/eventos.ts';
@@ -70,6 +71,9 @@ export function tratarCriarTerminal(
   // "Começar uma nova": a conversa não voltou e o processo já terminou. Outro id deixa para trás o processo antigo e a fila
   // de ganchos dele (que o serviço de subagentes ainda limpa uns segundos depois).
   if (gerenciador.estaVivo(reg.id)) return falha('Este terminal ainda está rodando.');
+  // Com a pasta fora do ar, a nova também não abriria: antes de fechar, para a conversa guardada continuar quando a pasta voltar.
+  const pasta = verificarPastaProjeto(projeto.caminho);
+  if (!pasta.ok) return pasta;
   gerenciador.fechar(reg.id);
   const novo = banco.substituirTerminal(reg.id, randomUUID());
   if (!novo) return falha('Terminal não encontrado.');

@@ -595,7 +595,7 @@ contextBridge.exposeInMainWorld('api', {
       return ok({ pastaAplicada: !falhas.has('admSemPasta'), unidadeDeRede: falhas.has('admRede') });
     },
     // Como o main: { retomar } abre a CLI da aba pausada, na hora (falhar('retomar'): o main recusa); { substituir } troca a aba
-    // pela de uma conversa nova, no mesmo lugar, com outro id (o de antes + "r").
+    // pela de uma conversa nova, no mesmo lugar, com outro id (o de antes + "r"; falhar('substituir'): a pasta está fora do ar).
     criar: async (projetoId, tipo, opcao) => {
       pedidos.criar.push(opcao === undefined ? [projetoId, tipo] : [projetoId, tipo, opcao]);
       if (opcao?.retomar !== undefined) {
@@ -607,6 +607,7 @@ contextBridge.exposeInMainWorld('api', {
       }
       if (opcao?.substituir !== undefined) {
         await demora('criar');
+        if (falhas.has('substituir')) return { ok: false, erro: 'A pasta escolhida não existe ou não é uma pasta.', codigo: 'inexistente' };
         const i = terminais.findIndex((x) => x.id === opcao.substituir);
         if (i < 0) return { ok: false, erro: 'Terminal não encontrado.' };
         const t = { ...terminais[i], id: `${opcao.substituir}r`, nome: null, pausada: false, temConversa: false, estado: 'ocioso' };

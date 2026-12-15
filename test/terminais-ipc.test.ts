@@ -1,6 +1,9 @@
 // terminal:criar (novo, retomar, substituir) e terminal:listar, sem electron: banco de verdade em memória e um gerenciador que anota.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { Banco, type TerminalReg } from '../src/main/db.ts';
 import type { OpcoesCriar } from '../src/main/pty-manager.ts';
 import { configRecusada, lerOpcao, listarTerminais, tratarCriarTerminal } from '../src/main/terminais-ipc.ts';
@@ -11,9 +14,9 @@ const K2 = '22222222-2222-4222-8222-222222222222';
 const pagina = {};
 const janela = { isDestroyed: () => false, webContents: pagina };
 
-function montar() {
+function montar(pasta = 'C:\\dev\\x') {
   const b = new Banco(':memory:');
-  const p = b.adicionarProjeto('C:\\dev\\x', 1);
+  const p = b.adicionarProjeto(pasta, 1);
   const q = b.adicionarProjeto('C:\\dev\\y', 2);
   const novo = (id: string, tipo: TipoCli, n: number, conversa: string | null = null, projetoId = p.id): void => {
     b.criarTerminal({ id, projetoId, tipo, titulo: `${n} · x` }, n);
@@ -31,6 +34,13 @@ function montar() {
   };
   const criar = (...args: unknown[]) => tratarCriarTerminal(b, g as never, janela, pagina, args);
   return { b, p, q, novo, criados, fechados, existem, vivos, g, criar };
+}
+
+/** Uma pasta de projeto que existe. */
+function pastaReal(t: TestContext): string {
+  const d = mkdtempSync(path.join(tmpdir(), 'tia-terminais-'));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
+  return d;
 }
 
 test('lerOpcao: nada, retomar ou substituir, com um id de terminal; o resto é pedido inválido', () => {
@@ -69,12 +79,13 @@ test('retomar: abre com o código guardado no banco; recusa sem conversa, já ab
   assert.equal(m.criados.length, 1, 'nenhum segundo processo para o mesmo id');
 });
 
-test('substituir ("Começar uma nova"): só com o processo parado; fecha o antigo e abre a CLI sem --resume, no mesmo lugar e com o mesmo título', () => {
-  const m = montar();
+test('substituir ("Começar uma nova"): só com o processo parado; fecha o antigo e abre a CLI sem --resume, no mesmo lugar e com o mesmo título', (t) => {
+  const pasta = pastaReal(t);
+  const m = montar(pasta);
   m.novo('a', 'claude', 1, K1);
   m.novo('b', 'claude', 2, K2);
   m.novo('c', 'claude', 3);
-  m.g.criar({ id: 'b', tipo: 'claude', cwd: 'C:\\dev\\x', cols: 80, rows: 24, retomar: K2 });
+  m.g.criar({ id: 'b', tipo: 'claude', cwd: pasta, cols: 80, rows: 24, retomar: K2 });
   assert.deepEqual(m.criar(m.p.id, 'claude', { substituir: 'b' }), { ok: false, erro: 'Este terminal ainda está rodando.' });
   m.vivos.delete('b'); // a conversa não voltou: o processo terminou
   const r = m.criar(m.p.id, 'claude', { substituir: 'b' });
@@ -82,10 +93,27 @@ test('substituir ("Começar uma nova"): só com o processo parado; fecha o antig
   assert.notEqual(r.dados.id, 'b');
   assert.deepEqual({ ...r.dados, id: 'novo' }, { id: 'novo', projetoId: m.p.id, tipo: 'claude', titulo: '2 · x', criadoEm: 2, nome: null });
   assert.deepEqual(m.fechados, ['b']);
-  assert.deepEqual(m.criados.at(-1), { id: r.dados.id, tipo: 'claude', cwd: 'C:\\dev\\x', cols: 80, rows: 24 });
+  assert.deepEqual(m.criados.at(-1), { id: r.dados.id, tipo: 'claude', cwd: pasta, cols: 80, rows: 24 });
   assert.deepEqual(m.b.listarTerminais(m.p.id).map((t) => t.id), ['a', r.dados.id, 'c']);
   assert.equal(m.b.obterTerminal('b'), null);
   assert.deepEqual(m.criar(m.p.id, 'claude', { substituir: 'b' }), { ok: false, erro: 'Terminal não encontrado.' });
+});
+
+test('substituir com a pasta do projeto fora do ar (pendrive, unidade de rede): recusa com o motivo, e o terminal e a conversa continuam guardados', (t) => {
+  const pasta = pastaReal(t);
+  const m = montar(pasta);
+  m.novo('a', 'claude', 1, K1);
+  m.novo('b', 'claude', 2, K2);
+  m.existem.add('b'); // a conversa não voltou: o processo terminou
+  const antes = m.b.listarTerminais(m.p.id);
+  rmSync(pasta, { recursive: true });
+  assert.deepEqual(m.criar(m.p.id, 'claude', { substituir: 'b' }),
+    { ok: false, erro: 'A pasta escolhida não existe ou não é uma pasta.', codigo: 'inexistente' });
+  assert.deepEqual([m.fechados, m.criados, m.b.listarTerminais(m.p.id), m.b.obterConversa('b')], [[], [], antes, K2]);
+  mkdirSync(pasta); // a pasta voltou: começa a nova
+  const r = m.criar(m.p.id, 'claude', { substituir: 'b' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual([m.fechados, m.criados.map((c) => [c.id, c.cwd]), m.b.obterTerminal('b')], [['b'], [[r.dados.id, pasta]], null]);
 });
 
 test('pedido inválido: outra página, janela fechada, argumentos a mais ou de tipo errado; nada abre', () => {

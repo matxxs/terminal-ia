@@ -96,6 +96,24 @@ const cenarios = {
     await j.ate(`document.activeElement?.getAttribute('aria-label') === 'Entrada do terminal Claude Code'`, 'o foco no terminal novo');
   },
 
+  async 'retomada: "Começar uma nova" com a pasta do projeto fora do ar mostra o motivo, e a aba fica como estava; com a pasta de volta, abre'(abre) {
+    const j = await abre([pausada(1, 'Login'), claude(2, 'Docs')], { config: { 'terminais.ativo': 't1' } });
+    await j.js(`window.falso.retomadaFalhou('t1', ${JSON.stringify(SEM_CONVERSA)})`);
+    await j.estado('t1', 'encerrado');
+    await j.ate(`document.querySelector('${AVISO('t1')}').checkVisibility()`, 'o aviso');
+    const tela = async () => [await j.abas(), await j.vista(), await j.rotulo('t1'), await visivel(j, AVISO('t1')),
+      await j.js(`document.querySelector('${AVISO('t1')} .ct-retomada-linha').textContent`), await j.foco()];
+    const antes = await tela();
+    await j.falhar('substituir');
+    await j.clicar(`${AVISO('t1')} .ct-retomada-nova`);
+    await j.ate(`document.querySelectorAll('.aviso').length === 1`, 'o motivo');
+    assert.deepEqual([await j.avisos(), await tela(), (await j.pedidos()).fechar], [['A pasta escolhida não existe ou não é uma pasta.'], antes, []]);
+    await j.falhar('substituir', false);
+    await j.clicar(`${AVISO('t1')} .ct-retomada-nova`);
+    await j.ate(`!!document.getElementById('ct-t1r-corpo') && document.querySelectorAll('.xterm-screen').length === 2`, 'a aba nova');
+    assert.deepEqual((await criados(j)).slice(1), [[1, 'claude', { substituir: 't1' }], [1, 'claude', { substituir: 't1' }]]);
+  },
+
   async 'retomada: o aviso da conversa que não voltou continua depois de ir a Configurações e voltar, com o foco em "Começar uma nova"'(abre) {
     const j = await abre([pausada(1, 'Login'), claude(2, 'Docs')], { config: { 'terminais.ativo': 't1' } });
     await j.js(`window.falso.retomadaFalhou('t1', ${JSON.stringify(SEM_CONVERSA)})`);
