@@ -501,6 +501,7 @@ const apiGit = {
   }),
   resolverComIa: async (id) => {
     pedidos.git.push(['resolverComIa', id]);
+    await new Promise((f) => { setTimeout(f, esperas['git.resolverComIa'] ?? 0); });
     if (respostasGit.resolverComIa) { const r = respostasGit.resolverComIa; delete respostasGit.resolverComIa; return r; }
     const n = 1 + Math.max(0, ...terminais.filter((t) => t.projetoId === id).map((t) => parseInt(t.titulo, 10)));
     const t = { id: `p${id}n${n}`, projetoId: id, tipo: 'claude', titulo: `${n} · ${NOMES.claude}`, nome: null, criadoEm: Date.now(), estado: 'ocioso' };

@@ -528,7 +528,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   btnBuscar.addEventListener('click', () => { a.buscar(); });
   btnPuxar.addEventListener('click', () => { a.puxar(); });
   btnEnviar.addEventListener('click', () => { a.enviar(); });
-  btnResolver.addEventListener('click', () => { a.resolver(); });
+  btnResolver.addEventListener('click', (e) => { if (e.detail < 2) a.resolver(); }); // o agente abre antes do segundo clique de um clique duplo
   btnDesfazer.addEventListener('click', () => { a.desfazer(); });
   btnConcluir.addEventListener('click', () => {
     if (btnConcluir.getAttribute('aria-disabled') !== 'true') { a.concluir(); return; }

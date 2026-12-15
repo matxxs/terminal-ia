@@ -906,6 +906,38 @@ const cenarios = {
     await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'desfazerJuncao')`, 'desfez');
   },
 
+  async 'git: clique duplo em "Corrigir com agente" abre um agente só, com o main devagar ou na hora; enquanto abre, os botões da junção esperam; se não abre, o botão volta a valer'(abre) {
+    const j = await abre([term(1, 'claude')], base({ demoras: { 'git.resolverComIa': 1200 } }, { juncao: JUNCAO, mudancas: [] }));
+    const pedidos = async () => (await pedidosGit(j, 'resolverComIa')).length;
+    const parados = () => j.js(`['.gc-resolver', '.gc-desfazer'].map((s) => document.querySelector(s).getAttribute('aria-disabled'))`);
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await j.clicar(BOTAO);
+    await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção parada');
+    await j.cliqueDuplo('.gc-resolver');
+    assert.deepEqual([await pedidos(), await parados()], [1, ['true', 'true']], 'abrindo');
+    // dois cliques separados, e o teclado: nada, até o terminal abrir
+    await j.clicar('.gc-resolver');
+    await j.focar('.gc-resolver');
+    await j.tecla('Enter');
+    assert.equal(await pedidos(), 1);
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 2`, 'terminal novo');
+    assert.deepEqual([await pedidos(), await parados()], [1, ['false', 'false']]);
+    // o main responde antes do segundo clique do clique duplo: ele não abre outro
+    await j.demorar('git.resolverComIa', 0);
+    await j.cliqueDuplo('.gc-resolver');
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 3`, 'outro terminal, pedido de propósito');
+    await j.assentar();
+    assert.equal(await pedidos(), 2);
+    // não abriu: o erro aparece e o botão volta
+    await j.js(`window.falso.git.responder('resolverComIa', { ok: false, erro: 'O Codex não está instalado.' })`);
+    await j.clicar('.gc-resolver');
+    await j.ate(`!document.querySelector('.gc-erro').hidden`, 'erro');
+    assert.deepEqual([await texto(j, '.gc-erro-resumo'), await parados()], ['O Codex não está instalado.', ['false', 'false']]);
+    await j.clicar('.gc-resolver');
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 4`, 'de novo');
+    assert.equal(await j.js(`document.querySelector('.gc-erro').hidden`), true, 'o erro de antes some');
+  },
+
   async 'git: arquivo com conflito, lendo: Ctrl+↓/↑ e F7 vão de conflito em conflito ("Conflito i de n"); "Último conflito." uma vez com a tecla segurada'(abre) {
     const j = await abreConflitos(abre);
     assert.equal(await texto(j, `${VISTA} .aq-conta`), '2 conflitos neste arquivo');

@@ -24,6 +24,7 @@ const ICONE_COMMIT = 'M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM3 12h5.5M15.5
 const BUSCA_MINIMA_MS = 60_000;
 const ESPERA_RELER_MS = 400;
 const ESPERA_TERMINAL_MS = 1500;
+const AGUARDE = 'Aguarde: o git ainda está trabalhando.';
 
 export interface GanchosGit {
   projetoId: number;
@@ -192,7 +193,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
   }
   /** Uma ação por vez: o estado de depois dela vale mais que qualquer leitura começada antes. */
   async function fazer<T extends Feito>(andamento: string, titulo: string, chamada: Chamada<T>, quieto = false): Promise<T | null> {
-    if (ocupado) { if (!quieto) situacao('Aguarde: o git ainda está trabalhando.', true); return null; }
+    if (ocupado) { if (!quieto) situacao(AGUARDE, true); return null; }
     ocupado = true;
     painel.ocupado(true);
     painel.mostrarErro(null);
@@ -325,9 +326,17 @@ export function montarGit(g: GanchosGit): GitDaTela {
     if (!valor || !vivo) return;
     await fazer('Aplicando a escolha…', 'Escolher o que fica', () => api.git.escolher(id, c.caminho, valor));
   }
+  /** Um agente por vez, com a trava das outras ações: dois ao mesmo tempo mexeriam nos mesmos conflitos. */
   async function resolver(): Promise<void> {
+    if (ocupado) { situacao(AGUARDE, true); return; }
+    ocupado = true;
+    painel.ocupado(true);
+    painel.mostrarErro(null);
     let r: Resp<TerminalReg>;
-    try { r = await api.git.resolverComIa(id); } catch { r = { ok: false, erro: 'Não foi possível abrir o terminal da IA.' }; }
+    try { r = await api.git.resolverComIa(id); } catch { r = { ok: false, erro: 'Não foi possível abrir o terminal da IA.' }; } finally {
+      ocupado = false;
+      if (vivo) painel.ocupado(false);
+    }
     if (!vivo) return;
     if (!r.ok) { erro('Corrigir com agente', r.erro, r.detalhe); return; }
     situacao('O agente está corrigindo os conflitos no terminal novo. Confira cada arquivo antes de concluir a junção.', true);
