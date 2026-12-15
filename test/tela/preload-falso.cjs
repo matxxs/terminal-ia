@@ -399,14 +399,14 @@ function gravarNoFalso(projetoId, caminho, versao, fazer, recusa) {
   return ok({ versao: versaoDe(novo), codificacao: d.codificacao ?? 'UTF-8', quebra: quebraDe(novo) });
 }
 // Git de cada projeto, em memória: { [projetoId]: estado como o main manda, mais `diverge` (puxar pergunta se junta),
-// `conflitos` (juntar para com eles), `ramos` (a lista de ramos) }. Nenhum git de verdade: ele está em
+// `conflitos` (juntar para com eles), `ramos` (a lista de ramos), `falha` (o que ler o estado responde, ou 'quebra') }. Nenhum git de verdade: ele está em
 // test/git-servico.test.ts. window.falso.git muda o estado e faz a próxima resposta de uma ação ser outra (um erro).
 const respostasGit = {};
 const doGit = (id) => gits[id] ?? null;
 const estadoGit = (id) => {
   const g = doGit(id);
   if (!g) return { repositorio: false };
-  const { diverge, conflitos, ramos, paraTras, id: _id, ...e } = g;
+  const { diverge, conflitos, ramos, paraTras, falha, id: _id, ...e } = g;
   return structuredClone(e);
 };
 let pararSugestao = null;
@@ -424,7 +424,12 @@ const acaoGit = (nome, fazer) => async (id, ...args) => {
   return ok({ estado: estadoGit(id), aviso: aviso ?? null });
 };
 const apiGit = {
-  estado: async (id) => { pedidos.git.push(['estado', id]); return ok(estadoGit(id)); },
+  estado: async (id) => {
+    pedidos.git.push(['estado', id]);
+    const falha = doGit(id)?.falha;
+    if (falha === 'quebra') throw new Error('canal');
+    return falha ?? ok(estadoGit(id));
+  },
   buscar: async (id) => {
     pedidos.git.push(['buscar', id]);
     if (respostasGit.buscar) { const r = respostasGit.buscar; delete respostasGit.buscar; return r; }

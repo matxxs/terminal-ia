@@ -168,6 +168,72 @@ const cenarios = {
     k.fechar();
   },
 
+  async 'git: quando não dá para ler o estado do git, o botão aparece e o painel diz o erro em vez de "Carregando…" ou de uma lista velha calada; o erro some na leitura que der certo'(abre) {
+    const FALHA = { ok: false, erro: 'O git demorou demais para responder.', detalhe: 'fatal: demorou' };
+    const ERRO = `document.querySelector('.gc-erro').checkVisibility()`;
+    const lido = async (j, f) => { // muda o git, e espera a leitura que isso causa
+      const antes = (await pedidosGit(j, 'estado')).length;
+      await f();
+      await j.ate(`window.falso.pedidos().git.filter(([n]) => n === 'estado').length > ${antes}`, 'releu');
+      await j.assentar();
+    };
+    const carregando = (j) => j.js(`[...document.querySelectorAll('${PAINEL} .gc-nota')].some((p) => p.textContent === 'Carregando…' && p.checkVisibility())`);
+    const j = await abre([term(1, 'claude')], base({}, { falha: FALHA }));
+    // a primeira leitura falha: o botão aparece, sem número, e nenhuma janela
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    assert.deepEqual(await j.js(`(() => { const b = document.querySelector('${BOTAO}'); return [b.getAttribute('aria-label'), b.querySelector('.tt-selo').hidden, document.getElementById('modal-fundo').hidden]; })()`), ['Commit', true, true]);
+    await j.clicar(BOTAO);
+    await j.ate(ERRO, 'erro no painel');
+    assert.deepEqual([await texto(j, '.gc-erro-resumo'), await texto(j, '.gc-erro-texto'), await carregando(j)], [FALHA.erro, FALHA.detalhe, false]);
+    // a leitura volta a dar certo: o erro some e a lista aparece, e é aí que busca novidades
+    assert.deepEqual(await pedidosGit(j, 'buscar'), []);
+    await j.js(`window.falso.git.mudar(1, { falha: null })`);
+    await j.ate(`document.querySelectorAll('.gc-item').length > 0 && !${ERRO}`, 'lista');
+    assert.equal(await j.js(`document.querySelector('${BOTAO} .tt-selo').textContent`), '5');
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'buscar')`, 'buscou novidades');
+    await j.assentar();
+    // com a lista à vista, a leitura falha: a lista e o número ficam, com o erro em cima
+    await lido(j, () => j.js(`window.falso.git.mudar(1, { falha: ${JSON.stringify(FALHA)} })`));
+    await j.ate(ERRO, 'erro com a lista');
+    assert.deepEqual([await j.js(`document.querySelectorAll('.gc-item').length`), await j.js(`document.querySelector('${BOTAO} .tt-selo').textContent`)], [9, '5']);
+    // fechado pela pessoa, o mesmo erro não volta a cada releitura; ao reabrir o painel, volta
+    await j.clicar('.gc-erro-fechar');
+    await lido(j, () => j.js(`window.falso.git.mudar(1, {})`));
+    await esperar(300);
+    assert.equal(await j.js(ERRO), false, 'não repete');
+    await j.clicar(BOTAO); await j.clicar(BOTAO);
+    await j.ate(ERRO, 'de novo ao reabrir');
+    // o erro de uma ação não é trocado pelo da leitura
+    await j.js(`window.falso.git.responder('buscar', { ok: false, erro: 'Sem rede.' })`);
+    await j.clicar('[aria-label="Buscar novidades no servidor"]');
+    await j.ate(`document.querySelector('.gc-erro-resumo').textContent === 'Sem rede.'`, 'erro da ação');
+    await lido(j, () => j.js(`window.falso.git.mudar(1, {})`));
+    await esperar(300);
+    assert.equal(await texto(j, '.gc-erro-resumo'), 'Sem rede.');
+    // a ação que começa tira o erro da leitura; se ela é cancelada e a leitura falha de novo, ele volta
+    await j.clicar('.gc-erro-fechar');
+    await lido(j, () => j.js(`window.falso.git.mudar(1, { falha: { ok: false, erro: 'Outra falha.' } })`));
+    await j.ate(ERRO, 'erro da leitura');
+    await j.js(`window.falso.git.responder('buscar', { ok: false, erro: '', codigo: 'cancelado' })`);
+    await j.clicar('[aria-label="Buscar novidades no servidor"]');
+    assert.equal(await j.js(ERRO), false, 'a ação começou');
+    await lido(j, () => j.js(`window.falso.git.mudar(1, {})`));
+    await j.ate(ERRO, 'voltou');
+    // o canal que quebra também é uma falha
+    await j.clicar('.gc-erro-fechar');
+    await lido(j, () => j.js(`window.falso.git.mudar(1, { falha: 'quebra' })`));
+    await j.ate(ERRO, 'erro do canal');
+    assert.equal(await texto(j, '.gc-erro-resumo'), 'Não foi possível ler o estado do git.');
+    j.fechar();
+    // a pasta que não é do git continua sem o botão, mesmo se depois a leitura falha
+    const k = await abre([term(1, 'claude')], { projetos, arquivos: ARQS, git: { 1: { repositorio: false } } });
+    await k.ate(`window.falso.pedidos().git.some(([n]) => n === 'estado')`, 'leu');
+    await lido(k, () => k.js(`window.falso.git.mudar(1, { falha: ${JSON.stringify(FALHA)} })`));
+    await esperar(300);
+    assert.equal(await k.js(`document.querySelector('${BOTAO}').hidden`), true);
+    k.fechar();
+  },
+
   async 'git: Commit e Arquivos dividem o lugar: um abre e fecha o outro; clicar no aberto fecha; o app lembra qual; abrir busca novidades'(abre) {
     const j = await abre([term(1, 'claude')], base({ lembrar: true }));
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');

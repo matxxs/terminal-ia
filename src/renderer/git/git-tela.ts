@@ -73,6 +73,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let ultimaBusca = 0;
   let buscarAoLer = false;
+  let erroDeLer: string | null = null; // o erro de ler o estado que o painel já mostrou: não se repete a cada releitura
   let pausado = false;
 
   const estadoGit = (): EstadoGit | null => (estado?.repositorio ? estado : null);
@@ -120,7 +121,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
       },
       sugerir: async (caminhos) => {
         let r: Resp<{ ia: 'claude' | 'codex'; mensagem: string }>;
-        painel.mostrarErro(null); // o erro da sugestão de antes não fica junto da nova
+        limparErro(); // o erro da sugestão de antes não fica junto da nova
         try { r = await api.git.sugerir(id, caminhos); } catch { r = { ok: false, erro: 'Não foi possível pedir a sugestão à IA.' }; }
         if (!vivo) return null;
         if (!r.ok && r.codigo === 'cancelado') { situacao('Sugestão parada.', true); return null; }
@@ -155,20 +156,30 @@ export function montarGit(g: GanchosGit): GitDaTela {
       btnRamo.title = git.juncao ? `${textoDoRamo(git)}: junção parada` : `${textoDoRamo(git)}: ${contasDoRamo(git)}`;
     }
     painel.pintar(git);
+    if (erroDeLer !== null) limparErro(); // o estado chegou
     if (git?.juncao && !(antes?.repositorio && antes.juncao)) lerAgente();
     g.aoMudar(e, antes);
+  }
+  /** Não deu para ler: o botão aparece (o painel é onde se vê o porquê) e o que está à vista pode ser velho. */
+  function falhouAoLer(texto: string, detalhe?: string): void {
+    if (estado === null) btn.hidden = false; // sem saber se é do git; a pasta que não é continua sem ele
+    if (!painel.aberto()) return;
+    const qual = `${texto}\n${detalhe ?? ''}`;
+    if (qual === erroDeLer || (erroDeLer === null && painel.temErro())) return; // já visto, ou há o erro de uma ação
+    erroDeLer = qual;
+    painel.mostrarErro(texto, detalhe);
   }
   async function ler(): Promise<void> {
     if (lendo) { deNovo = true; return; }
     lendo = true;
     const v = versao;
-    let r: Resp<EstadoRepo> | null;
-    try { r = await api.git.estado(id); } catch { r = null; }
+    let r: Resp<EstadoRepo>;
+    try { r = await api.git.estado(id); } catch { r = { ok: false, erro: 'Não foi possível ler o estado do git.' }; }
     lendo = false;
     if (!vivo) return;
-    if (v === versao && r?.ok) aplicar(r.dados);
+    if (v === versao) { if (r.ok) aplicar(r.dados); else falhouAoLer(r.erro, r.detalhe); }
     if (deNovo) { deNovo = false; if (!pausado) void ler(); return; }
-    if (buscarAoLer && painel.aberto() && estadoGit()?.temRemoto) { buscarAoLer = false; void buscar(true); }
+    if (r.ok && buscarAoLer && painel.aberto() && estadoGit()?.temRemoto) { buscarAoLer = false; void buscar(true); }
   }
   function reler(logo = false): void {
     clearTimeout(timer);
@@ -188,15 +199,18 @@ export function montarGit(g: GanchosGit): GitDaTela {
     else if (fim && texto) avisar(texto);
   }
   function erro(titulo: string, texto: string, detalhe?: string): void {
-    if (painel.aberto()) painel.mostrarErro(texto, detalhe);
-    else mostrarErroGit(titulo, texto, detalhe);
+    if (!painel.aberto()) { mostrarErroGit(titulo, texto, detalhe); return; }
+    erroDeLer = null;
+    painel.mostrarErro(texto, detalhe);
   }
+  /** Uma ação começou: o erro de antes não fica junto dela. */
+  function limparErro(): void { erroDeLer = null; painel.mostrarErro(null); }
   /** Uma ação por vez: o estado de depois dela vale mais que qualquer leitura começada antes. */
   async function fazer<T extends Feito>(andamento: string, titulo: string, chamada: Chamada<T>, quieto = false): Promise<T | null> {
     if (ocupado) { if (!quieto) situacao(AGUARDE, true); return null; }
     ocupado = true;
     painel.ocupado(true);
-    painel.mostrarErro(null);
+    limparErro();
     situacao(andamento, false);
     let r: Resp<T>;
     try { r = await chamada(); } catch { r = { ok: false, erro: 'Não foi possível falar com o git.' }; }
@@ -331,7 +345,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     if (ocupado) { situacao(AGUARDE, true); return; }
     ocupado = true;
     painel.ocupado(true);
-    painel.mostrarErro(null);
+    limparErro();
     let r: Resp<TerminalReg>;
     try { r = await api.git.resolverComIa(id); } catch { r = { ok: false, erro: 'Não foi possível abrir o terminal da IA.' }; } finally {
       ocupado = false;
@@ -363,6 +377,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     reler,
     aoAbrir() {
       if (estadoGit()?.juncao) lerAgente();
+      if (!painel.temErro()) erroDeLer = null; // fechado pela pessoa: ao reabrir, aparece de novo
       if (Date.now() - ultimaBusca >= BUSCA_MINIMA_MS) buscarAoLer = true;
       reler(true);
     },

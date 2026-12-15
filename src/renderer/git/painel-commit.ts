@@ -64,6 +64,8 @@ export interface PainelCommit {
   definirAgente(nomeIa: string | null, comando: string): void;
   /** Resumo do erro e o texto original do git; null: some. */
   mostrarErro(erro: string | null, detalhe?: string): void;
+  /** Há um erro no painel que a pessoa ainda não fechou. */
+  temErro(): boolean;
   /** Uma linha de situação ("Puxando…", "Commit feito."), que o leitor de tela lê. */
   situacao(texto: string): void;
   /** Uma ação em andamento: os botões dela não fazem nada até acabar. */
@@ -557,7 +559,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     erroResumo.textContent = texto ?? '';
     erroTexto.textContent = detalhe ?? '';
     erroGit.hidden = !detalhe;
-    if (texto !== null) status.textContent = '';
+    if (texto !== null) { status.textContent = ''; carregando.hidden = true; }
   }
   function situacao(texto: string): void { status.textContent = texto; }
 
@@ -587,6 +589,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
       dicaAgente.textContent = dicaDoAgente(agente.nomeIa, comando);
     },
     mostrarErro,
+    temErro: () => !erro.hidden,
     situacao,
     ocupado(sim) {
       emAndamento = sim;
