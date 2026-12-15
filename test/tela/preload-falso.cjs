@@ -30,7 +30,7 @@ const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencod
 const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], abrirNoExplorador: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [], atualizacao: [], git: [], alterados: [], reproduzir: [], estadoTerminal: [] };
 const esperas = { adm: 0, detectar: 0, escolher: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, procurar: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
-const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set(), pronto: new Set(), retomadaFalhou: new Set() };
+const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set(), pronto: new Set(), retomadaFalhou: new Set(), rede: new Set() };
 const subagentes = []; // em andamento, como os guarda src/main/subagentes/central.ts
 let motivoSemPaineis = null;
 const ouvir = (conjunto) => (cb) => { conjunto.add(cb); return () => { conjunto.delete(cb); }; };
@@ -411,10 +411,30 @@ const estadoGit = (id) => {
 };
 let pararSugestao = null;
 const avisarGit = (projetoId) => { for (const cb of ouvintes.arquivos) cb({ projetoId, caminhos: null, git: true }); };
+/**
+ * A etapa de rede de puxar e de enviar, como no main: avisa que dá para cancelar, dura esperas['git.<nome>'] e avisa que acabou.
+ * true: a pessoa cancelou no meio. Depois dela, esperas['git.<nome>.gravar'] é a gravação dos arquivos, que não se cancela.
+ */
+const OPERACAO_DE_REDE = { puxar: 'puxar', enviar: 'enviar', publicar: 'enviar' };
+let pararRede = null;
+const naRede = async (projetoId, nome) => {
+  const avisar = (operacao) => { for (const cb of ouvintes.rede) cb({ projetoId, operacao }); };
+  avisar(OPERACAO_DE_REDE[nome]);
+  const parou = await new Promise((f) => {
+    const t = setTimeout(() => { f(false); }, esperas[`git.${nome}`] ?? 0);
+    pararRede = () => { clearTimeout(t); f(true); };
+  });
+  pararRede = null;
+  avisar(null);
+  if (!parou) await new Promise((f) => { setTimeout(f, esperas[`git.${nome}.gravar`] ?? 0); });
+  return parou;
+};
 /** Cada ação: o pedido é contado; uma resposta combinada (window.falso.git.responder) vale uma vez; senão, `fazer`. */
 const acaoGit = (nome, fazer) => async (id, ...args) => {
   pedidos.git.push([nome, id, ...args]);
-  await new Promise((f) => { setTimeout(f, esperas[`git.${nome}`] ?? 0); });
+  if (OPERACAO_DE_REDE[nome]) {
+    if (await naRede(id, nome)) return { ok: false, erro: nome === 'puxar' ? 'Puxar cancelado.' : 'Envio cancelado.', codigo: 'cancelado' };
+  } else await new Promise((f) => { setTimeout(f, esperas[`git.${nome}`] ?? 0); });
   if (respostasGit[nome]) { const r = respostasGit[nome]; delete respostasGit[nome]; return r; }
   const g = doGit(id);
   if (!g) return { ok: false, erro: 'Esta pasta não é um repositório do git.' };
@@ -442,6 +462,8 @@ const apiGit = {
     return juntar ? 'Junção feita com o servidor.' : 'Ramo em dia com o servidor.';
   }),
   enviar: acaoGit('enviar', (g) => { const n = g.enviar; g.enviar = 0; return `Enviado: ${n} commit${n === 1 ? '' : 's'}.`; }),
+  cancelar: async (id) => { pedidos.git.push(['cancelar', id]); pararRede?.(); return ok(null); },
+  aoMudarRede: ouvir(ouvintes.rede),
   publicar: acaoGit('publicar', (g, remoto) => { g.servidor = `${remoto}/${g.ramo}`; return `Ramo ${g.ramo} publicado em ${remoto}.`; }),
   commit: acaoGit('commit', (g, _mensagem, caminhos) => {
     g.mudancas = g.mudancas.filter((m) => !caminhos.includes(m.caminho));

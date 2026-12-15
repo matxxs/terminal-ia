@@ -47,6 +47,7 @@ export function registrarIpcGit(ipc: ReceptorIpc, servico: ServicoGit, janela: (
   canal('puxar', [ehBooleano], (id, juntar: boolean) => servico.puxar(id, juntar));
   canal('enviar', [], (id) => servico.enviar(id));
   canal('publicar', [nomeDeRefAceito], (id, remoto: string) => servico.publicar(id, remoto));
+  canal('cancelar', [], (id) => servico.cancelar(id));
   canal('commit', [ehMensagem, ehCaminhos], (id, mensagem: string, caminhos: string[]) => servico.commit(id, mensagem, caminhos));
   canal('sugerir', [ehCaminhos], (id, caminhos: string[]) => servico.sugerir(id, caminhos));
   canal('cancelarSugestao', [], (id) => servico.cancelarSugestao(id));

@@ -4,7 +4,7 @@ import type { RespostaGit } from './executor.ts';
 
 export type OperacaoGit = 'estado' | 'buscar' | 'puxar' | 'enviar' | 'publicar' | 'commit' | 'ramos' | 'trocar' | 'criar' | 'juntar' | 'desfazer' | 'concluir' | 'sugerir'
   | 'escolher';
-export interface ErroGit { ok: false; erro: string; detalhe?: string }
+export interface ErroGit { ok: false; erro: string; detalhe?: string; codigo?: 'cancelado' }
 
 const MAX_DETALHE = 8000;
 

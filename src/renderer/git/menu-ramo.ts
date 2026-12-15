@@ -1,18 +1,21 @@
 // O menu do ramo, aberto pelo "main ▾" do painel Commit e pelo ramo no rodapé: o ramo e as contas com o servidor no alto,
 // e Puxar, Enviar, Trocar de ramo…, Criar ramo… e Juntar outro ramo em <atual>…. E os diálogos desses três: escolher um
 // ramo da lista e dar nome ao ramo novo. Quem faz cada coisa é git-tela.ts.
-import type { EstadoGit } from '../../shared/git.ts';
+import type { EstadoGit, OperacaoDeRede } from '../../shared/git.ts';
 import { el } from '../componentes/dom.ts';
 import { montarMenu } from '../componentes/menu.ts';
 import { abrirModal } from '../componentes/modal.ts';
 import { botao } from '../componentes/pecas.ts';
-import { contasDoRamo } from './commit-logica.ts';
+import { contasDoRamo, TEXTO_CANCELAR_REDE } from './commit-logica.ts';
 import { MAX_NOME_RAMO } from '../../shared/git.ts';
 
 export interface AcoesRamo {
   estado(): EstadoGit | null;
   puxar(): void;
   enviar(): void;
+  /** Puxar ou enviar na rede: o item dela vira "Cancelar". */
+  rede(): OperacaoDeRede | null;
+  cancelarRede(): void;
   trocar(): void;
   criar(): void;
   juntar(): void;
@@ -38,6 +41,7 @@ export function montarMenuRamo(botaoRamo: HTMLButtonElement, acoes: AcoesRamo, i
   const contas = el('p', 'gm-contas');
   cabeca.append(titulo, contas);
 
+  let naRede: OperacaoDeRede | null = null; // como o menu abriu: o clique faz o que o item diz
   const menu = montarMenu(botaoRamo, [puxar.b, enviar.b, trocar.b, criar.b, juntar.b], {
     id,
     nota: cabeca,
@@ -65,14 +69,21 @@ export function montarMenuRamo(botaoRamo: HTMLButtonElement, acoes: AcoesRamo, i
       for (const [i, parado] of [[puxar, juncao], [enviar, juncao || semEnvio], [trocar, juncao], [criar, juncao], [juntar, juncao || ramo === null]] as const) {
         i.b.setAttribute('aria-disabled', String(parado));
       }
+      naRede = acoes.rede();
+      if (naRede) {
+        const i = naRede === 'puxar' ? puxar : enviar;
+        i.texto.textContent = TEXTO_CANCELAR_REDE[naRede];
+        i.conta.textContent = '';
+        i.b.setAttribute('aria-disabled', 'false');
+      }
     },
   });
   if (acima) menu.classList.add('gm-acima');
   const seLivre = (b: HTMLButtonElement, f: () => void): void => {
     b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') !== 'true') f(); });
   };
-  seLivre(puxar.b, acoes.puxar);
-  seLivre(enviar.b, acoes.enviar);
+  seLivre(puxar.b, () => { if (naRede === 'puxar') acoes.cancelarRede(); else acoes.puxar(); });
+  seLivre(enviar.b, () => { if (naRede === 'enviar') acoes.cancelarRede(); else acoes.enviar(); });
   seLivre(trocar.b, acoes.trocar);
   seLivre(criar.b, acoes.criar);
   seLivre(juntar.b, acoes.juntar);

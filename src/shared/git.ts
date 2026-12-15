@@ -113,6 +113,15 @@ export const textoNomesInvalidos = (n: number): string => `Há ${textoArquivos(n
 /** A recusa quando os nomes do repositório não puderam ser conferidos, e a nota dela no painel: o mesmo texto. */
 export const TEXTO_NOMES_NAO_CONFERIDOS = 'Não deu para conferir os nomes dos arquivos deste repositório; faça este commit pelo terminal.';
 
+/** O que a pessoa pode cancelar enquanto está na rede; publicar o ramo também é 'enviar'. */
+export type OperacaoDeRede = 'puxar' | 'enviar';
+/** `operacao` null: nada mais a cancelar (a rede acabou, ou o puxar está gravando os arquivos). */
+export interface AvisoDeRede { projetoId: number; operacao: OperacaoDeRede | null }
+export function avisoDeRedeValido(v: unknown): v is AvisoDeRede {
+  const a = v as AvisoDeRede | null;
+  return typeof a === 'object' && a !== null && Number.isSafeInteger(a.projetoId) && (a.operacao === null || a.operacao === 'puxar' || a.operacao === 'enviar');
+}
+
 /** O que a tela usa do git. Todas as respostas de erro trazem o resumo em `erro` e o texto do git em `detalhe`. */
 export interface ApiGit {
   estado(projetoId: number): Promise<Resp<EstadoRepo>>;
@@ -123,6 +132,10 @@ export interface ApiGit {
   enviar(projetoId: number): Promise<Resp<Feito>>;
   /** Publica o ramo atual no servidor `remoto` (um de EstadoGit.remotos). */
   publicar(projetoId: number, remoto: string): Promise<Resp<Feito>>;
+  /** Para o puxar, o enviar ou o publicar que está na rede: ele responde com `codigo: 'cancelado'`. Fora dela, não faz nada. */
+  cancelar(projetoId: number): Promise<Resp<null>>;
+  /** Puxar ou enviar entrou na rede (dá para cancelar) ou saiu dela. */
+  aoMudarRede(cb: (a: AvisoDeRede) => void): () => void;
   commit(projetoId: number, mensagem: string, caminhos: string[]): Promise<Resp<Feito>>;
   /** A mensagem sugerida pela IA do Chat, a partir só das mudanças marcadas. Nada vai para o commit. */
   sugerir(projetoId: number, caminhos: string[]): Promise<Resp<Sugestao>>;

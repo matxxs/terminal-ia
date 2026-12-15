@@ -15,6 +15,7 @@ const NAO_PODEM = ['--force', '-f', '--force-with-lease', '--force-if-includes',
 const VALORES: Record<NomeComando, unknown[]> = {
   raiz: [], temCommit: [], juntando: [], mensagemDaJuncao: [], status: [], statusRepo: [], remotos: [], ramos: [], recentes: [],
   validarRamo: ['feature/desconto'], diferenca: [['src/a.ts', '[x].ts']], buscar: [], puxar: [], puxarJuntando: [],
+  baixar: [], avancar: [], juntarBaixado: [], ondeBaixou: [], opcoesDoPuxar: [], conflitosNoIndice: [], soDaqui: [], soDeLa: [],
   enviar: ['origin', 'main', 'refs/heads/main'], publicar: ['origin', 'feature/desconto'], adicionar: ['C:/tmp/lista'], commit: ['C:/tmp/msg', 'C:/tmp/lista'],
   trocar: ['main'], trocarParaRemoto: ['origin/x'], criar: ['feature/x'], juntar: ['refs/heads/feature/desconto', "Merge branch 'feature/desconto'"],
   desfazerJuncao: [], concluirJuncao: [], conferirIndice: [], ficarCom: ['theirs', 'img.bin'], marcarResolvido: ['src/a.ts'], apagar: ['src/a.ts'],
@@ -103,6 +104,14 @@ test('ls-tree só num formato: todos os nomes de um commit, pelo hash, do reposi
   for (const r of recusadas) assert.equal(permitido(r), false, r.join(' '));
 });
 
+test('config só num formato, que lê os nomes das opções do puxar: nunca grava nem lê outra', () => {
+  const certo = GIT.opcoesDoPuxar();
+  for (const a of [certo, [...ARGS_GLOBAIS, ...certo]]) assert.equal(permitido(a), true, a.join(' '));
+  const recusadas = [['config'], ['config', 'user.name', 'x'], ['config', '--unset', 'pull.rebase'], ['config', '--list'], certo.slice(0, 3), [...certo, '--global'],
+    ['config', '--global', ...certo.slice(1)], [...certo.slice(0, 3), '.*'], ['config', '--edit']];
+  for (const r of recusadas) assert.equal(permitido(r), false, r.join(' '));
+});
+
 test('o ambiente do git: sem as variáveis que apontam para outro repositório, sem editor nem pergunta, mensagens em inglês', () => {
   const de = {
     PATH: 'C:/bin', GIT_DIR: 'C:/outro/.git', git_work_tree: 'C:/outro', GIT_INDEX_FILE: 'x', GIT_COMMON_DIR: 'y', GIT_OBJECT_DIRECTORY: 'z',
@@ -123,6 +132,7 @@ test('o código do git do app só monta comandos por GIT e não escreve opção 
     const texto = readFileSync(raiz + f, 'utf8');
     for (const m of texto.matchAll(/(['"`])(--[a-z-]+|-[a-zA-Z])\1/g)) assert.ok(!NAO_PODEM.includes(m[2]!), `${f}: ${m[2]}`);
     // Toda chamada ao git passa uma lista de GIT.
-    for (const m of texto.matchAll(/\bgit\(\s*([^,)]+)/g)) assert.match(m[1]!.trim(), /^(GIT\.|args\b)/, `${f}: git(${m[1]})`);
+    for (const m of texto.matchAll(/\bgit\(\s*([^,)]+)/g)) assert.match(m[1]!.trim(), /^(GIT\.|args\b|juntar \? GIT\.)/, `${f}: git(${m[1]})`);
+    for (const m of texto.matchAll(/\bpelaRede\(c, '\w+', ([^,)]+)/g)) assert.match(m[1]!, /^GIT\./, `${f}: pelaRede(${m[1]})`);
   }
 });

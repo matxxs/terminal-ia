@@ -716,6 +716,85 @@ const cenarios = {
     assert.equal(await j.js(`document.querySelector('.gc-erro').getAttribute('role')`), 'alert');
   },
 
+  async 'git: enquanto puxar e enviar estão na rede, o botão vira "Cancelar" (no painel e no menu do ramo); cancelar não é erro e relê o estado; na gravação dos arquivos o botão só espera'(abre) {
+    const j = await abre([term(1, 'claude')], base({ demoras: { 'git.puxar': 60_000, 'git.puxar.gravar': 1200 } }));
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j);
+    await j.ate(`window.falso.pedidos().git.some(([n]) => n === 'buscar')`, 'buscou ao abrir');
+    await j.assentar();
+    /** Os três botões do alto: [nome, texto à vista, parado]. */
+    const contas = () => j.js(`[...document.querySelectorAll('.gc-contas > button')].map((b) => [b.getAttribute('aria-label'), b.textContent, b.getAttribute('aria-disabled') === 'true'])`);
+    const [BUSCAR, PUXAR, ENVIAR] = [['Buscar novidades no servidor', ''], ['Puxar 2 commits', '2'], ['Enviar 1 commit', '1']];
+    const [PARAR_PUXAR, PARAR_ENVIAR] = [['Cancelar: parar de puxar', 'Cancelar'], ['Cancelar: parar de enviar', 'Cancelar']];
+    const livres = [[...BUSCAR, false], [...PUXAR, false], [...ENVIAR, false]];
+    const CANCELAR = (n) => `document.querySelector('.gc-contas > button:nth-child(${n})').textContent === 'Cancelar'`;
+    const quantos = async (nome) => (await pedidosGit(j, nome)).length;
+    const semErro = () => j.js(`document.querySelector('.gc-erro').hidden && document.getElementById('modal-fundo').hidden`);
+    // o clique duplo em "Puxar" não cancela o que o primeiro clique começou
+    await j.cliqueDuplo('.gc-contas > button:nth-child(2)');
+    assert.deepEqual([await contas(), await quantos('puxar'), await quantos('cancelar')], [[[...BUSCAR, true], [...PARAR_PUXAR, false], [...ENVIAR, true]], 1, 0]);
+    assert.deepEqual(await ruins(j, '.gc-topo *'), []);
+    assert.deepEqual(await pequenos(j, '.gc-topo button'), []);
+    await j.foto('git-cancelar-puxar');
+    // outra ação não começa
+    await j.clicar('.gc-contas > button:nth-child(1)');
+    assert.equal(await texto(j, '.gc-situacao'), 'Aguarde: o git ainda está trabalhando.');
+    // cancelar: a situação, sem erro, e o estado lido de novo
+    const lidos = await quantos('estado');
+    await j.focar('.gc-contas > button:nth-child(2)');
+    await j.tecla('Enter');
+    await j.ate(`document.querySelector('.gc-situacao').textContent === 'Puxar cancelado.'`, 'cancelado');
+    assert.deepEqual([await contas(), await quantos('puxar'), await quantos('cancelar'), await semErro(), await j.foco()], [livres, 1, 1, true, 'Puxar 2 commits']);
+    await j.ate(`window.falso.pedidos().git.filter(([n]) => n === 'estado').length > ${lidos}`, 'releu');
+    assert.equal(await texto(j, '.gc-situacao'), 'Puxar cancelado.', 'a releitura não apaga o que aconteceu');
+    // a tecla segurada que começa a puxar não é a que cancela
+    await j.segurar('Enter', 8);
+    assert.deepEqual([await quantos('puxar'), await quantos('cancelar')], [2, 1]);
+    await j.ate(CANCELAR(2), 'de novo na rede');
+    await j.clicar('.gc-contas > button:nth-child(2)');
+    await j.ate(`document.querySelector('.gc-situacao').textContent === 'Puxar cancelado.'`, 'cancelado pelo mouse');
+    // a rede acaba: grava os arquivos, com o botão parado e sem "Cancelar"
+    await j.demorar('git.puxar', 400);
+    await j.clicar('.gc-contas > button:nth-child(2)');
+    await j.ate(CANCELAR(2), 'na rede');
+    await j.ate(`document.querySelector('.gc-contas > button:nth-child(2)').textContent === '2'`, 'gravando');
+    assert.deepEqual(await contas(), [[...BUSCAR, true], [...PUXAR, true], [...ENVIAR, true]]);
+    await j.clicar('.gc-contas > button:nth-child(2)');
+    assert.equal(await quantos('cancelar'), 2, 'nada a cancelar');
+    await j.ate(`document.querySelector('.gc-situacao').textContent === 'Ramo em dia com o servidor.'`, 'puxou');
+    assert.equal(await quantos('puxar'), 3);
+    // enviar, e publicar, que é o mesmo botão
+    for (const [nome, rotulo, sim] of [['enviar', 'Enviar 1 commit', 'Enviar'], ['publicar', 'Publicar o ramo', 'Publicar']]) {
+      if (nome === 'publicar') await j.js(`window.falso.git.mudar(1, { servidor: null })`);
+      await j.demorar(`git.${nome}`, 60_000);
+      await j.ate(`!!document.querySelector('.gc-contas [aria-label="${rotulo}"]')`, rotulo);
+      await j.clicar('.gc-contas > button:nth-child(3)');
+      await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
+      await noModal(j, sim);
+      await j.ate(CANCELAR(3), 'na rede');
+      assert.deepEqual((await contas())[2], [...PARAR_ENVIAR, false]);
+      await j.clicar('.gc-contas > button:nth-child(3)');
+      await j.ate(`document.querySelector('.gc-situacao').textContent === 'Envio cancelado.'`, 'cancelado');
+      assert.deepEqual([(await contas())[2], await semErro()], [[rotulo, '1', false], true]);
+    }
+    // com o painel fechado, pelo menu do ramo no rodapé: o item da operação vira "Cancelar", e o fim aparece num aviso
+    await j.js(`window.falso.git.mudar(1, { servidor: 'origin/main', puxar: 2 })`);
+    await j.demorar('git.puxar', 60_000);
+    await j.ate(`document.querySelector('.tt-ramo').title.includes('2 commits para puxar')`, 'estado novo no rodapé');
+    await j.clicar(BOTAO);
+    const itens = () => j.js(`[...document.querySelectorAll('.menu:popover-open [role="menuitem"]:not([hidden])')].slice(0, 2).map((i) => [i.querySelector('.gm-texto').textContent, i.querySelector('.gm-conta').textContent, i.getAttribute('aria-disabled')])`);
+    const abrirMenu = async () => { await j.clicar('.tt-ramo'); await j.ate(`!!document.querySelector('.menu:popover-open')`, 'menu do ramo'); };
+    await abrirMenu();
+    await noMenu(j, 'Puxar 2 commits');
+    await abrirMenu();
+    assert.deepEqual(await itens(), [['Cancelar: parar de puxar', '', 'false'], ['Enviar 1 commit', '↑1', 'false']]);
+    await noMenu(j, 'Cancelar');
+    await j.ate(`[...document.querySelectorAll('.aviso')].some((a) => a.textContent.includes('Puxar cancelado.'))`, 'aviso');
+    assert.equal(await j.modal(), null);
+    await abrirMenu();
+    assert.deepEqual((await itens())[0], ['Puxar 2 commits', '↓2', 'false']);
+  },
+
   async 'git: sem origin e com dois servidores, publicar pergunta em qual; com um só, a pergunta diz o nome dele'(abre) {
     const j = await abre([term(1, 'claude')], base({}, { ramo: 'feature/desconto', servidor: null, puxar: 0, enviar: 0, remotos: ['backup', 'servidor'] }));
     await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');

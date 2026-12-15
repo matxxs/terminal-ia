@@ -3,7 +3,7 @@
 // (--literal-pathspecs: "[x].ts" é o arquivo, nunca um padrão); nomes de ramo, depois de --end-of-options. Nada aqui força,
 // pula as checagens do projeto, desfaz à força, limpa a pasta, apaga ramo ou reescreve o histórico: permitido() recusa, e
 // test/git-comandos.test.ts confere cada lista. As exceções vão num formato só: checkout e rm, para escolher o lado de um
-// conflito (um arquivo, depois de "--"), e ls-tree, para ler os nomes do HEAD.
+// conflito (um arquivo, depois de "--"), ls-tree, para ler os nomes do HEAD, e config, para ler nomes de opções do puxar.
 import { partesDoCaminho } from '../../shared/arquivos.ts';
 
 /** Antes de qualquer comando: o git não grava o índice por conta própria nem roda programa da configuração do repositório
@@ -39,6 +39,7 @@ export function permitido(args: readonly string[]): boolean {
   while (i < args.length && args[i] !== '--' && (args[i]!.startsWith('-') || args[i - 1] === '-c')) i++;
   const comando = args[i];
   if (comando === 'ls-tree') return arvoreDoCommit(args.slice(i));
+  if (comando === 'config') return args.length - i === OPCOES_DO_PUXAR.length && OPCOES_DO_PUXAR.every((a, k) => args[i + k] === a);
   const exato = FORMATOS_EXATOS[comando ?? ''];
   if (exato) return formatoExato(args.slice(i), exato);
   if (comando === undefined || !PERMITIDOS.includes(comando) || COMANDOS_PROIBIDOS.includes(comando)) return false;
@@ -59,6 +60,8 @@ const FORMATOS_EXATOS: Readonly<Record<string, readonly string[]>> = { checkout:
  * seria rebase, e continua proibido).
  */
 const ARVORE: readonly string[] = ['ls-tree', '-r', '-z', '--name-only', '--full-tree'];
+/** config só nesta lista, que lê: os nomes das opções da pessoa que só valem no `git pull` inteiro. */
+const OPCOES_DO_PUXAR: readonly string[] = ['config', '--name-only', '--get-regexp', '^(pull[.]|submodule[.]recurse$)'];
 const HASH = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 function arvoreDoCommit(resto: readonly string[]): boolean {
   return resto.length === ARVORE.length + 1 && ARVORE.every((a, k) => resto[k] === a) && HASH.test(resto[ARVORE.length] ?? '');
@@ -89,9 +92,25 @@ export const GIT = {
   recentes: (): string[] => ['log', '--max-count=8', '--format=%s'],
   diferenca: (caminhos: readonly string[]): string[] => ['diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', ...caminhos],
   buscar: (): string[] => ['fetch', '--quiet'],
+  /** O puxar num comando só, para os casos raros que não se dividem (servico.ts, baixarEJuntar). */
   puxar: (): string[] => ['pull', '--ff-only', '--no-rebase'],
   /** Depois da pergunta: junta os dois lados num commit de junção, nunca rebase. --ff desfaz um pull.ff=only da pessoa. */
   puxarJuntando: (): string[] => ['pull', '--no-rebase', '--ff', '--no-edit'],
+  /**
+   * O puxar dividido, com o mesmo resultado: baixar (a rede, que dá para cancelar) e juntar o que chegou (grava os arquivos).
+   * --no-auto-gc: a limpeza do git, que o fim da junção também faz, não gasta o tempo da rede nem é cancelada no meio.
+   */
+  baixar: (): string[] => ['fetch', '--no-auto-gc'],
+  avancar: (): string[] => ['merge', '--ff-only', 'FETCH_HEAD'],
+  juntarBaixado: (): string[] => ['merge', '--no-edit', '--ff', 'FETCH_HEAD'],
+  /** O que o baixar trouxe, uma linha por ramo do servidor. */
+  ondeBaixou: (): string[] => ['rev-parse', '--git-path', 'FETCH_HEAD'],
+  opcoesDoPuxar: (): string[] => [...OPCOES_DO_PUXAR],
+  /** Sai alguma coisa: o índice está com conflito (de um stash pop, por exemplo). */
+  conflitosNoIndice: (): string[] => ['diff', '--cached', '--name-only', '--diff-filter=U', '--no-ext-diff'],
+  /** Sai alguma coisa: há commits daqui que o servidor não tem; e ao contrário. */
+  soDaqui: (): string[] => ['log', '--max-count=1', '--format=%H', 'FETCH_HEAD..HEAD'],
+  soDeLa: (): string[] => ['log', '--max-count=1', '--format=%H', 'HEAD..FETCH_HEAD'],
   /** O ramo daqui pelo nome (não o HEAD, que pode ter mudado desde a leitura do estado). */
   enviar: (remoto: string, ramo: string, refRemota: string): string[] => ['push', '--', remoto, `${ramoLocal(ramo)}:${refRemota}`],
   publicar: (remoto: string, ramo: string): string[] => ['push', '--set-upstream', '--', remoto, `${ramoLocal(ramo)}:${ramoLocal(ramo)}`],

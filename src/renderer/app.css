@@ -1131,7 +1131,10 @@ body:has(#principal > .ch) #avisos { bottom: calc(anchor(--ch-rodape top, 88px) 
 .gc-conta { display: inline-flex; align-items: center; gap: 3px; min-width: var(--alvo-min); min-height: var(--alvo-min); padding: 0 8px; border: 1px solid transparent; border-radius: var(--raio-btn); background: transparent; color: var(--suave); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; cursor: pointer; }
 .gc-conta .icone { width: 16px; height: 16px; }
 :is(.gc-conta, .gc-topo .btn-icone):hover { background: var(--principal); color: var(--texto); }
-.gc-painel[aria-busy="true"] :is(.gc-conta, .gc-topo .btn-icone, .gc-parou .btn) { cursor: progress; }
+/* A operação está na rede: o botão dela diz "Cancelar", sem o ícone. */
+.gc-cancelar { border-color: var(--borda-campo); color: var(--texto); }
+.gc-cancelar .icone { display: none; }
+.gc-painel[aria-busy="true"] :is(.gc-conta:not(.gc-cancelar), .gc-topo .btn-icone, .gc-parou .btn) { cursor: progress; }
 
 /* Só o meio do painel rola: o alto (título e ramo) e a legenda ficam. relative: os .so-leitor ficam presos às linhas. */
 .gc-rolagem { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 0 6px 12px; }

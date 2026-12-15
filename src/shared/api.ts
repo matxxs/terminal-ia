@@ -9,8 +9,8 @@ import type { EstadoAtualizacao, EventoAtualizacao, ResultadoInstalar, SituacaoA
 
 /**
  * Código de erro que o renderer trata de forma própria ('inexistente': a pasta do projeto sumiu; 'cancelado': a pessoa recusou a
- * confirmação do Windows, ou parou a sugestão da mensagem do commit; 'mudou': o arquivo no disco não é mais o que a aba leu, e
- * nada foi gravado; 'codificacao': o arquivo só ASCII ganhou um acento e a pessoa precisa escolher o formato, e nada foi gravado).
+ * confirmação do Windows, ou parou a sugestão da mensagem do commit, o puxar ou o enviar; 'mudou': o arquivo no disco não é mais o
+ * que a aba leu, e nada foi gravado; 'codificacao': o arquivo só ASCII ganhou um acento e a pessoa precisa escolher o formato, e nada foi gravado).
  */
 export type CodigoErro = 'inexistente' | 'cancelado' | 'mudou' | 'codificacao';
 /** O que gravar, desfazer e trazer de volta devolvem: a versão nova e o formato em que o arquivo ficou (`quebra` null: nenhuma). */

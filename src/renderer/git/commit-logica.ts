@@ -116,6 +116,8 @@ export const commitBloqueado = (e: Pick<EstadoGit, 'recusados' | 'nomesNaoConfer
   !!e && (e.recusados > 0 || e.nomesNaoConferidos === true);
 /** O botão do commit, parado, quando há nome que o Windows não aceita no repositório. */
 export const TEXTO_COMMIT_BLOQUEADO = 'Commit só pelo terminal';
+/** O botão (e o item do menu) de uma operação que está na rede. */
+export const TEXTO_CANCELAR_REDE = { puxar: 'Cancelar: parar de puxar', enviar: 'Cancelar: parar de enviar' } as const;
 
 /** O que a linha de um conflito que não é de texto diz. */
 export const NOME_CONFLITO: Readonly<Record<TipoConflito, string>> = {

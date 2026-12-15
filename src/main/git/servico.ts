@@ -11,7 +11,7 @@ import type { IaChat } from '../../shared/chat.ts';
 import {
   ESCOLHAS_CONFLITO, ESCOLHAS_DO_TIPO, LIMITE_SUGESTAO, MAX_MENSAGEM, MAX_MUDANCAS, nomeDeRefAceito, seguroNoComando, textoArquivos, textoCommits, textoNomesInvalidos, TEXTO_NOMES_NAO_CONFERIDOS,
   type ArquivoConflito, type EscolhaConflito, type EstadoGit, type EstadoRepo, type Feito, type ListaRamos, type MarcaMudanca, type Mudanca,
-  type MudancaFixa, type Puxado, type Sugestao, type TipoConflito,
+  type MudancaFixa, type OperacaoDeRede, type Puxado, type Sugestao, type TipoConflito,
 } from '../../shared/git.ts';
 import { raizReal, resolverNoProjeto } from '../arquivos/confinar.ts';
 import { GIT } from './comandos.ts';
@@ -24,6 +24,8 @@ export interface DepsServicoGit {
   pastaDoProjeto: (id: number) => string | null;
   /** Depois de uma ação que muda arquivos ou o ramo: o painel Arquivos relê as marcas. */
   aoMudar?: (id: number) => void;
+  /** Puxar ou enviar está na rede, e cancelar() o para; null: não está mais. */
+  aoMudarRede?: (id: number, operacao: OperacaoDeRede | null) => void;
   /** Uma pergunta à IA escolhida para o Chat, pelo mesmo caminho do Chat (ServicoChat.perguntarAvulso). */
   perguntarIa?: (texto: string) => Promise<Resp<{ ia: IaChat; texto: string }>>;
   /** Para a pergunta em andamento (ServicoChat.cancelarAvulso). */
@@ -36,6 +38,8 @@ export interface ServicoGit {
   puxar(id: number, juntar: boolean): Promise<Resp<Puxado>>;
   enviar(id: number): Promise<Resp<Feito>>;
   publicar(id: number, remoto: unknown): Promise<Resp<Feito>>;
+  /** Para o puxar ou o enviar do projeto enquanto está na rede; fora dela, não faz nada. */
+  cancelar(id: number): Promise<Resp<null>>;
   commit(id: number, mensagem: unknown, caminhos: unknown): Promise<Resp<Feito>>;
   sugerir(id: number, caminhos: unknown): Promise<Resp<Sugestao>>;
   cancelarSugestao(id: number): Promise<Resp<null>>;
@@ -67,6 +71,11 @@ const SUJO = 'Há mudanças sem commit. Faça o commit delas antes de';
 const EM_JUNCAO = 'Conclua ou desfaça a junção antes.';
 const FORA_DE_RAMO = 'Você não está em nenhum ramo. Crie um ramo antes (Criar ramo…).';
 const CANCELADA = { ok: false, erro: 'Sugestão cancelada.', codigo: 'cancelado' } as const;
+const REDE_CANCELADA: Record<OperacaoDeRede, string> = { puxar: 'Puxar cancelado.', enviar: 'Envio cancelado.' };
+/** As opções pull.* da pessoa que o puxar dividido também segue: ele diz --no-rebase e --ff ou --ff-only, e a junção lê as outras. */
+const OPCOES_CONHECIDAS = ['pull.rebase', 'pull.ff', 'pull.twohead', 'pull.octopus'];
+/** Em FETCH_HEAD, o ramo que vai na junção (os outros levam "not-for-merge" entre os dois tabs). */
+const PARA_JUNTAR = /^[0-9a-f]+\t\t/gm;
 /** Marca de conflito no começo da linha: <<<<<<< ou >>>>>>> (com o nome do lado, ou sozinha). */
 const MARCA_CONFLITO = /^(?:<{7}|>{7})(?:[ \t]|\r?$)/m;
 const LIMITE_LEITURA_CONFLITO = 16 * 1024 * 1024;
@@ -269,6 +278,9 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
   const perguntando = new Set<number>();
   const canceladas = new Set<number>();
 
+  /** O puxar ou o enviar de cada projeto que está na rede: dá para cancelar. */
+  const naRede = new Map<number, AbortController>();
+
   /** Uma operação por vez em cada projeto: a próxima espera a anterior terminar, dê certo ou não. */
   function naFila<T>(id: number, f: () => Promise<Resp<T>>): Promise<Resp<T>> {
     const antes = filas.get(id) ?? Promise.resolve();
@@ -461,6 +473,62 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
   function mudou(id: number): void {
     try { d.aoMudar?.(id); } catch { /* o aviso é só para a tela */ }
   }
+  function avisarRede(id: number, operacao: OperacaoDeRede | null): void {
+    try { d.aoMudarRede?.(id, operacao); } catch { /* o aviso é só para a tela */ }
+  }
+  /** Um comando de rede que a pessoa pode cancelar. Depois de cancelado, só vale o envio que já tinha chegado ao servidor. */
+  async function pelaRede(c: Contexto, operacao: OperacaoDeRede, args: string[], o: OpcoesRodar, pasta?: string): Promise<RespostaGit> {
+    const parada = new AbortController();
+    naRede.set(c.id, parada);
+    avisarRede(c.id, operacao);
+    try {
+      const r = await git(args, c, { ...o, sinal: parada.signal }, pasta);
+      if (parada.signal.aborted && !(operacao === 'enviar' && r.ok)) {
+        throw new Recusa({ ok: false, erro: REDE_CANCELADA[operacao], codigo: 'cancelado' });
+      }
+      return r;
+    } finally {
+      naRede.delete(c.id);
+      avisarRede(c.id, null);
+    }
+  }
+
+  /**
+   * O `git pull` em duas partes: baixar (dá para cancelar, e nenhum arquivo muda) e juntar (grava os arquivos, e nunca se cancela).
+   * São os mesmos passos do `git pull`, com o mesmo resultado (test/git-puxar.test.ts compara os dois). Onde o git pull faz algo a
+   * mais, vale ele, inteiro e sem cancelar: sem commit ainda, índice com conflito, opção da pessoa que só ele lê, nada ou mais de um
+   * ramo para juntar, ramo do servidor gravado direto no daqui. `divergiu`: só avançar não dá, e nada foi feito.
+   */
+  async function baixarEJuntar(c: Contexto, juntar: boolean, temCommit: boolean): Promise<RespostaGit & { divergiu?: boolean }> {
+    const args = juntar ? GIT.puxarJuntando() : GIT.puxar();
+    const inteiro = async (antes = ''): Promise<RespostaGit> => {
+      const r = await git(args, c, { tempoMs: TEMPO_ESCRITA_MS });
+      return { ...r, erro: antes + r.erro };
+    };
+    if (!temCommit) return inteiro();
+    const conflitos = await git(GIT.conflitosNoIndice(), c, {}, c.topo);
+    if (!conflitos.ok || conflitos.saida !== '') return inteiro();
+    const opcoes = await git(GIT.opcoesDoPuxar(), c);
+    // sem nenhuma, o git sai com 1
+    if (!opcoes.ok && opcoes.codigo !== 1) return inteiro();
+    if (opcoes.saida.split(/\r?\n/).some((x) => x !== '' && !OPCOES_CONHECIDAS.includes(x))) return inteiro();
+    const onde = await git(GIT.ondeBaixou(), c, {}, c.topo);
+    if (!onde.ok) return inteiro();
+    // Da raiz e com o nome da ação, como o git pull: os ganchos e o histórico do ramo (reflog) veem o mesmo.
+    const env = { GIT_REFLOG_ACTION: args.join(' ') };
+    const b = await pelaRede(c, 'puxar', GIT.baixar(), { tempoMs: TEMPO_REDE_MS, env }, c.topo);
+    if (!b.ok) return /refusing to fetch into/i.test(b.erro) ? inteiro() : b;
+    const baixado = await readFile(path.resolve(c.topo, onde.saida.trim()), 'utf8').catch(() => '');
+    const quantos = baixado.match(PARA_JUNTAR)?.length ?? 0;
+    if (quantos !== 1 && !(juntar && quantos > 1)) return inteiro(b.erro);
+    if (!juntar) {
+      const [daqui, deLa] = [await git(GIT.soDaqui(), c), await git(GIT.soDeLa(), c)];
+      if (daqui.ok && deLa.ok && daqui.saida !== '' && deLa.saida !== '') return { ...b, divergiu: true };
+    }
+    const j = await git(juntar ? GIT.juntarBaixado() : GIT.avancar(), c, { tempoMs: TEMPO_ESCRITA_MS, env }, c.topo);
+    return { ...j, erro: b.erro + j.erro };
+  }
+
   async function feito(c: Contexto, aviso: string | null): Promise<Resp<Feito>> {
     mudou(c.id);
     return ok({ estado: (await lerEstado(c)).estado, aviso });
@@ -512,16 +580,15 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
 
   const puxar = (id: number, juntar: boolean): Promise<Resp<Puxado>> => naFila<Puxado>(id, async () => {
     const c = await abrirRepo(id);
-    const { estado: antes } = await lerEstado(c);
+    const { estado: antes, status } = await lerEstado(c);
     if (antes.juncao) recusar(EM_JUNCAO);
     if (!antes.servidor) recusar('Este ramo ainda não está no servidor: não há de onde puxar.');
     if (juntar && await temMudancas(c)) recusar(`${SUJO} juntar com o servidor.`);
-    const args = juntar ? GIT.puxarJuntando() : GIT.puxar();
-    const r = await git(args, c, { tempoMs: TEMPO_ESCRITA_MS });
+    const r = await baixarEJuntar(c, juntar, status.temCommit);
+    if (r.divergiu || (!r.ok && !juntar && /Not possible to fast-forward|Diverging branches/i.test(r.erro))) {
+      return ok({ estado: (await lerEstado(c)).estado, aviso: null, divergiu: true });
+    }
     if (!r.ok) {
-      if (!juntar && /Not possible to fast-forward|Diverging branches/i.test(r.erro)) {
-        return ok({ estado: (await lerEstado(c)).estado, aviso: null, divergiu: true });
-      }
       if (juntar && await juntando(c) !== null) { mudou(id); return ok({ estado: (await lerEstado(c)).estado, aviso: null, divergiu: false }); }
       falhou('puxar', r);
     }
@@ -541,7 +608,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     if (!par || par.remoto === '.' || par.remoto.startsWith('-') || !par.ref.startsWith('refs/heads/')) {
       recusar('O par deste ramo não é um ramo do servidor. Envie pelo git.');
     }
-    const r = await git(GIT.enviar(par!.remoto, e.ramo!, par!.ref), c, { tempoMs: TEMPO_ESCRITA_MS });
+    const r = await pelaRede(c, 'enviar', GIT.enviar(par!.remoto, e.ramo!, par!.ref), { tempoMs: TEMPO_ESCRITA_MS });
     if (!r.ok) falhou('enviar', r);
     return feito(c, `${textoCommits(e.enviar)} para ${e.servidor}.`);
   });
@@ -555,10 +622,13 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     if (e.servidor) recusar('Este ramo já está no servidor.');
     if (e.remotos.length === 0) recusar('O projeto não tem servidor configurado.');
     if (!e.remotos.includes(remoto as string)) recusar(`O projeto não tem um servidor chamado ${remoto as string}.`);
-    const p = await git(GIT.publicar(remoto as string, e.ramo!), c, { tempoMs: TEMPO_ESCRITA_MS });
+    const p = await pelaRede(c, 'enviar', GIT.publicar(remoto as string, e.ramo!), { tempoMs: TEMPO_ESCRITA_MS });
     if (!p.ok) falhou('publicar', p);
     return feito(c, `Ramo ${e.ramo} publicado em ${remoto as string}.`);
   });
+
+  // Fora da fila: a operação a cancelar está nela.
+  const cancelar = async (id: number): Promise<Resp<null>> => { naRede.get(id)?.abort(); return ok(null); };
 
   const commit = (id: number, mensagem: unknown, caminhos: unknown): Promise<Resp<Feito>> => naFila(id, async () => {
     if (typeof mensagem !== 'string' || mensagem.length > MAX_MENSAGEM) recusar('Mensagem inválida.');
@@ -843,7 +913,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
   });
 
   return {
-    estado, buscar, puxar, enviar, publicar, commit, sugerir, cancelarSugestao, ramos, trocar, criarRamo, juntar, desfazerJuncao, concluirJuncao,
+    estado, buscar, puxar, enviar, publicar, cancelar, commit, sugerir, cancelarSugestao, ramos, trocar, criarRamo, juntar, desfazerJuncao, concluirJuncao,
     escolher, pedidoDeResolucao,
   };
 }

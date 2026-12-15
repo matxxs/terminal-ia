@@ -1,12 +1,9 @@
 // O tempo limite do git: o que ele abriu (o gancho do projeto) é encerrado junto, e a resposta não fica presa. Processos de
-// verdade, com o relógio do tempo limite na mão do teste. Quem está vivo se sabe pela ligação de cada um com o teste, nunca por
-// número de processo (o Windows os reaproveita); ao fim, o teste desliga e todos saem.
-import { test, type TestContext } from 'node:test';
+// verdade, com o relógio do tempo limite na mão do teste.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,30 +11,12 @@ import { criarExecutorGit } from '../src/main/arquivos/git-status.ts';
 import { GIT as COMANDOS } from '../src/main/git/comandos.ts';
 import { TEMPO_ESCRITA_MS, criarRodarGit } from '../src/main/git/executor.ts';
 import { criarServicoGit } from '../src/main/git/servico.ts';
+import { soltarRede } from '../src/main/git/soltar.ts';
+import { abrirCano as cano } from './apoio/cano.ts';
 import { GIT, montarRepos } from './apoio/git-real.ts';
 
 const PRESO = fileURLToPath(new URL('./apoio/git-preso.mjs', import.meta.url));
 const LIMITE = { timeout: 60_000 };
-
-/** O cano em que os processos ligam: `ligou('gancho')` espera ele rodar; `saiu`, terminar. */
-async function cano(t: TestContext) {
-  const nome = process.platform === 'win32' ? `\\\\.\\pipe\\tia-git-${randomUUID()}` : path.join(tmpdir(), `tia-git-${randomUUID()}`);
-  const ligados = new Map<string, Socket>();
-  const esperando = new Map<string, () => void>();
-  const servidor = createServer((s) => {
-    s.on('error', () => {});
-    s.once('data', (d) => { ligados.set(String(d), s); esperando.get(String(d))?.(); });
-  });
-  servidor.listen(nome);
-  await once(servidor, 'listening');
-  t.after(() => { for (const s of ligados.values()) s.destroy(); servidor.close(); });
-  return {
-    env: { GIT_PRESO_CANO: nome },
-    ligou: (quem: string): Promise<void> => new Promise((f) => { if (ligados.has(quem)) f(); else esperando.set(quem, f); }),
-    vivo: (quem: string): boolean => ligados.get(quem)?.closed === false,
-    saiu: async (quem: string): Promise<void> => { const s = ligados.get(quem)!; if (!s.closed) await once(s, 'close'); },
-  };
-}
 
 test('painel Commit, no tempo limite: o git e o gancho que ele abriu são encerrados, com o que o gancho já tinha dito', LIMITE, async (t) => {
   const c = await cano(t);
@@ -70,6 +49,35 @@ test('no tempo limite, quem escapou da árvore e segura a saída não prende a r
   await c.ligou('gancho');
   t.mock.timers.tick(TEMPO_ESCRITA_MS);
   assert.equal((await r).demorou, true);
+});
+
+test('cancelar: o que o git abriu é encerrado; quem não sai no prazo é encerrado com a árvore', LIMITE, async (t) => {
+  const c = await cano(t);
+  const parada = new AbortController();
+  const rodar = criarRodarGit(process.execPath, { ...process.env, ...c.env }, [PRESO]);
+  const r = rodar(COMANDOS.baixar(), tmpdir(), { sinal: parada.signal });
+  await c.ligou('gancho');
+  parada.abort();
+  const { ok, demorou } = await r;
+  assert.deepEqual({ ok, demorou }, { ok: false, demorou: false });
+  await c.saiu('gancho');
+
+  const d = await cano(t);
+  const preso = spawn(process.execPath, [PRESO], { env: { ...process.env, ...d.env }, stdio: 'ignore' });
+  await d.ligou('gancho');
+  await soltarRede(preso, new Date(0), 1);
+  await Promise.all([d.saiu('git'), d.saiu('gancho')]);
+});
+
+test('cancelar: o que ficou sem pai, porque só o git foi encerrado, é encerrado depois', LIMITE, async (t) => {
+  const c = await cano(t);
+  const desde = new Date();
+  const preso = spawn(process.execPath, [PRESO], { env: { ...process.env, ...c.env }, stdio: 'ignore' });
+  await c.ligou('gancho');
+  const solto = soltarRede(preso, desde);
+  preso.kill();
+  await solto;
+  await c.saiu('gancho');
 });
 
 test('git de verdade: o commit que passa do tempo num pre-commit para o gancho também, e o painel diz que demorou',

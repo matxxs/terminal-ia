@@ -5,7 +5,7 @@
 import type { TerminalReg } from '../../main/db.ts';
 import type { Resp } from '../../shared/api.ts';
 import { NOME_IA } from '../../shared/chat.ts';
-import { CHAVE_COMANDO_AGENTE, comandoDoAgente, nomeDeRefAceito, type ArquivoConflito, type EstadoGit, type EstadoRepo, type Feito } from '../../shared/git.ts';
+import { CHAVE_COMANDO_AGENTE, comandoDoAgente, nomeDeRefAceito, type ArquivoConflito, type EstadoGit, type EstadoRepo, type Feito, type OperacaoDeRede } from '../../shared/git.ts';
 import { salvarAntesDoCommit } from '../arquivos/edicoes.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { confirmar } from '../componentes/confirmar.ts';
@@ -67,6 +67,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
   let estado: EstadoRepo | null = null;
   let vivo = true;
   let ocupado = false;
+  let rede: OperacaoDeRede | null = null; // o que está na rede e dá para cancelar
   let versao = 0; // muda a cada estado que chega de uma ação: a leitura começada antes dela é velha
   let lendo = false;
   let deNovo = false;
@@ -93,6 +94,8 @@ export function montarGit(g: GanchosGit): GitDaTela {
     estado: estadoGit,
     puxar: () => { void puxar(); },
     enviar: () => { void enviar(); },
+    rede: () => rede,
+    cancelarRede,
     trocar: () => { void trocar(); },
     criar: () => { void criar(); },
     juntar: () => { void juntar(); },
@@ -113,6 +116,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
       buscar: () => { void buscar(false); },
       puxar: () => { void puxar(); },
       enviar: () => { void enviar(); },
+      cancelarRede,
       commit: async (mensagem, caminhos, enviarDepois) => {
         const r = await fazer('Fazendo o commit…', 'Commit', async () => (await salvarAntesDoCommit(id, 'commit')) ?? api.git.commit(id, mensagem, caminhos));
         if (!r) return false;
@@ -218,7 +222,10 @@ export function montarGit(g: GanchosGit): GitDaTela {
     if (!vivo) return null;
     painel.ocupado(false);
     situacao('', false);
-    if (!r.ok && r.codigo === 'cancelado') return null; // a pessoa cancelou: não é um erro
+    if (!r.ok && r.codigo === 'cancelado') { // a pessoa cancelou: não é um erro
+      if (r.erro) { situacao(r.erro, true); reler(true); } // parado na rede: o envio pode ter chegado no último instante
+      return null;
+    }
     if (!r.ok) { if (!quieto) erro(titulo, r.erro, r.detalhe); return null; }
     versao++;
     aplicar(r.dados.estado);
@@ -238,6 +245,10 @@ export function montarGit(g: GanchosGit): GitDaTela {
     }, auto);
     const e = estadoGit();
     if (r && e && !auto) situacao(contasDoRamo(e), true);
+  }
+  function cancelarRede(): void {
+    situacao('Cancelando…', false); // até uns 2 segundos: o git limpa o que é dele antes de sair
+    api.git.cancelar(id).catch(() => {});
   }
   async function puxar(): Promise<void> {
     const r = await fazer('Puxando…', 'Puxar', () => api.git.puxar(id, false));
@@ -364,6 +375,11 @@ export function montarGit(g: GanchosGit): GitDaTela {
     clearTimeout(timerTerminal);
     timerTerminal = setTimeout(() => { reler(true); }, ESPERA_TERMINAL_MS);
   });
+  const pararRede = api.git.aoMudarRede((a) => {
+    if (a.projetoId !== id) return;
+    rede = a.operacao;
+    painel.rede(rede);
+  });
   const aoFocar = (): void => { reler(); };
   window.addEventListener('focus', aoFocar);
   reler(true);
@@ -398,6 +414,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
       clearTimeout(timer);
       clearTimeout(timerTerminal);
       pararEventos();
+      pararRede();
       window.removeEventListener('focus', aoFocar);
       painel.destruir();
     },

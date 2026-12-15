@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registrarIpcGit } from '../src/main/git/ipc.ts';
 import type { ServicoGit } from '../src/main/git/servico.ts';
-import { MAX_NOME_RAMO, nomeDeRefAceito } from '../src/shared/git.ts';
+import { avisoDeRedeValido, MAX_NOME_RAMO, nomeDeRefAceito } from '../src/shared/git.ts';
 import type { Resp } from '../src/shared/api.ts';
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;
@@ -33,9 +33,14 @@ test('nomeDeRefAceito: a mesma regra para o nome do ramo e o do servidor', () =>
   for (const ruim of ['', '-f', 'a b', 'a\\b', 'a\nb', 'x'.repeat(MAX_NOME_RAMO + 1), null, 3]) assert.equal(nomeDeRefAceito(ruim), false, String(ruim));
 });
 
+test('o aviso de puxar ou enviar na rede: só passa o que tem o projeto e uma operação conhecida', () => {
+  for (const operacao of ['puxar', 'enviar', null]) assert.equal(avisoDeRedeValido({ projetoId: 1, operacao }), true, String(operacao));
+  for (const ruim of [null, 'puxar', {}, { projetoId: 1 }, { projetoId: '1', operacao: null }, { projetoId: 1, operacao: 'commit' }]) assert.equal(avisoDeRedeValido(ruim), false, JSON.stringify(ruim));
+});
+
 test('todos os canais existem e recusam outra página', async () => {
   const c = montar();
-  const nomes = ['estado', 'buscar', 'puxar', 'enviar', 'publicar', 'commit', 'sugerir', 'cancelarSugestao', 'ramos', 'trocar', 'criarRamo', 'juntar',
+  const nomes = ['estado', 'buscar', 'puxar', 'enviar', 'publicar', 'cancelar', 'commit', 'sugerir', 'cancelarSugestao', 'ramos', 'trocar', 'criarRamo', 'juntar',
     'desfazerJuncao', 'concluirJuncao', 'escolher', 'resolverComIa'];
   assert.deepEqual([...c.canais.keys()].sort(), nomes.map((n) => `git:${n}`).sort());
   for (const n of nomes) {
@@ -51,7 +56,7 @@ test('o que vem da tela é conferido antes de chegar ao serviço', async () => {
     ['estado', 0], ['estado', 1.5], ['estado', '1'], ['estado', 1, 'extra'], ['buscar', -1],
     ['puxar', 1], ['puxar', 1, 'sim'], ['enviar', null], ['publicar', 1, 2], ['publicar', 1], ['publicar', 1, '-x'], ['publicar', 1, 'a b'],
     ['escolher', 1, 'img.bin'], ['escolher', 1, '../x', 'seu'], ['escolher', 1, 'img.bin', 'tudo'], ['escolher', 1, 3, 'seu'], ['escolher', 1, 'a\\b', 'seu'],
-    ['cancelarSugestao', 1, 2],
+    ['cancelarSugestao', 1, 2], ['cancelar', 1, 'puxar'], ['cancelar', 'x'],
     ['commit', 1, 7, ['a.ts']], ['commit', 1, 'x'.repeat(20_001), ['a.ts']], ['commit', 1, 'msg', 'a.ts'], ['commit', 1, 'msg', ['../fora']],
     ['commit', 1, 'msg', ['C:/x']], ['commit', 1, 'msg', [3]], ['commit', 1, 'msg', new Array(5001).fill('a.ts')],
     ['sugerir', 1, ['a\\b']], ['sugerir', 1, 'a.ts'],
@@ -70,8 +75,9 @@ test('o que vem da tela é conferido antes de chegar ao serviço', async () => {
   assert.equal((await c.pedir('publicar', 1, 'backup')).ok, true);
   assert.equal((await c.pedir('escolher', 1, 'img/logo.bin', 'chega')).ok, true);
   assert.equal((await c.pedir('cancelarSugestao', 1)).ok, true);
+  assert.equal((await c.pedir('cancelar', 1)).ok, true);
   assert.deepEqual(c.chamadas, [['commit', 1, 'Mensagem', ['src/a.ts', '[x].ts']], ['puxar', 1, true], ['trocar', 1, 'feature/desconto'],
-    ['publicar', 1, 'backup'], ['escolher', 1, 'img/logo.bin', 'chega'], ['cancelarSugestao', 1]]);
+    ['publicar', 1, 'backup'], ['escolher', 1, 'img/logo.bin', 'chega'], ['cancelarSugestao', 1], ['cancelar', 1]]);
 });
 
 for (const ia of ['claude', 'codex'] as const) {

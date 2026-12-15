@@ -190,6 +190,7 @@ if (!app.requestSingleInstanceLock()) {
       },
       pastaDoProjeto: (id) => b.listarProjetos().find((p) => p.id === id)?.caminho ?? null,
       aoMudar: (id) => { arq.gitMudou(id); },
+      aoMudarRede: (projetoId, operacao) => { const w = win; if (w && !w.isDestroyed()) w.webContents.send('git:rede', { projetoId, operacao }); },
       perguntarIa: (texto) => (chat ? chat.perguntarAvulso(texto) : Promise.resolve({ ok: false, erro: 'O Chat ainda não está pronto.' })),
       cancelarIa: () => { chat?.cancelarAvulso(); },
     });

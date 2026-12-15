@@ -6,14 +6,14 @@
 // texto mostra o tipo e, quando o app pode resolver, o botão "Escolher…". Com nome que o Windows não aceita no repositório, o
 // commit fica só pelo terminal: o aviso vem antes do botão, parado. Nada aqui fala com o git: as ações são de quem monta
 // (git-tela.ts).
-import { dicaDoAgente, ESCOLHAS_DO_TIPO, type ArquivoConflito, type EstadoGit, type MarcaMudanca } from '../../shared/git.ts';
+import { dicaDoAgente, ESCOLHAS_DO_TIPO, type ArquivoConflito, type EstadoGit, type MarcaMudanca, type OperacaoDeRede } from '../../shared/git.ts';
 import { el, icone } from '../componentes/dom.ts';
 import { montarMenu } from '../componentes/menu.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { acaoDaTecla, indiceDoCaminho } from '../arquivos/arvore-logica.ts';
 import {
   alternar, arvoreDasMudancas, linhasDasMudancas, NOME_CONFLITO, NOME_FIXO, NOME_MUDANCA, NOTA_PARCIAL, temParcialMarcado, textoConcluir,
-  commitBloqueado, TEXTO_COMMIT_BLOQUEADO, textoDaNotaDoCommit, textoDoCommit, textoParou, vaoNoCommit, type ArvoreMudancas, type LinhaMudanca,
+  commitBloqueado, TEXTO_CANCELAR_REDE, TEXTO_COMMIT_BLOQUEADO, textoDaNotaDoCommit, textoDoCommit, textoParou, vaoNoCommit, type ArvoreMudancas, type LinhaMudanca,
 } from './commit-logica.ts';
 
 export const ICONE_RAMO = 'M6 3v12M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9c0 5-6 5-12 8';
@@ -38,6 +38,8 @@ export interface AcoesPainelCommit {
   buscar(): void;
   puxar(): void;
   enviar(): void;
+  /** Para o puxar ou o enviar que está na rede. */
+  cancelarRede(): void;
   /** true: o commit foi feito (a mensagem e as marcações recomeçam). */
   commit(mensagem: string, caminhos: string[], enviarDepois: boolean): Promise<boolean>;
   /** A mensagem sugerida e quem sugeriu; null: não deu (o erro já foi mostrado) ou a pessoa parou. */
@@ -70,6 +72,8 @@ export interface PainelCommit {
   situacao(texto: string): void;
   /** Uma ação em andamento: os botões dela não fazem nada até acabar. */
   ocupado(sim: boolean): void;
+  /** Puxar ou enviar está na rede: o botão dela vira "Cancelar"; null: volta ao que era. */
+  rede(operacao: OperacaoDeRede | null): void;
   marcarAtual(caminho: string | null): void;
   destruir(): void;
 }
@@ -86,6 +90,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
   let atual: string | null = null;
   let comTab: HTMLElement | null = null;
   let emAndamento = false;
+  let naRede: OperacaoDeRede | null = null;
   let sugerindo = false;
   const agente = { nomeIa: 'Claude', comando: '' };
 
@@ -376,11 +381,7 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
       pintarConflitos(e);
       return;
     }
-    nPuxar.textContent = String(e.puxar);
-    nEnviar.textContent = String(e.enviar);
-    btnPuxar.setAttribute('aria-label', e.servidor ? `Puxar ${e.puxar} ${e.puxar === 1 ? 'commit' : 'commits'}` : 'Puxar');
-    btnEnviar.setAttribute('aria-label', e.servidor ? `Enviar ${e.enviar} ${e.enviar === 1 ? 'commit' : 'commits'}` : 'Publicar o ramo');
-    btnEnviar.title = e.servidor ? 'Enviar' : 'Publicar o ramo no servidor';
+    pintarContas();
     btnPuxar.hidden = !e.servidor;
     btnBuscar.hidden = !e.temRemoto;
     btnEnviar.hidden = !e.temRemoto;
@@ -394,6 +395,22 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     arvore = arvoreDasMudancas(e.mudancas);
     for (const c of [...fora]) if (!arvore.marcas.has(c)) fora.delete(c); // o que saiu das mudanças não fica lembrado
     pintarArvore();
+  }
+
+  /** Puxar e Enviar com a conta de cada um; o que está na rede é "Cancelar", no mesmo botão (o foco continua nele). */
+  function pintarContas(): void {
+    const e = estado;
+    const puxar = e?.servidor ? `Puxar ${e.puxar} ${e.puxar === 1 ? 'commit' : 'commits'}` : 'Puxar';
+    const enviar = e?.servidor ? `Enviar ${e.enviar} ${e.enviar === 1 ? 'commit' : 'commits'}` : 'Publicar o ramo';
+    const dica = e && !e.servidor ? 'Publicar o ramo no servidor' : 'Enviar';
+    for (const [b, n, operacao, conta, nome, title] of [[btnPuxar, nPuxar, 'puxar', e?.puxar, puxar, 'Puxar'], [btnEnviar, nEnviar, 'enviar', e?.enviar, enviar, dica]] as const) {
+      const cancela = naRede === operacao;
+      b.classList.toggle('gc-cancelar', cancela);
+      n.textContent = cancela ? 'Cancelar' : String(conta ?? 0);
+      b.setAttribute('aria-label', cancela ? TEXTO_CANCELAR_REDE[operacao] : nome);
+      b.title = cancela ? TEXTO_CANCELAR_REDE[operacao] : title;
+      b.setAttribute('aria-disabled', String(emAndamento && !cancela));
+    }
   }
 
   // ---------- ações ----------
@@ -546,8 +563,14 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     if (c) a.escolher(c);
   });
   btnBuscar.addEventListener('click', () => { a.buscar(); });
-  btnPuxar.addEventListener('click', () => { a.puxar(); });
-  btnEnviar.addEventListener('click', () => { a.enviar(); });
+  // O botão muda de "Puxar" para "Cancelar" e volta: o segundo clique de um clique duplo e o Enter segurado não fazem a outra coisa.
+  for (const [b, operacao, fazer] of [[btnPuxar, 'puxar', a.puxar], [btnEnviar, 'enviar', a.enviar]] as const) {
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); });
+    b.addEventListener('click', (e) => {
+      if (e.detail >= 2) return;
+      if (naRede === operacao) a.cancelarRede(); else fazer();
+    });
+  }
   btnResolver.addEventListener('click', (e) => { if (e.detail < 2) a.resolver(); }); // o agente abre antes do segundo clique de um clique duplo
   btnDesfazer.addEventListener('click', () => { a.desfazer(); });
   btnConcluir.addEventListener('click', () => {
@@ -612,9 +635,11 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
     ocupado(sim) {
       emAndamento = sim;
       painel.setAttribute('aria-busy', String(sim));
-      for (const b of [btnBuscar, btnPuxar, btnEnviar, btnResolver, btnDesfazer]) b.setAttribute('aria-disabled', String(sim));
+      for (const b of [btnBuscar, btnResolver, btnDesfazer]) b.setAttribute('aria-disabled', String(sim));
+      pintarContas();
       if (estado?.juncao) pintarConflitos(estado); else pintarBotao();
     },
+    rede(operacao) { naRede = operacao; pintarContas(); },
     marcarAtual(caminho) {
       if (caminho === atual) return;
       atual = caminho;

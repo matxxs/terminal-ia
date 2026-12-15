@@ -5,6 +5,7 @@
 import { execFile, type ExecFileException } from 'node:child_process';
 import { matarArvore } from '../chat/filho.ts';
 import { ARGS_GLOBAIS, permitido } from './comandos.ts';
+import { soltarRede } from './soltar.ts';
 
 export interface RespostaGit {
   ok: boolean;
@@ -15,15 +16,22 @@ export interface RespostaGit {
   erro: string;
   demorou: boolean;
 }
-export interface OpcoesRodar { tempoMs?: number; maxBytes?: number }
+export interface OpcoesRodar {
+  tempoMs?: number;
+  maxBytes?: number;
+  /** A pessoa cancelou: o git perde a rede, limpa o que é dele e sai (soltar.ts); não é `demorou`. */
+  sinal?: AbortSignal;
+  /** Variáveis a mais do app; a da pessoa, com o mesmo nome, vale mais. */
+  env?: Readonly<Record<string, string>>;
+}
 export type RodarGit = (args: readonly string[], pasta: string, o?: OpcoesRodar) => Promise<RespostaGit>;
 
 /** Ler (status, ramos, diferença). */
 export const TEMPO_LEITURA_MS = 30_000;
-/** Buscar do servidor, que também roda sozinho quando o painel abre. */
+/** Buscar do servidor (que também roda sozinho quando o painel abre) e a primeira parte do puxar: nenhum arquivo muda. */
 export const TEMPO_REDE_MS = 180_000;
-/** Commit e junção: as checagens do projeto (ganchos) podem rodar testes demorados. Puxar e enviar também: o puxar grava os
- * arquivos junto com o download, e parado no meio deixaria a pasta pela metade, com a trava do git. */
+/** Commit, junção e a segunda parte do puxar, que grava os arquivos: parado no meio, deixaria a pasta pela metade, com a trava do
+ * git. As checagens do projeto (ganchos) podem rodar testes demorados, também no enviar. */
 export const TEMPO_ESCRITA_MS = 600_000;
 const MAX_BYTES = 64 * 1024 * 1024;
 
@@ -48,20 +56,22 @@ export function ambienteGit(env: Env): Env {
  * só o git, e o gancho do projeto continuaria rodando. `demorou`: foi parado pelo tempo limite. Não há como achar quem já perdeu o pai
  * (num gancho sh que chama outro sh, o Git for Windows troca o processo do meio): ele fica, mas não prende a resposta.
  */
-export function execGit(programa: string, args: readonly string[], o: { pasta: string; tempoMs: number; maxBytes: number; env: Env },
+export function execGit(programa: string, args: readonly string[], o: { pasta: string; tempoMs: number; maxBytes: number; env: Env; sinal?: AbortSignal },
   pronto: (falha: ExecFileException | null, saida: Uint8Array, erro: Uint8Array, demorou: boolean) => void): void {
   let estourou = false;
+  const desde = new Date();
   const filho = execFile(programa, args, {
     cwd: o.pasta, maxBuffer: o.maxBytes, encoding: 'buffer', windowsHide: true, shell: false, env: o.env,
   }, (falha, saida, erro) => {
     clearTimeout(relogio);
+    o.sinal?.removeEventListener('abort', cancelar);
     // a saída grande demais também para o git, e não é demora
     pronto(falha, saida, erro, estourou && falha !== null && falha.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
   });
-  const relogio = setTimeout(() => {
-    estourou = true;
-    void matarArvore(filho).then(() => { filho.stdout?.destroy(); filho.stderr?.destroy(); });
-  }, o.tempoMs);
+  const largar = (): void => { filho.stdout?.destroy(); filho.stderr?.destroy(); };
+  const relogio = setTimeout(() => { estourou = true; void matarArvore(filho).then(largar); }, o.tempoMs);
+  const cancelar = (): void => { void soltarRede(filho, desde).then(largar); };
+  if (o.sinal?.aborted) cancelar(); else o.sinal?.addEventListener('abort', cancelar, { once: true });
 }
 
 /** `programa`: o git.exe; `prefixo`: argumentos antes dos do git (nos testes, nada). */
@@ -74,7 +84,7 @@ export function criarRodarGit(programa: string, env: Env = process.env, prefixo:
     }
     try {
       execGit(programa, [...prefixo, ...ARGS_GLOBAIS, ...args], {
-        pasta, tempoMs: o.tempoMs ?? TEMPO_LEITURA_MS, maxBytes: o.maxBytes ?? MAX_BYTES, env: ambiente,
+        pasta, tempoMs: o.tempoMs ?? TEMPO_LEITURA_MS, maxBytes: o.maxBytes ?? MAX_BYTES, env: o.env ? { ...o.env, ...ambiente } : ambiente, sinal: o.sinal,
       }, (falha, saida, erro, demorou) => {
         const texto = { saida: Buffer.from(saida ?? '').toString('utf8'), erro: Buffer.from(erro ?? '').toString('utf8') };
         if (!falha) { resolver({ ok: true, codigo: 0, ...texto, demorou: false }); return; }

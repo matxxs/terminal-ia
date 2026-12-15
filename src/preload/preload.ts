@@ -3,6 +3,7 @@ import type { Api, MedidaCpu } from '../shared/api.ts';
 import { dadosSubagenteValidos, ID_TERMINAL } from '../shared/eventos.ts';
 import { MAX_ULTIMA_LINHA } from '../shared/retomada.ts';
 import { mudancaValida } from '../shared/arquivos.ts';
+import { avisoDeRedeValido } from '../shared/git.ts';
 import { eventoAtualizacaoValido } from '../shared/atualizacao.ts';
 import type { EventoChat } from '../shared/chat.ts';
 import type { Evento } from '../shared/eventos.ts';
@@ -98,6 +99,8 @@ const api: Api = {
     puxar: (projetoId, juntar) => ipcRenderer.invoke('git:puxar', projetoId, juntar),
     enviar: (projetoId) => ipcRenderer.invoke('git:enviar', projetoId),
     publicar: (projetoId, remoto) => ipcRenderer.invoke('git:publicar', projetoId, remoto),
+    cancelar: (projetoId) => ipcRenderer.invoke('git:cancelar', projetoId),
+    aoMudarRede: criarRepasse((repassar) => { ipcRenderer.on('git:rede', (_e, a: unknown) => { if (avisoDeRedeValido(a)) repassar(a); }); }),
     commit: (projetoId, mensagem, caminhos) => ipcRenderer.invoke('git:commit', projetoId, mensagem, caminhos),
     sugerir: (projetoId, caminhos) => ipcRenderer.invoke('git:sugerir', projetoId, caminhos),
     cancelarSugestao: (projetoId) => ipcRenderer.invoke('git:cancelarSugestao', projetoId),
