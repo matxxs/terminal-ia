@@ -9,6 +9,7 @@ import type { ControleTerminais } from '../atalhos-acoes.ts';
 import { el, trocarConteudo } from '../componentes/dom.ts';
 import { montarDivisoria } from '../componentes/divisoria.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
+import { definirInerte } from '../componentes/xterm-pausa.ts';
 import { prefixoLivre, projetoEmUso, situacaoDaTela, type SituacaoTela, type Vista } from './lados-logica.ts';
 import { montarTerminais, type ContextoTerminais } from './terminais.ts';
 
@@ -170,7 +171,7 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
     raiz.classList.toggle('ld-pilha', ids.length > naTela.length);
     for (const [id, l] of lados) {
       const s = situacao(id);
-      l.secao.inert = s !== 'aVista';
+      definirInerte(l.secao, s !== 'aVista');
       l.secao.classList.toggle('tt-guardada', s === 'guardada');
       l.secao.classList.toggle('ld-em-uso', ligada && emUso(id));
       // O nome e o X, só com a opção ligada; o título da tela, só para leitor, continua o primeiro.
@@ -203,7 +204,7 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
       raiz.style.removeProperty('--ld-esquerda');
       raiz.style.removeProperty('--ld-direita');
       for (const l of lados.values()) {
-        l.secao.inert = true;
+        definirInerte(l.secao, true);
         l.secao.classList.add('tt-guardada');
         l.secao.classList.remove('ld-em-uso');
       }

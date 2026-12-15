@@ -182,6 +182,25 @@ async function abrir(terminais, {
   return j;
 }
 
+/**
+ * Faz `acao` na página e devolve as linhas do xterm de `raiz` no primeiro quadro pintado com ele à vista. A mensagem mandada no
+ * requestAnimationFrame só chega depois de o quadro ser pintado e antes do seguinte. Precisa de `desenhar: true` ao abrir.
+ */
+const primeiroQuadro = (j, acao, raiz) => j.js(`new Promise((fim) => {
+  const raiz = document.querySelector(${JSON.stringify(raiz)});
+  const quadro = () => {
+    const aVista = raiz.closest('[inert], [hidden]') === null;
+    const canal = new MessageChannel();
+    canal.port1.onmessage = () => {
+      if (!aVista) { requestAnimationFrame(quadro); return; }
+      fim([...raiz.querySelector('.xterm-rows').children].map((d) => d.textContent.replace(/\\u00a0/g, ' ').trimEnd()));
+    };
+    canal.port2.postMessage(0);
+  };
+  ${acao};
+  requestAnimationFrame(quadro);
+})`);
+
 /** Na página, o que não passa: texto com contraste abaixo de 4,5:1 ou menor que 12px. */
 const ruins = (j, raiz) => j.js(`(() => {
   const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true });
@@ -197,4 +216,4 @@ const ruins = (j, raiz) => j.js(`(() => {
   return ruins;
 })()`);
 
-module.exports = { abrir, aba, escrever, esperar, MAIS, projeto, PROJETO, ruins, term, TODOS, UM, X };
+module.exports = { abrir, aba, escrever, esperar, MAIS, primeiroQuadro, projeto, PROJETO, ruins, term, TODOS, UM, X };

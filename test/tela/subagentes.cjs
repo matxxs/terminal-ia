@@ -1,6 +1,6 @@
 // Testes da tela para os painéis de subagente, ao lado do terminal do Claude. Quem roda é janela.cjs.
 const assert = require('node:assert/strict');
-const { aba, esperar, MAIS, projeto, PROJETO, term, TODOS, X } = require('./apoio.cjs');
+const { aba, esperar, MAIS, primeiroQuadro, projeto, PROJETO, term, TODOS, X } = require('./apoio.cjs');
 
 const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro')];
 const P = (agente, terminal = 't1') => `[id="sub:${terminal}:${agente}"]`;
@@ -76,6 +76,29 @@ module.exports = {
     await j.clicar(aba('t1')); await s.ateTexto('a1', 'achado 180');
     const linhas = (await s.linhas('a1')).filter(Boolean);
     assert.deepEqual(linhas, linhas.map((_l, i) => `achado ${181 - linhas.length + i}`), 'as últimas linhas, sem sobra da tela antiga');
+  },
+
+  async 'subagente: o primeiro quadro do painel que reaparece já tem o texto de agora, ao voltar à aba e pelo "+N subagentes"'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'claude')], { desenhar: true });
+    const s = sub(j);
+    const clicar = (seletor) => `document.querySelector(${JSON.stringify(seletor)}).click()`;
+    const achados = (de, ate) => Array.from({ length: ate - de + 1 }, (_v, i) => `achado ${de + i}\r\n`).join('');
+    const conferir = async (oQue, acao, ultimo) => {
+      const linhas = (await primeiroQuadro(j, acao, P('a'))).filter(Boolean);
+      assert.ok(linhas.length > 5, `${oQue}: ${linhas.length} linhas`);
+      assert.deepEqual(linhas, linhas.map((_l, i) => `achado ${ultimo - linhas.length + 1 + i}`), oQue);
+    };
+    await j.clicar(aba('t1'));
+    for (const a of ['a', 'b', 'c', 'd']) await s.iniciar(a);
+    await s.escrever('a', achados(1, 5)); await s.ateTexto('a', 'achado 5');
+    await j.clicar(aba('t2')); await j.assentar();
+    await s.escrever('a', achados(6, 100)); await j.assentar();
+    await conferir('ao voltar à aba', clicar(aba('t1')), 100);
+    await j.assentar();
+    await j.clicar(MAIS_SUB); await j.assentar();
+    assert.ok(!(await s.paineis()).split(',').includes('a'), 'o painel saiu da vista');
+    await s.escrever('a', achados(101, 200)); await j.assentar();
+    await conferir('ao voltar à página dele', clicar(MAIS_SUB), 200);
   },
 
   async 'subagente: o painel abre sozinho à direita do Claude, recebe o texto e fecha sozinho; um pedido ao PTY ao abrir e um ao fechar'(abre) {

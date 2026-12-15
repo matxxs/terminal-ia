@@ -12,7 +12,7 @@ import { temaAtual } from './corpo-terminal.ts';
 import { el } from './dom.ts';
 import { botao, ICONES, rotular } from './pecas.ts';
 import { acharLugar, criarQuebrador, LARGURAS, marcarLugar, textoMarcado } from './quebra-linha.ts';
-import { pausarSelecao } from './xterm-pausa.ts';
+import { avisarDesenho, prepararPausa } from './xterm-pausa.ts';
 
 export interface PainelSubagente {
   id: string;
@@ -144,7 +144,7 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
       novo.unicode.register(LARGURAS);
       novo.unicode.activeVersion = LARGURAS.version;
       novo.open(area);
-      pausarSelecao(novo);
+      prepararPausa(novo);
       novo.attachCustomKeyEventHandler((ev) => {
         if (!atalhos.filtroXterm(ev)) return false;
         const tecla = teclaDoPainel(ev);
@@ -177,6 +177,7 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
     receber,
     definirAVista(v) {
       raiz.hidden = !v;
+      avisarDesenho(raiz);
       if (!v || pedido) return;
       pedido = true;
       void abrir();

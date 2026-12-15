@@ -162,8 +162,14 @@ test('Organizar pastas: a linha arrastada tem a barra ao lado, e os botões sem 
 
 test('terminal fora da vista: invisível, nunca display: none (o PTY mantém o tamanho)', () => {
   assert.match(regra('.ct-corpo[inert]'), /visibility:\s*hidden/);
-  // Recortado a uma forma fora da caixa, para o xterm parar de desenhar (test/tela/guardadas.cjs, "terminais escondidos").
-  assert.match(regra('.ct-corpo[inert], .tt[inert] .ct-corpo'), /clip-path:\s*polygon\(/);
+  // Recortado a um triângulo com área e fora da caixa, para o xterm parar de desenhar (test/tela/guardadas.cjs, "terminais
+  // escondidos"): com uma forma sem área, ou que encosta na caixa, ele continua desenhando.
+  const recorte = /clip-path:\s*polygon\(([^)]*)\)/.exec(regra('.ct-corpo[inert], .tt[inert] .ct-corpo'))?.[1] ?? '';
+  const pontos = recorte.split(',').map((p) => p.trim().split(/\s+/).map((v) => (/^-?\d+px$/.test(v) ? parseInt(v, 10) : NaN)));
+  assert.equal(pontos.length, 3, recorte);
+  assert.ok(pontos.every((p) => p.length === 2 && p.every((v) => v < 0)), `fora da caixa, acima e à esquerda: ${recorte}`);
+  const [[ax, ay], [bx, by], [cx, cy]] = pontos as [[number, number], [number, number], [number, number]];
+  assert.notEqual((bx - ax) * (cy - ay) - (cx - ax) * (by - ay), 0, `com área: ${recorte}`);
   for (const m of ler('app.css').matchAll(/([^{}]*\.ct-corpo[^{}]*)\{([^{}]*)\}/g)) assert.doesNotMatch(m[2]!, /display:\s*none/, m[1]);
 });
 

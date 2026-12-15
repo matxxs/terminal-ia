@@ -7,7 +7,7 @@ import type { Api } from '../../shared/api.ts';
 import type { EstadoTerminal } from '../../shared/eventos.ts';
 import type { TerminalReg } from '../../main/db.ts';
 import { nomeAutomatico, tituloCompleto } from '../../shared/nome-terminal.ts';
-import { pausarSelecao } from './xterm-pausa.ts';
+import { definirInerte, prepararPausa } from './xterm-pausa.ts';
 import { temaXterm } from './xterm-tema.ts';
 import { confirmar } from './confirmar.ts';
 import { abrirRenomear } from './renomear-terminal.ts';
@@ -354,7 +354,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       const f = new addonFit.FitAddon();
       novoTerm.loadAddon(f);
       novoTerm.open(area);
-      pausarSelecao(novoTerm);
+      prepararPausa(novoTerm);
       // A tecla de um atalho não vai para o PTY. Colar chega pelo evento paste, que o xterm trata.
       novoTerm.attachCustomKeyEventHandler((ev) => {
         if (!atalhos.filtroXterm(ev)) return false;
@@ -448,7 +448,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (destruido || falhou) return;
       if (vivo && term) term.write(dados); else pendentes.push(dados);
     },
-    definirAVista(v) { el.inert = !v; },
+    definirAVista(v) { definirInerte(el, !v); },
     pausar(v) {
       if (pausado === v || destruido) return;
       pausado = v;

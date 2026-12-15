@@ -2,7 +2,7 @@
 // reproduzem a saída de novo; a tela fora da vista fica montada, escondida e parada; a reprodução vai em pedaços. Quem roda é
 // janela.cjs. Nenhuma tecla de copiar, recortar ou colar.
 const assert = require('node:assert/strict');
-const { escrever, esperar, projeto, term } = require('./apoio.cjs');
+const { escrever, esperar, primeiroQuadro, projeto, term } = require('./apoio.cjs');
 
 const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro'), projeto(3, 'terceiro')];
 const de = (projetoId) => (n, tipo, o = {}) => term(n, tipo, { projetoId, ...o });
@@ -90,6 +90,11 @@ async function saidaContinua(j, ids, aVista, n = 120) {
 /** As linhas na tela de um xterm, de cima a baixo, com as vazias. */
 const linhasDe = (j, id) => j.js(`[...document.querySelectorAll('#ct-${id}-corpo .xterm-rows > div')].map((d) => d.textContent.replace(/\\u00a0/g, ' ').trimEnd())`);
 
+/** Manda a um terminal as linhas `de` a `ate`, sem quebra depois da última: a tela fica cheia, sem linha em branco no fim. */
+const enviarLinhas = (j, id, de, ate) => j.js(`(() => { let s = ''; for (let i = ${de}; i <= ${ate}; i++) s += (i > 1 ? '\\r\\n' : '') + 'linha ' + i; window.falso.dados('${id}', s); return 0; })()`);
+/** Uma tela de `n` linhas que acaba na linha `ultima`. */
+const telaAte = (ultima, n) => Array.from({ length: n }, (_v, i) => `linha ${ultima - n + 1 + i}`);
+
 const cenarios = {
   async 'terminais escondidos: a saída não desenha nada na aba fora da vista nem na pasta guardada; o terminal à vista continua desenhando'(abre) {
     const j = await abre(todos(), { projetos, desenhar: true }); // todos os quadros: sem eles, nem o terminal à vista desenharia
@@ -117,11 +122,11 @@ const cenarios = {
   async 'terminais escondidos: ao aparecer, a tela tem as últimas linhas, sem sobra da antiga nem linha em branco, e as primeiras estão no histórico'(abre) {
     const j = await abre(todos(), { projetos });
     const t = tl(j);
-    const enviar = (id, de, ate) => j.js(`(() => { let s = ''; for (let i = ${de}; i <= ${ate}; i++) s += (i > 1 ? '\\r\\n' : '') + 'linha ' + i; window.falso.dados('${id}', s); return 0; })()`);
+    const enviar = (id, de, ate) => enviarLinhas(j, id, de, ate);
     const conferir = async (id) => {
       const linhas = await linhasDe(j, id);
       assert.ok(linhas.length > 20, `${id}: ${linhas.length} linhas na tela`);
-      assert.deepEqual(linhas, linhas.map((_l, i) => `linha ${300 - linhas.length + 1 + i}`), `${id}: a tela ao aparecer`);
+      assert.deepEqual(linhas, telaAte(300, linhas.length), `${id}: a tela ao aparecer`);
       for (let i = 0; i < 20; i++) j.descer('PageUp', ['shift']); // uma página do histórico por vez, até o começo
       await j.ate(`document.querySelector('#ct-${id}-corpo .xterm-rows > div').textContent.replace(/\\u00a0/g, ' ').trim() === 'linha 1'`, `${id}: a primeira linha no histórico`);
       assert.deepEqual(await linhasDe(j, id), linhas.map((_l, i) => `linha ${i + 1}`), `${id}: o começo do histórico`);
@@ -136,6 +141,62 @@ const cenarios = {
     await j.clicar('#ct-t1-aba'); await j.assentar(); await conferir('t1');
     await ir(j, 2); await t.pronto('outro', 4); await conferir('t6');
     await j.clicar('#ct-t3-aba'); await j.assentar(); await conferir('t3');
+  },
+
+  async 'terminais escondidos: o primeiro quadro ao aparecer já tem o conteúdo atual, sem passar pelo antigo nem por uma tela vazia'(abre) {
+    const j = await abre(todos(), { projetos, desenhar: true });
+    const t = tl(j);
+    const seta = (id, tecla) => `document.querySelector('#ct-${id}-aba').dispatchEvent(new KeyboardEvent('keydown', { key: '${tecla}', bubbles: true }))`;
+    const clicar = (seletor) => `document.querySelector('${seletor}').click()`;
+    // t2 e t6 já apareceram e ficam com 10 linhas antigas na tela; t1 e t3 nunca apareceram.
+    await enviarLinhas(j, 't2', 1, 10);
+    await ir(j, 2); await t.pronto('outro', 4);
+    await enviarLinhas(j, 't6', 1, 10); await j.assentar();
+    await ir(j, 1); await t.pronto('exemplo', 2);
+    for (const id of ['t1', 't3']) await enviarLinhas(j, id, 1, 300);
+    await enviarLinhas(j, 't6', 11, 300); await j.assentar();
+    const [atuais, inteiras] = [{}, {}]; // por caso: quantas linhas do quadro são as de agora, e quantas ele tem
+    const conferir = async (id, oQue, acao) => {
+      const linhas = await primeiroQuadro(j, acao, `#ct-${id}-corpo`);
+      assert.ok(linhas.length > 20, `${id}: ${linhas.length} linhas na tela`);
+      const certas = telaAte(300, linhas.length);
+      atuais[oQue] = linhas.filter((l, i) => l === certas[i]).length;
+      inteiras[oQue] = linhas.length;
+      await j.assentar();
+    };
+    await conferir('t1', 'aba que nunca apareceu, com o foco no terminal', clicar('#ct-t1-aba'));
+    await enviarLinhas(j, 't2', 11, 300); await j.assentar();
+    await conferir('t2', 'aba que já apareceu, com o foco na barra', seta('t1', 'ArrowRight'));
+    await conferir('t6', 'terminal à vista da pasta que volta', clicar('[data-foco="projeto-2"]'));
+    await conferir('t3', 'aba que nunca apareceu, com o foco na barra', seta('t6', 'Home'));
+    assert.deepEqual(atuais, inteiras);
+  },
+
+  async 'terminais escondidos: se a janela mudou de tamanho com a pasta guardada, o primeiro quadro já tem o tamanho e o conteúdo de agora'(abre) {
+    const j = await abre(todos(), { projetos, desenhar: true });
+    const t = tl(j);
+    await ir(j, 2); await t.pronto('outro', 4);
+    await enviarLinhas(j, 't6', 1, 300); await j.assentar();
+    const antes = (await linhasDe(j, 't6')).length;
+    await ir(j, 1); await t.pronto('exemplo', 2);
+    j.janela.setContentSize(1000, 620);
+    const linhasDeAgora = `document.querySelector('#ct-t2-corpo .xterm-rows').children.length`;
+    await j.ate(`${linhasDeAgora} < ${antes}`, 'o terminal à vista encolheu'); await j.assentar();
+    assert.deepEqual(await primeiroQuadro(j, `document.querySelector('[data-foco="projeto-2"]').click()`, '#ct-t6-corpo'), telaAte(300, await j.js(linhasDeAgora)));
+  },
+
+  async 'terminais escondidos: mostrado e escondido no mesmo quadro, o terminal não volta a desenhar'(abre) {
+    const j = await abre(todos(), { projetos, desenhar: true });
+    await enviarLinhas(j, 't1', 1, 60); await j.assentar();
+    // As duas trocas numa tarefa só: o IntersectionObserver do xterm não vê diferença de um quadro para o outro.
+    await j.js(`document.querySelector('#ct-t1-aba').click(); document.querySelector('#ct-t2-aba').click(); 0`);
+    await j.assentar();
+    assert.equal(await j.vista(), 't2');
+    await contarDesenhos(j, ['t1', 't2']);
+    await saidaContinua(j, ['t1', 't2'], 't2');
+    const { t1, t2 } = await j.js('window.desenhos');
+    assert.ok(t2 >= 30, `a contagem precisa ver o terminal à vista desenhar: ${t2}`);
+    assert.equal(t1, 0, 'mudanças nas linhas desenhadas do escondido');
   },
 
   async 'terminais escondidos: o que estava marcado antes de esconder volta marcado, na linha certa, depois de a saída rolar'(abre) {
