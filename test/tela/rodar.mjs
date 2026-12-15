@@ -17,8 +17,9 @@ import { construirRenderer } from '../../scripts/build.mjs';
 // do painel Commit (+150 s: os 16 levam uns 80 s, quase tudo nos 13 temas) e do Ctrl+Z dos outros campos, das teclas de apagar,
 // colar e recortar e do conflito lendo e editando (+80 s: os 4 levam uns 40 s, mais o editor do conflito nos 13 temas) e
 // da busca aberta enquanto se digita (+20 s: leva uns 8 s) e das pastas com mudança e do "Só alterados" (+60 s: os 4 levam uns 30 s),
-// da falha ao listar e da pasta que não responde (+60 s: os 9 levam uns 30 s).
-const LIMITE_MS = 2_360_000;
+// da falha ao listar e da pasta que não responde (+60 s: os 9 levam uns 30 s) e das correções da 0.2.4 na edição, no painel
+// Arquivos e na pasta que não responde (+120 s: os 9 levam uns 60 s).
+const LIMITE_MS = 2_480_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.
