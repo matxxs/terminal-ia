@@ -208,7 +208,7 @@ module.exports = {
   },
 
   // Com a lista rolada até o fim, o "Remover do app" da pergunta abre bem embaixo do mouse que acabou de clicar no recente.
-  async 'pasta que não responde, clique duplo num recente: o segundo clique cai em "Remover do app" e não remove; um clique simples e o Enter removem'(abre) {
+  async 'pasta que não responde, clique duplo num recente: o segundo clique cai em "Remover do app", não remove nem leva o foco; um clique simples e o Enter nele removem'(abre) {
     const cinco = ['exemplo', 'outro', 'terceiro', 'quarto', 'quinto'].map((nome, i) => projeto(i + 1, nome));
     const nomes = cinco.map((p) => p.nome);
     const remover = { 'clique simples': (j) => j.clicar(SIM), Enter: async (j) => { await j.focar(SIM); await j.tecla('Enter'); } };
@@ -235,6 +235,12 @@ module.exports = {
       const pergunta = async () => (await l.pergunta())?.slice(0, 2);
       assert.deepEqual([await l.apagou(), await pergunta(), await l.menu(), await l.contadores()],
         [[[], []], ['Pasta não encontrada', PERGUNTA[1].replace('outro', nome)], nomes, [1, 1, 1, 1, 1]], caso);
+      // o foco continua em quem o tinha: o Enter de quem não leu mantém a pasta
+      assert.equal(await j.foco(), 'Manter', `${caso}: o foco depois do clique duplo`);
+      await j.tecla('Enter');
+      assert.deepEqual([await l.apagou(), await l.pergunta(), await l.recentes(), await l.menu()], [[[], []], null, nomes, nomes], `${caso}: Enter mantém`);
+      j.apertar(p, 1);
+      await l.esperarPergunta();
       await remover[como](j);
       await j.ate(`document.querySelectorAll('.bv-recente').length === 4`, `${caso}: saiu dos recentes`);
       assert.deepEqual([await l.apagou(), await l.pergunta(), await l.menu()], [[[nomes.indexOf(nome) + 1], []], null, nomes.filter((n) => n !== nome)], caso);

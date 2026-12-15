@@ -409,6 +409,24 @@ const testes = {
       [null, 'Entrada do terminal Claude Code', ['O nome do terminal do Claude Code vem da própria conversa e não pode ser digitado.'], []]);
   },
 
+  async 'janela de renomear: o clique duplo no campo marca a palavra, e um clique simples em "Cancelar" e em "Salvar" vale'(abre) {
+    const j = await abre([term(1, 'codex', { nome: 'primeira segunda' })]);
+    const abrirJanela = async () => { await j.focar(aba('t1')); await j.tecla('F2'); assert.equal(await j.modal(), 'Renomear Codex - primeira segunda'); };
+    const marcado = () => j.js(`(() => { const c = document.getElementById('rn-nome'); return [document.activeElement === c, c.value.slice(c.selectionStart, c.selectionEnd).trim()]; })()`);
+    const palavra = async () => { const c = await j.caixa('#rn-nome'); return { x: Math.round(c.x + 24), y: Math.round(c.y + c.altura / 2) }; };
+    await abrirJanela();
+    j.apertar(await palavra(), 1); await esperar(120);
+    assert.deepEqual(await marcado(), [true, '']);
+    j.apertar(await palavra(), 2); await esperar(120);
+    assert.deepEqual(await marcado(), [true, 'primeira']);
+    await j.clicar('#modal-acoes .btn:not(.btn-primario)');
+    assert.deepEqual([await j.modal(), (await j.pedidos()).renomear], [null, []]);
+    await abrirJanela();
+    await j.clicar('#modal-acoes .btn-primario');
+    await j.ate(`document.getElementById('modal-fundo').hidden`, 'salvou');
+    assert.deepEqual((await j.pedidos()).renomear, [['t1', 'primeira segunda']]);
+  },
+
   async 'nome novo do Claude chega à aba e não muda o rótulo do terminal em que se digita'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'claude')]);
     const antes = (await j.pedidos()).redimensionar.length;

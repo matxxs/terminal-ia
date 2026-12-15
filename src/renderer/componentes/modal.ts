@@ -45,6 +45,7 @@ export function abrirModal(opts: {
       b.type = 'button';
       b.className = a.primaria ? 'btn btn-primario' : 'btn';
       b.textContent = a.rotulo;
+      b.addEventListener('mousedown', (e) => { if (e.detail > 1) e.preventDefault(); }); // nem leva o foco para o botão
       b.addEventListener('click', (e) => {
         if (e.detail > 1) return;
         const minha = instancia; // fecha só esta instância, nunca um modal aberto depois
