@@ -1505,6 +1505,57 @@ Object.assign(cenarios, {
     await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'o botão de novo');
   },
 
+  async 'edição: um commit feito por fora leva o primeiro trecho, com o foco em "Desfazer este trecho" e o texto igual: o botão some, e o segundo clique (ou Enter) não desfaz o trecho que ficou no lugar'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    await e.abrir();
+    await e.editar();
+    const texto = await e.valor();
+    const conta = (t) => j.ate(`document.querySelector('${VISTA} .aq-conta').textContent === '${t}'`, t);
+    /** O último commit com a linha 14 já nele (sobra o trecho das linhas 27 a 29), ou sem ela (os dois trechos). */
+    const commit = (com14) => j.js(`window.falso.mudarArquivo(1, '${PEDIDO_CAMINHO}', ${JSON.stringify(pas(com14 ? { head: { texto: crlf([...INICIO.slice(0, 26), ANTIGA, ...INICIO.slice(29)]), gerar: GERAR } } : {}))})`);
+    const naoDesfez = async (oQue) => {
+      assert.deepEqual([await e.valor(), await e.abas()], [texto, ['uPedido.pas, editando *']], `${oQue}: nada é desfeito nem escrito`);
+    };
+    const sumiu = async (oQue) => {
+      assert.deepEqual(await j.js(`(() => { const b = document.querySelector('${BTN_ED}'); return [b.hidden, b.dataset.trecho ?? null, document.activeElement.matches('${VISTA}')]; })()`), [true, null, true], `${oQue} (${await j.foco()})`);
+    };
+    const noBotao = 'Desfazer este trecho: volta as linhas ao último commit (trecho 1 de 2)';
+    await conta('2 trechos desde o último commit');
+    // pelo teclado: F7, F6 e Tab até o botão do primeiro trecho
+    await j.tecla('Home', ['control']);
+    await j.tecla('F7');
+    await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'o botão do trecho');
+    await j.tecla('F6');
+    for (let passos = 0; (await j.foco()) !== noBotao; passos++) {
+      assert.ok(passos < 15, `o Tab não chegou ao botão: ${await j.foco()}`);
+      await j.tecla('Tab');
+    }
+    await commit(true);
+    await conta('1 trecho desde o último commit');
+    await j.assentar();
+    await sumiu('pelo teclado');
+    await j.tecla('Enter');
+    await naoDesfez('Enter');
+    // pelo mouse, com o ponteiro parado no botão
+    await commit(false);
+    await conta('2 trechos desde o último commit');
+    await j.focar(TEXTO);
+    await j.tecla('Home', ['control']);
+    await j.tecla('F7');
+    await j.ate(`!document.querySelector('${BTN_ED}').hidden`, 'o botão de novo');
+    const ponto = await j.meio(BTN_ED);
+    await j.mouse(BTN_ED);
+    await j.focar(BTN_ED);
+    await commit(true);
+    await conta('1 trecho desde o último commit');
+    await j.assentar();
+    await sumiu('pelo mouse');
+    j.apertar(ponto);
+    await esperar(300);
+    await naoDesfez('o clique');
+  },
+
   async 'edição: arquivo novo (A) na aba fixa: o arquivo todo é um trecho, e não há "Desfazer este trecho" (desfazê-lo esvaziaria o arquivo)'(abre) {
     const NOVO = 'src/Vendas/uNovo.pas';
     const linhas = ['unit uNovo;', '', 'interface', '', 'implementation', '', 'end.'];
