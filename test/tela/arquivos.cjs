@@ -954,6 +954,25 @@ Object.assign(cenarios, {
     assert.deepEqual([await j.avisos(), (await salvos(j)).at(-1)], [[], ['arquivos.soAlterados', true]]);
   },
 
+  async 'arquivos: a busca que não olhou tudo, com resultados, diz que parou; "os primeiros" só quando foi a quantidade'(abre) {
+    const j = await abre([term(1, 'claude')], dadosDe(COM_MUDANCAS));
+    await aq(j).abrirPainel();
+    const procurar = async (termo) => {
+      await j.js(`(() => { const e = document.querySelector('.aq-filtro input'); e.value = '${termo}'; e.dispatchEvent(new Event('input')); })()`);
+      await esperar(500); // a espera do filtro, e a resposta
+    };
+    for (const [motivo, termo, texto] of [
+      ['pasta', 'u', 'Mostrando 4 resultados. A procura parou antes de olhar todas as pastas.'],
+      ['pasta', 'novo', 'Mostrando 1 resultado. A procura parou antes de olhar todas as pastas.'],
+      ['limite', 'u', 'Mostrando os primeiros 4 resultados.'],
+      ['pasta', 'zzz', 'A procura parou antes de olhar todas as pastas e não achou “zzz” até ali.'],
+    ]) {
+      await j.js(`window.falso.pararFiltro('${motivo}')`);
+      await procurar(termo);
+      assert.equal(await j.js(`document.querySelector('.aq-painel-nota').textContent`), texto);
+    }
+  },
+
   async 'arquivos: "Só alterados" com o git que demorou demais diz isso, e não "Nenhum arquivo mudado."'(abre) {
     const j = await abre([term(1, 'claude')], dadosDe({ ...COM_MUDANCAS, gitEstado: 'demorou' }));
     await aq(j).abrirPainel();

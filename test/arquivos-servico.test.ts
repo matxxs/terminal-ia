@@ -10,7 +10,7 @@ import type { LeituraArquivo, ListaPasta, MudancaArquivos, ResultadoFiltro } fro
 import { resolverNoProjeto } from '../src/main/arquivos/confinar.ts';
 import { TEMPO_STATUS_MS, type ExecutorGit } from '../src/main/arquivos/git-status.ts';
 import { registrarIpcArquivos } from '../src/main/arquivos/ipc.ts';
-import { FS_DE_VERDADE, filtrarArvore, listarPasta, type FsLeitura } from '../src/main/arquivos/listar.ts';
+import { FS_DE_VERDADE, filtrarArvore, listarPasta, type FsLeitura, type LimitesFiltro } from '../src/main/arquivos/listar.ts';
 import { CANAL_MUDOU, QUIETO_MS, criarServicoArquivos, observarPasta, type DepsArquivos, type Dono, type Observar } from '../src/main/arquivos/servico.ts';
 
 // Uma pasta de projeto de mentira, criada aqui, com uma pasta "de fora" ao lado. Nenhum repositório de verdade, nenhum git.
@@ -279,7 +279,7 @@ test('filtro: em toda a árvore, sem diferenciar maiúsculas e acentos; sem as e
   assert.deepEqual(dados(await s.filtrar(1, 'segredo')).itens, []);
   assert.deepEqual(dados(await s.filtrar(1, '   ')), { itens: [], incompleto: false });
   const pouco = criarServicoArquivos({ caminhoDoProjeto: () => proj, git: () => null, mostrarNaPasta: () => {}, abrirPasta: async () => '', limitesFiltro: { resultados: 1, pastas: 100, tempoMs: 2000 } });
-  assert.deepEqual(dados(await pouco.filtrar(1, 'pedido')), { itens: [{ caminho: 'scripts/pedidos.sql', marca: null }], incompleto: true });
+  assert.deepEqual(dados(await pouco.filtrar(1, 'pedido')), { itens: [{ caminho: 'scripts/pedidos.sql', marca: null }], incompleto: true, soLimite: true });
   assert.deepEqual(await s.filtrar(1, 'x'.repeat(201)), { ok: false, erro: 'Texto do filtro grande demais.' });
 });
 
@@ -318,6 +318,28 @@ test('filtro: pasta que não se deixa ler é pulada e a busca diz que ficou inco
     assert.deepEqual(await achar(semLer(codigo), 'nada com este nome'), [[], true], codigo);
   }
   assert.deepEqual(await achar(semLer('ENOENT'), 'vendas'), [['src/Vendas'], false]);
+});
+
+test('filtro incompleto: diz quando o motivo foi só a quantidade de resultados; com pasta que não se deixa ler, pastas demais ou tempo, não', async () => {
+  const achar = async (limites: LimitesFiltro, fs?: FsLeitura) => {
+    const s = criarServicoArquivos({ caminhoDoProjeto: () => proj, git: () => null, mostrarNaPasta: () => {}, abrirPasta: async () => '', limitesFiltro: limites, fs });
+    const r = dados(await s.filtrar(1, 's'));
+    return [r.itens.length, r.incompleto, r.soLimite ?? false];
+  };
+  const folga = { resultados: 100, pastas: 100, tempoMs: 60_000 };
+  const total = (await achar(folga))[0] as number;
+  assert.ok(total > 2);
+  assert.deepEqual(await achar(folga), [total, false, false]);
+  assert.deepEqual(await achar({ ...folga, resultados: 2 }), [2, true, true], 'só a quantidade');
+  const semLer = (nome: string): FsLeitura => ({
+    ...FS_DE_VERDADE,
+    readdir: async (p) => { if (path.basename(p) === nome) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return FS_DE_VERDADE.readdir(p); },
+  });
+  const semScripts = await achar(folga, semLer('scripts'));
+  assert.deepEqual(semScripts.slice(1), [true, false], 'a pasta que não se deixou ler');
+  assert.deepEqual(await achar({ ...folga, resultados: (semScripts[0] as number) - 1 }, semLer('scripts')), [(semScripts[0] as number) - 1, true, false], 'as duas coisas');
+  assert.deepEqual((await achar({ ...folga, pastas: 1 })).slice(1), [true, false], 'pastas demais');
+  assert.deepEqual((await achar({ ...folga, tempoMs: -1 })).slice(1), [true, false], 'o tempo');
 });
 
 test('filtro: o limite de resultados vale para pastas e arquivos juntos, depois de ordenar (as pastas ficam)', async () => {

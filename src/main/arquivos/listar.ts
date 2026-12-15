@@ -98,7 +98,7 @@ export const LIMITES_FILTRO: LimitesFiltro = { resultados: LIMITE_RESULTADOS, pa
  * Pastas e arquivos com `termo` no nome, sem diferenciar maiúsculas e acentos, em toda a árvore (menos as escondidas e os
  * links, que podiam dar voltas; o ponto de nova análise que não é link conta). Na resposta, as pastas (`pasta: true`) vêm
  * antes dos arquivos. Percorre as pastas mais rasas primeiro; muitos resultados, pastas demais, tempo demais
- * ou pasta que não se deixa ler: `incompleto`.
+ * ou pasta que não se deixa ler: `incompleto` (`soLimite`: só pelos muitos resultados).
  */
 export async function filtrarArvore(raiz: string, termo: string, marcas: ReadonlyMap<string, InfoGit> | null,
   limites: LimitesFiltro = LIMITES_FILTRO, agora: () => number = Date.now, fs: FsLeitura = FS_DE_VERDADE): Promise<ResultadoFiltro> {
@@ -109,6 +109,7 @@ export async function filtrarArvore(raiz: string, termo: string, marcas: Readonl
   const fila: [string, string][] = [[raiz, '']];
   let pastas = 0;
   let incompleto = false;
+  let soLimite = false;
   while (fila.length > 0) {
     if (++pastas > limites.pastas || agora() > fim) { incompleto = true; break; }
     const [abs, rel] = fila.shift()!;
@@ -132,10 +133,10 @@ export async function filtrarArvore(raiz: string, termo: string, marcas: Readonl
         if (combina) itens.push({ caminho: r, marca: null, pasta: true });
       } else if (combina) itens.push({ caminho: r, marca: marcas?.get(r)?.marca ?? null });
     }
-    if (itens.length > limites.resultados) { incompleto = true; break; }
+    if (itens.length > limites.resultados) { soLimite = !incompleto; incompleto = true; break; }
   }
   const col = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
   const ordem = (a: { caminho: string; pasta?: true }, b: { caminho: string; pasta?: true }): number =>
     (a.pasta === b.pasta ? col.compare(a.caminho, b.caminho) : a.pasta ? -1 : 1);
-  return { itens: itens.sort(ordem).slice(0, limites.resultados), incompleto };
+  return { itens: itens.sort(ordem).slice(0, limites.resultados), incompleto, ...(soLimite ? { soLimite } : {}) };
 }

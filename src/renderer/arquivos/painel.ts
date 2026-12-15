@@ -67,7 +67,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
   let comTab: HTMLElement | null = null;
   let erroRaiz: string | null = null;
   let filtro = '';
-  let resultado: { itens: Linha[]; incompleto: boolean } | null = null;
+  let resultado: { itens: Linha[]; incompleto: boolean; soLimite?: true } | null = null;
   let timerFiltro: ReturnType<typeof setTimeout> | undefined;
   let pedidoFiltro = 0;
   let esperandoGit = false;
@@ -232,7 +232,11 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
       const t = filtro.trim();
       if (resultado.itens.length === 0) {
         texto = resultado.incompleto ? `A procura parou antes de olhar todas as pastas e não achou “${t}” até ali.` : `Nada com “${t}” no nome.`;
-      } else if (resultado.incompleto) texto = `Mostrando os primeiros ${resultado.itens.length} resultados.`;
+      } else if (resultado.soLimite) texto = `Mostrando os primeiros ${resultado.itens.length} resultados.`;
+      else if (resultado.incompleto) {
+        const n = resultado.itens.length;
+        texto = `Mostrando ${n} ${n === 1 ? 'resultado' : 'resultados'}. A procura parou antes de olhar todas as pastas.`;
+      }
     } else if (erroRaiz) texto = erroRaiz;
     else if (!raiz) texto = 'Carregando…';
     else if (raiz.entradas.length === 0) texto = 'Esta pasta está vazia.';
@@ -447,6 +451,7 @@ export function montarPainel(o: OpcoesPainel): PainelArquivos {
             };
           }),
           incompleto: r.dados.incompleto,
+          ...(r.dados.soLimite ? { soLimite: true as const } : {}),
         }
       : { itens: [], incompleto: false };
     pintar();

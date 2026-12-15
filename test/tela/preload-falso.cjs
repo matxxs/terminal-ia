@@ -193,6 +193,7 @@ let lerPreso = null; // as respostas de ler esperando soltar (falso.segurarLer)
 const reproducoes = {}; // a saída guardada de cada terminal, que reproduzir devolve (falso.reproducao)
 let reproduzirPreso = null; // as respostas de reproduzir esperando soltar (falso.segurarReproduzir)
 let vigiaAoGravar = true;
+let filtroParou = null; // por que a procura por nome não olhou tudo (falso.pararFiltro)
 const apiArquivos = {
   listar: async (projetoId, pasta, esperar = false) => {
     if (esperar) pedidos.listarEsperando.push([projetoId, pasta]);
@@ -232,7 +233,7 @@ const apiArquivos = {
     const pastas = new Set();
     for (const c of Object.keys(p.arquivos)) for (let i = c.indexOf('/'); i > 0; i = c.indexOf('/', i + 1)) pastas.add(c.slice(0, i));
     const achadas = [...pastas].filter(combina).sort(comparar).map((caminho) => ({ caminho, marca: null, pasta: true }));
-    return ok({ itens: [...achadas, ...arquivos], incompleto: false });
+    return ok({ itens: [...achadas, ...arquivos], incompleto: !!filtroParou, ...(filtroParou === 'limite' ? { soLimite: true } : {}) });
   },
   alterados: async (projetoId, esperar = false) => {
     pedidos.alterados.push([projetoId, esperar]);
@@ -762,6 +763,8 @@ contextBridge.exposeInMainWorld('falso', {
   /** As próximas respostas de reproduzir só saem em soltarReproduzir(). */
   segurarReproduzir: () => { reproduzirPreso ??= []; },
   soltarReproduzir: () => { const presas = reproduzirPreso ?? []; reproduzirPreso = null; for (const f of presas) f(); },
+  /** As próximas procuras por nome não olham tudo. 'limite': só por acharem demais; 'pasta': uma não se deixou ler, ou o tempo acabou. */
+  pararFiltro: (motivo) => { filtroParou = motivo; },
   /** false: gravar não traz o aviso da vigia logo depois (a leitura presa é a única a caminho). */
   vigiaAoGravar: (sim) => { vigiaAoGravar = sim; },
 

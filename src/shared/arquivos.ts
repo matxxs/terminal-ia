@@ -65,6 +65,8 @@ export interface ResultadoFiltro {
   itens: { caminho: string; marca: MarcaGit | null; pasta?: true }[];
   /** Não olhou tudo (muitos resultados, pastas demais, tempo, ou pasta que não se deixou ler): pode haver mais do que os itens. */
   incompleto: boolean;
+  /** O único motivo de não ter olhado tudo foi já ter achado mais que o limite: os itens são os primeiros. */
+  soLimite?: true;
 }
 
 /** Os arquivos mudados do projeto inteiro, para o botão "Só alterados". `cortado`: eram mais que LIMITE_ALTERADOS. */
