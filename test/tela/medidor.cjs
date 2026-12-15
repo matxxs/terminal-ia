@@ -513,7 +513,7 @@ module.exports = {
       ['cf-cpu-pastas', false, 'Mostrar consumo nas pastas do menu', 'Uma faixa com a CPU no lugar do ícone da pasta; a RAM e cada terminal aparecem passando o mouse.'],
       ['cf-cpu', false, 'Mostrar consumo na barra de baixo', 'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.'],
     ]);
-    assert.deepEqual(caixas.map(([id]) => id), ['cf-cpu-pastas', 'cf-cpu', 'cf-paineis', 'cf-lados'], 'no lugar da caixa de CPU, antes das outras duas');
+    assert.deepEqual(caixas.map(([id]) => id), ['cf-cpu-pastas', 'cf-cpu', 'cf-paineis', 'cf-lados', 'cf-codex-tela-cheia'], 'no lugar da caixa de CPU, antes das outras duas');
     assert.equal(await j.js(`document.querySelector('#cf-cpu-pastas').closest('.cf-bloco') === document.querySelector('#cf-cpu').closest('.cf-bloco')`), true, 'juntas, no mesmo lugar');
     for (const s of [PASTAS, BARRA]) assert.ok((await j.caixa(s)).altura >= 32);
     const naConfig = await menu(j);

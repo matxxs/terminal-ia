@@ -7,6 +7,7 @@ import { avisar } from '../componentes/avisos.ts';
 import { el, trocarConteudo } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
 import { opcaoPaineis } from '../opcao-paineis.ts';
+import { opcaoCodex } from '../opcao-codex.ts';
 import { opcaoHistorico } from '../opcao-historico.ts';
 import { OPCOES_HISTORICO, rotuloDoHistorico } from '../../shared/opcao-historico.ts';
 import { opcaoSalvar } from '../arquivos/opcao-salvar.ts';
@@ -162,6 +163,14 @@ function blocoTerminais(ctx: ContextoConfiguracoes): HTMLElement {
       ctx.aoMudarLadoALado(caixa.checked);
     }),
     escolhaHistorico(),
+    opcao('cf-codex-tela-cheia', 'Abrir o Codex em tela cheia',
+      'Desligado, a conversa do Codex fica no histórico do terminal e a roda do mouse rola como no Claude. Vale para os próximos terminais.',
+      opcaoCodex.telaCheia(), (caixa) => {
+        void opcaoCodex.definir(caixa.checked).then((erro) => {
+          caixa.checked = opcaoCodex.telaCheia(); // sem gravar, o próximo Codex abriria como antes
+          if (erro) avisar(erro, 'erro');
+        });
+      }),
   );
   return bloco;
 }

@@ -20,6 +20,7 @@ function ptyFalso() {
 function montar(
   extras: ((c: ContextoLancamento) => ExtrasLancamento | null) | undefined,
   resolver: (t: TipoCli) => string | null = (t) => (t === 'comum' ? 'cmd.exe' : `${t}.cmd`),
+  codexTelaCheia: () => unknown = () => true, // os testes antigos não olham a opção: tela cheia, argumentos como antes
 ) {
   const chamadas: { arquivo: string; args: string[]; env: Record<string, string | undefined> }[] = [];
   const encerrados: string[] = [];
@@ -33,6 +34,7 @@ function montar(
       return f.pty;
     }) as never,
     extrasClaude: extras,
+    codexTelaCheia,
     aoTerminalEncerrado: (id) => { encerrados.push(id); },
   });
   return { g, chamadas, encerrados, falsos };
@@ -280,5 +282,32 @@ test('pedido inicial num .cmd: a linha já vem com aspas; pedido que o cmd.exe e
     m.g.criar({ id: 'x1', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'Junte a & b. Não faça commit.' });
     m.g.criar({ id: 'x2', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'Use 100% "aspas"' });
     assert.deepEqual(m.chamadas.map((c) => c.args), ['"Junte a & b. Não faça commit."', []]);
+  } finally { m.g.encerrarTodos(); }
+});
+
+test('Codex sem tela cheia (padrão): --no-alt-screen antes do pedido, que continua o último argumento; Claude e comum não recebem', () => {
+  let valor: unknown = undefined;
+  const m = montar(undefined, (t) => (t === 'comum' ? 'cmd.exe' : `C:/bin/${t}.exe`), () => valor);
+  const pedido = 'Resolva os conflitos. Não faça commit.';
+  try {
+    m.g.criar({ id: 'x1', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24 });
+    m.g.criar({ id: 'x2', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido });
+    m.g.criar({ id: 'x3', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: '--help me' });
+    m.g.criar({ id: 'c1', tipo: 'claude', cwd: tmpdir(), cols: 80, rows: 24, pedido });
+    m.g.criar({ id: 'p1', tipo: 'comum', cwd: tmpdir(), cols: 80, rows: 24 });
+    assert.deepEqual(m.chamadas.map((c) => c.args), [['--no-alt-screen'], ['--no-alt-screen', pedido], ['--no-alt-screen', '--help me'], [pedido], []]);
+  } finally { m.g.encerrarTodos(); }
+});
+
+test('Codex com tela cheia ligada: argumentos como antes; valor inválido conta como desligado; vale a cada abertura', () => {
+  let valor: unknown = true;
+  const m = montar(undefined, (t) => `C:/bin/${t}.exe`, () => valor);
+  try {
+    m.g.criar({ id: 'x1', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'oi' });
+    valor = 'sim';
+    m.g.criar({ id: 'x2', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24 });
+    valor = false;
+    m.g.criar({ id: 'x3', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24 });
+    assert.deepEqual(m.chamadas.map((c) => c.args), [['oi'], ['--no-alt-screen'], ['--no-alt-screen']]);
   } finally { m.g.encerrarTodos(); }
 });

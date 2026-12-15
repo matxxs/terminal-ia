@@ -94,6 +94,7 @@ const testes = {
     const { c, ...j } = await abrirChat(abre);
     await ir(j, 'configuracoes');
     await conferida(j);
+    await j.js(`document.getElementById('cf-ia-codex').scrollIntoView({ block: 'center' })`); // abaixo da dobra desde a opção do Codex
     await j.clicar('label:has(#cf-ia-codex)');
     await j.ate(`[...document.querySelectorAll('.aviso')].some((a) => a.textContent === 'O Chat agora responde com o Codex.')`, 'aviso da troca');
     assert.deepEqual([await c.escolhas(), await j.js(`document.getElementById('cf-ia-codex').checked`)], [['codex'], true]);
@@ -133,6 +134,7 @@ const testes = {
     await c.fim('a', { texto: 'Use git revert HEAD.' });
     await ir(j, 'configuracoes');
     await conferida(j);
+    await j.js(`document.getElementById('cf-ia-claude').scrollIntoView({ block: 'center' })`); // abaixo da dobra desde a opção do Codex
     await j.clicar('label:has(#cf-ia-claude)');
     await j.ate(`document.getElementById('cf-ia-claude').checked`, 'Claude marcado');
     await j.clicar(CHAT);

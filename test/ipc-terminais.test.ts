@@ -77,6 +77,17 @@ test('config:salvar: terminais.historico só aceita 5.000, 10.000, 20.000 ou 50.
   assert.equal(banco.obterConfig('terminais.historico', null), 20000);
 });
 
+test('config:salvar: codex.telaCheia só aceita booleano', () => {
+  for (const ruim of ['true', 'false', 1, 0, null]) {
+    assert.deepEqual(pedir('config:salvar', pagina, 'codex.telaCheia', ruim), { ok: false, erro: 'Escolha ligado ou desligado.' }, String(ruim));
+    assert.equal(banco.obterConfig('codex.telaCheia', null), null);
+  }
+  assert.deepEqual(pedir('config:salvar', pagina, 'codex.telaCheia', true), { ok: true, dados: null });
+  assert.equal(banco.obterConfig('codex.telaCheia', null), true);
+  assert.deepEqual(pedir('config:salvar', pagina, 'codex.telaCheia', false), { ok: true, dados: null });
+  assert.equal(banco.obterConfig('codex.telaCheia', null), false);
+});
+
 test('criarCallbacks: terminal:pronto e terminal:retomada-falhou vão para a página', () => {
   const enviados: unknown[][] = [];
   const cb = criarCallbacks(banco, () => ({ isDestroyed: () => false, webContents: { send: (...a: unknown[]) => { enviados.push(a); } } }) as never);

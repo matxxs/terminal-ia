@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CHAVE_PAINEIS, paineisLigados } from '../shared/opcao-paineis.ts';
+import { CHAVE_CODEX_TELA_CHEIA } from '../shared/opcao-codex.ts';
 import { TEMA_PADRAO } from '../shared/temas.ts';
 import { acharNoPath } from './clis.ts';
 import { Banco } from './db.ts';
@@ -159,7 +160,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     subagentes = sub;
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, {
-      nomes, extrasClaude: sub.extrasClaude, aoTerminalEncerrado: sub.aoTerminalEncerrado,
+      nomes, extrasClaude: sub.extrasClaude, codexTelaCheia: () => b.obterConfig<unknown>(CHAVE_CODEX_TELA_CHEIA, false), aoTerminalEncerrado: sub.aoTerminalEncerrado,
       // A IA terminou dentro da aba com o app aberto (código 0): a conversa dela não volta mais.
       aoSairSozinho: (id) => { b.gravarConversa(id, null); },
       aoPronto: cb.aoPronto, aoRetomadaFalhou: cb.aoRetomadaFalhou,

@@ -13,6 +13,7 @@ import type { NomesDoClaude } from './nome-claude.ts';
 import { argumentosDeRetomada } from '../shared/retomada.ts';
 import { pidVivo, RELOGIO_REAL, SinalPronto, ultimaLinha, type Relogio } from './sinal-pronto.ts';
 import { ehDigitacao } from '../shared/respostas-terminal.ts';
+import { argumentosDoCodex, telaCheiaDe } from '../shared/opcao-codex.ts';
 
 interface Entrada {
   pty: IPty | null;
@@ -55,6 +56,8 @@ export interface OpcoesGerenciador {
   resolverComando?: (tipo: TipoCli) => string | null;
   /** Só para tipo 'claude'. Null ou erro: abre sem extras. */
   extrasClaude?: (ctx: ContextoLancamento) => ExtrasLancamento | null;
+  /** O valor de `codex.telaCheia`, lido a cada Codex que abre. Ausente, inválido ou erro: sem tela cheia (--no-alt-screen). */
+  codexTelaCheia?: () => unknown;
   /** Uma vez por terminal: o processo saiu, o app fechou ou ele não iniciou. */
   aoTerminalEncerrado?: (id: string) => void;
   /**
@@ -111,6 +114,7 @@ export class GerenciadorPty {
   private spawn: typeof nodePty.spawn;
   private resolver: (tipo: TipoCli) => string | null;
   private extrasClaude: ((ctx: ContextoLancamento) => ExtrasLancamento | null) | undefined;
+  private codexTelaCheia: (() => unknown) | undefined;
   private aoTerminalEncerrado: ((id: string) => void) | undefined;
   private nomes: NomesDoClaude | undefined;
   private aoSairSozinho: ((id: string) => void) | undefined;
@@ -128,6 +132,7 @@ export class GerenciadorPty {
     this.spawn = opcoes.spawn ?? nodePty.spawn;
     this.resolver = opcoes.resolverComando ?? ((tipo) => this.resolverComando(tipo));
     this.extrasClaude = opcoes.extrasClaude;
+    this.codexTelaCheia = opcoes.codexTelaCheia;
     this.aoTerminalEncerrado = opcoes.aoTerminalEncerrado;
     this.aoSairSozinho = opcoes.aoSairSozinho;
     this.aoPronto = opcoes.aoPronto;
@@ -229,7 +234,13 @@ export class GerenciadorPty {
           lista = []; // painéis de subagente são opcionais: o Claude abre normalmente
         }
       }
-      const base = [...retomada, ...lista];
+      let doCodex: string[] = [];
+      if (o.tipo === 'codex') {
+        let valor: unknown;
+        try { valor = this.codexTelaCheia?.(); } catch { valor = undefined; }
+        doCodex = argumentosDoCodex(telaCheiaDe(valor));
+      }
+      const base = [...doCodex, ...retomada, ...lista];
       // O pedido só vai se chegar intacto; se não, a IA abre sem ele (e com os extras).
       const comPedido = o.pedido !== undefined && (o.tipo === 'claude' || o.tipo === 'codex') ? prepararArgumentos(comando, [...base, o.pedido]) : null;
       const preparados = prepararArgumentos(comando, base);

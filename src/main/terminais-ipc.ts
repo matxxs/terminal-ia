@@ -12,6 +12,7 @@ import { CHAVE_TERMINAL_ATIVO, podeRetomar, type OpcaoCriar, type TerminalLista 
 import { tituloNovoTerminal } from './titulo-terminal.ts';
 import { CHAVE_COMANDO_AGENTE, erroDoComandoAgente } from '../shared/git.ts';
 import { CHAVE_HISTORICO, erroDoHistorico } from '../shared/opcao-historico.ts';
+import { CHAVE_CODEX_TELA_CHEIA, erroDaTelaCheia } from '../shared/opcao-codex.ts';
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
@@ -95,6 +96,7 @@ export function listarTerminais(
 export function configRecusada(chave: string, valor: unknown): string | null {
   if (chave === CHAVE_COMANDO_AGENTE) return erroDoComandoAgente(valor);
   if (chave === CHAVE_HISTORICO) return erroDoHistorico(valor);
+  if (chave === CHAVE_CODEX_TELA_CHEIA) return erroDaTelaCheia(valor);
   if (chave !== CHAVE_TERMINAL_ATIVO) return null;
   return valor === null || (typeof valor === 'string' && ID_TERMINAL.test(valor)) ? null : 'Terminal inválido.';
 }
