@@ -1,5 +1,5 @@
-// Os canais terminal:criar, terminal:listar e config:salvar de verdade, de ipc.ts, com um 'electron' de mentira: remetente,
-// a aba pausada que retoma e o que vai para a página.
+// Os canais de terminal, projeto:listar e config:salvar de verdade, de ipc.ts, com um 'electron' de mentira: remetente, a aba
+// pausada que retoma, a falha do banco e o que vai para a página.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
@@ -66,6 +66,14 @@ test('terminal:fechar, renomear, escrever e redimensionar recusam outra página 
   pedir('terminal:redimensionar', pagina, 'x1', 100, 30);
   assert.deepEqual(pedir('terminal:fechar', pagina, 'x1'), { ok: true, dados: null });
   assert.deepEqual([tocados, banco.obterTerminal('x1')], [[['escrever', 'x1', 'ls\r'], ['redimensionar', 'x1', 100, 30], ['fechar', 'x1']], null]);
+});
+
+test('projeto:listar e terminal:listar: a falha do banco chega à tela (a promessa rejeita), nunca como lista vazia', async (t) => {
+  assert.deepEqual((await pedir('projeto:listar', pagina) as { id: number }[]).map((p) => p.id), [projeto.id]);
+  t.mock.method(banco, 'listarProjetos', () => { throw new Error('database is locked'); });
+  t.mock.method(banco, 'listarTerminais', () => { throw new Error('database is locked'); });
+  await assert.rejects(async () => pedir('projeto:listar', pagina), { message: 'Não foi possível ler os projetos.' });
+  await assert.rejects(async () => pedir('terminal:listar', pagina, projeto.id), { message: 'Não foi possível listar os terminais.' });
 });
 
 test('terminal:listar diz quais abas estão pausadas; terminal:criar retoma pelo id da aba', () => {

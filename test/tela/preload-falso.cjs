@@ -36,7 +36,10 @@ let motivoSemPaineis = null;
 const ouvir = (conjunto) => (cb) => { conjunto.add(cb); return () => { conjunto.delete(cb); }; };
 const registro = ({ estado, ...r }) => r;
 const demora = (qual) => new Promise((r) => { setTimeout(r, esperas[qual]); });
-const falhas = new Set(); // o que responde com erro
+// O que responde com erro. falso.falhas, na sessionStorage, vale já na abertura: o teste a grava e recarrega a página.
+const falhas = new Set(JSON.parse(sessionStorage.getItem('falso.falhas') ?? '[]'));
+/** Como o ipc.ts com o banco sem responder: a promessa de listar rejeita. */
+const recusarLista = (qual, texto) => { if (falhas.has(qual)) throw new Error(`Error invoking remote method: ${texto}`); };
 const erro = { ok: false, erro: 'Falhou.' };
 const sumidos = new Set(); // pastas que deixaram de existir
 const escolhida = []; // o que o diálogo de "Abrir pasta…" devolve, uma vez cada
@@ -559,7 +562,7 @@ contextBridge.exposeInMainWorld('api', {
       if (p && !projetos.some((x) => x.id === p.id)) projetos.push(p);
       return ok(p ? usar(projetos.find((x) => x.id === p.id)) : null);
     },
-    listar: async () => [...projetos].sort((a, b) => uso(b) - uso(a)),
+    listar: async () => { recusarLista('listarProjetos', 'Não foi possível ler os projetos.'); return [...projetos].sort((a, b) => uso(b) - uso(a)); },
     adicionar: async (caminho) => (sumidos.has(caminho) ? { ok: false, erro: 'A pasta não existe.', codigo: 'inexistente' } : ok(usar(projetos.find((p) => p.caminho === caminho)))),
     // Como o main: fecha os terminais da pasta (sem o evento de encerrado, que não vem quando é a pessoa que fecha) e apaga as abas.
     remover: async (id) => {
@@ -617,6 +620,7 @@ contextBridge.exposeInMainWorld('api', {
     },
     listar: async (projetoId) => {
       await demora('listar');
+      recusarLista('listarTerminais', 'Não foi possível listar os terminais.');
       return terminais.filter((t) => t.projetoId === projetoId).map(registro);
     },
     escrever: (id, dados) => { pedidos.escrever.push([id, dados]); },

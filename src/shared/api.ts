@@ -45,6 +45,7 @@ export type MedidaCpu =
 export interface Api {
   config: { obter<T>(chave: string, padrao: T): Promise<T>; salvar(chave: string, valor: unknown): Promise<Resp<null>> };
   projetos: { escolher(): Promise<Resp<Projeto | null>>; adicionar(caminho: string): Promise<Resp<Projeto>>;
+              /** Rejeita se o banco não responder: falha nunca vira lista vazia. */
               listar(): Promise<Projeto[]>; remover(id: number): Promise<Resp<null>>;
               /** Ramo git atual (SHA curto se destacado); null se a pasta não é repositório git. */
               ramo(id: number): Promise<Resp<string | null>> };
@@ -55,7 +56,7 @@ export interface Api {
                 * título e lugar).
                 */
                criar(projetoId: number, tipo: TipoCli, opcao?: OpcaoCriar): Promise<Resp<TerminalReg>>;
-               /** `pausada`: aba de IA com conversa guardada e sem processo nesta execução do app; abrir a aba a retoma. */
+               /** `pausada`: aba de IA com conversa guardada e sem processo nesta execução do app; abrir a aba a retoma. Rejeita se o banco não responder. */
                listar(projetoId: number): Promise<TerminalLista[]>;
                escrever(id: string, dados: string): void; redimensionar(id: string, cols: number, rows: number): void;
                fechar(id: string): Promise<Resp<null>>; reproduzir(id: string): Promise<Reproducao>;

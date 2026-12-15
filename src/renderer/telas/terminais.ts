@@ -128,6 +128,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   let montada = true;
   let guardada = false; // lugar.guardada(), aplicado (aplicarGuarda)
   let carregado = false;
+  let lendo = false;
+  let listaFalhou = false; // não deu para ler os terminais: o cartão com "Tentar de novo" no lugar de "Nenhum terminal"
   let focarAoCarregar = false;
   let criando = false;
   let abrindoAdm = false;
@@ -217,7 +219,15 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   h2.id = `${lugar.prefixo}-vazio-titulo`;
   const opcoesVazio = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
   cartao.append(h2, el('p', 'tt-vazio-texto', 'Escolha o que abrir na pasta do projeto.'), ...opcoesVazio.botoes);
-  vazio.append(cartao);
+  const cartaoFalha = el('section', 'tt-vazio');
+  cartaoFalha.setAttribute('aria-labelledby', `${lugar.prefixo}-falha-titulo`);
+  cartaoFalha.hidden = true;
+  const h2Falha = el('h2', '', 'Não foi possível listar os terminais.');
+  h2Falha.id = `${lugar.prefixo}-falha-titulo`;
+  const btnTentar = botao('btn', 'Tentar de novo');
+  btnTentar.addEventListener('click', () => { focarAoCarregar = true; void carregar(); }); // deu certo: o botão some, e o foco vai para o terminal
+  cartaoFalha.append(h2Falha, btnTentar);
+  vazio.append(cartao, cartaoFalha);
   area.append(pilha, vazio, arq.painel, arq.painelCommit);
 
   // Faltando espaço, o nome do projeto e o ramo encolhem; as contagens ficam sempre inteiras.
@@ -297,9 +307,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     subagentes.definirTitulos(abas);
     barra.pintar(abas, arquivo ?? id, arq.abas());
     cpuRodape.pintar();
-    vazio.hidden = !carregado || abas.length > 0 || arquivo !== null;
+    vazio.hidden = !(carregado || listaFalhou) || abas.length > 0 || arquivo !== null;
+    cartao.hidden = listaFalhou;
+    cartaoFalha.hidden = !listaFalhou;
     pilha.hidden = abas.length === 0 && arquivo === null; // só abas de arquivo escondidas: o cartão ocupa a área toda
-    if (!carregado && abas.length === 0) return;
+    if (!carregado && abas.length === 0) {
+      if (listaFalhou) total.hidden = trabalhando.hidden = pedindo.hidden = true; // nem "Carregando" nem uma conta
+      return;
+    }
     const c = contagensDoRodape(abas);
     for (const [p, texto] of [[total, c.total], [trabalhando, c.trabalhando], [pedindo, c.pedindo]] as const) {
       p.textContent = texto;
@@ -342,7 +357,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
 
   const focarSemTerminais = (): void => {
     const primeira = opcoesVazio.botoes.find((b) => b.getAttribute('aria-disabled') !== 'true');
-    (vazio.hidden ? btnNovo : primeira ?? btnNovo).focus();
+    (vazio.hidden ? btnNovo : listaFalhou ? btnTentar : primeira ?? btnNovo).focus();
   };
 
   /** O foco está em nada, na tela inteira ou em algo que sumiu (o item de um menu que fechou), e é desta tela recuperá-lo. */
@@ -510,6 +525,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     }
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
     adicionar(r.dados, true);
+    if (listaFalhou) void carregar(); // o cartão sai com a aba nova: lê de novo as que faltam
     if (!modalAberto() && lugar.emUso() && (document.activeElement === ondePediu || focoPerdido())) {
       mostrar(r.dados.id, true); // digita-se direto no terminal novo
       return;
@@ -524,6 +540,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (reg.tipo === 'claude') subagentes.aposCriar(reg.id);
     if (!montada) { avisarQuantidade(); return; }
     adicionar(reg, true);
+    if (listaFalhou) void carregar();
     mostrar(reg.id, !guardada);
   }
 
@@ -579,7 +596,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     focar: () => {
       const t = naVista();
       if (arq.vista() !== null) arq.focar();
-      else if (t) t.focar(); else if (carregado) focarSemTerminais(); else { focarAoCarregar = true; raiz.focus(); }
+      else if (t) t.focar(); else if (carregado || listaFalhou) focarSemTerminais(); else { focarAoCarregar = true; raiz.focus(); }
     },
     situacao: () => {
       const t = naVista();
@@ -705,17 +722,27 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     ramo.hidden = false;
   })();
 
-  void (async () => {
+  /** Lê as abas do projeto. Se falhar, nada é dado como vazio: fica o cartão da falha, e o contador do menu, como estava. */
+  async function carregar(): Promise<void> {
+    if (lendo) return;
+    lendo = true;
     // Junto com a lista: as colunas já estão na tela quando cada xterm mede o seu primeiro tamanho.
     const emAndamento = subagentes.lerEstado();
-    let regs: TerminalLista[] = [];
+    let regs: TerminalLista[] | null = null;
     try { regs = await api.terminais.listar(projeto.id); }
     catch { avisar('Não foi possível listar os terminais deste projeto.', 'erro'); }
     let ativo: unknown = null;
     try { ativo = await api.config.obter<unknown>(CHAVE_TERMINAL_ATIVO, null); } catch { ativo = null; }
     const estadoSubagentes = await emAndamento;
     await arq.pronto; // o painel lembrado já ocupa o lugar dele quando cada xterm mede o primeiro tamanho
+    lendo = false;
     if (!montada) return;
+    listaFalhou = regs === null;
+    if (regs === null) {
+      atualizar();
+      if (focarAoCarregar) segurarFoco();
+      return;
+    }
     if (ativoGravado === undefined) ativoGravado = typeof ativo === 'string' ? ativo : null;
     for (const reg of regs) adicionar(reg, false, reg.pausada === true);
     // Ao abrir o app, a aba que estava ativa, se é deste projeto; senão, a de sempre (a última).
@@ -726,8 +753,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     // A pessoa pode ter ido para outro lugar enquanto carregava. O aviso da conversa que não voltou pede uma escolha:
     // com o foco perdido (voltando de outra tela), ele vai para "Começar uma nova".
     if (focarAoCarregar || naVista()?.retomada() === 'falhou') segurarFoco();
-  })();
+  }
 
+  void carregar();
   void detectar();
   atualizar();
 

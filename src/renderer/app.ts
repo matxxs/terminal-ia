@@ -11,6 +11,7 @@ import { montarPastas, type TelaPastas } from './telas/pastas.ts';
 import { nomeDaConfig } from '../shared/nome.ts';
 import { CHAVE_ATALHOS, mapaEfetivo } from '../shared/atalhos.ts';
 import type { Resp } from '../shared/api.ts';
+import type { TerminalLista } from '../shared/retomada.ts';
 import { ligarAcoes, type ControleTerminais, type EfeitoApp, type EfeitoTerminais } from './atalhos-acoes.ts';
 import { atalhos } from './atalhos-registro.ts';
 import { cpu } from './cpu-estado.ts';
@@ -33,7 +34,7 @@ import { trocarConteudo } from './componentes/dom.ts';
 import { criarLados } from './lados-estado.ts';
 import { desligar, escolher, ligar, outroLado, projetoEmUso, projetosNaTela, tirar, usar, type Vista } from './telas/lados-logica.ts';
 import { montarLados, type TelaLados } from './telas/lados.ts';
-import type { Projeto, TerminalReg } from '../main/db.ts';
+import type { Projeto } from '../main/db.ts';
 
 const TITULOS: Record<Tela, string> = {
   inicio: 'Início', chat: 'Chat', terminais: 'Terminais', orquestrar: 'Orquestrar',
@@ -64,8 +65,9 @@ function desenharTela(tela: Tela, m: Montadores): void {
   trocarConteudo(principal, h);
 }
 
-async function contar(id: number): Promise<number> {
-  try { return (await window.api.terminais.listar(id)).length; } catch { return 0; }
+/** As abas do projeto; null: não deu para ler, o que nunca vale como "não há nenhuma". */
+async function terminaisDe(id: number): Promise<TerminalLista[] | null> {
+  try { return await window.api.terminais.listar(id); } catch { return null; }
 }
 
 async function iniciar(): Promise<void> {
@@ -79,13 +81,18 @@ async function iniciar(): Promise<void> {
   let nome = nomeDaConfig(await window.api.config.obter<unknown>('usuario.nome', ''));
   const pastas = criarPastas({ config: () => window.api.config, avisar: (t) => { avisar(t, 'erro'); } });
   await pastas.iniciar();
-  const doBanco = await window.api.projetos.listar(); // a usada por último primeiro
+  const lerProjetos = async (): Promise<Projeto[] | null> => {
+    try { return await window.api.projetos.listar(); } catch { avisar('Não foi possível ler os projetos.', 'erro'); return null; }
+  };
+  const salvos = await lerProjetos();
+  let faltaLer = salvos === null; // o app abre assim mesmo, e a próxima pasta aberta lê de novo (incluir)
+  const doBanco = salvos ?? []; // a usada por último primeiro
   /** Na ordem do menu, que é a da pessoa (telas/pastas-logica.ts). */
   let projetos: Projeto[] = pastas.ordenar(doBanco);
   const contagem: Record<number, number> = {};
   const recontar = async (): Promise<void> => {
-    const n = await Promise.all(projetos.map((p) => contar(p.id)));
-    projetos.forEach((p, i) => { contagem[p.id] = n[i]!; });
+    const listas = await Promise.all(projetos.map((p) => terminaisDe(p.id)));
+    projetos.forEach((p, i) => { contagem[p.id] = listas[i]?.length ?? contagem[p.id] ?? 0; }); // sem resposta, fica o número de antes
   };
   await recontar();
   const principal = document.getElementById('principal')!;
@@ -163,9 +170,8 @@ async function iniciar(): Promise<void> {
   atalhos.instalar(window);
 
   // ---------- pastas que saem do app: o main fecha os terminais delas e apaga as abas (cascade); arquivo nenhum é tocado ----------
-  const terminaisDe = async (id: number): Promise<TerminalReg[]> => { try { return await window.api.terminais.listar(id); } catch { return []; } };
   /** Tira do app e esquece o que a página guarda dela: a lista, a ordem, o contador, o terminal à vista e o consumo. */
-  async function tirarDoApp(id: number, terminais: readonly TerminalReg[]): Promise<boolean> {
+  async function tirarDoApp(id: number, terminais: readonly TerminalLista[]): Promise<boolean> {
     let r: Resp<null>;
     try { r = await window.api.projetos.remover(id); } catch { r = { ok: false, erro: 'Não foi possível remover o projeto.' }; }
     if (!r.ok) { avisar(r.erro, 'erro'); return false; }
@@ -191,7 +197,7 @@ async function iniciar(): Promise<void> {
       sim: 'Remover e perder as alterações',
       nao: 'Voltar',
     }))) return false;
-    if (!(await tirarDoApp(id, await terminaisDe(id)))) return false;
+    if (!(await tirarDoApp(id, (await terminaisDe(id)) ?? []))) return false;
     for (const x of lados.vista().ids) if (x === id || !projetos.some((p) => p.id === x)) lados.mudar(tirar(lados.vista(), x));
     telas?.pintar(); // o outro lado, se há, fica com a largura toda
     telaPastas?.pintar();
@@ -209,11 +215,11 @@ async function iniciar(): Promise<void> {
     removendo = true;
     try {
       const terminais = await terminaisDe(id);
-      const estados = await Promise.all(terminais.map((t) => window.api.terminais.estado(t.id).catch(() => null)));
-      const pergunta = perguntaRemover(p.nome, terminais.length, estados.filter((e) => e === 'ocupado').length);
+      const estados = await Promise.all((terminais ?? []).map((t) => window.api.terminais.estado(t.id).catch(() => null)));
+      const pergunta = perguntaRemover(p.nome, terminais?.length ?? null, estados.filter((e) => e === 'ocupado').length);
       if (!(await confirmar({ ...pergunta, sim: 'Remover' }))) return false;
       if (!(await podeFecharProjeto(id))) return false; // arquivo editado e não salvo: a pessoa salva, descarta ou volta
-      if (!(await tirarDoApp(id, terminais))) return false;
+      if (!(await tirarDoApp(id, terminais ?? []))) return false;
       if (lados.vista().ids.includes(id)) {
         if (tela === 'terminais') tirarDaVista(id); else lados.mudar(tirar(lados.vista(), id));
       }
@@ -227,11 +233,15 @@ async function iniciar(): Promise<void> {
   let redesenharInicio = (): void => {}; // definida depois dos montadores das telas
 
   /** Pasta aberta pelo "+", pelo Início ou solta na janela: a nova entra no fim do menu, e a ordem passa a ser gravada. */
-  function incluir(p: Projeto): void {
+  async function incluir(p: Projeto): Promise<void> {
+    if (faltaLer) { // sem as outras, a ordem gravada delas se perderia
+      const lista = await lerProjetos();
+      if (lista) { projetos = pastas.ordenar(lista); faltaLer = false; }
+    }
     const nova = !projetos.some((x) => x.id === p.id);
     projetos = incluirPasta(projetos, p);
     estado.projetos = projetos;
-    if (nova) pastas.gravarOrdem(projetos);
+    if (nova && !faltaLer) pastas.gravarOrdem(projetos);
     telaPastas?.pintar();
   }
 
@@ -313,7 +323,7 @@ async function iniciar(): Promise<void> {
     const r = await window.api.projetos.escolher();
     if (!r.ok) { avisar(r.erro, 'erro'); return; }
     if (!r.dados) return;
-    incluir(r.dados);
+    await incluir(r.dados);
     await recontar();
     redesenhar(); // o projeto entra na lista mesmo que a pessoa escolha ficar na tela aberta
     await trocarProjeto(r.dados, podeSair, trocar);
@@ -323,7 +333,7 @@ async function iniciar(): Promise<void> {
     nomeSalvo: nome,
     aoSalvarNome: (n) => { nome = n; redesenhar(); },
     aoAbrirProjeto: async (p) => {
-      incluir(p);
+      await incluir(p);
       lados.mudar(escolher(lados.vista(), p.id));
       await recontar();
       redesenhar();

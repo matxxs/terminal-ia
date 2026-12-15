@@ -78,10 +78,16 @@ export function textoPosicao(nome: string, indice: number, total: number): strin
   return `${nome}, ${indice + 1} de ${total}`;
 }
 
-/** A pergunta antes de remover: os terminais só aparecem quando há, e os que trabalham só quando algum está ocupado. */
-export function perguntaRemover(nome: string, terminais: number, trabalhando: number): { titulo: string; texto: string[] } {
+const SEM_CONFERIR = 'Não foi possível conferir os terminais desta pasta.';
+
+/**
+ * A pergunta antes de remover: os terminais só aparecem quando há, e os que trabalham só quando algum está ocupado.
+ * `terminais` null: não deu para conferir, e a pergunta diz isso.
+ */
+export function perguntaRemover(nome: string, terminais: number | null, trabalhando: number): { titulo: string; texto: string[] } {
   const texto = ['A pasta e os arquivos dela continuam no seu computador.'];
-  if (terminais === 1) {
+  if (terminais === null) texto.push(SEM_CONFERIR);
+  else if (terminais === 1) {
     texto.push(`O terminal aberto nela será fechado${trabalhando > 0 ? ' (ele está trabalhando agora)' : ''}, e a aba salva dessa pasta some.`);
   } else if (terminais > 1) {
     const agora = trabalhando === 0 ? '' : ` (${trabalhando} ${trabalhando === 1 ? 'está' : 'estão'} trabalhando agora)`;

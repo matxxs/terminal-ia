@@ -35,11 +35,12 @@ export function registrarIpc(
       return falha(msg);
     }
   };
-  const lista = <A extends unknown[], R>(fn: (...a: A) => R[]) => (...a: A): R[] => {
+  // Listar: a falha chega à tela como promessa rejeitada. Uma lista vazia diria "não há nada", e a tela apagaria sem perguntar.
+  const lista = <A extends unknown[], R>(msg: string, fn: (...a: A) => R[]) => (...a: A): R[] => {
     try {
       return fn(...a);
-    } catch {
-      return [];
+    } catch (e) {
+      throw new Error(msg, { cause: e });
     }
   };
 
@@ -77,7 +78,7 @@ export function registrarIpc(
     }
   });
   ipcMain.handle('projeto:adicionar', proteger('Não foi possível adicionar o projeto.', (_e: unknown, c: unknown) => adicionar(c)));
-  ipcMain.handle('projeto:listar', lista(() => banco.listarProjetos()));
+  ipcMain.handle('projeto:listar', lista('Não foi possível ler os projetos.', () => banco.listarProjetos()));
   ipcMain.handle('projeto:remover', proteger('Não foi possível remover o projeto.', (e: IpcMainInvokeEvent, id: unknown) => {
     const r = tratarRemoverProjeto(banco, gerenciador, janela(), e.sender, id);
     if (r.ok) { try { aoRemoverProjeto(id as number); } catch { /* o projeto já saiu */ } }
@@ -105,7 +106,7 @@ export function registrarIpc(
   // Terminal novo, retomar a conversa de uma aba pausada ou começar uma nova no lugar da que não voltou (terminais-ipc.ts).
   ipcMain.handle('terminal:criar', proteger('Não foi possível criar o terminal.',
     (e: IpcMainInvokeEvent, ...args: unknown[]) => tratarCriarTerminal(banco, gerenciador, janela(), e.sender, args)));
-  ipcMain.handle('terminal:listar', lista((e: IpcMainInvokeEvent, projetoId: unknown) =>
+  ipcMain.handle('terminal:listar', lista('Não foi possível listar os terminais.', (e: IpcMainInvokeEvent, projetoId: unknown) =>
     listarTerminais(banco, gerenciador, nomes, janela(), e.sender, projetoId)));
   ipcMain.handle('terminal:fechar', proteger('Não foi possível fechar o terminal.', (e: IpcMainInvokeEvent, id: unknown) => {
     if (janelaInvalida(janela(), e.sender)) return falha('Janela inválida.');

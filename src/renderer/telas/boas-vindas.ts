@@ -129,7 +129,7 @@ export function montarBoasVindas(raiz: HTMLElement, aoConcluir: () => void, ctx:
   const tituloRecentes = el('h3', 'bv-recentes-t', 'Recentes');
   const listaRecentes = el('ul', 'bv-recentes');
   listaRecentes.setAttribute('aria-label', 'Projetos recentes');
-  const vazio = el('p', 'bv-desc', 'Nenhum projeto recente ainda.');
+  const vazio = el('p', 'bv-desc');
   c3.corpo.append(zona, tituloRecentes, listaRecentes, vazio);
 
   secao.append(c1.raiz, c2.raiz, c3.raiz);
@@ -232,7 +232,10 @@ export function montarBoasVindas(raiz: HTMLElement, aoConcluir: () => void, ctx:
   })();
   async function carregarRecentes(): Promise<void> {
     let projetos: Projeto[] = [];
-    try { projetos = await window.api.projetos.listar(); } catch { projetos = []; }
+    let falhou = false;
+    try { projetos = await window.api.projetos.listar(); } catch { falhou = true; }
+    vazio.textContent = falhou ? 'Não foi possível ler os projetos.' : 'Nenhum projeto recente ainda.';
+    vazio.classList.toggle('bv-erro-nota', falhou);
     vazio.hidden = projetos.length > 0;
     tituloRecentes.hidden = projetos.length === 0;
     listaRecentes.replaceChildren(...projetos.slice(0, 5).map((p) => {

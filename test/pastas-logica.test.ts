@@ -116,3 +116,8 @@ test('pergunta de remover, com terminais: quantos fecham e, se houver, quantos e
   assert.equal(linha(1, 1), 'O terminal aberto nela será fechado (ele está trabalhando agora), e a aba salva dessa pasta some.');
   assert.equal(perguntaRemover('x', 2, 2).texto[0], 'A pasta e os arquivos dela continuam no seu computador.');
 });
+
+test('pergunta de remover, sem poder conferir os terminais: diz isso, e nunca que não há nenhum', () => {
+  assert.deepEqual(perguntaRemover('x', null, 0).texto,
+    ['A pasta e os arquivos dela continuam no seu computador.', 'Não foi possível conferir os terminais desta pasta.']);
+});
