@@ -57,7 +57,8 @@ export interface CorpoTerminal {
   definirAVista(v: boolean): void;
   /**
    * A tela do projeto foi guardada (telas/lados.ts): o terminal segue recebendo a saída, mas não se mede nem manda tamanho
-   * ao PTY. Ao voltar, ajusta-se na hora ao tamanho de agora (a janela pode ter mudado enquanto isso).
+   * ao PTY, a não ser a primeira vez, se ainda não tinha tamanho. Ao voltar, ajusta-se na hora ao tamanho de agora (a janela
+   * pode ter mudado enquanto isso).
    */
   pausar(v: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
@@ -115,6 +116,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let ultimoTamanho: Tamanho | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pausado = false; // a tela do projeto está guardada
+  let medido = false; // já saiu dos 80x24 com que o xterm nasce
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
   let renomeando = false;
@@ -261,10 +263,14 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     term.focus();
   });
 
+  // A primeira medida vale também com a tela guardada, que ocupa a área dela sem aparecer: o processo pode já rodar num tamanho
+  // maior, e a saída dele lida em 80x24 ficaria embaralhada no histórico (aumentar depois não conserta).
+  const parado = (): boolean => pausado && medido;
   const ajustar = (): void => {
-    if (!term || !fit || destruido || pausado) return;
+    if (!term || !fit || destruido || parado()) return;
     if (area.clientWidth === 0 || area.clientHeight === 0) return; // sem espaço na tela: nunca manda tamanho 0
     try { fit.fit(); } catch { return; }
+    medido = true;
     // A nota acima do xterm tira linhas dele, mas o processo já não existe; pausada, ele ainda não existe.
     if (!aceitaEntrada(estadoAtual) || retomada === 'pausada') return;
     const novo = { cols: term.cols, rows: term.rows };
@@ -275,7 +281,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   const agendarAjuste = (): void => {
     if (timer) clearTimeout(timer);
     timer = null;
-    if (pausado) return;
+    if (parado()) return;
     timer = setTimeout(() => { timer = null; if (segurando) esperandoAjuste.add(agendarAjuste); else ajustar(); }, ATRASO_AJUSTE_MS);
   };
   const observador = new ResizeObserver(() => agendarAjuste());

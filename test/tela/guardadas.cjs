@@ -148,6 +148,50 @@ const cenarios = {
     assert.deepEqual((await j.pedidos()).escrever, [], 'a pergunta ao terminal (posição do cursor) da reprodução não foi respondida de novo');
   },
 
+  async 'troca de pasta: quem sai antes de a lista carregar não deixa os terminais em 80 colunas: escondidos, medem-se antes da reprodução'(abre) {
+    const j = await abre(todos(), { projetos });
+    const t = tl(j);
+    const [, cols, linhas] = (await j.pedidos()).redimensionar.find(([id]) => id === 't1');
+    assert.ok(cols > 110 && linhas !== 24, `a janela precisa dar um tamanho diferente de 80x24: ${cols}x${linhas}`);
+    // Como uma CLI que redesenha no lugar (apaga, sobe e escreve), no tamanho que o processo já tinha: lidos num terminal mais
+    // estreito que as linhas, os quadros antigos sobram na tela e no histórico, e aumentar o terminal depois não os tira.
+    const quadro = (n) => Array.from({ length: 8 }, (_v, i) => `quadro ${n} linha ${i} `.padEnd(110, '.')).join('\r\n');
+    const saida = [1, 2, 3, 4, 5].map(quadro).join('\x1b[2K\x1b[1A'.repeat(7) + '\x1b[2K\x1b[G');
+    await j.js(`window.falso.reproducao('t3', ${JSON.stringify(saida)}); window.falso.segurarReproduzir(); 0`);
+    await j.demorar('listar', 1200);
+    await ir(j, 2); await ir(j, 1);
+    assert.deepEqual([await t.telas(), await j.js(`document.querySelectorAll('.tt-guardada .ct-corpo').length`)], [['outro guardada', 'exemplo'], 0], 'outro guardado antes de a lista dele chegar');
+    await j.ate(`${JSON.stringify(DE_OUTRO)}.every((id) => window.falso.pedidos().reproduzir.includes(id))`, 'reproduções de outro pedidas');
+    // Com a reprodução ainda por chegar, cada xterm escondido já ocupa a área dele: o mesmo tamanho do que está à vista.
+    const tamanho = (id) => j.js(`(() => { const c = document.getElementById('ct-${id}-corpo'); return [c.querySelector('.xterm-rows').children.length, Math.round(c.querySelector('.xterm-screen').getBoundingClientRect().width)]; })()`);
+    const certo = await tamanho('t1');
+    for (const id of DE_OUTRO) assert.deepEqual(await tamanho(id), certo, `${id}: linhas e largura`);
+    const deOutro = async () => (await j.pedidos()).redimensionar.filter(([id]) => DE_OUTRO.includes(id));
+    assert.deepEqual(await deOutro(), DE_OUTRO.map((id) => [id, cols, linhas]), 'um tamanho por terminal, o de verdade');
+    await j.js('window.falso.soltarReproduzir(); 0');
+    await ir(j, 2); await t.pronto('outro', 4);
+    await j.clicar('#ct-t3-aba'); await j.assentar();
+    const texto = await j.js(`[...document.querySelectorAll('#ct-t3-corpo .xterm-rows > div')].map((d) => d.textContent.replace(/\\u00a0/g, ' ').replace(/[ .]+$/, '')).filter(Boolean)`);
+    assert.deepEqual(texto, Array.from({ length: 8 }, (_v, i) => `quadro 5 linha ${i}`), 'só o último quadro, no lugar');
+    assert.equal((await deOutro()).length, 4, 'aparecer não repete o tamanho');
+  },
+
+  async 'troca de pasta: a janela que muda de tamanho com a tela guardada não chega aos terminais dela; ao aparecer, um pedido por terminal'(abre) {
+    const j = await abre(todos(), { projetos });
+    const t = tl(j);
+    await ir(j, 2); await t.pronto('outro', 4);
+    await ir(j, 1); await t.pronto('exemplo', 2);
+    const antes = (await j.pedidos()).redimensionar.length;
+    j.janela.setContentSize(1000, 620); await j.assentar(); await j.assentar();
+    const guardada = (await j.pedidos()).redimensionar.slice(antes);
+    assert.deepEqual(guardada.map(([id]) => id).sort(), ['t1', 't2'], 'só os do projeto à vista');
+    await ir(j, 2); await t.pronto('outro', 4); await j.assentar();
+    const aoMostrar = (await j.pedidos()).redimensionar.slice(antes + guardada.length);
+    const [, ...novo] = guardada[0];
+    assert.deepEqual(aoMostrar.sort(), DE_OUTRO.map((id) => [id, ...novo]), 'um por terminal, com o tamanho de agora');
+    assert.ok((await j.pedidos()).redimensionar.every(([, c, l]) => c > 1 && l > 1), 'nunca um tamanho medido sem espaço');
+  },
+
   async 'troca de pasta: a tela guardada não lê o git nem vigia a pasta; ao aparecer, lê na hora'(abre) {
     const j = await abre(todos(), { projetos, git: { 1: estadoGit, 2: estadoGit }, arquivos: { 2: ARQS }, config: { 'arquivos.painel': [2] } });
     const t = tl(j);

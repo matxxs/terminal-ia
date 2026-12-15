@@ -187,7 +187,7 @@ function escolhaHistorico(): HTMLElement {
   });
   const linha = el('div', 'cf-campo-linha');
   linha.append(rotulo, campo);
-  const d = el('p', 'cf-opcao-d cf-historico-d', 'Mais linhas usam mais memória: até ~25 MB por aba larga com 10.000 e ~120 MB com 50.000. Diminuir descarta as mais antigas.');
+  const d = el('p', 'cf-opcao-d cf-historico-d', 'Mais linhas usam mais memória: até ~25 MB por aba larga com 10.000 e ~120 MB com 50.000. Contam as abas de todas as pastas já abertas. Diminuir descarta as linhas mais antigas.');
   d.id = 'cf-historico-d';
   const grupo = el('div');
   grupo.append(linha, d);

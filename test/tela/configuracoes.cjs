@@ -142,7 +142,7 @@ const testes = {
     const [tag, rotulo, opcoes, valor, bloco, ajuda] = await campo();
     assert.deepEqual([tag, rotulo, opcoes, valor, bloco], ['SELECT', 'Linhas guardadas por terminal',
       [['5000', '5.000'], ['10000', '10.000'], ['20000', '20.000'], ['50000', '50.000']], '10000', 'cf-terminais-t']);
-    assert.ok(ajuda.includes('Mais linhas usam mais memória') && ajuda.includes('120 MB') && ajuda.includes('25 MB'), ajuda);
+    assert.ok(ajuda.includes('Mais linhas usam mais memória') && ajuda.includes('120 MB') && ajuda.includes('25 MB') && ajuda.includes('Contam as abas de todas as pastas já abertas'), ajuda);
     // alvo de 32px, texto de 12px, a ajuda abaixo do campo sem sobrepor, e nada passa da largura
     await j.js(`document.getElementById('cf-historico').scrollIntoView({ block: 'center' })`);
     assert.equal(await j.js(`(() => { const e = document.getElementById('cf-historico'); const d = document.getElementById('cf-historico-d'); const r = e.getBoundingClientRect();
@@ -177,15 +177,15 @@ const testes = {
     await enviar(1, 9000);
     await j.ate(`document.querySelector('#ct-t1-corpo .xterm-rows').textContent.includes('linha 9000')`, 'as 9.000 linhas chegaram');
     assert.equal(await topo(), 'linha 1', 'com o padrão, a linha 1 continua no histórico');
-    // com 20.000 salvo, o terminal que já estava aberto passa a guardar 15.000 linhas
+    // com 20.000 salvo, o histórico em uso do terminal já aberto cresce: mais 9.000 linhas, e a primeira continua lá
     await j.configuracoes('parametros');
     await j.js(`(() => { const e = document.getElementById('cf-historico'); e.value = '20000'; e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await j.ate(`window.falso.pedidos().salvar.some(([k]) => k === 'terminais.historico')`, 'gravou as linhas');
     await j.clicar('[data-foco="projeto-1"]');
-    await j.js(`window.falso.dados('t1', '\\x1bc')`);
-    await enviar(1, 15000);
-    await j.ate(`document.querySelector('#ct-t1-corpo .xterm-rows').textContent.includes('linha 15000')`, 'as 15.000 linhas chegaram');
-    assert.equal(await topo(), 'linha 1', 'com 20.000, a linha 1 continua entre 15.000');
+    await j.clicar(aba('t1')); await j.tecla('a'); // digitar leva a vista de volta ao fim, onde as linhas novas aparecem
+    await enviar(9001, 18000);
+    await j.ate(`document.querySelector('#ct-t1-corpo .xterm-rows').textContent.includes('linha 18000')`, 'as 18.000 linhas chegaram');
+    assert.equal(await topo(), 'linha 1', 'com 20.000, a linha 1 continua entre 18.000');
   },
 
   async 'Configurações pelo teclado: Tab chega ao menu, setas, Home e End andam, Enter e Espaço abrem, e o foco fica no item'(abre) {

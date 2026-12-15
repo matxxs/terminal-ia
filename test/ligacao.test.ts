@@ -94,7 +94,12 @@ test('do Claude ao painel: o texto chega à página, sobrevive a recarregar sem 
   await ate('o primeiro texto do subagente', () => antes.dados.length > 0, contexto);
   await ate('a saída do terminal', () => antes.saida.includes('claude falso'), contexto);
   antes.parar();
-  for (const canal of ['evento', 'terminal:dados', 'subagente:dados']) assert.equal(app.ouvintesDaPagina(canal), 0, canal);
+  // O ouvinte do canal fica (um só, no preload); quem parou de ouvir não recebe mais nada.
+  const recebidos = antes.horas.length;
+  app.enviarAPagina('evento', { tipo: 'terminal.estado', terminalId, estado: 'ocioso', ts: 1 });
+  app.enviarAPagina('terminal:dados', terminalId, 'x');
+  app.enviarAPagina('subagente:dados', antes.dados[0]);
+  assert.equal(antes.horas.length, recebidos);
 
   const depois = ouvir(app.recarregar());
   const [ativo, ...outros] = (await lerEstado(app.api)).ativos;
@@ -120,6 +125,19 @@ test('do Claude ao painel: o texto chega à página, sobrevive a recarregar sem 
   assert.equal(fim?.tipo === 'subagente.encerrado' && fim.motivo, 'fim');
   assert.ok(depois.ordem.lastIndexOf('dados') < depois.ordem.indexOf('subagente.encerrado'), depois.ordem.join(' '));
   assert.deepEqual((await lerEstado(app.api)).ativos, []);
+});
+
+test('12 telas assinando tudo: cada canal do main tem um ouvinte só na página (o Node avisa a partir do 11º)', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido);
+  const { api } = app;
+  const nada = (): void => {};
+  for (let i = 0; i < 12; i++) {
+    for (const assinar of [api.aoEvento, api.aoDados, api.aoDadosSubagente, api.terminais.aoPronto, api.terminais.aoRetomadaFalhou, api.cpu.aoMedir,
+      api.chat.aoEvento, api.arquivos.aoMudar, api.arquivos.aoPedirParaSair, api.atualizacao.aoEvento]) assinar(nada);
+  }
+  const canais = ['evento', 'terminal:dados', 'subagente:dados', 'terminal:pronto', 'terminal:retomada-falhou', 'cpu:medida', 'chat:evento',
+    'arquivos:mudou', 'arquivos:antesDeSair', 'atualizacao:evento'];
+  assert.deepEqual(canais.map((c) => [c, app.ouvintesDaPagina(c)]), canais.map((c) => [c, 1]));
 });
 
 test('sair com um subagente em andamento: "encerrado" e o nome da conversa vão para o banco, e nenhuma fila sobra', NO_WINDOWS, async (t) => {

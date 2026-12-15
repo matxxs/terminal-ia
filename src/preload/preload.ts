@@ -6,6 +6,7 @@ import { mudancaValida } from '../shared/arquivos.ts';
 import { eventoAtualizacaoValido } from '../shared/atualizacao.ts';
 import type { EventoChat } from '../shared/chat.ts';
 import type { Evento } from '../shared/eventos.ts';
+import { criarRepasse } from './repasse.ts';
 
 const api: Api = {
   config: {
@@ -32,29 +33,21 @@ const api: Api = {
     reproduzir: (id) => ipcRenderer.invoke('terminal:reproduzir', id),
     estado: (id) => ipcRenderer.invoke('terminal:estado', id),
     colar: () => ipcRenderer.invoke('terminal:colar'),
-    aoPronto: (cb) => {
-      const h = (_e: unknown, id: unknown) => { if (typeof id === 'string' && ID_TERMINAL.test(id)) cb(id); };
-      ipcRenderer.on('terminal:pronto', h);
-      return () => { ipcRenderer.removeListener('terminal:pronto', h); };
-    },
-    aoRetomadaFalhou: (cb) => {
-      const h = (_e: unknown, id: unknown, linha: unknown) => {
+    aoPronto: criarRepasse((repassar) => {
+      ipcRenderer.on('terminal:pronto', (_e, id: unknown) => { if (typeof id === 'string' && ID_TERMINAL.test(id)) repassar(id); });
+    }),
+    aoRetomadaFalhou: criarRepasse((repassar) => {
+      ipcRenderer.on('terminal:retomada-falhou', (_e, id: unknown, linha: unknown) => {
         if (typeof id !== 'string' || !ID_TERMINAL.test(id)) return;
         if (linha !== null && (typeof linha !== 'string' || linha.length > MAX_ULTIMA_LINHA)) return;
-        cb(id, linha);
-      };
-      ipcRenderer.on('terminal:retomada-falhou', h);
-      return () => { ipcRenderer.removeListener('terminal:retomada-falhou', h); };
-    },
+        repassar(id, linha);
+      });
+    }),
     abrirAdm: (projetoId, shell) => ipcRenderer.invoke('terminal:abrirAdm', projetoId, shell),
   },
   cpu: {
     ligar: (ligar) => ipcRenderer.invoke('cpu:ligar', ligar),
-    aoMedir: (cb) => {
-      const h = (_e: unknown, m: MedidaCpu) => cb(m);
-      ipcRenderer.on('cpu:medida', h);
-      return () => { ipcRenderer.removeListener('cpu:medida', h); };
-    },
+    aoMedir: criarRepasse((repassar) => { ipcRenderer.on('cpu:medida', (_e, m: MedidaCpu) => { repassar(m); }); }),
   },
   chat: {
     disponivel: () => ipcRenderer.invoke('chat:disponivel'),
@@ -66,36 +59,22 @@ const api: Api = {
     renomear: (conversaId, titulo) => ipcRenderer.invoke('chat:renomear', conversaId, titulo),
     apagar: (conversaId) => ipcRenderer.invoke('chat:apagar', conversaId),
     abrirLink: (url) => ipcRenderer.invoke('chat:abrirLink', url),
-    aoEvento: (cb) => {
-      const h = (_e: unknown, ev: EventoChat) => cb(ev);
-      ipcRenderer.on('chat:evento', h);
-      return () => { ipcRenderer.removeListener('chat:evento', h); };
-    },
+    aoEvento: criarRepasse((repassar) => { ipcRenderer.on('chat:evento', (_e, ev: EventoChat) => { repassar(ev); }); }),
   },
   chatIa: {
     ler: () => ipcRenderer.invoke('chat-ia:ler'),
     escolher: (ia) => ipcRenderer.invoke('chat-ia:escolher', ia),
   },
   caminhoDoArquivo: (arquivo) => webUtils.getPathForFile(arquivo),
-  aoEvento: (cb) => {
-    const h = (_e: unknown, ev: Evento) => cb(ev);
-    ipcRenderer.on('evento', h);
-    return () => { ipcRenderer.removeListener('evento', h); };
-  },
-  aoDados: (cb) => {
-    const h = (_e: unknown, id: string, dados: string) => cb(id, dados);
-    ipcRenderer.on('terminal:dados', h);
-    return () => { ipcRenderer.removeListener('terminal:dados', h); };
-  },
+  aoEvento: criarRepasse((repassar) => { ipcRenderer.on('evento', (_e, ev: Evento) => { repassar(ev); }); }),
+  aoDados: criarRepasse((repassar) => { ipcRenderer.on('terminal:dados', (_e, id: string, dados: string) => { repassar(id, dados); }); }),
   subagentes: {
     estado: () => ipcRenderer.invoke('subagentes:estado'),
     dispensar: (terminalId, agentId) => ipcRenderer.invoke('subagentes:dispensar', terminalId, agentId),
   },
-  aoDadosSubagente: (cb) => {
-    const h = (_e: unknown, d: unknown) => { if (dadosSubagenteValidos(d)) cb(d); };
-    ipcRenderer.on('subagente:dados', h);
-    return () => { ipcRenderer.removeListener('subagente:dados', h); };
-  },
+  aoDadosSubagente: criarRepasse((repassar) => {
+    ipcRenderer.on('subagente:dados', (_e, d: unknown) => { if (dadosSubagenteValidos(d)) repassar(d); });
+  }),
   arquivos: {
     listar: (projetoId, pasta, esperar = false) => ipcRenderer.invoke('arquivos:listar', projetoId, pasta, esperar),
     filtrar: (projetoId, texto) => ipcRenderer.invoke('arquivos:filtrar', projetoId, texto),
@@ -104,22 +83,14 @@ const api: Api = {
     mostrarNaPasta: (projetoId, caminho) => ipcRenderer.invoke('arquivos:mostrarNaPasta', projetoId, caminho),
     abrirNoExplorador: (projetoId, caminho) => ipcRenderer.invoke('arquivos:abrirNoExplorador', projetoId, caminho),
     vigiar: (projetoId, ligar) => ipcRenderer.invoke('arquivos:vigiar', projetoId, ligar),
-    aoMudar: (cb) => {
-      const h = (_e: unknown, m: unknown) => { if (mudancaValida(m)) cb(m); };
-      ipcRenderer.on('arquivos:mudou', h);
-      return () => { ipcRenderer.removeListener('arquivos:mudou', h); };
-    },
+    aoMudar: criarRepasse((repassar) => { ipcRenderer.on('arquivos:mudou', (_e, m: unknown) => { if (mudancaValida(m)) repassar(m); }); }),
     gravar: (projetoId, caminho, texto, versao, formato) => ipcRenderer.invoke('arquivos:gravar', projetoId, caminho, texto, versao, formato),
     desfazer: (projetoId, caminho, versao, pedacos) => ipcRenderer.invoke('arquivos:desfazer', projetoId, caminho, versao, pedacos),
     trazerDeVolta: (projetoId, caminho, versao) => ipcRenderer.invoke('arquivos:trazerDeVolta', projetoId, caminho, versao),
     esquecer: (projetoId, caminho) => ipcRenderer.invoke('arquivos:esquecer', projetoId, caminho),
     naoSalvos: (quantos) => ipcRenderer.invoke('arquivos:naoSalvos', quantos),
     podeSair: () => ipcRenderer.invoke('arquivos:podeSair'),
-    aoPedirParaSair: (cb) => {
-      const h = () => { cb(); };
-      ipcRenderer.on('arquivos:antesDeSair', h);
-      return () => { ipcRenderer.removeListener('arquivos:antesDeSair', h); };
-    },
+    aoPedirParaSair: criarRepasse((repassar) => { ipcRenderer.on('arquivos:antesDeSair', () => { repassar(); }); }),
   },
   git: {
     estado: (projetoId) => ipcRenderer.invoke('git:estado', projetoId),
@@ -143,11 +114,7 @@ const api: Api = {
     estado: () => ipcRenderer.invoke('atualizacao:estado'),
     procurar: () => ipcRenderer.invoke('atualizacao:procurar'),
     instalar: (confirmado) => ipcRenderer.invoke('atualizacao:instalar', confirmado),
-    aoEvento: (cb) => {
-      const h = (_e: unknown, ev: unknown) => { if (eventoAtualizacaoValido(ev)) cb(ev); };
-      ipcRenderer.on('atualizacao:evento', h);
-      return () => { ipcRenderer.removeListener('atualizacao:evento', h); };
-    },
+    aoEvento: criarRepasse((repassar) => { ipcRenderer.on('atualizacao:evento', (_e, ev: unknown) => { if (eventoAtualizacaoValido(ev)) repassar(ev); }); }),
   },
   importacao: { pendente: () => ipcRenderer.invoke('importacao:pendente') },
 };
