@@ -206,4 +206,31 @@ module.exports = {
     await j.ate(`document.querySelectorAll('.bv-recente').length === 2`, 'outro saiu dos recentes');
     assert.deepEqual([await l.apagou(), await l.menu(), await j.foco(), await j.avisos()], [[[2], []], ['exemplo', 'terceiro'], 'Escolher pasta…', [SAIU]]);
   },
+
+  async '"Abrir pasta…" do menu com clique duplo abre um seletor só; fechado, abre de novo'(abre) {
+    const j = await abre(todos(), { projetos });
+    await j.demorar('escolher', 500);
+    j.apertar(await j.meio(ABRIR), 1); j.apertar(await j.meio(ABRIR), 2);
+    await esperar(150);
+    assert.equal((await j.pedidos()).escolher, 1);
+    await esperar(600); // cancelado
+    await j.clicar(ABRIR);
+    assert.equal((await j.pedidos()).escolher, 2);
+  },
+
+  async 'terminal que não carrega: o texto manda fechar o projeto no "⋯" e abrir de novo, e isso resolve'(abre) {
+    const j = await abre(todos(), { projetos });
+    // A montagem do xterm começa lendo a fonte do tema: sem ela, falha.
+    await j.js(`(() => { const ler = CSSStyleDeclaration.prototype.getPropertyValue; window.quebrar = true;
+      CSSStyleDeclaration.prototype.getPropertyValue = function (n) { if (window.quebrar && n === '--fonte-mono') throw new Error('x'); return ler.call(this, n); }; })()`);
+    await j.clicar(PASTA(2));
+    await j.ate(`${TODOS('.ct-falha')}.length === 3`, 'a falha');
+    assert.equal(await j.js(`${UM('.ct-falha')}.textContent`), 'Não foi possível carregar o terminal. Feche o projeto (no "⋯") e abra de novo.');
+    await j.js('window.quebrar = false');
+    await j.js(`${UM('.tt-projeto')}.click()`);
+    await j.js(`[...document.querySelectorAll('.menu:popover-open [role="menuitem"]')].find((e) => e.textContent === 'Fechar projeto').click()`);
+    await j.ate(`document.querySelector('[data-foco="nav-inicio"]').getAttribute('aria-current') === 'page'`, 'Início');
+    await j.clicar(PASTA(2));
+    await j.ate(`${TODOS('.xterm-screen')}.length === 3 && ${TODOS('.ct-falha')}.length === 0`, 'os terminais de volta');
+  },
 };

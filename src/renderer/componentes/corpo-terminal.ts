@@ -325,7 +325,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     pendentes = [];
     const p = document.createElement('p');
     p.className = 'ct-falha';
-    p.textContent = 'Não foi possível carregar o terminal. Feche esta tela e abra de novo.';
+    p.textContent = 'Não foi possível carregar o terminal. Feche o projeto (no "⋯") e abra de novo.';
     area.replaceChildren(p);
   };
 

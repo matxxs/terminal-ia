@@ -325,14 +325,19 @@ async function iniciar(): Promise<void> {
     } finally { abrindo = false; }
   }
 
+  let adicionando = false; // clique duplo não abre o seletor duas vezes
   async function adicionar(): Promise<void> {
-    const r = await window.api.projetos.escolher();
-    if (!r.ok) { avisar(r.erro, 'erro'); return; }
-    if (!r.dados) return;
-    await incluir(r.dados);
-    await recontar();
-    redesenhar(); // o projeto entra na lista mesmo que a pessoa escolha ficar na tela aberta
-    await trocarProjeto(r.dados, podeSair, trocar);
+    if (adicionando) return;
+    adicionando = true;
+    try {
+      const r = await window.api.projetos.escolher();
+      if (!r.ok) { avisar(r.erro, 'erro'); return; }
+      if (!r.dados) return;
+      await incluir(r.dados);
+      await recontar();
+      redesenhar(); // o projeto entra na lista mesmo que a pessoa escolha ficar na tela aberta
+      await trocarProjeto(r.dados, podeSair, trocar);
+    } finally { adicionando = false; }
   }
 
   const contexto = (): Boas => ({
