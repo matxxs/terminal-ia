@@ -54,7 +54,7 @@ test('main.ts: uma só troca por app.isPackaged decide id, nome da janela, bande
 
 test('instalador: mesma identidade do Terminal IA 0.1, NSIS por usuário com escolha de pasta, e portátil, em x64', () => {
   assert.equal(b.productName, 'Terminal IA');
-  assert.equal(pacote.author, 'Altis Sistemas'); // editor no "Aplicativos" do Windows, como o do atual
+  assert.equal(pacote.author, 'Altis Sistemas, Matheus Santos'); // editor no "Aplicativos" do Windows
   // A description é a descrição do app, do instalador e do portátil (Gerenciador de Tarefas) e a dica dos atalhos.
   assert.equal(pacote.description, b.productName);
   assert.deepEqual(b.win.target, [{ target: 'nsis', arch: ['x64'] }, { target: 'portable', arch: ['x64'] }]);
@@ -84,7 +84,8 @@ test('instalador: usa o Electron já instalado e sai numa pasta própria ignorad
   assert.equal(b.directories.output, 'pacote');
   assert.ok(ler('.gitignore').split(/\r?\n/).includes('pacote/'), '.gitignore');
   for (const s of ['dist', 'dist:portable']) assert.match(pacote.scripts[s]!, / --publish never$/, s);
-  assert.equal(pacote.version, '0.2.0');
+  assert.match(pacote.version, /^\d+\.\d+\.\d+$/);
+  assert.equal((JSON.parse(ler('package-lock.json')) as { version: string }).version, pacote.version);
 });
 
 test('atualização: o name é o do 0.1 (terminal-ia), o mesmo repositório das releases, e o main só carrega o electron-updater quando precisa', () => {

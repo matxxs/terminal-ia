@@ -10,6 +10,7 @@ import { Banco } from '../src/main/db.ts';
 import type { EventoAtualizacao } from '../src/shared/atualizacao.ts';
 import { abrirApp, construirApp, type Construido, type Pastas } from './ligacao/app-falso.ts';
 
+const VERSAO = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
 const NO_WINDOWS = { skip: process.platform !== 'win32', timeout: 90_000 };
 let construido: Construido;
 before(async () => { if (!NO_WINDOWS.skip) construido = await construirApp(); });
@@ -38,7 +39,7 @@ test('npm start: pastas do 0.1 trazidas antes da tela listar, aviso uma vez; atu
   assert.deepEqual(await app.api.importacao.pendente(), { ok: true, dados: 1 });
   assert.deepEqual(await app.api.importacao.pendente(), { ok: true, dados: 0 }, 'o aviso sai uma vez só');
   assert.deepEqual(await app.api.atualizacao.estado(), {
-    ok: true, dados: { versao: '0.2.0', modo: 'desenvolvimento', situacao: { fase: 'parada' } },
+    ok: true, dados: { versao: VERSAO, modo: 'desenvolvimento', situacao: { fase: 'parada' } },
   });
   assert.deepEqual(await app.api.atualizacao.procurar(), { ok: false, erro: 'A atualização automática só funciona no app instalado.' });
   assert.deepEqual(await app.api.atualizacao.instalar(true), { ok: false, erro: 'Nenhuma atualização pronta para instalar.' });
