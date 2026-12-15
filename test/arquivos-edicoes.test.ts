@@ -685,6 +685,25 @@ test('vários arquivos sem resposta: uma pergunta só, com os nomes; voltar atr�
       await assentar();
       assert.deepEqual([p(), contagens.at(-1), um!.texto, dois!.texto], [false, 2, 'a\nb\nmais\n', 'a\nb\n']);
     });
+    // sair espera os 5 s do segundo; nesse meio a pessoa fecha a aba do primeiro, e o segundo é gravado: nada mais a perguntar
+    await comDiscoPreso(t, async (passar) => {
+      nova('');
+      const [um, dois] = abrir('um.txt', 'dois.txt');
+      void m.salvar(um!);
+      await passar(3000);
+      void m.salvar(dois!);
+      await assentar();
+      const p = acompanhar(m.podeFecharProjeto(1));
+      await passar(2000);
+      assert.equal(janela(), null, 'espera o segundo');
+      const aba = m.podeFechar(um!);
+      await responder(TITULO, ASSIM);
+      assert.equal(await aba, true);
+      m.esquecerEdicao(um!);
+      presos[1]!(null);
+      await assentar();
+      assert.deepEqual([janela(), p(), contagens.at(-1), discos.get('dois.txt')], [null, true, 0, 'a\nb\n']);
+    });
     // fechar assim mesmo um, e voltar na pergunta do outro: o primeiro volta a segurar o app
     await comDiscoPreso(t, async (passar) => {
       nova('');

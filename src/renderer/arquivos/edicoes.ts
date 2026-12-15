@@ -470,6 +470,7 @@ export async function podeFechar(e: Edicao, travadas = async (): Promise<Edicao[
     if ((await ateTravar(e, semGravar(e))) === TRAVOU) {
       const es = await travadas();
       if (!e.gravando?.travada) continue; // respondeu enquanto as outras chegavam aos 5 s
+      if (!es.includes(e)) return true; // a pessoa fechou a aba dele nesse meio
       if (!(await fecharSemEsperar(es))) return false;
       if (dispensada(e)) {
         if (descartado === e.texto) { e.semEsperar!.texto = e.base.texto; descartar(e); } // a escolha de descartar continua valendo
