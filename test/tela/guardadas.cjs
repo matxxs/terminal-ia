@@ -66,7 +66,123 @@ const medirTroca = (j, id, nome, xterms) => j.js(`new Promise((fim) => {
   ver();
 })`);
 
+/** Conta na página, a partir de agora, as mudanças nas linhas desenhadas de cada xterm: { t1: 12, … }. */
+const contarDesenhos = (j, ids) => j.js(`(() => {
+  window.desenhos = {};
+  for (const id of ${JSON.stringify(ids)}) {
+    window.desenhos[id] = 0;
+    new MutationObserver((ms) => { window.desenhos[id] += ms.length; })
+      .observe(document.querySelector('#ct-' + id + '-corpo .xterm-rows'), { childList: true, subtree: true, characterData: true, attributes: true });
+  }
+  return 0;
+})()`);
+/**
+ * Saída contínua nos terminais: `n` linhas em cada um, uma a cada 10 ms. Passam da altura da tela: rolar e escrever sem rolar são
+ * dois caminhos de desenho no xterm. Volta depois de o xterm de `aVista` desenhar a última.
+ */
+async function saidaContinua(j, ids, aVista, n = 120) {
+  await j.js(`new Promise((fim) => { let i = 0; const t = setInterval(() => {
+    i++; for (const id of ${JSON.stringify(ids)}) window.falso.dados(id, 'saída ' + i + '\\r\\n');
+    if (i === ${n}) { clearInterval(t); fim(0); } }, 10); })`);
+  await j.ate(`document.querySelector('#ct-${aVista}-corpo .xterm-rows').textContent.replace(/\\u00a0/g, ' ').includes('saída ${n}')`, `${aVista} desenhou a última linha`);
+  await j.assentar();
+}
+/** As linhas na tela de um xterm, de cima a baixo, com as vazias. */
+const linhasDe = (j, id) => j.js(`[...document.querySelectorAll('#ct-${id}-corpo .xterm-rows > div')].map((d) => d.textContent.replace(/\\u00a0/g, ' ').trimEnd())`);
+
 const cenarios = {
+  async 'terminais escondidos: a saída não desenha nada na aba fora da vista nem na pasta guardada; o terminal à vista continua desenhando'(abre) {
+    const j = await abre(todos(), { projetos, desenhar: true }); // todos os quadros: sem eles, nem o terminal à vista desenharia
+    const t = tl(j);
+    await ir(j, 2); await t.pronto('outro', 4);
+    await ir(j, 1); await t.pronto('exemplo', 2);
+    const ids = ['t1', 't2', 't3', 't6']; // t2 à vista; t1, outra aba dele; em outro, guardado, t6 é a aba que estava à vista
+    await contarDesenhos(j, ids);
+    await saidaContinua(j, ids, 't2');
+    const { t2, ...escondidos } = await j.js('window.desenhos');
+    assert.ok(t2 >= 30, `a contagem precisa ver o terminal à vista desenhar: ${t2}`);
+    assert.deepEqual(escondidos, { t1: 0, t3: 0, t6: 0 }, 'mudanças nas linhas desenhadas dos escondidos');
+  },
+
+  async 'terminais escondidos: em janela estreita, o lado que não aparece também não desenha'(abre) {
+    const j = await abre(todos(), { projetos, config: ligada([1, 2]), largura: 884, altura: 561, xterms: 6, desenhar: true });
+    assert.deepEqual(await tl(j).aVista(), ['exemplo'], 'só o lado em uso aparece');
+    await contarDesenhos(j, ['t2', 't6']);
+    await saidaContinua(j, ['t2', 't6'], 't2');
+    const { t2, t6 } = await j.js('window.desenhos');
+    assert.ok(t2 >= 30, `a contagem precisa ver o terminal à vista desenhar: ${t2}`);
+    assert.equal(t6, 0, 'mudanças nas linhas desenhadas do lado escondido');
+  },
+
+  async 'terminais escondidos: ao aparecer, a tela tem as últimas linhas, sem sobra da antiga nem linha em branco, e as primeiras estão no histórico'(abre) {
+    const j = await abre(todos(), { projetos });
+    const t = tl(j);
+    const enviar = (id, de, ate) => j.js(`(() => { let s = ''; for (let i = ${de}; i <= ${ate}; i++) s += (i > 1 ? '\\r\\n' : '') + 'linha ' + i; window.falso.dados('${id}', s); return 0; })()`);
+    const conferir = async (id) => {
+      const linhas = await linhasDe(j, id);
+      assert.ok(linhas.length > 20, `${id}: ${linhas.length} linhas na tela`);
+      assert.deepEqual(linhas, linhas.map((_l, i) => `linha ${300 - linhas.length + 1 + i}`), `${id}: a tela ao aparecer`);
+      for (let i = 0; i < 20; i++) j.descer('PageUp', ['shift']); // uma página do histórico por vez, até o começo
+      await j.ate(`document.querySelector('#ct-${id}-corpo .xterm-rows > div').textContent.replace(/\\u00a0/g, ' ').trim() === 'linha 1'`, `${id}: a primeira linha no histórico`);
+      assert.deepEqual(await linhasDe(j, id), linhas.map((_l, i) => `linha ${i + 1}`), `${id}: o começo do histórico`);
+    };
+    // t6 fica com um quadro antigo na tela quando outro é guardado; t3, aba dele que nunca apareceu, nunca desenhou nada.
+    await ir(j, 2); await t.pronto('outro', 4);
+    await enviar('t6', 1, 10); await j.assentar();
+    assert.equal((await linhasDe(j, 't6'))[9], 'linha 10', 'o quadro antigo');
+    await ir(j, 1); await t.pronto('exemplo', 2);
+    await enviar('t6', 11, 300);
+    for (const id of ['t1', 't3']) await enviar(id, 1, 300);
+    await j.clicar('#ct-t1-aba'); await j.assentar(); await conferir('t1');
+    await ir(j, 2); await t.pronto('outro', 4); await conferir('t6');
+    await j.clicar('#ct-t3-aba'); await j.assentar(); await conferir('t3');
+  },
+
+  async 'terminais escondidos: o que estava marcado antes de esconder volta marcado, na linha certa, depois de a saída rolar'(abre) {
+    const j = await abre(todos(), { projetos });
+    const enviar = (de, ate) => j.js(`(() => { for (let i = ${de}; i <= ${ate}; i++) window.falso.dados('t1', 'linha' + i + '\\r\\n'); return 0; })()`);
+    /** O texto da linha atrás do fundo da seleção, e a largura dele; null se nada está marcado. */
+    const marcado = () => j.js(`(() => { const s = document.querySelector('#ct-t1-corpo .xterm-selection > div'); if (!s) return null;
+      const [b, linhas] = [s.getBoundingClientRect(), [...document.querySelectorAll('#ct-t1-corpo .xterm-rows > div')]];
+      return [linhas.find((l) => Math.abs(l.getBoundingClientRect().top - b.top) < 2)?.textContent.replace(/\\u00a0/g, ' ').trim(), Math.round(b.width)]; })()`);
+    await j.clicar('#ct-t1-aba');
+    await enviar(1, 60); await j.assentar();
+    const { x, y, altura } = await j.caixa('#ct-t1-corpo .xterm-rows > div:nth-child(20)');
+    for (const n of [1, 2]) j.apertar({ x: Math.round(x) + 12, y: Math.round(y + altura / 2) }, n);
+    await j.assentar();
+    const antes = await marcado();
+    assert.match(antes?.[0] ?? '', /^linha\d+$/, 'uma palavra marcada');
+    await j.clicar('#ct-t2-aba'); await j.assentar();
+    await enviar(61, 70); await j.assentar();
+    await j.clicar('#ct-t1-aba'); await j.assentar();
+    assert.ok((await linhasDe(j, 't1')).includes('linha70'), 'a tela rolou');
+    assert.deepEqual(await marcado(), antes);
+  },
+
+  async 'terminais escondidos: esconder e mostrar não muda o tamanho de nenhum, e nada passa a rolar de lado'(abre) {
+    const j = await abre(todos(), { projetos });
+    const t = tl(j);
+    await ir(j, 2); await t.pronto('outro', 4);
+    const antes = (await j.pedidos()).redimensionar;
+    assert.deepEqual(antes.map(([id]) => id).sort(), ['t1', 't2', 't3', 't4', 't5', 't6'], 'um tamanho por terminal, ao abrir');
+    const deLado = () => j.js(`['html', 'body', '#app', '#principal'].map((s) => document.querySelector(s)).filter((e) => e.scrollWidth > e.clientWidth || e.scrollLeft !== 0).map((e) => e.id || e.tagName)`);
+    const corpo = () => j.caixa('.ct-corpo:not([inert])');
+    const lugar = await corpo();
+    assert.deepEqual(await deLado(), []);
+    for (const [oQue, acao] of [
+      ['aba t3', () => j.clicar('#ct-t3-aba')], ['aba t6', () => j.clicar('#ct-t6-aba')], ['pasta exemplo', () => ir(j, 1)],
+      ['aba t1', () => j.clicar('#ct-t1-aba')], ['pasta outro', () => ir(j, 2)],
+    ]) {
+      await acao(); await j.assentar();
+      assert.deepEqual([await deLado(), await corpo()], [[], lugar], oQue);
+    }
+    // Nas outras telas, a área rola: as telas guardadas estão dentro dela.
+    await j.configuracoes('parametros'); await j.assentar();
+    assert.deepEqual(await deLado(), [], 'Configurações');
+    await j.clicar('[data-foco="nav-terminais"]'); await t.pronto('outro', 4);
+    assert.deepEqual((await j.pedidos()).redimensionar, antes, 'nenhum pedido de tamanho');
+  },
+
   async 'troca de pasta: a tela do projeto que sai fica montada e escondida; voltar a ela não reproduz a saída de novo nem refaz os terminais'(abre) {
     const j = await abre(todos(), { projetos, desenhar: true }); // todos os quadros, como numa janela à vista: mede o tempo
     const t = tl(j);

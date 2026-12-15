@@ -1,5 +1,5 @@
 // Corpo de um terminal, abaixo da barra de abas: o xterm, a nota de terminal parado, renomear e fechar. Todos ficam
-// empilhados na mesma área; fora da vista o terminal continua vivo, do mesmo tamanho e recebendo a saída.
+// empilhados na mesma área; fora da vista o terminal continua vivo, do mesmo tamanho e recebendo a saída, sem desenhá-la.
 // O xterm é carregado com import() dentro de montarCorpo: este módulo continua carregável em Node.
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
@@ -7,6 +7,7 @@ import type { Api } from '../../shared/api.ts';
 import type { EstadoTerminal } from '../../shared/eventos.ts';
 import type { TerminalReg } from '../../main/db.ts';
 import { nomeAutomatico, tituloCompleto } from '../../shared/nome-terminal.ts';
+import { pausarSelecao } from './xterm-pausa.ts';
 import { temaXterm } from './xterm-tema.ts';
 import { confirmar } from './confirmar.ts';
 import { abrirRenomear } from './renomear-terminal.ts';
@@ -353,6 +354,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       const f = new addonFit.FitAddon();
       novoTerm.loadAddon(f);
       novoTerm.open(area);
+      pausarSelecao(novoTerm);
       // A tecla de um atalho não vai para o PTY. Colar chega pelo evento paste, que o xterm trata.
       novoTerm.attachCustomKeyEventHandler((ev) => {
         if (!atalhos.filtroXterm(ev)) return false;

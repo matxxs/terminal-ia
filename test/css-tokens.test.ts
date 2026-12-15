@@ -162,6 +162,8 @@ test('Organizar pastas: a linha arrastada tem a barra ao lado, e os botões sem 
 
 test('terminal fora da vista: invisível, nunca display: none (o PTY mantém o tamanho)', () => {
   assert.match(regra('.ct-corpo[inert]'), /visibility:\s*hidden/);
+  // Recortado a uma forma fora da caixa, para o xterm parar de desenhar (test/tela/guardadas.cjs, "terminais escondidos").
+  assert.match(regra('.ct-corpo[inert], .tt[inert] .ct-corpo'), /clip-path:\s*polygon\(/);
   for (const m of ler('app.css').matchAll(/([^{}]*\.ct-corpo[^{}]*)\{([^{}]*)\}/g)) assert.doesNotMatch(m[2]!, /display:\s*none/, m[1]);
 });
 

@@ -57,6 +57,27 @@ async function contador(j) {
 }
 
 module.exports = {
+  async 'subagente: painel numa aba fora da vista recebe o texto sem desenhar, e o mostra inteiro ao voltar'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'claude')], { desenhar: true }); // todos os quadros: sem eles, nada desenharia
+    const s = sub(j);
+    const escrever = (de, ate) => j.js(`new Promise((fim) => { let i = ${de}; const t = setInterval(() => {
+      window.falso.textoSub('t1', 'a1', 'achado ' + i + '\\r\\n'); if (i++ === ${ate}) { clearInterval(t); fim(0); } }, 10); })`);
+    await j.clicar(aba('t1')); await s.iniciar('a1');
+    await j.ate(`!!document.querySelector('${P('a1')} .xterm-rows > div')`, 'painel aberto');
+    await j.assentar();
+    await j.js(`window.desenhos = 0; new MutationObserver((ms) => { window.desenhos += ms.length; })
+      .observe(document.querySelector('${P('a1')} .xterm-rows'), { childList: true, subtree: true, characterData: true, attributes: true }); 0`);
+    await escrever(1, 60); await s.ateTexto('a1', 'achado 60');
+    assert.ok(await j.js('window.desenhos') >= 60, 'a contagem precisa ver o painel à vista desenhar');
+    await j.clicar(aba('t2')); await j.assentar();
+    await j.js('window.desenhos = 0');
+    await escrever(61, 180); await j.assentar();
+    assert.equal(await j.js('window.desenhos'), 0, 'mudanças nas linhas desenhadas do painel escondido');
+    await j.clicar(aba('t1')); await s.ateTexto('a1', 'achado 180');
+    const linhas = (await s.linhas('a1')).filter(Boolean);
+    assert.deepEqual(linhas, linhas.map((_l, i) => `achado ${181 - linhas.length + i}`), 'as últimas linhas, sem sobra da tela antiga');
+  },
+
   async 'subagente: o painel abre sozinho à direita do Claude, recebe o texto e fecha sozinho; um pedido ao PTY ao abrir e um ao fechar'(abre) {
     const j = await abre([term(1, 'claude', { nome: 'Corrigir login' })]);
     const s = sub(j);
