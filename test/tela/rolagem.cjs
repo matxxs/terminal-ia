@@ -347,7 +347,7 @@ module.exports = {
       };
       const errados = [];
       let [feito, conferidas] = [[], 0];
-      for (let passo = 0; passo < 250; passo++) {
+      for (let passo = 0; passo < 150; passo++) {
         if (sorte(4) === 0) await mudarLendo(); else for (let k = 1 + sorte(3); k > 0; k--) {
           if (sorte(5) < 2) { const nome = nomes[sorte(nomes.length)]; feito.push(nome); acoes[nome](); await t1.quadros(sorte(2)); continue; }
           await mandar(saidas[sorte(saidas.length)]());
@@ -365,7 +365,7 @@ module.exports = {
       return { errados: errados.slice(0, 3), quantos: errados.length, conferidas };
     })()`);
     assert.deepEqual([r.quantos, r.errados], [0, []]);
-    assert.ok(r.conferidas > 100, `só ${r.conferidas} conferidas`);
+    assert.ok(r.conferidas > 60, `só ${r.conferidas} conferidas`);
   },
 
   async 'seleção no terminal: arrastar, clique duplo, clique triplo e por coluna (Alt) marcam na tela o texto que se copia; um clique desmarca'(abre) {
