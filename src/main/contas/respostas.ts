@@ -1,4 +1,5 @@
 // O que as IAs respondem sobre a conta, lido sem confiar no formato: o que não se entende é "não deu para conferir", nunca um erro.
+import { stripVTControlCharacters } from 'node:util';
 import { modeloValido, type Conexao } from '../../shared/contas.ts';
 import { limparNome } from '../../shared/nome-terminal.ts';
 import type { FimCurto } from '../chat/filho.ts';
@@ -14,10 +15,11 @@ const texto = (v: unknown): string | null => (typeof v === 'string' ? limparNome
 
 const TENTATIVAS = 20;
 /**
- * O primeiro JSON que serve e vai até o fim do texto: a IA pode escrever avisos antes dele. Só no começo de uma linha: numa resposta
- * quebrada e enorme, tentar em cada chave prenderia o app.
+ * O primeiro JSON que serve e vai até o fim do texto: a IA pode escrever avisos antes dele, e códigos de cor ou a marca BOM em volta.
+ * Só no começo de uma linha: numa resposta quebrada e enorme, tentar em cada chave prenderia o app.
  */
-function acharJson<T>(saida: string, ler: (v: unknown) => T | null): T | null {
+function acharJson<T>(bruta: string, ler: (v: unknown) => T | null): T | null {
+  const saida = stripVTControlCharacters(bruta).replaceAll('\uFEFF', '');
   const inicios = /^[[{]/gm;
   for (let n = 0, m = inicios.exec(saida); m && n < TENTATIVAS; n++, m = inicios.exec(saida)) {
     try {

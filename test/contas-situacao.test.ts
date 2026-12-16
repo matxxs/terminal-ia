@@ -20,6 +20,10 @@ test('Claude: loggedIn decide, mesmo com texto antes do JSON e qualquer código;
   const ana = { conexao: 'conectada', email: 'ana@exemplo.com', plano: 'max', org: 'o1' };
   assert.deepEqual(situacaoDoClaude(fim({ saida: sim })), ana);
   assert.deepEqual(situacaoDoClaude(fim({ saida: `Aviso {importante}: nova versão\n${sim}\n`, codigo: 1 })), ana);
+  const cor = '\x1b[32m', semCor = '\x1b[0m', marca = '\uFEFF';
+  for (const saida of [marca + sim, cor + sim + semCor, `${marca}${cor}${sim}\n${semCor}\n`, `${cor}Aviso${semCor}\n${semCor}${sim}${semCor}`, `\x1b]0;claude\x07${sim}`]) {
+    assert.deepEqual(situacaoDoClaude(fim({ saida })), ana, JSON.stringify(saida));
+  }
   assert.deepEqual(situacaoDoClaude(fim({ saida: '{"loggedIn":true,"planTier":"max_20x","subscriptionType":"max"}' })), { conexao: 'conectada', ...NADA, plano: 'max_20x' });
   assert.deepEqual(situacaoDoClaude(fim({ saida: '{"loggedIn":true,"planTier":null,"subscriptionType":"pro","email":7,"orgId":""}' })), { conexao: 'conectada', ...NADA, plano: 'pro' });
   assert.deepEqual(situacaoDoClaude(fim({ saida: '{"loggedIn":false,"authMethod":"none","email":"a@b.c"}', codigo: 1 })), { conexao: 'falta-entrar', ...NADA });
