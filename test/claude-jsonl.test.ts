@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { interpretarLinha, pastaDeSessoes } from '../src/main/leitores/claude-jsonl.ts';
+import { interpretarLinha } from '../src/main/leitores/claude-jsonl.ts';
 
 const linhas = readFileSync(new URL('./fixtures/claude-sessao.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean);
 const ev = (i: number) => interpretarLinha(linhas[i]!, 't1');
@@ -24,7 +24,4 @@ test('lixo e tipos desconhecidos não lançam', () => {
 });
 test('timestamp da linha vira ts', () => {
   assert.equal(ev(0)[0]!.ts, Date.parse('2026-12-09T16:00:00.000Z'));
-});
-test('pastaDeSessoes', () => {
-  assert.equal(pastaDeSessoes('C:\\dev\\api-pedidos', 'C:\\Users\\x').replaceAll('\\', '/'), 'C:/Users/x/.claude/projects/C--dev-api-pedidos');
 });

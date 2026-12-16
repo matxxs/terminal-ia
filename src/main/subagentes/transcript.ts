@@ -5,8 +5,9 @@ import { ID_AGENTE, ID_SESSAO } from '../../shared/eventos.ts';
 // Fato do spike (Claude 2.1.341): <pasta do projeto>/<session_id>/subagents/agent-<agent_id>.jsonl,
 // com <pasta do projeto> = dirname(transcript_path da sessão pai).
 
-export function raizProjetosClaude(env: NodeJS.ProcessEnv, home: string): string {
-  const cfg = env.CLAUDE_CONFIG_DIR?.trim();
+/** Onde o Claude guarda as conversas: na pasta da conta extra do terminal; sem ela (a Principal), em CLAUDE_CONFIG_DIR ou em ~/.claude. */
+export function raizProjetosClaude(env: NodeJS.ProcessEnv, home: string, pastaConta: string | null = null): string {
+  const cfg = pastaConta ?? env.CLAUDE_CONFIG_DIR?.trim();
   return path.join(cfg ? cfg : path.join(home, '.claude'), 'projects');
 }
 

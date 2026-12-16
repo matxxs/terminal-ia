@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import * as nodePty from '@lydell/node-pty';
 import type { IPty } from '@lydell/node-pty';
 import type { EstadoTerminal, Evento, TipoCli } from '../shared/eventos.ts';
@@ -14,6 +15,9 @@ import { argumentosDeRetomada } from '../shared/retomada.ts';
 import { pidVivo, RELOGIO_REAL, SinalPronto, ultimaLinha, type Relogio } from './sinal-pronto.ts';
 import { ehDigitacao } from '../shared/respostas-terminal.ts';
 import { argumentosDoCodex, telaCheiaDe } from '../shared/opcao-codex.ts';
+import { modeloValido } from '../shared/contas.ts';
+import { ambienteDaConta } from './contas/pasta.ts';
+import { raizProjetosClaude } from './subagentes/transcript.ts';
 
 interface Entrada {
   pty: IPty | null;
@@ -41,8 +45,12 @@ interface Entrada {
 /**
  * `pedido`: o primeiro pedido à IA (Claude ou Codex), como último argumento (o "Corrigir com agente" do painel Commit).
  * `retomar`: o código da conversa guardada, para --resume. Só o main o tem: vem do banco, nunca da tela.
+ * `pastaConta` e `modelo`: o que ServicoContas.lancamento devolve (contas/servico.ts). Sem pasta, é a conta Principal; o modelo só vale
+ * em conversa nova.
  */
-export interface OpcoesCriar { id: string; tipo: TipoCli; cwd: string; cols: number; rows: number; pedido?: string; retomar?: string }
+export interface OpcoesCriar {
+  id: string; tipo: TipoCli; cwd: string; cols: number; rows: number; pedido?: string; retomar?: string; pastaConta?: string | null; modelo?: string | null;
+}
 
 /** Argumentos e variáveis a mais para lançar o Claude (painéis de subagente; ver src/main/subagentes/servico.ts). */
 export interface ExtrasLancamento { args: string[]; env: Record<string, string> }
@@ -235,13 +243,16 @@ export class GerenciadorPty {
     if (process.platform === 'win32' && o.tipo !== 'comum') env.NoDefaultCurrentDirectoryInExePath = '1';
     const extras = o.tipo === 'claude' ? this.extrasDoClaude({ terminalId: o.id, comando, cwd: o.cwd }, env) : [];
     const doCodex = o.tipo === 'codex' ? this.opcoesDoCodex() : [];
-    const base = [...doCodex, ...retomada, ...extras];
+    const doModelo = retomada.length === 0 && modeloValido(o.modelo) ? ['--model', o.modelo] : [];
+    const base = [...doCodex, ...doModelo, ...retomada, ...extras];
     // O pedido só vai se chegar intacto; se não, a IA abre sem ele (e com os extras).
     const comPedido = o.pedido !== undefined && (o.tipo === 'claude' || o.tipo === 'codex') ? prepararArgumentos(comando, [...base, o.pedido]) : null;
     const preparados = prepararArgumentos(comando, base);
     if (preparados === null && retomada.length > 0) throw new Error('Argumentos da retomada');
     const args: string[] | string = comPedido ?? preparados ?? [];
-    return this.spawn(comando, args, { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env });
+    // Por último: nem os extras do painel desfazem a pasta da conta.
+    const daConta = ambienteDaConta(env, o.tipo, o.pastaConta ?? null);
+    return this.spawn(comando, args, { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env: daConta });
   }
 
   criar(o: OpcoesCriar): void {
@@ -274,7 +285,8 @@ export class GerenciadorPty {
     }, 500);
     if (o.tipo === 'claude') {
       try {
-        e.observador = new ObservadorSessoes({ terminalId: o.id, cwd: o.cwd, aoEvento: (ev) => this.emitir(ev) });
+        const raiz = raizProjetosClaude(process.env, homedir(), o.pastaConta);
+        e.observador = new ObservadorSessoes({ terminalId: o.id, cwd: o.cwd, raiz, aoEvento: (ev) => this.emitir(ev) });
         e.observador.iniciar();
       } catch {
         e.observador = null; // terminal segue vivo, só sem leitura de sessão

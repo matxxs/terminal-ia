@@ -12,7 +12,10 @@ import { caminhoTranscriptSubagente } from './transcript.ts';
 export interface OpcoesServico {
   pastaUserData: string;
   fonteHook: string;
+  /** A da conta Principal. */
   raizProjetos: string;
+  /** A da conta em que cada terminal abriu. Ausente: raizProjetos para todos. */
+  raizDoTerminal?: (terminalId: string) => string;
   nodeDisponivel: boolean;
   /** A opção de Configurações, lida ao criar o serviço e a cada Claude. Se lançar, vale ligada. */
   ligado?: () => boolean;
@@ -111,7 +114,7 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
         return;
       }
       const c = new CentralSubagentes({
-        raizProjetos: o.raizProjetos, aoEvento: o.aoEvento, aoDados: o.aoDados, intervaloLeitorMs: o.intervaloLeitorMs,
+        raizProjetos: o.raizProjetos, raizDoTerminal: o.raizDoTerminal, aoEvento: o.aoEvento, aoDados: o.aoDados, intervaloLeitorMs: o.intervaloLeitorMs,
         aoDescartar: (m) => registrar(m),
       });
       central = c;
