@@ -317,10 +317,13 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     return esta;
   }
 
-  /** Comandos que gravam no repositório e ainda rodam. Os que só leem têm o tempo limite de leitura. */
+  /**
+   * Comandos que mudam o repositório e ainda rodam: os do tempo limite de escrita. Buscar do servidor não conta: roda sozinho quando o
+   * painel abre, pode esperar minutos por um servidor que não responde, e cortado não muda nada da pessoa.
+   */
   let gravacoes = 0;
   const git = async (args: string[], c: Contexto, o: OpcoesRodar = {}, pasta = c.pasta): Promise<RespostaGit> => {
-    const grava = (o.tempoMs ?? TEMPO_LEITURA_MS) !== TEMPO_LEITURA_MS;
+    const grava = o.tempoMs === TEMPO_ESCRITA_MS;
     if (grava) gravacoes++;
     try { return await c.rodar(args, pasta, o); } finally { if (grava) gravacoes--; }
   };
