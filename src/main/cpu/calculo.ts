@@ -38,20 +38,8 @@ function sanear(processos: Processo[]): Map<number, Processo> {
   return porPid;
 }
 
-/**
- * `membrosAnteriores`: o que o cálculo anterior devolveu. Um processo que já era do terminal e continua vivo segue dele mesmo
- * depois que o pai morreu (o pid do pai deixa de existir e a árvore não o alcançaria mais).
- * Devolve null se o intervalo não serve (relógio que voltou, intervalo perto de zero ou dados inválidos).
- */
-export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[], nucleos: number, membrosAnteriores?: Membros): ResultadoCpu | null {
-  const dt = atual.instante - anterior.instante;
-  if (!finito(dt) || dt < INTERVALO_MINIMO_US) return null;
-  const n = finito(nucleos) && nucleos >= 1 ? Math.floor(nucleos) : 1;
-  const capacidade = dt * n; // microssegundos de CPU que o computador inteiro entrega no intervalo
-
-  const antes = new Map<string, Processo>();
-  for (const p of sanear(anterior.processos).values()) antes.set(chave(p), p);
-  const agora = sanear(atual.processos);
+/** Filhos de cada processo, pelo pid do pai. */
+function filhosDe(agora: Map<number, Processo>): Map<number, Processo[]> {
   const filhos = new Map<number, Processo[]>();
   for (const p of agora.values()) {
     // Aresta só se o pai existe e é mais velho que o filho: pid reaproveitado nunca vira pai de quem já existia.
@@ -60,12 +48,39 @@ export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[],
     const lista = filhos.get(pai.pid);
     if (lista) lista.push(p); else filhos.set(pai.pid, [p]);
   }
+  return filhos;
+}
 
-  const dono = new Map<string, string>(); // chave do processo -> id do terminal
-  const sementes: Array<{ id: string; p: Processo }> = [];
+interface Semente { id: string; p: Processo }
+/** Cada semente anda pelos filhos e os toma para o seu terminal; um processo já de outro terminal (aninhado) não é cruzado. */
+function tomarDescendentes(sementes: Semente[], agora: Map<number, Processo>, dono: Map<string, string>): void {
+  const filhos = filhosDe(agora);
+  for (let i = 0; i < sementes.length; i++) {
+    const s = sementes[i]!;
+    for (const f of filhos.get(s.p.pid) ?? []) {
+      const k = chave(f);
+      if (dono.has(k)) continue;
+      dono.set(k, s.id);
+      sementes.push({ id: s.id, p: f });
+    }
+  }
+}
+
+interface Reparticao {
+  /** Os terminais, na ordem em que vieram, sem repetir. */
+  ids: string[];
+  /** Chave do processo -> id do terminal. */
+  dono: Map<string, string>;
+  /** Terminais com algo na leitura. Os outros (raiz sumida e nada herdado) ficam fora do resultado: 0 seria um valor inventado. */
+  medidos: Set<string>;
+}
+
+/** De qual terminal é cada processo da leitura: as raízes, depois os órfãos que já eram dele, depois os filhos de uns e outros. */
+function repartir(agora: Map<number, Processo>, raizes: Raiz[], membrosAnteriores?: Membros): Reparticao {
+  const dono = new Map<string, string>();
+  const sementes: Semente[] = [];
   const ids: string[] = [];
   const vistos = new Set<string>();
-  /** Terminais com algo na leitura. Os outros (raiz sumida e nada herdado) ficam fora do resultado: 0 seria um valor inventado. */
   const medidos = new Set<string>();
   for (const r of raizes) {
     if (!r || typeof r.id !== 'string' || vistos.has(r.id)) continue;
@@ -87,16 +102,32 @@ export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[],
       if (p && !dono.has(k)) { dono.set(k, id); sementes.push({ id, p }); medidos.add(id); }
     }
   }
-  // Cada semente anda pelos filhos; um processo já de outro terminal (aninhado) não é cruzado.
-  for (let i = 0; i < sementes.length; i++) {
-    const s = sementes[i]!;
-    for (const f of filhos.get(s.p.pid) ?? []) {
-      const k = chave(f);
-      if (dono.has(k)) continue;
-      dono.set(k, s.id);
-      sementes.push({ id: s.id, p: f });
-    }
-  }
+  tomarDescendentes(sementes, agora, dono);
+  return { ids, dono, medidos };
+}
+
+/** O que o processo gastou entre as duas leituras; zero ou menos não conta. */
+function gastoNoIntervalo(p: Processo, antigo: Processo | undefined, relogioAnterior: number): number {
+  if (antigo) return p.cpu - antigo.cpu; // CPU que diminui (contador reiniciado) não conta
+  if (p.criacao >= relogioAnterior) return p.cpu; // nasceu no intervalo: tudo o que gastou foi dentro dele
+  return 0; // existia mas não foi visto antes: o passado é desconhecido
+}
+
+/**
+ * `membrosAnteriores`: o que o cálculo anterior devolveu. Um processo que já era do terminal e continua vivo segue dele mesmo
+ * depois que o pai morreu (o pid do pai deixa de existir e a árvore não o alcançaria mais).
+ * Devolve null se o intervalo não serve (relógio que voltou, intervalo perto de zero ou dados inválidos).
+ */
+export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[], nucleos: number, membrosAnteriores?: Membros): ResultadoCpu | null {
+  const dt = atual.instante - anterior.instante;
+  if (!finito(dt) || dt < INTERVALO_MINIMO_US) return null;
+  const n = finito(nucleos) && nucleos >= 1 ? Math.floor(nucleos) : 1;
+  const capacidade = dt * n; // microssegundos de CPU que o computador inteiro entrega no intervalo
+
+  const antes = new Map<string, Processo>();
+  for (const p of sanear(anterior.processos).values()) antes.set(chave(p), p);
+  const agora = sanear(atual.processos);
+  const { ids, dono, medidos } = repartir(agora, raizes, membrosAnteriores);
 
   const soma = new Map<string, number>();
   const membros: Membros = new Map();
@@ -109,11 +140,7 @@ export function calcularCpu(anterior: Snapshot, atual: Snapshot, raizes: Raiz[],
     if (id === undefined) continue;
     membros.get(id)?.add(k);
     if (finito(p.ram) && p.ram > 0) ram.set(id, (ram.get(id) ?? 0) + p.ram);
-    const antigo = antes.get(k);
-    let delta: number;
-    if (antigo) delta = p.cpu - antigo.cpu; // CPU que diminui (contador reiniciado) não conta
-    else if (p.criacao >= anterior.relogio) delta = p.cpu; // nasceu no intervalo: tudo o que gastou foi dentro dele
-    else delta = 0; // existia mas não foi visto antes: o passado é desconhecido
+    const delta = gastoNoIntervalo(p, antes.get(k), anterior.relogio);
     if (!(delta > 0)) continue;
     soma.set(id, (soma.get(id) ?? 0) + Math.min(delta, capacidade)); // um processo não passa do que o computador entrega
   }
