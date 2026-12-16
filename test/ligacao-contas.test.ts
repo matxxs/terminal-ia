@@ -13,6 +13,8 @@ import { abrirApp, construirApp, type AppFalso, type Construido, type Pastas } f
 
 const NO_WINDOWS = { skip: process.platform !== 'win32', timeout: 90_000 };
 const PRAZO_MS = 30_000;
+/** Quanto a saída do app espera as IAs que estão sendo lidas (src/main/contas/situacao.ts). */
+const ESPERA_DA_SAIDA_MS = 10_000;
 const K1 = '11111111-1111-4111-8111-111111111111';
 const K2 = '22222222-2222-4222-8222-222222222222';
 const TRABALHO = '3f2b8c1a-5d4e-4f6a-9b7c-0123456789ab';
@@ -127,9 +129,10 @@ test('sair do app no meio da leitura de uma conta: a IA acaba, o banco fecha, a 
   assert.equal(viva(), true);
   const t0 = Date.now();
   await app.sair();
-  // Com a máquina muito cheia, o limite da espera (10 s) vence antes de a IA acabar.
-  if (Date.now() - t0 < 10_000) assert.deepEqual(vivas, [false]);
+  const durou = Date.now() - t0;
   assert.deepEqual(app.encerrou, ['trava solta', 'SIGKILL'], 'com o banco já fechado');
+  if (durou >= ESPERA_DA_SAIDA_MS) { t.skip(`a máquina estava cheia: a saída levou ${durou} ms, e o limite da espera venceu antes de a IA acabar`); return; }
+  assert.deepEqual(vivas, [false]);
 });
 
 test('o painel mostra o subagente de um Claude da conta extra, lido da pasta dela', NO_WINDOWS, async (t) => {
