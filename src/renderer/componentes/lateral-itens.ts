@@ -1,0 +1,211 @@
+// As peças do menu lateral: a marca com o botão de recolher, cada item, o título de uma seção, cada pasta e o perfil no pé. Cada
+// uma recebe o que mostra e devolve o elemento; quem as junta, redesenha e cuida do foco e da dica é lateral.ts.
+import type { Projeto } from '../../main/db.ts';
+import { comTecla, type IdAcao } from '../../shared/atalhos.ts';
+import { iniciais } from '../../shared/nome.ts';
+import { atalhos } from '../atalhos-registro.ts';
+import { irPara, type Tela } from '../roteador.ts';
+import { el, icone } from './dom.ts';
+import type { EstadoLateral } from './lateral.ts';
+import {
+  corDoProjeto, iniciaisProjeto, rotuloAlternarLateral, rotuloItemLateral, rotuloPerfil, rotuloProjetoLateral, textoDoLado, textoTerminais,
+} from './lateral-estado.ts';
+import { cabecaPastas } from './lateral-pastas.ts';
+import { medidorNaLinha } from './medidor.ts';
+
+interface Item { tela: Tela; rotulo: string; breve?: boolean; /** O atalho que faz o mesmo. */ acao?: IdAcao }
+
+const ICONES = {
+  marca: 'M5 6.3l6 5.6-6 5.6M12.2 17.4h6.2',
+  inicio: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
+  chat: 'M5 4.5h14a1.5 1.5 0 011.5 1.5v9.5A1.5 1.5 0 0119 17h-7.5L7 20.8V17H5a1.5 1.5 0 01-1.5-1.5V6A1.5 1.5 0 015 4.5z',
+  pasta: 'M3 5.5h5.6l2.2 2H21v11.3H3z',
+  mais: 'M12 5v14M5 12h14',
+  terminais: 'M3 5h18v14H3zM7 9.5l2.8 2.5L7 14.5M11.5 15h4',
+  orquestrar: 'M10 3h4v4h-4zM4 16.5h4v4H4zM16 16.5h4v4h-4zM12 7v3.5M6 16l6-5.5 6 5.5',
+  memoria: 'M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM9 9h6M9 13h4',
+  permissoes: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.6 12l2.4 2.4 4.4-4.6',
+  clis: 'M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4',
+  breve: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 7.8v4.6l3 1.8',
+  configuracoes: 'M12 9a3 3 0 100 6 3 3 0 000-6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.9 2.9l-.1-.1a1.7 1.7 0 00-2.8 1.2V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-2.9-1.2l-.1.1a2 2 0 11-2.8-2.9l.1-.1A1.7 1.7 0 003 14H3a2 2 0 110-4h.1a1.7 1.7 0 001.2-2.9l-.1-.1a2 2 0 112.9-2.8l.1.1a1.7 1.7 0 002.8-1.2V3a2 2 0 114 0v.1a1.7 1.7 0 002.8 1.2l.1-.1a2 2 0 112.9 2.8l-.1.1a1.7 1.7 0 001.2 2.9h.1a2 2 0 110 4H21a1.7 1.7 0 00-1.6 1z',
+  recolherLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M16 10l-2 2 2 2',
+  expandirLateral: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM9 4v16M13 10l2 2-2 2',
+};
+
+/** Só ícone à vista: o texto inteiro vira o nome acessível e a dica do mouse, que traz também a tecla do atalho. */
+function rotularSoIcone(b: HTMLElement, texto: string, acao?: IdAcao): void {
+  b.setAttribute('aria-label', texto);
+  b.title = acao ? comTecla(texto, atalhos.mapa()[acao]) : texto;
+}
+
+function criarItem(i: Item, atual: Tela | null, recolhida: boolean): HTMLElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'nav-item';
+  b.dataset.foco = 'nav-' + i.tela;
+  b.append(icone(ICONES[i.tela as keyof typeof ICONES] ?? ICONES.terminais));
+  const t = document.createElement('span');
+  t.className = 'nav-rotulo';
+  t.textContent = i.rotulo;
+  b.append(t);
+  if (i.breve) {
+    b.setAttribute('aria-disabled', 'true');
+    const e = document.createElement('span');
+    e.className = 'nav-breve';
+    e.append(icone(ICONES.breve));
+    b.append(e);
+    // O relógio diz "Em breve" na dica (do mouse e do foco) e no nome acessível.
+    b.title = 'Em breve';
+    b.setAttribute('aria-label', rotuloItemLateral(i.rotulo, true));
+  } else {
+    b.addEventListener('click', () => irPara(i.tela));
+    if (atual === i.tela) b.setAttribute('aria-current', 'page');
+  }
+  if (recolhida) rotularSoIcone(b, rotuloItemLateral(i.rotulo, !!i.breve), i.acao);
+  return b;
+}
+
+// Recolhida: o texto da seção fica só para leitor de tela e a seção vira uma divisória fina.
+function secao(titulo: string, mono?: string): HTMLElement {
+  const h = document.createElement('div');
+  h.className = 'nav-secao';
+  const t = document.createElement('span');
+  t.className = 'nav-secao-texto';
+  t.textContent = titulo;
+  if (mono) {
+    const m = document.createElement('span');
+    m.className = 'nav-mono';
+    m.textContent = mono;
+    t.append(m);
+  }
+  h.append(t);
+  return h;
+}
+
+/** O logo, o nome do app e o botão de recolher. */
+export function criarMarca(recolhida: boolean, aoAlternar: () => void): HTMLElement {
+  const marca = el('div', 'marca');
+  const logo = el('span', 'marca-logo');
+  logo.append(icone(ICONES.marca));
+  const alternar = document.createElement('button');
+  alternar.type = 'button';
+  alternar.className = 'btn-icone lateral-alternar';
+  alternar.dataset.foco = 'lateral-alternar';
+  alternar.setAttribute('aria-expanded', String(!recolhida));
+  alternar.setAttribute('aria-controls', 'lateral');
+  rotularSoIcone(alternar, rotuloAlternarLateral(recolhida), 'app.lateral');
+  alternar.append(icone(recolhida ? ICONES.expandirLateral : ICONES.recolherLateral));
+  alternar.addEventListener('click', aoAlternar);
+  marca.append(logo, el('span', 'marca-nome', 'Terminal IA'), alternar);
+  return marca;
+}
+
+/** Quantos terminais a pasta tem: o número à vista e, para o leitor de tela, por extenso. */
+function contador(n: number): HTMLElement {
+  const c = el('span', 'contador');
+  const num = el('span');
+  num.setAttribute('aria-hidden', 'true');
+  num.textContent = String(n);
+  c.append(num, el('span', 'so-leitor', textoTerminais(n)));
+  return c;
+}
+
+// Nome comprido termina em "…": inteiro na dica só quando está cortado, conferido quando a dica vai aparecer (o nome
+// acessível já o tem inteiro). Com a faixa de consumo, a dica é o detalhe dela, que começa pelo nome.
+function dicaDoNomeCortado(b: HTMLElement, rotulo: HTMLElement, nome: string): void {
+  const nomeCortado = (): void => {
+    if (b.dataset.consumo !== undefined) return;
+    if (rotulo.scrollWidth > rotulo.clientWidth) b.title = nome; else b.removeAttribute('title');
+  };
+  b.addEventListener('pointerenter', nomeCortado);
+  b.addEventListener('focusin', nomeCortado);
+}
+
+/** A linha de uma pasta. O medidor entra por último: ele parte da dica e do nome acessível que ela já tem. */
+function criarPasta(p: Projeto, estado: EstadoLateral): HTMLElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'nav-item nav-projeto';
+  b.dataset.foco = `projeto-${p.id}`;
+  b.dataset.cor = corDoProjeto(p.id);
+  if (estado.recolhida) {
+    // Recolhida: as iniciais do projeto distinguem um projeto do outro (todos teriam a mesma pasta).
+    const ini = el('span', 'nav-iniciais');
+    ini.setAttribute('aria-hidden', 'true');
+    ini.textContent = iniciaisProjeto(p.nome);
+    b.append(ini);
+  } else {
+    b.append(icone(ICONES.pasta));
+  }
+  const t = el('span', 'nav-rotulo nav-mono', p.nome);
+  const n = estado.contagem[p.id] ?? 0;
+  b.append(t, contador(n));
+  const lado = textoDoLado(estado.projetosNaTela, p.id, estado.projetoAtivo);
+  if (lado) {
+    b.classList.add('nav-na-tela');
+    b.append(el('span', 'so-leitor', `, ${lado}`));
+  }
+  if (estado.recolhida) rotularSoIcone(b, rotuloProjetoLateral(p.nome, n, lado));
+  else dicaDoNomeCortado(b, t, p.nome);
+  if (p.id === estado.projetoAtivo) b.setAttribute('aria-current', 'true');
+  b.addEventListener('click', () => estado.aoEscolherProjeto(p.id));
+  medidorNaLinha(b, p.id, n);
+  return b;
+}
+
+/** O "+" da barra recolhida, depois das pastas. */
+function criarAbrirPasta(aoEscolher: () => void): HTMLElement {
+  const abrir = document.createElement('button');
+  abrir.type = 'button';
+  abrir.className = 'nav-item nav-abrir';
+  abrir.dataset.foco = 'abrir-pasta';
+  abrir.append(icone(ICONES.mais), el('span', 'nav-rotulo', 'Abrir pasta…'));
+  rotularSoIcone(abrir, 'Abrir pasta…', 'app.abrirPasta');
+  abrir.addEventListener('click', aoEscolher);
+  return abrir;
+}
+
+/** A lista do meio: os itens do app, as pastas, o projeto em uso e a conta. `atual`: a tela aberta. */
+export function criarNav(estado: EstadoLateral, atual: Tela | null): HTMLElement {
+  const { recolhida } = estado;
+  const item = (i: Item): HTMLElement => criarItem(i, atual, recolhida);
+  const nav = document.createElement('nav');
+  nav.setAttribute('aria-label', 'Principal');
+  nav.append(item({ tela: 'inicio', rotulo: 'Início' }), item({ tela: 'chat', rotulo: 'Chat' }));
+
+  // Recolhida, o grupo não tem como abrir e fechar: as pastas aparecem sempre, e o "+" vem depois delas.
+  nav.append(recolhida ? secao('PASTAS') : cabecaPastas(estado, atual === 'pastas'));
+  for (const p of recolhida || estado.pastasAbertas ? estado.projetos : []) nav.append(criarPasta(p, estado));
+  if (recolhida) nav.append(criarAbrirPasta(estado.aoEscolherPasta));
+
+  const ativo = estado.projetos.find((p) => p.id === estado.projetoAtivo);
+  nav.append(
+    ativo ? secao('EM ', ativo.nome) : secao('NO PROJETO'),
+    item({ tela: 'terminais', rotulo: 'Terminais' }),
+    item({ tela: 'orquestrar', rotulo: 'Orquestrar', breve: true }),
+    item({ tela: 'memoria', rotulo: 'Memória e conhecimento', breve: true }),
+    item({ tela: 'permissoes', rotulo: 'Permissões', breve: true }),
+    secao('MINHA CONTA'),
+    item({ tela: 'clis', rotulo: 'CLIs e modelos', breve: true }),
+    // Aparência e temas e Atalhos são seções de Configurações; "Uso e custos" saiu.
+    item({ tela: 'configuracoes', rotulo: 'Configurações', acao: 'app.configuracoes' }),
+  );
+  return nav;
+}
+
+/** O nome de quem usa o app, no pé da barra: abre Configurações em Conta. */
+export function criarPerfil(nome: string): HTMLElement {
+  const rodape = document.createElement('button');
+  rodape.type = 'button';
+  rodape.className = 'rodape-lateral';
+  rodape.dataset.foco = 'perfil';
+  rodape.addEventListener('click', () => irPara('configuracoes', 'conta'));
+  const av = el('span', 'avatar');
+  av.setAttribute('aria-hidden', 'true');
+  av.textContent = nome ? iniciais(nome) : '?';
+  const dados = el('span', 'perfil');
+  dados.append(el('span', 'perfil-nome', nome || 'Seu nome'), el('span', 'perfil-sub', 'Perfil local'));
+  rodape.append(av, dados);
+  rotularSoIcone(rodape, rotuloPerfil(nome));
+  return rodape;
+}
