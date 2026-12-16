@@ -35,3 +35,20 @@ test('o aviso comum sai em 8 s; o de que o arquivo pode ter ficado incompleto, c
   mock.timers.tick(1);
   assert.deepEqual(textos(), []);
 });
+
+test('com a mesma chave, o aviso novo toma o lugar do que está na tela, com o tempo inteiro; sem chave, ou com outra, soma', () => {
+  for (const n of [1, 2, 3]) { avisar(copiaEm(n), 'erro', 'a.ts'); mock.timers.tick(1000); }
+  assert.deepEqual(textos(), [copiaEm(3)]);
+  avisar(copiaEm(4), 'erro', 'b.ts');
+  avisar(copiaEm(5), 'erro');
+  avisar(copiaEm(5), 'erro');
+  assert.deepEqual(textos(), [copiaEm(3), copiaEm(4), copiaEm(5), copiaEm(5)]);
+  mock.timers.tick(28_999); // os 30 s do primeiro e do segundo já passaram: não levam o terceiro junto, nem a vez dele de sair
+  assert.deepEqual(textos(), [copiaEm(3), copiaEm(4), copiaEm(5), copiaEm(5)]);
+  avisar(copiaEm(6), 'erro', 'a.ts');
+  assert.deepEqual(textos(), [copiaEm(4), copiaEm(5), copiaEm(5), copiaEm(6)]);
+  mock.timers.tick(30_000);
+  assert.deepEqual(textos(), []);
+  avisar(copiaEm(7), 'erro', 'a.ts'); // o de antes já saiu: este entra
+  assert.deepEqual(textos(), [copiaEm(7)]);
+});

@@ -26,6 +26,8 @@ let tentativas = 0;
 let quebraGravada: Quebra | null = 'LF';
 const gravados: { texto: string; versao: string; formato: unknown }[] = [];
 const avisados: string[] = [];
+/** Os avisos que ainda não saíram da tela. */
+const naTela: { textContent: string }[] = [];
 let pedidoDeSair: (() => void) | null = null;
 let podeSairChamadas = 0;
 let aoPodeSair = (): void => {};
@@ -57,7 +59,7 @@ class Elemento {
   replaceChildren(...n: Elemento[]): void { this.filhos = n; }
   setAttribute(): void {}
   getAttribute(): null { return null; }
-  remove(): void {}
+  remove(): void { if (naTela.includes(this)) naTela.splice(naTela.indexOf(this), 1); }
   querySelector(): null { return null; }
   querySelectorAll(): Elemento[] { return this.filhos; }
   addEventListener(tipo: string, f: (e: unknown) => void): void { this.ouvintes.push([tipo, f]); }
@@ -68,7 +70,7 @@ g.HTMLElement = Elemento;
 const pagina: Record<string, Elemento> = {};
 for (const id of ['modal-fundo', 'modal', 'modal-titulo', 'modal-corpo', 'modal-acoes', 'principal', 'avisos']) pagina[id] = new Elemento();
 pagina['modal-fundo']!.hidden = true;
-pagina['avisos']!.append = (x) => { avisados.push(x!.textContent); };
+pagina['avisos']!.append = (x) => { avisados.push(x!.textContent); naTela.push(x!); };
 g.document = { activeElement: null, addEventListener: (t: string, f: (e: unknown) => void) => { if (t === 'keydown') teclas.push(f); }, removeEventListener: (_t: string, f: (e: unknown) => void) => { if (teclas.includes(f)) teclas.splice(teclas.indexOf(f), 1); }, getElementById: (id: string) => pagina[id] ?? null, createElement: () => new Elemento() };
 /** O título da janela à vista; null: nenhuma. */
 const janela = (): string | null => (pagina['modal-fundo']!.hidden ? null : pagina['modal-titulo']!.textContent);
@@ -123,6 +125,7 @@ function nova(texto: string, codificacao: 'UTF-8' | 'ASCII' | 'Windows-1252' = '
   tentativas = 0;
   gravados.length = 0;
   avisados.length = 0;
+  naTela.length = 0;
   return m.comecarEdicao(1, `x${++n}.txt`, leitura(texto, codificacao));
 }
 const ate = async (cond: () => boolean): Promise<void> => {
@@ -202,6 +205,34 @@ test('calado ("Salvar sozinho"): o erro fica na edição, sem aviso a cada pausa
   m.definirEscolha(f, 'Windows-1252');
   assert.equal(await m.salvar(f, { calado: true }), 'salvo');
   assert.equal(f.problema, null);
+});
+
+test('o arquivo pode ter ficado incompleto: o aviso diz onde está a cópia também no "Salvar sozinho", um só por mais que ele tente; a cópia de outro conteúdo não sai da tela', async () => {
+  const copiaEm = (n: number): string => `Não foi possível gravar o arquivo. O arquivo pode ter ficado incompleto. O que ele tinha antes está guardado em D:\\c\\${n} a.txt`;
+  const SEM_COPIA = 'Não foi possível gravar o arquivo. O arquivo pode ter ficado incompleto, e não deu para guardar o que ele tinha antes.';
+  const textos = (): string[] => naTela.map((x) => x.textContent);
+  for (const calado of [true, false]) {
+    const e = nova('a\n');
+    const aviso = (t: string): string => (calado ? `${e.nome} não foi salvo. ${t}` : t);
+    for (const i of [1, 2, 3]) {
+      e.texto += `${i}\n`;
+      recusa = { erro: copiaEm(i) };
+      assert.equal(await m.salvar(e, { calado }), 'erro');
+      assert.deepEqual([textos(), e.problema?.erro], [[aviso(copiaEm(i))], calado ? copiaEm(i) : undefined]);
+    }
+    // o mesmo texto: o "Salvar sozinho" nem tenta
+    if (calado) { await m.salvar(e, { calado }); assert.deepEqual([tentativas, avisados.length], [3, 3]); }
+    // sem cópia nova, o caminho da que existe continua à vista
+    e.texto += '4\n';
+    recusa = { erro: SEM_COPIA };
+    await m.salvar(e, { calado });
+    assert.deepEqual(textos(), [aviso(copiaEm(3)), aviso(SEM_COPIA)]);
+    // "Gravar a minha por cima" do arquivo já incompleto: a cópia é do incompleto, e a boa é a de antes
+    recusa = { erro: copiaEm(5) };
+    await m.salvar(e, { calado, versao: h('incompleto') });
+    assert.deepEqual(textos(), calado ? [aviso(copiaEm(3)), aviso(SEM_COPIA)] : [copiaEm(3), SEM_COPIA, copiaEm(5)], 'calado, é o mesmo texto: não tenta');
+  }
+  recusa = null;
 });
 
 test('a mesma versão lida de outro jeito (o main passou a ler os bytes como Windows-1252): sem mudanças, fica a do disco; com elas, conflito à vista', () => {
