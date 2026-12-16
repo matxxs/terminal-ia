@@ -138,6 +138,13 @@ test('o que é especial na linguagem vale antes das aspas, e o número colado nu
   assert.deepEqual(cores('a.ts', '$1 + 1'), ['$1 + n(1)']);
 });
 
+test('XML: CDATA, também em várias linhas; Markdown: cerca menor não fecha a maior, crase sem par e lista com recuo', () => {
+  assert.deepEqual(cores('a.xml', '<a><![CDATA[ x < y ]]>z</a>'), ['k(<a>)s(<![CDATA[ x < y ]]>)zk(</a>)']);
+  assert.deepEqual(cores('a.xml', '<![CDATA[ x -->\n]] > " ]]>z'), ['s(<![CDATA[ x -->)', 's(]] > " ]]>)z']);
+  assert.deepEqual(cores('a.md', '````\n```\nx\n````\nfim'), ['s(````)', 's(```)', 's(x)', 's(````)', 'fim']);
+  assert.deepEqual(cores('a.md', 'a ` b\n  - c'), ['a ` b', '  n(-) c']);
+});
+
 test('nenhum texto se perde: os pedaços somam a linha, em todas as linguagens, mesmo com o que não fecha', () => {
   const amostra = ['{ (* "\'', "'It''s", '/* `"""', '<!-- <a b="', '#13 $x %y% @z', '-- \\" \\', "'a ''' [s] k=v", '    ', ''];
   const arquivos = ['a.pas', 'a.dfm', 'a.sql', 'a.java', 'a.ts', 'a.js', 'a.py', 'a.cs', 'a.go', 'a.c', 'a.cpp', 'a.kt', 'a.rs', 'a.php',
