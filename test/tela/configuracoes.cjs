@@ -85,7 +85,7 @@ const testes = {
       ['Mostrar consumo na barra de baixo', 'CPU e RAM do computador, à direita; passando o mouse, a CPU de cada IA do projeto aberto.'],
       ['Abrir painéis dos subagentes do Claude', 'Vale para os próximos terminais do Claude que você abrir.'],
       ['Mostrar dois projetos lado a lado', 'Na tela de terminais, clique em outro projeto no menu para abrir ao lado.'],
-      ['Abrir o Codex em tela cheia', 'Desligado, a conversa do Codex fica no histórico do terminal e a roda do mouse rola como no Claude. Vale para os próximos terminais. Se o seu Codex não abrir, ligue esta opção.'],
+      ['Codex sem histórico no terminal', 'Deixe desligado para rolar a conversa com a roda do mouse. Ligue só se o Codex não abrir. Vale para os terminais abertos depois da mudança.'],
       ['Salvar sozinho os arquivos editados', 'Grava o arquivo um segundo depois que você para de digitar e ao trocar de aba. Desmarcado, você salva com Ctrl+S e o app pergunta antes de fechar um arquivo não salvo.'],
     ]);
     assert.equal(await j.js(`document.getElementById('cf-salvar-sozinho').closest('.cf-bloco').getAttribute('aria-labelledby')`), 'cf-arquivos-t');
@@ -158,13 +158,13 @@ const testes = {
     assert.equal((await campo())[3], '20000');
   },
 
-  async 'Parâmetros: "Abrir o Codex em tela cheia" vem desligado, grava true ao ligar, continua ao reabrir e cabe na janela mínima'(abre) {
+  async 'Parâmetros: "Codex sem histórico no terminal" vem desligado, grava true ao ligar, continua ao reabrir e cabe na janela mínima'(abre) {
     const j = await abre([term(1, 'claude')], { projetos, largura: 884, altura: 561 });
     await j.configuracoes('parametros');
     const campo = () => j.js(`(() => { const e = document.getElementById('cf-codex-tela-cheia');
       return [e.type, e.labels[0].textContent, e.checked, e.closest('.cf-bloco').getAttribute('aria-labelledby'), document.getElementById(e.getAttribute('aria-describedby')).textContent]; })()`);
-    assert.deepEqual(await campo(), ['checkbox', 'Abrir o Codex em tela cheia', false, 'cf-terminais-t',
-      'Desligado, a conversa do Codex fica no histórico do terminal e a roda do mouse rola como no Claude. Vale para os próximos terminais. Se o seu Codex não abrir, ligue esta opção.']);
+    assert.deepEqual(await campo(), ['checkbox', 'Codex sem histórico no terminal', false, 'cf-terminais-t',
+      'Deixe desligado para rolar a conversa com a roda do mouse. Ligue só se o Codex não abrir. Vale para os terminais abertos depois da mudança.']);
     await j.js(`document.getElementById('cf-codex-tela-cheia').scrollIntoView({ block: 'center' })`);
     assert.equal(await j.js(`(() => { const e = document.getElementById('cf-codex-tela-cheia'); const l = e.labels[0]; const d = document.getElementById('cf-codex-tela-cheia-d');
       const p = document.getElementById('principal'); const b = e.closest('.cf-bloco').getBoundingClientRect();
@@ -175,6 +175,11 @@ const testes = {
     assert.deepEqual((await j.pedidos()).salvar.filter(([k]) => k === 'codex.telaCheia'), [['codex.telaCheia', true]]);
     await j.clicar('.cf-menu [data-secao="conta"]'); await j.clicar('.cf-menu [data-secao="parametros"]');
     assert.equal((await campo())[2], true);
+    // não gravou: a caixa volta, e o aviso diz o nome da opção
+    await j.falhar('salvar');
+    await j.js(`document.getElementById('cf-codex-tela-cheia').scrollIntoView({ block: 'center' })`);
+    await j.clicar('label:has(#cf-codex-tela-cheia)');
+    assert.deepEqual([(await campo())[2], await j.avisos()], [true, ['Não foi possível salvar a opção “Codex sem histórico no terminal”.']]);
   },
 
   async 'terminal: guarda 10.000 linhas por padrão (a primeira de 9.000 continua no histórico) e muda na hora ao salvar em Parâmetros'(abre) {

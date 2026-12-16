@@ -1,9 +1,9 @@
-// A opção "Abrir o Codex em tela cheia" na página. Quem a aplica é o main, que lê do banco a cada Codex aberto: por isso só
+// A opção "Codex sem histórico no terminal" na página. Quem a aplica é o main, que lê do banco a cada Codex aberto: por isso só
 // vale o que foi gravado.
 import type { Api } from '../shared/api.ts';
 import { CHAVE_CODEX_TELA_CHEIA, CODEX_TELA_CHEIA_PADRAO, telaCheiaDe } from '../shared/opcao-codex.ts';
 
-const FALHA_SALVAR = 'Não foi possível salvar a opção de tela cheia do Codex.';
+const FALHA_SALVAR = 'Não foi possível salvar a opção “Codex sem histórico no terminal”.';
 
 export interface OpcaoCodex {
   /** O que está gravado. */

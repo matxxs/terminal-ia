@@ -163,8 +163,8 @@ function blocoTerminais(ctx: ContextoConfiguracoes): HTMLElement {
       ctx.aoMudarLadoALado(caixa.checked);
     }),
     escolhaHistorico(),
-    opcao('cf-codex-tela-cheia', 'Abrir o Codex em tela cheia',
-      'Desligado, a conversa do Codex fica no histórico do terminal e a roda do mouse rola como no Claude. Vale para os próximos terminais. Se o seu Codex não abrir, ligue esta opção.',
+    opcao('cf-codex-tela-cheia', 'Codex sem histórico no terminal',
+      'Deixe desligado para rolar a conversa com a roda do mouse. Ligue só se o Codex não abrir. Vale para os terminais abertos depois da mudança.',
       opcaoCodex.telaCheia(), (caixa) => {
         void opcaoCodex.definir(caixa.checked).then((erro) => {
           caixa.checked = opcaoCodex.telaCheia(); // sem gravar, o próximo Codex abriria como antes

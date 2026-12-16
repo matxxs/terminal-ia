@@ -1,4 +1,4 @@
-// Parâmetro "Abrir o Codex em tela cheia", em Configurações → Parâmetros. Desligado (padrão), o Codex abre com --no-alt-screen:
+// Parâmetro "Codex sem histórico no terminal", em Configurações → Parâmetros. Desligado (padrão), o Codex abre com --no-alt-screen:
 // a conversa vai para o histórico do terminal e a roda do mouse rola, como no Claude.
 export const CHAVE_CODEX_TELA_CHEIA = 'codex.telaCheia';
 export const CODEX_TELA_CHEIA_PADRAO = false;
