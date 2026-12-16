@@ -2,7 +2,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { FimCurto } from '../src/main/chat/filho.ts';
 import { lerModelosDoCodex, situacaoDoClaude, situacaoDoCodex } from '../src/main/contas/respostas.ts';
@@ -152,6 +152,17 @@ test('pasta da conta apagada por fora: falta entrar, sem abrir a IA nem criar a 
   assert.equal((await leitor.situacao(extra.id))?.conexao, 'falta-entrar');
   assert.equal(await leitor.sair(extra.id), true);
   assert.deepEqual([existsSync(extra.pasta), ias.chamadas()], [false, []]);
+});
+
+test('pasta da conta que está lá e não pode ser lida: não deu para conferir, e sair falha, porque o login pode continuar nela', async (t) => {
+  const ias = montarIas(t, 'exe');
+  const { leitor, nova } = montar(t, ias);
+  const extra = nova('claude', 'Trabalho');
+  mkdirSync(path.dirname(extra.pasta), { recursive: true });
+  writeFileSync(extra.pasta, 'um arquivo no lugar da pasta');
+  assert.equal((await leitor.situacao(extra.id))?.conexao, 'desconhecida');
+  assert.equal(await leitor.sair(extra.id), false);
+  assert.deepEqual(ias.chamadas(), []);
 });
 
 test('IA que não está instalada, conta que não existe e IA sem contas', async (t) => {

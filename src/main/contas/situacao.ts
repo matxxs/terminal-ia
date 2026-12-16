@@ -54,11 +54,20 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
     await mkdir(neutra, { recursive: true });
     return como(montar(caminho, args, ambienteDaConta(base() as NodeJS.ProcessEnv, ia, pasta)));
   }
-  /** A pasta desta conta, preparada como no terminal; undefined: foi apagada por fora, e só volta quando a pessoa entrar. */
+  /**
+   * A pasta desta conta, preparada como no terminal; undefined: foi apagada por fora, e só volta quando a pessoa entrar. Lança se ela
+   * está lá e não pode ser lida: o login pode continuar nela.
+   */
   async function pastaPronta(conta: Conta): Promise<string | null | undefined> {
     const pasta = pastaDaConta(o.raiz, conta);
     if (pasta === null) return null;
-    return (await stat(pasta).then((s) => s.isDirectory(), () => false)) ? garantirPasta(o.raiz, conta) : undefined;
+    try {
+      await stat(pasta);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw e;
+    }
+    return garantirPasta(o.raiz, conta); // um arquivo no lugar da pasta: lança
   }
 
   async function ler(conta: Conta, ia: IaComConta, desistir: AbortSignal): Promise<Lida> {
