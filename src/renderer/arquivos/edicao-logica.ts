@@ -192,17 +192,12 @@ export function trechoDaLinha(trechos: readonly Trecho[] | null, total: number, 
 }
 
 /**
- * A troca que desfaz o trecho `t` (as linhas dele voltam às do último commit) no texto do editor de agora (`atual`), sendo
- * `marcado` o texto que as marcas descrevem (podem estar um passo atrás, na pausa da digitação). O que mudou depois delas
- * fora das linhas do trecho só desloca a troca (linhas inteiras postas logo antes dele, ou o que se pôs logo depois, também);
- * dentro delas, ou encostado nelas sem ser linha inteira, não dá para saber o que a pessoa quer: null. O fim do texto
- * continua com ou sem a quebra final (no texto vazio, as linhas voltam com ela). null também se o trecho não cabe no texto
- * ou não há o que desfazer.
+ * A troca que desfaz o trecho `t` no próprio texto que as marcas descrevem, e as linhas dele ali: [ini, fim), cada uma com a
+ * quebra dela. null: o trecho não cabe no texto, ou não há o que desfazer.
  */
-export function trocaQueDesfaz(marcado: string, atual: string, t: Trecho): TrocaNoTexto | null {
+function trocaNoMarcado(marcado: string, t: Trecho): { troca: TrocaNoTexto; ini: number; fim: number } | null {
   const linhas = linhasDoArquivo(marcado);
   if (t.linha < 0 || t.novas < 0 || t.linha + t.novas > linhas.length || (t.novas === 0 && t.antigas.length === 0)) return null;
-  // as linhas do trecho no texto marcado: [ini, fim), cada uma com a quebra dela
   let ini = 0;
   for (let i = 0; i < t.linha; i++) ini += linhas[i]!.length + 1;
   ini = Math.min(ini, marcado.length);
@@ -216,7 +211,21 @@ export function trocaQueDesfaz(marcado: string, atual: string, t: Trecho): Troca
   // o trecho vai até a última linha, que não tem quebra: o texto continua sem ela
   else if (t.antigas.length === 0) troca = { inicio: Math.max(0, ini - 1), fim, texto: '' };
   else troca = t.novas === 0 ? { inicio: fim, fim, texto: `\n${t.antigas.join('\n')}` } : { inicio: ini, fim, texto: t.antigas.join('\n') };
-  if (marcado.slice(troca.inicio, troca.fim) === troca.texto) return null;
+  return marcado.slice(troca.inicio, troca.fim) === troca.texto ? null : { troca, ini, fim };
+}
+
+/**
+ * A troca que desfaz o trecho `t` (as linhas dele voltam às do último commit) no texto do editor de agora (`atual`), sendo
+ * `marcado` o texto que as marcas descrevem (podem estar um passo atrás, na pausa da digitação). O que mudou depois delas
+ * fora das linhas do trecho só desloca a troca (linhas inteiras postas logo antes dele, ou o que se pôs logo depois, também);
+ * dentro delas, ou encostado nelas sem ser linha inteira, não dá para saber o que a pessoa quer: null. O fim do texto
+ * continua com ou sem a quebra final (no texto vazio, as linhas voltam com ela). null também se o trecho não cabe no texto
+ * ou não há o que desfazer.
+ */
+export function trocaQueDesfaz(marcado: string, atual: string, t: Trecho): TrocaNoTexto | null {
+  const noMarcado = trocaNoMarcado(marcado, t);
+  if (!noMarcado) return null;
+  const { troca, ini, fim } = noMarcado;
   const [de, ate] = [Math.min(ini, troca.inicio), Math.max(fim, troca.fim)];
   const m = diferenca(marcado, atual);
   if (!m) return troca;
