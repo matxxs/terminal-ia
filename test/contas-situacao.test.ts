@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FimCurto } from '../src/main/chat/filho.ts';
@@ -175,11 +175,11 @@ test('pasta da conta apagada por fora: falta entrar, sem abrir a IA nem criar a 
 test('pasta da conta que está lá e não pode ser lida: não deu para conferir, e sair falha, porque o login pode continuar nela', async (t) => {
   const ias = montarIas(t, 'exe');
   const { leitor, nova } = montar(t, ias);
-  const extra = nova('claude', 'Trabalho');
-  mkdirSync(path.dirname(extra.pasta), { recursive: true });
-  writeFileSync(extra.pasta, 'um arquivo no lugar da pasta');
-  assert.equal((await leitor.situacao(extra.id))?.conexao, 'desconhecida');
-  assert.equal(await leitor.sair(extra.id), false);
+  const [arquivo, semVolta] = [nova('claude', 'A'), nova('claude', 'B')];
+  mkdirSync(path.dirname(arquivo.pasta), { recursive: true });
+  writeFileSync(arquivo.pasta, 'um arquivo no lugar da pasta');
+  symlinkSync(semVolta.pasta, semVolta.pasta, 'junction'); // aponta para ela mesma: existe, e o Windows não consegue abrir
+  for (const { id } of [arquivo, semVolta]) assert.deepEqual([(await leitor.situacao(id))?.conexao, await leitor.sair(id)], ['desconhecida', false]);
   assert.deepEqual(ias.chamadas(), []);
 });
 
@@ -250,9 +250,12 @@ test('parar() não passa do prazo, e retomar() volta a ler sem reabrir o app', a
   ias.responder('claude', { 'auth status': { preso: true } });
   const leitura = leitor.situacao('claude');
   await ate(() => ias.abertos() === 2, 'presa');
-  const ordem: string[] = [];
-  await Promise.all([leitor.parar().then(() => { ordem.push('parar'); }), leitura.then(() => { ordem.push('a IA'); })]);
-  assert.deepEqual(ordem, ['parar', 'a IA']);
+  let acabou = false;
+  void leitura.then(() => { acabou = true; });
+  await leitor.parar();
+  await new Promise((r) => { setImmediate(r); });
+  assert.equal(acabou, false, 'o prazo é 0, e a IA ainda está sendo encerrada');
+  await leitura;
   ias.responder('claude', { 'auth status': conectada('ana@exemplo.com', 'o') });
   assert.equal((await leitor.situacao('claude'))?.conexao, 'desconhecida', 'fechando, nada novo abre');
   leitor.retomar();
