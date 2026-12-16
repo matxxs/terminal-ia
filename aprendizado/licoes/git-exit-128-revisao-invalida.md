@@ -1,11 +1,12 @@
 ---
 slug: git-exit-128-revisao-invalida
-vezes: 1
-ultima: 2026-12-10
+vezes: 2
+ultima: 2026-12-16
 ---
 ## O que aconteceu
 Em `C:\GitHub\terminal_ia_v2_atalhos`, dois comandos git no Bash falharam com `Exit code 128` no mesmo dia (diário 2026-12-10, 15:51 e 15:56).
 - 15:56: `git rev-parse --short HEAD v2` com dois argumentos de revisão; o git respondeu `fatal: Needed a single revision`.
+- 2026-12-16 11:46: comando com `sleep` e `grep` seguido de `git` no worktree `v2-027` terminou com `Exit code 128` e `fatal: Needed a single revision`; os testes impressos antes passaram, causa do git não registrada.
 - 15:51: `git merge-tree --write` com `Exit code 128`; a causa não está registrada no diário.
 
 ## Causa
