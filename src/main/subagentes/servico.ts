@@ -84,6 +84,12 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
   const limpezas = new Set<ReturnType<typeof setTimeout>>();
 
   const falhaInicio = (m: string): void => { motivo = m; registrar(`painéis de subagente indisponíveis - ${m}`); semCaptura(m); };
+  const falhaLancamento = (m: string): null => {
+    motivoLancamento = m;
+    registrar(`painéis de subagente indisponíveis neste lançamento - ${m}`);
+    semCapturaAqui(m);
+    return null;
+  };
 
   /** Prepara os arquivos e liga a central e a fila. Pode ser repetida: só age enquanto a fila não existe. */
   const iniciar = (): void => {
@@ -144,28 +150,13 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
           return null;
         }
         const ext = path.extname(ctx.comando).toLowerCase();
-        if (!shimOk && (ext === '.cmd' || ext === '.bat')) {
-          motivoLancamento = MOTIVO_SHIM_SEM_ARGUMENTOS;
-          registrar(`painéis de subagente indisponíveis neste lançamento - ${MOTIVO_SHIM_SEM_ARGUMENTOS}`);
-          semCapturaAqui(MOTIVO_SHIM_SEM_ARGUMENTOS);
-          return null;
-        }
+        if (!shimOk && (ext === '.cmd' || ext === '.bat')) return falhaLancamento(MOTIVO_SHIM_SEM_ARGUMENTOS);
         // O app pode ficar dias aberto: uma limpeza ou um antivírus pode ter apagado os arquivos. Só regrava o que mudou.
         const h = prepararHooks({ pastaUserData: o.pastaUserData, fonteHook: o.fonteHook, nodeDisponivel: o.nodeDisponivel });
-        if (!h.ok) {
-          motivoLancamento = motivoLimpo(h.motivo);
-          registrar(`painéis de subagente indisponíveis neste lançamento - ${motivoLancamento}`);
-          semCapturaAqui(motivoLancamento);
-          return null;
-        }
+        if (!h.ok) return falhaLancamento(motivoLimpo(h.motivo));
         const args = ['--settings', paineis ? h.arquivoSettings : h.arquivoSessao];
         // O gerenciador também confere: se ele recusasse, o Claude abriria sem painéis e o estado diria "disponível".
-        if (prepararArgumentos(ctx.comando, args) === null) {
-          motivoLancamento = MOTIVO_SHIM_CAMINHO;
-          registrar(`painéis de subagente indisponíveis neste lançamento - ${MOTIVO_SHIM_CAMINHO}`);
-          semCapturaAqui(MOTIVO_SHIM_CAMINHO);
-          return null;
-        }
+        if (prepararArgumentos(ctx.comando, args) === null) return falhaLancamento(MOTIVO_SHIM_CAMINHO);
         motivoLancamento = null;
         return { args, env: { [VAR_TERMINAL]: ctx.terminalId } };
       } catch (e) {
