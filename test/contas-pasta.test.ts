@@ -53,7 +53,10 @@ test('garantirPasta: cria a pasta; a do Codex com o login em arquivo, sem trocar
 });
 
 test('ambiente da Principal: cópia igual, com as chaves e a pasta da pessoa', () => {
-  const base = { Path: 'x', anthropic_api_key: 'k', OPENAI_API_KEY: 'o', CLAUDE_CONFIG_DIR: 'D:\\claude', CODEX_HOME: 'D:\\codex' };
+  const base = {
+    Path: 'x', anthropic_api_key: 'k', OPENAI_API_KEY: 'o', CLAUDE_CONFIG_DIR: 'D:\\claude', CODEX_HOME: 'D:\\codex',
+    CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_USE_VERTEX: '1', CLAUDE_CODE_USE_FOUNDRY: '1', ANTHROPIC_BASE_URL: 'https://a', OPENAI_BASE_URL: 'https://o',
+  };
   for (const ia of ['claude', 'codex', 'gemini', 'opencode', 'comum'] as const) {
     const env = ambienteDaConta(base, ia, null);
     assert.deepEqual(env, base, ia);
@@ -61,10 +64,11 @@ test('ambiente da Principal: cópia igual, com as chaves e a pasta da pessoa', (
   }
 });
 
-test('ambiente da conta extra: sai toda chave que passaria na frente do login, em qualquer caixa, e entra só a pasta da IA', () => {
+test('ambiente da conta extra: sai tudo o que passaria na frente do login ou mandaria o uso para outro lugar, em qualquer caixa; entra só a pasta da IA', () => {
   const base = {
     Path: 'x', HTTPS_PROXY: 'p', anthropic_api_key: 'k', Anthropic_Auth_Token: 't', claude_code_oauth_token: 'c', OpenAI_Api_Key: 'o', CODEX_API_KEY: 'd',
     Claude_Config_Dir: 'D:\\de-fora', codex_home: 'D:\\de-fora',
+    claude_code_use_bedrock: '1', Claude_Code_Use_Vertex: '1', CLAUDE_CODE_USE_FOUNDRY: '1', anthropic_base_url: 'https://a', OpenAI_Base_Url: 'https://o',
   };
   const antes = { ...base };
   assert.deepEqual(ambienteDaConta(base, 'claude', PASTA), { Path: 'x', HTTPS_PROXY: 'p', CLAUDE_CONFIG_DIR: PASTA });

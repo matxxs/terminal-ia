@@ -14,7 +14,11 @@ const SETTINGS = 'C:/dados com espaco/claude-settings.json';
 const dir = mkdtempSync(path.join(tmpdir(), 'contas abrir '));
 const [PASTA_CLAUDE, PASTA_CODEX] = [path.join(dir, 'contas', 'claude-x'), path.join(dir, 'contas', 'codex-x')];
 // O ambiente da pessoa, com o que não pode passar para uma conta extra. As conversas da Principal também ficam na temporária.
-const CHAVES = { anthropic_api_key: 'k', ANTHROPIC_AUTH_TOKEN: 't', CLAUDE_CODE_OAUTH_TOKEN: 'c', openai_api_key: 'o', CODEX_API_KEY: 'd', Claude_Config_Dir: path.join(dir, 'principal'), codex_home: path.join(dir, 'codex') };
+const CHAVES = {
+  anthropic_api_key: 'k', ANTHROPIC_AUTH_TOKEN: 't', CLAUDE_CODE_OAUTH_TOKEN: 'c', openai_api_key: 'o', CODEX_API_KEY: 'd',
+  claude_code_use_bedrock: '1', CLAUDE_CODE_USE_VERTEX: '1', Claude_Code_Use_Foundry: '1', anthropic_base_url: 'https://a', OPENAI_BASE_URL: 'https://o',
+  Claude_Config_Dir: path.join(dir, 'principal'), codex_home: path.join(dir, 'codex'),
+};
 for (const k of Object.keys(process.env)) if (Object.keys(CHAVES).some((c) => c.toUpperCase() === k.toUpperCase())) delete process.env[k];
 Object.assign(process.env, CHAVES);
 after(() => rmSync(dir, { recursive: true, force: true }));

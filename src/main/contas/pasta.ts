@@ -5,9 +5,11 @@ import { ehPrincipal, ID_CONTA_EXTRA, temContas, type Conta, type IaComConta } f
 import type { TipoCli } from '../../shared/eventos.ts';
 
 const VARIAVEL_DA_PASTA: Readonly<Record<IaComConta, string>> = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' };
-/** Passariam na frente do login da conta, ou apontariam para outra. */
+/** Numa conta extra, quem decide é o login dela: isto passaria na frente dele, mandaria o uso para outro lugar ou apontaria para outra conta. */
 const FORA_DA_CONTA: ReadonlySet<string> = new Set([
-  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY',
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL',
+  'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
 ]);
 /** O login fica no arquivo da pasta, e não no cofre do Windows, onde as contas poderiam se misturar. */
 const CONFIG_DO_CODEX = 'cli_auth_credentials_store = "file"\n';
