@@ -93,6 +93,31 @@ test('servidores que o git não conseguiu ler são um erro, e não "sem servidor
   assert.deepEqual([e.temRemoto, e.remotos, await s.publicar(1, 'origin')], [false, [], { ok: false, erro: 'O projeto não tem servidor configurado.' }]);
 });
 
+test('gravando: só enquanto roda um comando que muda o repositório, dê certo ou não; buscar do servidor, que pode esperar minutos, não conta', SEM_GIT, async (t) => {
+  const c = montar(t);
+  const rodando: string[] = [];
+  const s = criarServicoGit({
+    pastaDoProjeto: (id) => c.pastas.get(id) ?? null,
+    rodar: () => (args, pasta, o) => { if (s.gravando()) rodando.push(args[0]!); return c.rodar(args, pasta, o); },
+  });
+  c.escrever(c.pasta, 'src/a.ts', 'export const a = 10;\n');
+  dados(await s.estado(1));
+  dados(await s.ramos(1));
+  assert.deepEqual(rodando, [], 'ler não conta');
+  dados(await s.commit(1, 'Ajusta', ['src/a.ts']));
+  assert.deepEqual([rodando, s.gravando()], [['commit'], false]);
+  dados(await s.buscar(1));
+  assert.deepEqual([rodando, s.gravando()], [['commit'], false], 'buscar não conta');
+  dados(await s.enviar(1));
+  dados(await s.puxar(1, false));
+  dados(await s.criarRamo(1, 'novo'));
+  dados(await s.trocar(1, 'main'));
+  assert.deepEqual([rodando, s.gravando()], [['commit', 'push', 'fetch', 'merge', 'switch', 'switch'], false], 'o puxar conta inteiro');
+  c.git(c.pasta, 'remote', 'set-url', 'origin', path.join(c.base, 'nao-existe'));
+  assert.equal((await s.puxar(1, false)).ok, false);
+  assert.equal(s.gravando(), false);
+});
+
 test('commit: só os arquivos marcados, com a mensagem como está; o resto continua mudado', SEM_GIT, async (t) => {
   const c = montar(t);
   c.escrever(c.pasta, 'src/a.ts', 'export const a = 10;\n');
