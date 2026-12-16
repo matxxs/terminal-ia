@@ -5,8 +5,9 @@ import type { ConversaChat } from '../../shared/chat.ts';
 import { el } from '../componentes/dom.ts';
 import { montarMenu } from '../componentes/menu.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
+import { criarBusca } from './chat-busca.ts';
 import type { Historico } from './chat-estado.ts';
-import { agruparPorDia } from './chat-logica.ts';
+import { agruparPorDia, type GrupoHistorico } from './chat-logica.ts';
 
 export interface GanchosHistorico {
   aoNova: () => void;
@@ -26,13 +27,12 @@ export interface PainelHistorico {
   destruir(): void;
 }
 
-const ESPERA_BUSCA_MS = 200;
-
+interface Grupo { el: HTMLElement; lista: HTMLUListElement }
 interface Item { el: HTMLLIElement; conversa: ConversaChat; abrir: HTMLButtonElement; titulo: HTMLElement; mais: HTMLButtonElement; menu: HTMLElement | null }
 
 export function montarHistorico(ganchos: GanchosHistorico): PainelHistorico {
   const itens = new Map<string, Item>();
-  const grupos = new Map<string, { el: HTMLElement; lista: HTMLUListElement }>();
+  const grupos = new Map<string, Grupo>();
   let aberta: string | null = null;
   let naVez: string | null = null; // o item em que o Tab entra: a lista inteira é uma parada só, e as setas andam nela
   let pintado = '';
@@ -42,33 +42,9 @@ export function montarHistorico(ganchos: GanchosHistorico): PainelHistorico {
   raiz.setAttribute('aria-label', 'Conversas');
   const nova = botao('btn ch-nova', 'Nova conversa', ICONES.mais);
   nova.addEventListener('click', ganchos.aoNova);
-  const rotulo = el('label', 'so-leitor', 'Buscar nas conversas, pelo nome ou pelas mensagens');
-  rotulo.htmlFor = 'ch-busca';
-  const busca = el('input', 'ch-busca');
-  busca.id = 'ch-busca';
-  busca.type = 'search';
-  busca.autocomplete = 'off';
-  busca.spellcheck = false;
-  busca.placeholder = 'Buscar conversa…';
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  busca.addEventListener('input', () => {
-    clearTimeout(timer);
-    if (busca.value.trim() === '') ganchos.aoBuscar(''); else timer = setTimeout(() => ganchos.aoBuscar(busca.value), ESPERA_BUSCA_MS);
-  });
-  busca.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') {
-      const primeiro = raiz.querySelector<HTMLElement>('.ch-abrir');
-      if (primeiro) { e.preventDefault(); primeiro.focus(); }
-    } else if (e.key === 'Escape' && busca.value !== '') { // o primeiro Esc limpa a busca; só o seguinte fecha a lista
-      e.preventDefault();
-      e.stopPropagation();
-      busca.value = '';
-      clearTimeout(timer);
-      ganchos.aoBuscar('');
-    }
-  });
+  const busca = criarBusca(ganchos.aoBuscar, () => raiz.querySelector<HTMLElement>('.ch-abrir'));
   const topo = el('div', 'ch-historico-topo');
-  topo.append(nova, rotulo, busca);
+  topo.append(nova, busca.rotulo, busca.busca);
 
   const contagem = el('p', 'so-leitor');
   contagem.setAttribute('role', 'status');
@@ -130,12 +106,7 @@ export function montarHistorico(ganchos: GanchosHistorico): PainelHistorico {
     if (c.id === aberta) i.abrir.setAttribute('aria-current', 'true'); else i.abrir.removeAttribute('aria-current');
   }
 
-  rolagem.addEventListener('focusin', (e) => { const i = itemEm(e.target); if (i && i.conversa.id !== naVez) darAVez(i.conversa.id); });
-  rolagem.addEventListener('click', (e) => {
-    const i = itemEm(e.target);
-    if (i && e.target instanceof Element && e.target.closest('.ch-abrir')) ganchos.aoAbrir(i.conversa.id);
-  });
-  rolagem.addEventListener('keydown', (e) => {
+  function aoTeclar(e: KeyboardEvent): void {
     const i = itemEm(e.target);
     if (!i || e.target !== i.abrir || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
     if (e.key === 'F2' || e.key === 'Delete') {
@@ -147,12 +118,55 @@ export function montarHistorico(ganchos: GanchosHistorico): PainelHistorico {
     e.preventDefault();
     const ordem = ids();
     itens.get(ordem[indiceDaTecla(e.key, ordem.indexOf(i.conversa.id), ordem.length)!]!)?.abrir.focus();
+  }
+
+  rolagem.addEventListener('focusin', (e) => { const i = itemEm(e.target); if (i && i.conversa.id !== naVez) darAVez(i.conversa.id); });
+  rolagem.addEventListener('click', (e) => {
+    const i = itemEm(e.target);
+    if (i && e.target instanceof Element && e.target.closest('.ch-abrir')) ganchos.aoAbrir(i.conversa.id);
   });
+  rolagem.addEventListener('keydown', aoTeclar);
 
   /** Troca de lugar sem tirar o foco nem fechar o menu aberto dentro do item. */
   const mover = (pai: Element, filho: Element, antesDe: Element | null): void => {
     if (filho.isConnected && pai.isConnected) pai.moveBefore(filho, antesDe); else pai.insertBefore(filho, antesDe);
   };
+
+  /** O grupo do dia ("Hoje", "Ontem"…), criado na primeira conversa dele. */
+  function grupoDe(nome: string): Grupo {
+    let grupo = grupos.get(nome);
+    if (!grupo) {
+      const caixa = el('section', 'ch-grupo');
+      const lista = el('ul');
+      lista.setAttribute('aria-label', nome);
+      caixa.append(el('h2', 'ch-grupo-nome', nome), lista);
+      grupo = { el: caixa, lista };
+      grupos.set(nome, grupo);
+    }
+    return grupo;
+  }
+  function pintarGrupo({ nome, conversas }: GrupoHistorico<ConversaChat>, g: number): void {
+    const { el: caixa, lista } = grupoDe(nome);
+    if (rolagem.children[g] !== caixa) mover(rolagem, caixa, rolagem.children[g] ?? null);
+    conversas.forEach((c, k) => {
+      let i = itens.get(c.id);
+      if (!i) { i = criar(c); itens.set(c.id, i); }
+      pintarItem(i, c);
+      if (lista.children[k] !== i.el) mover(lista, i.el, lista.children[k] ?? null);
+    });
+  }
+
+  /** Abaixo da lista, por que ela está vazia ou não veio; e quantas a busca achou, para o leitor de tela. */
+  function pintarRecado(h: Historico): void {
+    const n = h.conversas.length;
+    const falhou = h.situacao === 'falhou';
+    recado.textContent = falhou ? (h.busca ? 'Não foi possível buscar nas conversas.' : 'Não foi possível carregar as conversas.')
+      : n > 0 || h.situacao === 'carregando' ? '' : h.busca ? `Nenhuma conversa com “${h.busca}”.` : 'As conversas que você começar aparecem aqui.';
+    recado.hidden = recado.textContent === '';
+    recarregar.hidden = !falhou;
+    const texto = h.busca === '' || falhou ? '' : n === 1 ? '1 conversa encontrada' : `${n} conversas encontradas`;
+    if (contagem.textContent !== texto) contagem.textContent = texto;
+  }
 
   return {
     el: raiz, nova,
@@ -166,26 +180,7 @@ export function montarHistorico(ganchos: GanchosHistorico): PainelHistorico {
       const antes = ids();
       const comFoco = itemEm(document.activeElement)?.conversa.id;
       const porDia = agruparPorDia(h.conversas, agora);
-
-      porDia.forEach(({ nome, conversas }, g) => {
-        let grupo = grupos.get(nome);
-        if (!grupo) {
-          const caixa = el('section', 'ch-grupo');
-          const lista = el('ul');
-          lista.setAttribute('aria-label', nome);
-          caixa.append(el('h2', 'ch-grupo-nome', nome), lista);
-          grupo = { el: caixa, lista };
-          grupos.set(nome, grupo);
-        }
-        if (rolagem.children[g] !== grupo.el) mover(rolagem, grupo.el, rolagem.children[g] ?? null);
-        const { lista } = grupo;
-        conversas.forEach((c, k) => {
-          let i = itens.get(c.id);
-          if (!i) { i = criar(c); itens.set(c.id, i); }
-          pintarItem(i, c);
-          if (lista.children[k] !== i.el) mover(lista, i.el, lista.children[k] ?? null);
-        });
-      });
+      porDia.forEach(pintarGrupo);
       const ficam = new Set(h.conversas.map((c) => c.id));
       for (const [id, i] of itens) if (!ficam.has(id)) { i.el.remove(); itens.delete(id); }
       const nomes = new Set<string>(porDia.map((x) => x.nome));
@@ -202,17 +197,9 @@ export function montarHistorico(ganchos: GanchosHistorico): PainelHistorico {
         const vizinho = [...antes.slice(onde + 1), ...antes.slice(0, onde).reverse()].find((id) => itens.has(id));
         (vizinho === undefined ? nova : itens.get(vizinho)!.abrir).focus();
       }
-
-      const n = h.conversas.length;
-      const falhou = h.situacao === 'falhou';
-      recado.textContent = falhou ? (h.busca ? 'Não foi possível buscar nas conversas.' : 'Não foi possível carregar as conversas.')
-        : n > 0 || h.situacao === 'carregando' ? '' : h.busca ? `Nenhuma conversa com “${h.busca}”.` : 'As conversas que você começar aparecem aqui.';
-      recado.hidden = recado.textContent === '';
-      recarregar.hidden = !falhou;
-      const texto = h.busca === '' || falhou ? '' : n === 1 ? '1 conversa encontrada' : `${n} conversas encontradas`;
-      if (contagem.textContent !== texto) contagem.textContent = texto;
+      pintarRecado(h);
     },
     focar() { (itens.get(aberta ?? '')?.abrir ?? nova).focus(); },
-    destruir() { clearTimeout(timer); },
+    destruir: busca.destruir,
   };
 }
