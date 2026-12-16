@@ -418,8 +418,8 @@ const testes = {
 };
 
 if (process.env.TELA_FOTOS) {
-  testes['CLIs: fotos em Grafite e Claro, a 1280x800 e na janela mínima'] = async (abre) => {
-    for (const [tema, largura, altura] of [['grafite', 1280, 1400], ['claro', 1280, 1400], ['grafite', 884, 561], ['claro', 884, 561]]) {
+  testes['CLIs: fotos em Grafite e Claro, a 1280x900 e na janela mínima'] = async (abre) => {
+    for (const [tema, largura, altura] of [['grafite', 1280, 900], ['claro', 1280, 900], ['grafite', 884, 561], ['claro', 884, 561]]) {
       const j = await pronta(abre, { tema, largura, altura, instaladas: ['claude', 'codex', 'gemini'], contas: CHEIO });
       await j.js(`document.activeElement.blur()`);
       await j.foto(`clis-${tema}-${largura}x${altura}`);
