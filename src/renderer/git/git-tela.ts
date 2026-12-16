@@ -14,9 +14,10 @@ import { botao } from '../componentes/pecas.ts';
 import {
   contasDoRamo, escolhaDoConflito, PERGUNTA_JUNTAR, perguntaEnviar, perguntaPublicar, remotoPadrao, rotuloDoBotao, rotuloDoRamo, textoDoRamo,
 } from './commit-logica.ts';
+import { ICONE_RAMO } from './commit-topo.ts';
 import type { NomesConflito } from './conflito-logica.ts';
 import { escolherLado, escolherRamo, montarMenuRamo, mostrarAtencao, mostrarErroGit, pedirNomeRamo, type AcoesRamo } from './menu-ramo.ts';
-import { ICONE_RAMO, montarPainelCommit, type PainelCommit } from './painel-commit.ts';
+import { montarPainelCommit, type PainelCommit } from './painel-commit.ts';
 
 /** O botão: um círculo cortado por uma linha (o commit no meio do histórico). */
 const ICONE_COMMIT = 'M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM3 12h5.5M15.5 12H21';
