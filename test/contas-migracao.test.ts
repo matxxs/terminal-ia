@@ -69,7 +69,9 @@ test('arquivo novo: versão 6, as 4 Principais e nenhuma cópia', (t) => {
   assert.equal(VERSAO_SCHEMA, 6);
   assert.deepEqual(b.contas.listar(), PRINCIPAIS);
   b.fechar();
-  assert.equal(conteudo(arq).versao, 6);
+  const { versao, linhas } = conteudo(arq);
+  assert.equal(versao, 6);
+  assert.deepEqual(Object.keys(linhas).filter((n) => n.includes('conta')), ['contas'], 'sem conta por projeto');
   assert.equal(existsSync(copia), false);
 });
 
@@ -81,7 +83,6 @@ for (const versao of [0, 1, 2, 3, 4, 5]) {
     const b = new Banco(arq);
     assert.deepEqual(b.contas.listar(), PRINCIPAIS);
     assert.deepEqual(b.listarTerminais(1).map((x) => [x.id, x.conta]), [['t1', null], ['t2', null]]);
-    assert.equal(b.contas.doProjeto(1, 'claude'), 'claude');
     assert.equal(b.obterConversa('t1'), versao === 5 ? K1 : null);
     b.fechar();
     conferirNadaPerdido(antes, arq);
@@ -95,15 +96,13 @@ for (const versao of [0, 1, 2, 3, 4, 5]) {
 
 // Cada ponto em que a versão 6 pode ter parado sem transação (ex.: um arquivo mexido por fora): as tabelas, só parte das Principais, a coluna.
 const CONTAS = 'CREATE TABLE contas(id TEXT PRIMARY KEY, ia TEXT NOT NULL, nome TEXT NOT NULL, modelo TEXT, ordem INTEGER NOT NULL);';
-const DE_PROJETOS = `CREATE TABLE projeto_contas(projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE, ia TEXT NOT NULL,
-  conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE, PRIMARY KEY(projeto_id, ia));`;
 const EXTRA = '3f2b8c1a-5d4e-4f6a-9b7c-0123456789ab';
 const INTERROMPIDAS: [string, string][] = [
   ['só a tabela de contas', CONTAS],
-  ['parte das Principais', `${CONTAS}${DE_PROJETOS} INSERT INTO contas VALUES('claude', 'claude', 'Pessoal', 'opus', 0);`],
+  ['parte das Principais', `${CONTAS} INSERT INTO contas VALUES('claude', 'claude', 'Pessoal', 'opus', 0);`],
   ['a coluna, sem as tabelas', 'ALTER TABLE terminais ADD COLUMN conta TEXT;'],
-  ['tudo menos o número da versão', `${CONTAS}${DE_PROJETOS} INSERT INTO contas VALUES('claude', 'claude', 'Pessoal', 'opus', 0), ('${EXTRA}', 'claude', 'Trabalho', NULL, 1);
-    INSERT INTO projeto_contas VALUES(1, 'claude', '${EXTRA}'); ALTER TABLE terminais ADD COLUMN conta TEXT; UPDATE terminais SET conta = '${EXTRA}' WHERE id = 't1';`],
+  ['tudo menos o número da versão', `${CONTAS} INSERT INTO contas VALUES('claude', 'claude', 'Pessoal', 'opus', 0), ('${EXTRA}', 'claude', 'Trabalho', NULL, 1);
+    ALTER TABLE terminais ADD COLUMN conta TEXT; UPDATE terminais SET conta = '${EXTRA}' WHERE id = 't1';`],
 ];
 for (const [parou, sql] of INTERROMPIDAS) {
   test(`versão 6 interrompida no meio (${parou}): a abertura seguinte completa, sem perder o que já estava`, (t) => {
@@ -113,7 +112,7 @@ for (const [parou, sql] of INTERROMPIDAS) {
     assert.deepEqual(b.contas.listar().filter((c) => c.id === c.ia).map((c) => c.id), ['claude', 'codex', 'gemini', 'opencode']);
     const inteira = parou.startsWith('tudo');
     assert.deepEqual(b.listarTerminais(1).map((x) => x.conta), [inteira ? EXTRA : null, null]);
-    assert.equal(b.contas.doProjeto(1, 'claude'), inteira ? EXTRA : 'claude');
+    assert.equal(b.contas.obter(EXTRA)?.nome, inteira ? 'Trabalho' : undefined);
     assert.equal(b.contas.obter('claude')?.nome, sql.includes('Pessoal') ? 'Pessoal' : 'Principal');
     b.fechar();
     const depois = conteudo(arq);

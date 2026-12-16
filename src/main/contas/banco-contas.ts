@@ -1,6 +1,6 @@
-// As contas de cada IA e a escolhida em cada projeto, no banco local. Nada de login, e-mail ou plano entra aqui.
+// As contas de cada IA, no banco local. Nada de login, e-mail ou plano entra aqui.
 import type { DatabaseSync } from 'node:sqlite';
-import { ehPrincipal, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
+import { IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
 import type { Conta, IaComConta, IaDaTela } from '../../shared/contas.ts';
 import { emTransacao } from '../transacao.ts';
 
@@ -12,11 +12,6 @@ export const SCHEMA_CONTAS = `
     nome TEXT NOT NULL,
     modelo TEXT,
     ordem INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS projeto_contas(
-    projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE,
-    ia TEXT NOT NULL,
-    conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
-    PRIMARY KEY(projeto_id, ia));
   INSERT OR IGNORE INTO contas(id, ia, nome, modelo, ordem) VALUES
     ('claude', 'claude', 'Principal', NULL, 0), ('codex', 'codex', 'Principal', NULL, 0),
     ('gemini', 'gemini', 'Principal', NULL, 0), ('opencode', 'opencode', 'Principal', NULL, 0);`;
@@ -92,30 +87,8 @@ export class BancoContas {
     return this.obter(id);
   }
 
-  /** Verdadeiro se saiu. A Principal nunca sai. Os projetos que a usavam voltam à Principal; as abas dela, não (terminais.conta). */
+  /** Verdadeiro se saiu. A Principal nunca sai. As abas da conta que saiu não passam para a Principal (terminais.conta). */
   remover(id: string): boolean {
     return Number(this.db.prepare('DELETE FROM contas WHERE id = ? AND id <> ia').run(id).changes) > 0;
-  }
-
-  /** O id da conta que o projeto usa nesta IA; sem escolha, o da Principal. */
-  doProjeto(projetoId: number, ia: IaDaTela): string {
-    const l = this.db.prepare('SELECT conta_id AS conta FROM projeto_contas WHERE projeto_id = ? AND ia = ?').get(projetoId, ia) as { conta: string } | undefined;
-    return l?.conta ?? ia;
-  }
-
-  /** Escolher a Principal apaga a escolha. Falso, sem mudar nada: conta que não existe ou de outra IA, ou projeto que não existe. */
-  definirDoProjeto(projetoId: number, ia: IaComConta, contaId: string): boolean {
-    return emTransacao(this.db, () => {
-      const conta = this.obter(contaId);
-      if (!conta || conta.ia !== ia || !this.db.prepare('SELECT 1 FROM projetos WHERE id = ?').get(projetoId)) return false;
-      if (ehPrincipal(conta)) {
-        this.db.prepare('DELETE FROM projeto_contas WHERE projeto_id = ? AND ia = ?').run(projetoId, ia);
-        return true;
-      }
-      this.db
-        .prepare('INSERT INTO projeto_contas(projeto_id, ia, conta_id) VALUES(?, ?, ?) ON CONFLICT(projeto_id, ia) DO UPDATE SET conta_id = excluded.conta_id')
-        .run(projetoId, ia, contaId);
-      return true;
-    });
   }
 }

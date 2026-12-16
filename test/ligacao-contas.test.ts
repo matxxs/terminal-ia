@@ -48,7 +48,7 @@ function conversaNoBanco(app: AppFalso, id: string): string | null | undefined {
   try { return (db.prepare('SELECT conversa FROM terminais WHERE id = ?').get(id) as { conversa: string | null } | undefined)?.conversa; } finally { db.close(); }
 }
 
-/** Duas contas extras, o projeto com a Pessoal, e uma aba guardada na Trabalho e outra na Principal. */
+/** Duas contas extras, e uma aba guardada na Trabalho e outra na Principal. */
 function semear(p: Pastas): void {
   mkdirSync(p.dados, { recursive: true });
   const b = new Banco(path.join(p.dados, 'terminal-ia.db'));
@@ -56,7 +56,6 @@ function semear(p: Pastas): void {
     const projeto = b.adicionarProjeto(p.projeto).id;
     b.contas.criar({ id: TRABALHO, ia: 'claude', nome: 'Trabalho' });
     b.contas.criar({ id: PESSOAL, ia: 'claude', nome: 'Pessoal' });
-    b.contas.definirDoProjeto(projeto, 'claude', PESSOAL);
     for (const [id, conta, conversa] of [['t-trabalho', TRABALHO, K1], ['t-principal', null, K2]] as const) {
       b.criarTerminal({ id, projetoId: projeto, tipo: 'claude', titulo: '1 · Claude Code', conta });
       b.gravarConversa(id, conversa);
@@ -65,7 +64,7 @@ function semear(p: Pastas): void {
   writeFileSync(p.conversas, `${K1}\n${K2}\n`);
 }
 
-test('app aberto de novo: cada aba retoma na conta dela, o terminal novo abre na do projeto, e só a Principal recebe a chave da pessoa', NO_WINDOWS, async (t) => {
+test('app aberto de novo: cada aba retoma na conta dela, o terminal novo abre na pedida ou na Principal, e só a Principal recebe a chave da pessoa', NO_WINDOWS, async (t) => {
   const app = await abrirApp(t, construido, { env: { FAKE_MODO: 'sessao', anthropic_api_key: 'da-pessoa' }, antes: semear });
   const [projeto] = await app.api.projetos.listar();
   assert.ok(projeto);
@@ -79,9 +78,9 @@ test('app aberto de novo: cada aba retoma na conta dela, o terminal novo abre na
   const daPrincipal = { pasta: null, chave: 'da-pessoa' };
   assert.deepEqual(abertura(app, await abrir({ retomar: 't-trabalho' })), { pasta: pastaDa(app.pastas, TRABALHO), chave: null });
   assert.deepEqual(abertura(app, await abrir({ retomar: 't-principal' })), daPrincipal);
-  const nova = await abrir();
+  const nova = await abrir({ conta: PESSOAL });
   assert.deepEqual(abertura(app, nova), { pasta: pastaDa(app.pastas, PESSOAL), chave: null });
-  assert.deepEqual(abertura(app, await abrir({ conta: 'claude' })), daPrincipal);
+  assert.deepEqual(abertura(app, await abrir()), daPrincipal);
   await ate('a conversa da conta extra no banco', () => CONVERSA_VALIDA.test(conversaNoBanco(app, nova) ?? ''), contexto(app));
   assert.deepEqual([conversaNoBanco(app, 't-trabalho'), conversaNoBanco(app, 't-principal')], [K1, K2]);
 });

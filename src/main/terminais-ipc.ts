@@ -28,7 +28,7 @@ const naConta = (l: Lancamento): { pastaConta: string | null; modelo: string | n
 
 /**
  * Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Corrigir com agente" do painel Commit).
- * `conta`: o id da conta; sem ele, a padrão do projeto. `entrar`: a aba é só o login nessa conta. Com a pasta do projeto fora do ar ou a
+ * `conta`: o id da conta; sem ele, a Principal. `entrar`: a aba é só o login nessa conta. Com a pasta do projeto fora do ar ou a
  * conta apagada, nada é criado, e quem pediu fica sabendo.
  */
 export async function criarTerminal(
@@ -40,7 +40,7 @@ export async function criarTerminal(
   if (!projeto) return falha('Projeto não encontrado.');
   if (!pasta.ok) return pasta.codigo === 'inexistente' ? { ...pasta, erro: 'Pasta não encontrada.' } : pasta;
   const { pedido } = opcoes;
-  const conta = contaExtra(tipo, opcoes.conta ?? (tipo === 'comum' ? null : banco.contas.doProjeto(projetoId, tipo)));
+  const conta = contaExtra(tipo, opcoes.conta ?? null);
   const l = contas.lancamento(tipo, conta);
   if (!l.ok) return l;
   const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[tipo]);
@@ -91,7 +91,7 @@ export async function tratarCriarTerminal(
     if (gerenciador.existe(reg.id)) return falha('Este terminal já está aberto.');
     const conversa = banco.obterConversa(reg.id);
     if (conversa === null) return falha('Esta aba não tem conversa para retomar.');
-    // A conversa só existe na conta em que começou: sempre a da aba, e não a padrão do projeto. O modelo também continua o dela.
+    // A conversa só existe na conta em que começou: sempre a da aba. O modelo também continua o dela.
     const l = contas.lancamento(reg.tipo, reg.conta);
     if (!l.ok) return l;
     gerenciador.criar({ id: reg.id, tipo: reg.tipo, cwd: projeto.caminho, cols: 80, rows: 24, retomar: conversa, pastaConta: l.dados.pasta });

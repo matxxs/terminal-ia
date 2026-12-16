@@ -1,4 +1,4 @@
-// terminal:criar com contas: terminal novo na conta pedida ou na do projeto; retomar e "Começar uma nova", sempre na da aba. Banco e
+// terminal:criar com contas: terminal novo na conta pedida ou na Principal; retomar e "Começar uma nova", sempre na da aba. Banco e
 // pastas de verdade (temporárias) e um gerenciador que anota.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,13 +53,12 @@ test('lerOpcao: entrar segue a mesma regra da conta', () => {
   assert.equal(lerOpcao({ entrar: id, conta: id }), null);
 });
 
-test('entrar: uma aba no projeto só para o login daquela conta, com o nome dela, sem modelo; a conta do projeto não importa', async (t) => {
+test('entrar: uma aba no projeto só para o login daquela conta, com o nome dela, sem modelo', async (t) => {
   const m = montar(t);
   const [a, x] = [m.nova('claude', 'Trabalho'), m.nova('codex', 'Pessoal com um nome de trinta')];
   m.b.contas.definirModelo(a, 'opus');
   m.b.contas.definirModelo('claude', 'opus');
   m.b.contas.renomear('claude', 'Casa');
-  m.b.contas.definirDoProjeto(m.p, 'claude', a);
   for (const [tipo, id, conta, pasta, nome] of [
     ['claude', a, a, m.daConta('claude', a), 'Entrar · Trabalho'], ['claude', 'claude', null, null, 'Entrar · Casa'],
     ['codex', x, x, m.daConta('codex', x), 'Entrar · Pessoal com um nome de trinta'], ['codex', 'codex', null, null, 'Entrar · Principal'],
@@ -80,7 +79,7 @@ test('entrar em conta que não existe, de outra IA, ou numa IA sem contas: recus
   assert.deepEqual([m.criados, m.b.listarTerminais(m.p), readdirSync(m.raiz)], [[], [], []]);
 });
 
-test('terminal novo: sem escolha, na Principal; com a do projeto, nela; a conta pedida vale mais, até a Principal', async (t) => {
+test('terminal novo: sem conta pedida, na Principal, mesmo com outras contas; com uma pedida, nela, com o modelo dela', async (t) => {
   const m = montar(t);
   const [a, d, x] = [m.nova('claude', 'Trabalho'), m.nova('claude', 'Pessoal'), m.nova('codex', 'Trabalho')];
   const principal = { pasta: null, modelo: null, conta: null };
@@ -89,37 +88,35 @@ test('terminal novo: sem escolha, na Principal; com a do projeto, nela; a conta 
     assert.deepEqual(m.ultimo(), principal, tipo);
   }
   m.b.contas.definirModelo(a, 'opus');
-  m.b.contas.definirDoProjeto(m.p, 'claude', a);
-  const r = await m.criar(m.p, 'claude');
+  const r = await m.criar(m.p, 'claude', { conta: a });
   assert.equal(r.ok && r.dados.conta, a, 'a tela recebe a conta');
   assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', a), modelo: 'opus', conta: a });
   await m.criar(m.p, 'claude', { conta: d });
   assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', d), modelo: null, conta: d });
   await m.criar(m.p, 'claude', { conta: 'claude' });
   assert.deepEqual(m.ultimo(), principal);
-  await m.criar(m.p, 'codex');
-  assert.deepEqual(m.ultimo(), principal, 'a escolha do Claude não vale para o Codex');
+  await m.criar(m.p, 'claude');
+  assert.deepEqual(m.ultimo(), principal, 'a pedida num terminal não vale para o seguinte');
   await m.criar(m.p, 'codex', { conta: x });
   assert.deepEqual(m.ultimo(), { pasta: m.daConta('codex', x), modelo: null, conta: x });
 });
 
-test('"Corrigir com agente" abre na conta do projeto, com o modelo dela', async (t) => {
+test('"Corrigir com agente" abre na Principal, com o modelo dela, mesmo com outras contas', async (t) => {
   const m = montar(t);
-  const a = m.nova('claude', 'Trabalho');
-  m.b.contas.definirModelo(a, 'haiku');
-  m.b.contas.definirDoProjeto(m.p, 'claude', a);
+  m.b.contas.definirModelo(m.nova('claude', 'Trabalho'), 'opus');
+  m.b.contas.definirModelo('claude', 'haiku');
   const r = await criarTerminal(m.b, m.g as never, m.contas, m.p, 'claude', { pedido: 'corrija o conflito' });
   assert.ok(r.ok, JSON.stringify(r));
-  assert.deepEqual(m.criados, [{ id: r.dados.id, tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, pedido: 'corrija o conflito', pastaConta: m.daConta('claude', a), modelo: 'haiku' }]);
+  assert.deepEqual(m.criados, [{ id: r.dados.id, tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, pedido: 'corrija o conflito', pastaConta: null, modelo: 'haiku' }]);
 });
 
-test('retomar: com o padrão do projeto já trocado, abre na conta da aba, sem modelo', async (t) => {
+test('retomar: abre na conta da aba, sem modelo', async (t) => {
   const m = montar(t);
-  const [a, d] = [m.nova('claude', 'Trabalho'), m.nova('claude', 'Pessoal')];
+  const a = m.nova('claude', 'Trabalho');
+  m.nova('claude', 'Pessoal');
   m.b.contas.definirModelo(a, 'opus');
   m.aba('da-extra', a);
   m.aba('da-principal', null);
-  m.b.contas.definirDoProjeto(m.p, 'claude', d);
   assert.deepEqual(await m.criar(m.p, 'claude', { retomar: 'da-extra' }), { ok: true, dados: m.b.obterTerminal('da-extra') });
   assert.deepEqual(m.criados.at(-1), { id: 'da-extra', tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, retomar: K1, pastaConta: m.daConta('claude', a) });
   assert.ok((await m.criar(m.p, 'claude', { retomar: 'da-principal' })).ok);
@@ -128,9 +125,8 @@ test('retomar: com o padrão do projeto já trocado, abre na conta da aba, sem m
 
 test('"Começar uma nova": na conta da aba, com o modelo dela, e a aba nova continua na mesma conta', async (t) => {
   const m = montar(t);
-  const [a, d] = [m.nova('claude', 'Trabalho'), m.nova('claude', 'Pessoal')];
+  const a = m.nova('claude', 'Trabalho');
   m.b.contas.definirModelo(a, 'opus');
-  m.b.contas.definirDoProjeto(m.p, 'claude', d);
   m.aba('t1', a);
   const r = await m.criar(m.p, 'claude', { substituir: 't1' });
   assert.ok(r.ok, JSON.stringify(r));
