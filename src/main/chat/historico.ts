@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { MAX_TITULO_CONVERSA } from '../../shared/chat.ts';
 import type { ConversaChat, MensagemChat } from '../../shared/chat.ts';
 import { cortarNome, limparNome } from '../../shared/nome-terminal.ts';
+import { emTransacao } from '../transacao.ts';
 
 /** Conversa como está no banco: se ela está respondendo, só o serviço sabe. */
 export type ConversaReg = Omit<ConversaChat, 'respondendo'>;
@@ -52,17 +53,6 @@ export class HistoricoChat {
     this.db = db;
   }
 
-  private tudoOuNada(fn: () => void): void {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      fn();
-      this.db.exec('COMMIT');
-    } catch (e) {
-      try { this.db.exec('ROLLBACK'); } catch { /* transação já desfeita */ }
-      throw e;
-    }
-  }
-
   private inserir(m: MensagemChat): void {
     this.db
       .prepare('INSERT INTO chat_mensagens(id, conversa_id, papel, texto, estado, erro, criada_em, ia) VALUES(?, ?, ?, ?, ?, ?, ?, ?)')
@@ -75,7 +65,7 @@ export class HistoricoChat {
 
   /** Conversa nova com a primeira pergunta e a resposta, ainda vazia. */
   criar(c: ConversaReg, pergunta: MensagemChat, resposta: MensagemChat): void {
-    this.tudoOuNada(() => {
+    emTransacao(this.db, () => {
       this.db
         .prepare('INSERT INTO chat_conversas(id, titulo, criada_em, atualizada_em) VALUES(?, ?, ?, ?)')
         .run(c.id, c.titulo, c.criadaEm, c.atualizadaEm);
@@ -85,7 +75,7 @@ export class HistoricoChat {
   }
 
   acrescentar(pergunta: MensagemChat, resposta: MensagemChat): void {
-    this.tudoOuNada(() => {
+    emTransacao(this.db, () => {
       this.inserir(pergunta);
       this.inserir(resposta);
       this.marcarHora(pergunta.conversaId, pergunta.criadaEm);
@@ -94,7 +84,7 @@ export class HistoricoChat {
 
   /** A mesma resposta, de novo do começo. */
   refazer(resposta: MensagemChat): void {
-    this.tudoOuNada(() => {
+    emTransacao(this.db, () => {
       this.gravarResposta(resposta);
       this.marcarHora(resposta.conversaId, resposta.criadaEm);
     });

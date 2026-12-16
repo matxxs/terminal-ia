@@ -2,6 +2,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { ehPrincipal, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
 import type { Conta, IaComConta, IaDaTela } from '../../shared/contas.ts';
+import { emTransacao } from '../transacao.ts';
 
 /** Pode rodar de novo sobre uma migração interrompida. A coluna terminais.conta entra em migracao.ts. */
 export const SCHEMA_CONTAS = `
@@ -41,18 +42,6 @@ export class BancoContas {
     this.db = db;
   }
 
-  private tudoOuNada<T>(fn: () => T): T {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      const r = fn();
-      this.db.exec('COMMIT');
-      return r;
-    } catch (e) {
-      try { this.db.exec('ROLLBACK'); } catch { /* transação já desfeita */ }
-      throw e;
-    }
-  }
-
   private recusarRepetido(ia: IaDaTela, nome: string, menosId: string): void {
     if (this.listar().some((c) => c.ia === ia && c.id !== menosId && igualar(c.nome) === igualar(nome))) {
       throw new ContaRecusada('Já existe uma conta com esse nome.');
@@ -74,7 +63,7 @@ export class BancoContas {
   criar(r: { id: string; ia: IaComConta; nome: string }): Conta {
     if (!temContas(r.ia) || !ID_CONTA_EXTRA.test(r.id)) throw new ContaRecusada('Conta inválida.');
     const nome = nomeOuRecusa(r.nome);
-    return this.tudoOuNada(() => {
+    return emTransacao(this.db, () => {
       if (this.listar().filter((c) => c.ia === r.ia).length >= MAX_CONTAS) throw new ContaRecusada(`Cada IA pode ter até ${MAX_CONTAS} contas.`);
       this.recusarRepetido(r.ia, nome, r.id);
       this.db
@@ -87,7 +76,7 @@ export class BancoContas {
   /** Null: a conta não existe. Nome inválido ou repetido: lança ContaRecusada. */
   renomear(id: string, bruto: string): Conta | null {
     const nome = nomeOuRecusa(bruto);
-    return this.tudoOuNada(() => {
+    return emTransacao(this.db, () => {
       const conta = this.obter(id);
       if (!conta) return null;
       this.recusarRepetido(conta.ia, nome, id);
@@ -116,7 +105,7 @@ export class BancoContas {
 
   /** Escolher a Principal apaga a escolha. Falso, sem mudar nada: conta que não existe ou de outra IA, ou projeto que não existe. */
   definirDoProjeto(projetoId: number, ia: IaComConta, contaId: string): boolean {
-    return this.tudoOuNada(() => {
+    return emTransacao(this.db, () => {
       const conta = this.obter(contaId);
       if (!conta || conta.ia !== ia || !this.db.prepare('SELECT 1 FROM projetos WHERE id = ?').get(projetoId)) return false;
       if (ehPrincipal(conta)) {

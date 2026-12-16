@@ -4,6 +4,7 @@ import { eventoValido } from '../shared/eventos.ts';
 import { conversaValida, podeRetomar } from '../shared/retomada.ts';
 import { HistoricoChat } from './chat/historico.ts';
 import { BancoContas } from './contas/banco-contas.ts';
+import { emTransacao } from './transacao.ts';
 import { migrar } from './migracao.ts';
 
 export { VERSAO_SCHEMA } from './migracao.ts';
@@ -86,15 +87,7 @@ export class Banco {
 
   /** Tudo o que `fn` grava, ou nada se ela lançar. */
   emTransacao<T>(fn: () => T): T {
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      const r = fn();
-      this.db.exec('COMMIT');
-      return r;
-    } catch (e) {
-      try { this.db.exec('ROLLBACK'); } catch { /* transação já desfeita */ }
-      throw e;
-    }
+    return emTransacao(this.db, fn);
   }
 
   listarProjetos(): Projeto[] {

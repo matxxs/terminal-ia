@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { SCHEMA_CHAT } from './chat/historico.ts';
 import { SCHEMA_CONTAS } from './contas/banco-contas.ts';
+import { emTransacao } from './transacao.ts';
 
 export const VERSAO_SCHEMA = 6;
 
@@ -84,8 +85,7 @@ const faltouEspaco = (e: unknown): boolean => (e as { errcode?: unknown } | null
  * interrompido): CREATE com IF NOT EXISTS e coluna nova só se ainda não existir.
  */
 function migrarDesde(db: DatabaseSync, versao: number): void {
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  emTransacao(db, () => {
     if (versao < 1) criarTabelas(db);
     if (versao < 2) acrescentarNome(db);
     if (versao < 3) db.exec(SCHEMA_CHAT);
@@ -93,11 +93,7 @@ function migrarDesde(db: DatabaseSync, versao: number): void {
     if (versao < 5) acrescentarConversa(db);
     if (versao < 6) acrescentarContas(db);
     db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
-    db.exec('COMMIT');
-  } catch (e) {
-    try { db.exec('ROLLBACK'); } catch { /* transação já desfeita */ }
-    throw e;
-  }
+  });
 }
 
 /**
