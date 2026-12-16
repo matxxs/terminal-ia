@@ -14,7 +14,7 @@ import { lerModelosDoCodex, situacaoDoClaude, situacaoDoCodex } from '../src/mai
 import { criarLeitorDeIas, type OpcoesLeitor } from '../src/main/contas/situacao.ts';
 import { Banco } from '../src/main/db.ts';
 import { pastaDaConta } from '../src/main/contas/pasta.ts';
-import { JEITOS, ate } from './apoio/chat.ts';
+import { JEITOS, ate, espera } from './apoio/chat.ts';
 import { conectada, montarIas, type Ias } from './apoio/contas.ts';
 
 const fim = (o: Partial<FimCurto>): FimCurto => ({ codigo: 0, saida: '', erro: '', cortado: false, ...o });
@@ -316,6 +316,29 @@ test('a situação de uma conta espera a saída dela que está em andamento, e a
   ias.responder('claude', { 'auth status': sim, 'auth logout': { demora: 500, codigo: 1 } }, b.pasta);
   const falhou = leitor.sair(b.id);
   assert.deepEqual([(await leitor.situacao(b.id))?.conexao, await falhou], ['conectada', false], 'a saída que falhou não tira a conta');
+});
+
+test('uma saída presa numa conta não segura a leitura das outras: da que está saindo, vale o que já se sabia', async (t) => {
+  const ias = montarIas(t, 'exe');
+  const { leitor, nova } = montar(t, ias);
+  const extra = nova('claude', 'Trabalho');
+  const sim = conectada('ana@exemplo.com', 'o');
+  const logo = (id: string) => Promise.race([leitor.situacao(id), espera(30_000).then(() => 'ficou esperando')]);
+  ias.responder('claude', { 'auth status': sim }, extra.pasta);
+  ias.responder('claude', { 'auth status': sim, 'auth logout': { preso: true, codigo: 1 } });
+  await leitor.situacao('claude');
+  const daExtra = { contaId: extra.id, conexao: 'conectada', email: 'ana@exemplo.com', plano: 'max', mesmaQue: 'Principal' };
+
+  ias.responder('claude', { 'auth status': { ...sim, demora: 1000 }, 'auth logout': { preso: true, codigo: 1 } });
+  const antes = leitor.situacao('claude'); // já ia quando a saída começou
+  await ate(() => ias.chamadas().filter((c) => c.pedido === 'auth status').length === 2, 'lendo');
+  const saindo = leitor.sair('claude');
+  await ate(() => ias.abertos() === 2, 'a saída presa');
+  assert.deepEqual(await logo(extra.id), daExtra);
+  const depois = leitor.situacao('claude');
+  assert.deepEqual(await logo(extra.id), daExtra);
+  await leitor.parar();
+  assert.deepEqual([await saindo, (await antes)?.conexao, (await depois)?.conexao], [false, 'desconhecida', 'desconhecida']);
 });
 
 test('a leitura não grava nem registra quem está conectado', async (t) => {

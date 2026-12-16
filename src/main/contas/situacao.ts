@@ -68,8 +68,8 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   /** As em uso, até a IA e o que ela deixou acabarem. */
   const ocupadas = new Map<number, Promise<void>>();
   let fim = new AbortController();
-  /** A última leitura pedida de cada conta, e quem ela disse que está conectado (só aqui, na memória). */
-  const lendo = new Map<string, { leitura: Promise<Lida>; corte: AbortController }>();
+  /** A última leitura pedida de cada conta, e quem ela disse que está conectado (só aqui, na memória). `parada`: ela espera uma saída. */
+  const lendo = new Map<string, { leitura: Promise<Lida>; parada: Promise<void>; corte: AbortController }>();
   const quem = new Map<string, Lida>();
   const versoes = new Map<string, Promise<string | null>>();
   const listas = new Map<string, Promise<string[]>>();
@@ -110,11 +110,12 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   }
 
   /** Depois da saída da conta que estiver em andamento. Se uma começou no meio, o que foi lido pode ser de antes dela: lê de novo. */
-  async function ler(conta: Conta, ia: IaComConta, desistir: AbortSignal): Promise<Lida> {
+  async function ler(conta: Conta, ia: IaComConta, desistir: AbortSignal, aoParar: () => void): Promise<Lida> {
     const saida = saidas.get(conta.id);
+    if (saindo.has(conta.id)) aoParar();
     await saida;
     const lida = await perguntar(conta, ia, desistir);
-    return desistir.aborted || saidas.get(conta.id) === saida ? lida : ler(conta, ia, desistir);
+    return desistir.aborted || saidas.get(conta.id) === saida ? lida : ler(conta, ia, desistir, aoParar);
   }
   async function perguntar(conta: Conta, ia: IaComConta, desistir: AbortSignal): Promise<Lida> {
     try {
@@ -127,12 +128,16 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
     }
   }
 
-  /** A conta acima desta que é a mesma; espera a leitura delas, que pode ter começado junto. */
+  /**
+   * A conta acima desta que é a mesma; espera a leitura delas, que pode ter começado junto. A que está parada numa saída, que leva até 30 s,
+   * não: vale o que já se sabia dela, e a tela lê todas de novo quando a saída dá certo.
+   */
   async function repetida(conta: Conta, lida: Lida): Promise<string | null> {
     if (conta.ia !== 'claude' || lida.email === null || lida.org === null) return null;
     const daIa = contas.listar().filter((c) => c.ia === conta.ia);
     for (const acima of daIa.slice(0, daIa.findIndex((c) => c.id === conta.id))) {
-      await lendo.get(acima.id)?.leitura;
+      const dela = lendo.get(acima.id);
+      await Promise.race([dela?.leitura, dela?.parada]);
       const outra = quem.get(acima.id);
       if (outra?.email?.toLowerCase() === lida.email.toLowerCase() && outra.org === lida.org) return contas.obter(acima.id)?.nome ?? null;
     }
@@ -183,11 +188,13 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
       if (!conta || !temContas(conta.ia)) return null;
       lendo.get(contaId)?.corte.abort(); // a antiga já não interessa
       const corte = new AbortController();
-      const leitura = ler(conta, conta.ia, AbortSignal.any([corte.signal, fim.signal])).then((lida) => {
+      let aoParar = (): void => {};
+      const parada = new Promise<void>((r) => { aoParar = r; });
+      const leitura = ler(conta, conta.ia, AbortSignal.any([corte.signal, fim.signal]), aoParar).then((lida) => {
         if (lendo.get(contaId)?.corte === corte) quem.set(contaId, lida);
         return lida;
       });
-      lendo.set(contaId, { leitura, corte });
+      lendo.set(contaId, { leitura, parada, corte });
       const lida = await leitura;
       const mesmaQue = await repetida(conta, lida);
       return { contaId, conexao: lida.conexao, email: lida.email, plano: lida.plano, mesmaQue };
