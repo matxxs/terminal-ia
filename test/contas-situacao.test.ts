@@ -51,12 +51,15 @@ test('Codex: 0 é conectada; 1 com "Not logged in", em qualquer das saídas, fal
   for (const r of ruins) assert.equal(ler(r), 'desconhecida', JSON.stringify(r));
 });
 
-test('modelos do Codex: só os visíveis e que podem ir para a CLI, em lista ou dentro de um objeto; o que não se entende é lista vazia', () => {
-  const lista = [{ slug: 'gpt-a', visibility: 'list' }, { slug: 'gpt-b', visibility: 'hide' }, { slug: '--yolo', visibility: 'list' },
-    { slug: 'gpt-c', visibility: 'list' }, { slug: 'gpt-a', visibility: 'list' }, null, 7, { visibility: 'list' }];
+const niveis = (...n: unknown[]) => ({ supported_reasoning_levels: n.map((effort) => ({ effort, description: 'x' })) });
+test('modelos do Codex: só os visíveis e que podem ir para a CLI, cada um com os níveis de esforço que aceita; o que não se entende é lista vazia', () => {
+  const lista = [{ slug: 'gpt-a', visibility: 'list', ...niveis('max', 'low', 'ultra', 'low', 7) }, { slug: 'gpt-b', visibility: 'hide' }, { slug: '--yolo', visibility: 'list' },
+    { slug: 'gpt-c', visibility: 'list' }, { slug: 'gpt-d', visibility: 'list', ...niveis() }, { slug: 'gpt-e', visibility: 'list', supported_reasoning_levels: [null, 'high', {}] },
+    { slug: 'gpt-a', visibility: 'list' }, null, 7, { visibility: 'list' }];
+  const lidos = [{ nome: 'gpt-a', esforcos: ['low', 'max'] }, { nome: 'gpt-c', esforcos: ['low', 'medium', 'high'] }, { nome: 'gpt-d', esforcos: [] }, { nome: 'gpt-e', esforcos: [] }];
   for (const saida of [JSON.stringify(lista), JSON.stringify({ models: lista }), `WARNING: [algo]\n${JSON.stringify({ models: lista }, null, 2)}\n`,
     `[1] aviso\n${JSON.stringify({ models: lista })}\nHá uma versão nova.`]) {
-    assert.deepEqual(lerModelosDoCodex(fim({ saida })), ['gpt-a', 'gpt-c'], saida.slice(0, 20));
+    assert.deepEqual(lerModelosDoCodex(fim({ saida })), lidos, saida.slice(0, 20));
   }
   const ruins: Partial<FimCurto>[] = [{}, { saida: '{"models":7}' }, { saida: 'x' }, { saida: JSON.stringify(lista), codigo: 1 }, { saida: JSON.stringify(lista), cortado: true, codigo: null }];
   for (const r of ruins) assert.deepEqual(lerModelosDoCodex(fim(r)), [], JSON.stringify(r).slice(0, 60));
@@ -140,11 +143,11 @@ for (const jeito of JEITOS) {
     const extra = nova('claude', 'Trabalho');
     ias.responder('claude', { 'auth status': conectada('ana@exemplo.com', 'o') }, extra.pasta);
     ias.responder('codex', {
-      'debug models': { saida: JSON.stringify({ models: [{ slug: 'gpt-a', visibility: 'list' }, { slug: 'gpt-b', visibility: 'hide' }] }) },
+      'debug models': { saida: JSON.stringify({ models: [{ slug: 'gpt-a', visibility: 'list', ...niveis('medium') }, { slug: 'gpt-b', visibility: 'hide' }] }) },
       logout: { erro: 'sem rede', codigo: 1 },
     });
     assert.deepEqual(await Promise.all((['claude', 'codex', 'gemini', 'opencode'] as const).map((ia) => leitor.versao(ia))), ['2.1.348', '0.177.4', null, null]);
-    assert.deepEqual(await leitor.modelos('codex'), ['gpt-a']);
+    assert.deepEqual(await leitor.modelos('codex'), [{ nome: 'gpt-a', esforcos: ['medium'] }]);
     assert.equal((await leitor.situacao(extra.id))?.conexao, 'conectada');
     assert.equal(await leitor.sair(extra.id), true);
     assert.equal((await leitor.situacao(extra.id))?.conexao, 'falta-entrar');
@@ -284,16 +287,35 @@ test('parar() não passa do prazo, e retomar() volta a ler sem reabrir o app', a
 test('a versão e os modelos pedidos no meio de uma leitura recebem a resposta dela, sem abrir a IA de novo; depois, outra leitura', async (t) => {
   const ias = montarIas(t, 'exe');
   const { leitor } = montar(t, ias);
-  const modelos = { saida: JSON.stringify([{ slug: 'gpt-a', visibility: 'list' }]), demora: 800 };
+  const modelos = { saida: JSON.stringify([{ slug: 'gpt-a', visibility: 'list', ...niveis('high') }]), demora: 800 };
+  const gptA = [{ nome: 'gpt-a', esforcos: ['high'] }];
   ias.responder('codex', { '--version': { saida: 'codex-cli 1.2.3', demora: 800 }, 'debug models': modelos });
   const vezes = (pedido: string): number => ias.chamadas().filter((c) => c.ia === 'codex' && c.pedido === pedido).length;
   const juntas = Promise.all([leitor.versao('codex'), leitor.modelos('codex'), leitor.versao('codex'), leitor.modelos('codex'), leitor.versao('claude')]);
   await ate(() => vezes('--version') > 0 && vezes('debug models') > 0, 'as duas abriram');
   const noMeio = Promise.all([leitor.versao('codex'), leitor.modelos('codex')]);
-  assert.deepEqual([await juntas, await noMeio], [['1.2.3', ['gpt-a'], '1.2.3', ['gpt-a'], '2.1.348'], ['1.2.3', ['gpt-a']]]);
+  assert.deepEqual([await juntas, await noMeio], [['1.2.3', gptA, '1.2.3', gptA, '2.1.348'], ['1.2.3', gptA]]);
   assert.deepEqual([vezes('--version'), vezes('debug models')], [1, 1]);
   ias.responder('codex', { '--version': { saida: 'codex-cli 1.2.4' }, 'debug models': { codigo: 1 } });
   assert.deepEqual([await leitor.versao('codex'), await leitor.modelos('codex')], ['1.2.4', []]);
+});
+
+test('níveis de esforço do Codex: sem modelo escolhido, nem abre a IA; com um, os da lista, que é lida uma vez e continua valendo se a próxima leitura falhar', async (t) => {
+  const ias = montarIas(t, 'exe');
+  const { leitor } = montar(t, ias);
+  const lista = { saida: JSON.stringify({ models: [{ slug: 'gpt-a', visibility: 'list', ...niveis('low', 'xhigh') }] }) };
+  const TRES = ['low', 'medium', 'high'];
+  assert.deepEqual(await Promise.all([leitor.esforcos('claude', 'opus'), leitor.esforcos('codex', null), leitor.esforcos('gemini', 'x')]), [['low', 'medium', 'high', 'xhigh', 'max'], TRES, []]);
+  assert.deepEqual(ias.chamadas(), []);
+  assert.deepEqual(await leitor.esforcos('codex', 'gpt-a'), TRES, 'a lista não veio');
+  ias.responder('codex', { 'debug models': lista });
+  assert.deepEqual(await leitor.esforcos('codex', 'gpt-a'), ['low', 'xhigh']);
+  const vezes = ias.chamadas().length;
+  assert.deepEqual([await leitor.esforcos('codex', 'gpt-a'), await leitor.esforcos('codex', 'outro')], [['low', 'xhigh'], TRES]);
+  assert.equal(ias.chamadas().length, vezes, 'sem abrir a IA de novo');
+  ias.responder('codex', { 'debug models': { codigo: 1 } });
+  assert.deepEqual(await leitor.modelos('codex'), []);
+  assert.deepEqual(await leitor.esforcos('codex', 'gpt-a'), ['low', 'xhigh']);
 });
 
 test('a situação de uma conta espera a saída dela que está em andamento, e a leitura que já ia é refeita depois da saída', async (t) => {

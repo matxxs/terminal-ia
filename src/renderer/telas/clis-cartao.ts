@@ -130,7 +130,7 @@ export function montarCartao(inicial: CartaoIa, ctx: ContextoLogin): CartaoMonta
     });
     const dosModelos = !temContas(ia) ? null : pedir(api.modelos(ia)).then((m) => {
       if (!vale()) return;
-      modelos = m ?? [];
+      modelos = (m ?? []).map((x) => x.nome);
       for (const l of linhas) l.definirModelos(modelos);
     });
     await Promise.all([daVersao, ...dasContas, dosModelos]);

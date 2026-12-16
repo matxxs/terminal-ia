@@ -2,7 +2,8 @@
 // ambiente em que o terminal abre nela. Nunca lê arquivo de login. E-mail e plano só passam: não vão para o banco nem para registro.
 import { mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { IAS_DA_TELA, MODELOS_DO_CLAUDE, temContas, type CartaoIa, type Conta, type IaComConta, type IaDaTela, type SituacaoConta } from '../../shared/contas.ts';
+import { ESFORCOS, esforcosAceitos, IAS_DA_TELA, MODELOS_DO_CLAUDE, temContas } from '../../shared/contas.ts';
+import type { CartaoIa, Conta, Esforco, IaComConta, IaDaTela, ModeloIa, SituacaoConta } from '../../shared/contas.ts';
 import { montarComando, versaoEm, type Ambiente, type Comando } from '../chat/comando.ts';
 import { rodarCurto, type FimCurto, type OpcoesCurto } from '../chat/filho.ts';
 import { acharSemTravar } from '../clis.ts';
@@ -31,7 +32,9 @@ export interface LeitorDeIas {
   /** null: a conta não existe, ou a IA não tem contas. */
   situacao(contaId: string): Promise<SituacaoConta | null>;
   /** Os que a pessoa pode escolher sem digitar; vazio: não deu para saber. */
-  modelos(ia: IaDaTela): Promise<string[]>;
+  modelos(ia: IaDaTela): Promise<ModeloIa[]>;
+  /** Os níveis de esforço que este modelo aceita (null: o padrão da IA). Só abre a IA se ainda não leu a lista dela. */
+  esforcos(ia: IaDaTela, modelo: string | null): Promise<readonly Esforco[]>;
   /** O comando oficial de sair; false: ele falhou. */
   sair(contaId: string): Promise<boolean>;
   /**
@@ -72,7 +75,9 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   const lendo = new Map<string, { leitura: Promise<Lida>; parada: Promise<void>; corte: AbortController }>();
   const quem = new Map<string, Lida>();
   const versoes = new Map<string, Promise<string | null>>();
-  const listas = new Map<string, Promise<string[]>>();
+  const listas = new Map<string, Promise<ModeloIa[]>>();
+  /** A última lista que o Codex deu. */
+  let doCodex: ModeloIa[] = [];
   const saindo = new Map<string, Promise<boolean>>();
   /** A última saída pedida em cada conta, em andamento ou já terminada. */
   const saidas = new Map<string, Promise<boolean>>();
@@ -152,10 +157,12 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
       return null;
     }
   }
-  async function lerOsModelos(ia: 'codex'): Promise<string[]> {
+  async function lerOsModelos(): Promise<ModeloIa[]> {
     try {
-      const r = await rodar(ia, ['debug', 'models'], null);
-      return r ? lerModelosDoCodex(r) : [];
+      const r = await rodar('codex', ['debug', 'models'], null);
+      const lidos = r ? lerModelosDoCodex(r) : [];
+      if (lidos.length) doCodex = lidos;
+      return lidos;
     } catch {
       return [];
     }
@@ -200,8 +207,12 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
       return { contaId, conexao: lida.conexao, email: lida.email, plano: lida.plano, mesmaQue };
     },
     async modelos(ia) {
-      if (ia === 'claude') return [...MODELOS_DO_CLAUDE];
-      return ia === 'codex' ? juntar(listas, ia, () => lerOsModelos(ia)) : [];
+      if (ia === 'claude') return MODELOS_DO_CLAUDE.map((nome) => ({ nome, esforcos: [...ESFORCOS] }));
+      return ia === 'codex' ? juntar(listas, ia, lerOsModelos) : [];
+    },
+    async esforcos(ia, modelo) {
+      if (ia === 'codex' && modelo !== null && doCodex.length === 0) await juntar(listas, ia, lerOsModelos);
+      return esforcosAceitos(ia, modelo, doCodex);
     },
     async sair(contaId) {
       const conta = contas.obter(contaId);

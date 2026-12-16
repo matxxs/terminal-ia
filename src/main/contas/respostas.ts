@@ -1,6 +1,6 @@
 // O que as IAs respondem sobre a conta, lido sem confiar no formato: o que não se entende é "não deu para conferir", nunca um erro.
 import { stripVTControlCharacters } from 'node:util';
-import { modeloValido, type Conexao } from '../../shared/contas.ts';
+import { ESFORCOS, ESFORCOS_SEM_SABER, modeloValido, type Conexao, type Esforco, type ModeloIa } from '../../shared/contas.ts';
 import { limparNome } from '../../shared/nome-terminal.ts';
 import type { FimCurto } from '../chat/filho.ts';
 
@@ -63,12 +63,23 @@ export function situacaoDoCodex(r: FimCurto): Lida {
   return r.codigo === 1 && /not logged in/i.test(`${r.saida}\n${r.erro}`) ? FALTA_ENTRAR : DESCONHECIDA;
 }
 
+/** Os níveis que o app conhece, entre os que o modelo aceita. Sem a lista, não se sabe. */
+function esforcosDe(niveis: unknown): readonly Esforco[] {
+  if (!Array.isArray(niveis)) return ESFORCOS_SEM_SABER;
+  const aceitos = new Set(niveis.map((n: unknown) => (ehObjeto(n) ? n.effort : null)));
+  return ESFORCOS.filter((e) => aceitos.has(e));
+}
+
 /** `codex debug models`: os que o Codex mostra na lista dele. Vazio: não deu para ler. */
-export function lerModelosDoCodex(r: FimCurto): string[] {
+export function lerModelosDoCodex(r: FimCurto): ModeloIa[] {
   if (r.codigo !== 0) return [];
   return acharJson(r.saida, (v) => {
     const lista: unknown[] = Array.isArray(v) ? v : ehObjeto(v) && Array.isArray(v.models) ? v.models : [];
-    const nomes = new Set(lista.flatMap((m) => (ehObjeto(m) && m.visibility === 'list' && modeloValido(m.slug) ? [m.slug] : [])));
-    return nomes.size ? [...nomes] : null; // um aviso como "[1] …" também é uma lista
+    const modelos = new Map<string, ModeloIa>();
+    for (const m of lista) {
+      if (!ehObjeto(m) || m.visibility !== 'list' || !modeloValido(m.slug) || modelos.has(m.slug)) continue;
+      modelos.set(m.slug, { nome: m.slug, esforcos: esforcosDe(m.supported_reasoning_levels) });
+    }
+    return modelos.size ? [...modelos.values()] : null; // um aviso como "[1] …" também é uma lista
   }) ?? [];
 }

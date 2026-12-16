@@ -17,8 +17,10 @@ const MODELO = /^[A-Za-z0-9._:/[\]][A-Za-z0-9._:/[\]-]{0,99}$/;
 /** Os níveis de esforço, do menor para o maior, escritos como as IAs escrevem. */
 export const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Esforco = (typeof ESFORCOS)[number];
-/** O que dá para escolher no Codex quando não se sabe o que o modelo aceita. */
-export const ESFORCOS_DE_TODOS: readonly Esforco[] = ['low', 'medium', 'high'];
+/** No Codex, quando não se sabe o que o modelo aceita: o padrão dele ou um modelo digitado. */
+export const ESFORCOS_SEM_SABER: readonly Esforco[] = ['low', 'medium', 'high'];
+/** Um modelo que dá para escolher sem digitar, com os níveis de esforço que ele aceita. */
+export interface ModeloIa { nome: string; esforcos: readonly Esforco[] }
 
 /** O id da Principal é o nome da IA ('claude'). `modelo` e `esforco` null: o padrão da IA. */
 export interface Conta { id: string; ia: IaDaTela; nome: string; modelo: string | null; esforco: Esforco | null }
@@ -41,10 +43,12 @@ export interface ApiContas {
   situacao(id: string): Promise<Resp<SituacaoConta>>;
   criar(nova: { ia: IaComConta; nome: string }): Promise<Resp<Conta>>;
   renomear(id: string, nome: string): Promise<Resp<Conta>>;
-  /** null: o padrão da IA. */
+  /** null: o padrão da IA. O esforço que o modelo novo não aceita volta junto ao padrão: está na conta devolvida. */
   modelo(id: string, modelo: string | null): Promise<Resp<Conta>>;
+  /** null: o padrão da IA. Recusa o nível que o modelo da conta não aceita (esforcosAceitos). */
+  esforco(id: string, esforco: Esforco | null): Promise<Resp<Conta>>;
   /** Os que dá para escolher sem digitar; vazio: não deu para saber. */
-  modelos(ia: IaDaTela): Promise<Resp<string[]>>;
+  modelos(ia: IaDaTela): Promise<Resp<ModeloIa[]>>;
   /** Sai do login desta conta com o comando da própria IA. */
   sair(id: string): Promise<Resp<null>>;
 }
@@ -63,6 +67,11 @@ export const ehIdDeConta = (v: unknown): v is string => ehIaDaTela(v) || (typeof
 export const ehPrincipal = (c: Pick<Conta, 'id' | 'ia'>): boolean => contaExtra(c.ia, c.id) === null;
 
 export const ehEsforco = (v: unknown): v is Esforco => (ESFORCOS as readonly unknown[]).includes(v);
+/** Os níveis que dá para escolher com este modelo (null: o padrão da IA). `lista`: os modelos que a IA informou. */
+export function esforcosAceitos(ia: IaDaTela, modelo: string | null, lista: readonly ModeloIa[]): readonly Esforco[] {
+  if (ia === 'claude') return ESFORCOS;
+  return ia === 'codex' ? lista.find((m) => m.nome === modelo)?.esforcos ?? ESFORCOS_SEM_SABER : [];
+}
 
 /** Sem espaços nas pontas e com espaços internos juntos; null: vazio, longo demais ou com caractere de controle. */
 export function lerNomeDeConta(bruto: unknown): string | null {

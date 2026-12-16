@@ -6,12 +6,12 @@ import { randomUUID } from 'node:crypto';
 import { Banco } from '../src/main/db.ts';
 import { registrarIpcContas } from '../src/main/contas/contas-ipc.ts';
 import { criarLeitorDeIas, type LeitorDeIas } from '../src/main/contas/situacao.ts';
-import type { CartaoIa, Conta, SituacaoConta } from '../src/shared/contas.ts';
+import { ESFORCOS, type CartaoIa, type Conta, type ModeloIa, type SituacaoConta } from '../src/shared/contas.ts';
 import type { Resp } from '../src/shared/api.ts';
 import { conectada, montarIas } from './apoio/contas.ts';
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;
-const CANAIS = ['listar', 'versao', 'situacao', 'criar', 'renomear', 'modelo', 'modelos', 'sair'];
+const CANAIS = ['listar', 'versao', 'situacao', 'criar', 'renomear', 'modelo', 'esforco', 'modelos', 'sair'];
 
 function montar(t: TestContext, trocar: (l: LeitorDeIas) => Partial<LeitorDeIas> = () => ({})) {
   const ias = montarIas(t, 'exe');
@@ -51,11 +51,30 @@ test('criar, renomear, escolher o modelo e listar; a recusa do banco chega com o
   assert.equal(erro(await pedir('criar', { ia: 'claude', nome: 'CASA' })), 'Já existe uma conta com esse nome.');
   assert.equal(erro(await pedir('renomear', nova.id, '  ')), 'Use um nome de 1 a 30 caracteres.');
   assert.equal(erro(await pedir('modelo', nova.id, '--yolo')), 'Modelo inválido.');
-  for (const [canal, ...resto] of [['renomear', 'X'], ['modelo', null], ['situacao'], ['sair']] as [string, ...unknown[]][]) {
+  for (const [canal, ...resto] of [['renomear', 'X'], ['modelo', null], ['esforco', 'low'], ['esforco', null], ['situacao'], ['sair']] as [string, ...unknown[]][]) {
     assert.equal(erro(await pedir(canal, randomUUID(), ...resto)), 'Esta conta não existe mais.', canal);
   }
   for (const nome of ['Um', 'Dois']) dados(await pedir('criar', { ia: 'claude', nome }));
   assert.equal(erro(await pedir('criar', { ia: 'claude', nome: 'Três' })), 'Cada IA pode ter até 4 contas.');
+});
+
+test('esforço: só o nível que o modelo da conta aceita; trocar por um modelo que não o aceita volta ao padrão, e a resposta diz', async (t) => {
+  const { pedir, ias } = montar(t);
+  const modelo = (slug: string, ...n: string[]) => ({ slug, visibility: 'list', supported_reasoning_levels: n.map((effort) => ({ effort })) });
+  ias.responder('codex', { 'debug models': { saida: JSON.stringify({ models: [modelo('gpt-a', 'low', 'max'), modelo('gpt-b', 'low', 'high')] }) } });
+  const NAO_VALE = 'Este nível de esforço não vale para o modelo escolhido.';
+  assert.equal(dados(await pedir<Conta>('esforco', 'claude', 'max')).esforco, 'max');
+  assert.equal(dados(await pedir<Conta>('modelo', 'claude', 'haiku')).esforco, 'max', 'no Claude, todo modelo aceita os cinco');
+  assert.equal(dados(await pedir<Conta>('esforco', 'claude', null)).esforco, null);
+  assert.equal(erro(await pedir('esforco', 'codex', 'max')), NAO_VALE, 'no padrão da IA, só baixo, médio e alto');
+  dados(await pedir('modelo', 'codex', 'gpt-a'));
+  assert.equal(erro(await pedir('esforco', 'codex', 'high')), NAO_VALE);
+  assert.equal(dados(await pedir<Conta>('esforco', 'codex', 'max')).esforco, 'max');
+  assert.deepEqual(dados(await pedir<Conta>('modelo', 'codex', 'gpt-b')), { id: 'codex', ia: 'codex', nome: 'Principal', modelo: 'gpt-b', esforco: null });
+  dados(await pedir('esforco', 'codex', 'high'));
+  assert.equal(dados(await pedir<Conta>('modelo', 'codex', null)).esforco, 'high', 'o padrão da IA aceita o alto');
+  assert.equal(erro(await pedir('esforco', 'gemini', 'low')), NAO_VALE);
+  assert.equal(dados(await pedir<Conta>('esforco', 'gemini', null)).esforco, null);
 });
 
 test('o que vem da tela é conferido: pedido fora do formato não chega ao banco nem abre a IA', async (t) => {
@@ -64,7 +83,8 @@ test('o que vem da tela é conferido: pedido fora do formato não chega ao banco
   const ruins: [string, ...unknown[]][] = [
     ['listar', 1], ['versao'], ['versao', 'comum'], ['versao', 7], ['modelos', 'x'], ['modelos', 'claude', 1], ['situacao'], ['situacao', '../x'], ['situacao', null], ['situacao', 'claude', 1],
     ['criar'], ['criar', 'claude'], ['criar', null], ['criar', { ia: 'gemini', nome: 'x' }], ['criar', { ia: 'claude' }], ['criar', { ia: 'claude', nome: 7 }],
-    ['renomear', 'claude'], ['renomear', 'claude', 7], ['renomear', '../x', 'a'], ['modelo', 'claude'], ['modelo', 'claude', 7], ['modelo', 'x', null], ['sair'], ['sair', 'comum'],
+    ['renomear', 'claude'], ['renomear', 'claude', 7], ['renomear', '../x', 'a'], ['modelo', 'claude'], ['modelo', 'claude', 7], ['modelo', 'x', null],
+    ['esforco', 'claude'], ['esforco', 'claude', 'ultra'], ['esforco', 'claude', 7], ['esforco', 'x', null], ['esforco', 'claude', 'low', 1], ['sair'], ['sair', 'comum'],
   ];
   for (const [canal, ...args] of ruins) assert.equal(erro(await pedir(canal, ...args)), 'Pedido inválido.', `${canal} ${JSON.stringify(args)}`);
   assert.deepEqual([banco.contas.listar(), ias.chamadas()], [antes, []]);
@@ -76,7 +96,7 @@ test('situação, versão, modelos e sair; a IA que falha ao sair dá um texto d
   assert.deepEqual(dados(await pedir<SituacaoConta>('situacao', 'claude')), { contaId: 'claude', conexao: 'conectada', email: 'ana@exemplo.com', plano: 'max', mesmaQue: null });
   assert.equal(dados(await pedir('versao', 'claude')), '2.1.348');
   assert.equal(dados(await pedir('versao', 'gemini')), null);
-  assert.deepEqual(dados(await pedir('modelos', 'claude')), ['opus', 'sonnet', 'haiku', 'fable']);
+  assert.deepEqual(dados(await pedir<ModeloIa[]>('modelos', 'claude')), ['opus', 'sonnet', 'haiku', 'fable'].map((nome) => ({ nome, esforcos: [...ESFORCOS] })));
   assert.deepEqual(dados(await pedir('modelos', 'codex')), [], 'sem o comando, a lista vem vazia');
   assert.deepEqual(await pedir('sair', 'claude'), { ok: false, erro: 'Não deu para sair desta conta. Tente de novo.' });
   assert.deepEqual(await pedir('sair', 'codex'), { ok: true, dados: null });
@@ -84,8 +104,8 @@ test('situação, versão, modelos e sair; a IA que falha ao sair dá um texto d
 
 test('erro inesperado vira o texto do canal, sem detalhe', async (t) => {
   const estourar = async (): Promise<never> => { throw new Error('C:\\Users\\Ana\\x ana@exemplo.com'); };
-  const { pedir } = montar(t, () => ({ cartoes: () => { throw new Error('ana@exemplo.com'); }, versao: estourar, situacao: estourar, modelos: estourar, sair: estourar }));
-  for (const [canal, ...args] of [['listar'], ['versao', 'claude'], ['situacao', 'claude'], ['modelos', 'codex'], ['sair', 'claude']] as [string, ...unknown[]][]) {
+  const { pedir } = montar(t, () => ({ cartoes: () => { throw new Error('ana@exemplo.com'); }, versao: estourar, situacao: estourar, modelos: estourar, esforcos: estourar, sair: estourar }));
+  for (const [canal, ...args] of [['listar'], ['versao', 'claude'], ['situacao', 'claude'], ['modelos', 'codex'], ['esforco', 'claude', 'low'], ['sair', 'claude']] as [string, ...unknown[]][]) {
     const m = erro(await pedir(canal, ...args));
     assert.match(m, /^Não deu para /, canal);
     assert.doesNotMatch(m, /ana|Users/i, canal);

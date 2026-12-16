@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { contaExtra, ehEsforco, ehPrincipal, ESFORCOS, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, modeloValido, TAM_NOME_CONTA, temContas } from '../src/shared/contas.ts';
+import { contaExtra, ehEsforco, ehPrincipal, ESFORCOS, esforcosAceitos, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, modeloValido, TAM_NOME_CONTA, temContas } from '../src/shared/contas.ts';
 
 test('id de conta extra: só UUID v4 minúsculo; nada que possa virar outro caminho', () => {
   for (let i = 0; i < 20; i++) assert.ok(ID_CONTA_EXTRA.test(randomUUID()));
@@ -42,6 +42,15 @@ test('esforço: só os cinco níveis, escritos como as IAs escrevem', () => {
   assert.deepEqual(ESFORCOS, ['low', 'medium', 'high', 'xhigh', 'max']);
   for (const bom of ESFORCOS) assert.equal(ehEsforco(bom), true, bom);
   for (const ruim of ['', 'High', 'ultra', 'high ', 'high\n', '--yolo', null, undefined, 3, ['high']]) assert.equal(ehEsforco(ruim), false, JSON.stringify(ruim));
+});
+
+test('níveis de esforço aceitos: no Claude, os cinco; no Codex, os do modelo, e três quando não se sabe; nas outras, nenhum', () => {
+  const lista = [{ nome: 'gpt-a', esforcos: ['low', 'xhigh'] as const }, { nome: 'gpt-b', esforcos: [] }];
+  for (const modelo of [null, 'opus', 'claude-x']) assert.deepEqual(esforcosAceitos('claude', modelo, []), ESFORCOS);
+  assert.deepEqual(esforcosAceitos('codex', 'gpt-a', lista), ['low', 'xhigh']);
+  assert.deepEqual(esforcosAceitos('codex', 'gpt-b', lista), [], 'modelo que não aceita nenhum');
+  for (const modelo of [null, 'digitado']) assert.deepEqual(esforcosAceitos('codex', modelo, lista), ['low', 'medium', 'high'], String(modelo));
+  for (const ia of ['gemini', 'opencode'] as const) assert.deepEqual(esforcosAceitos(ia, 'x', lista), [], ia);
 });
 
 test('modelo: 1 a 100 letras, números e . _ : / [ ] -, sem começar por -, que viraria outra opção da CLI', () => {

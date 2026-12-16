@@ -29,6 +29,7 @@ const api: Api = {
     criar: (nova) => ipcRenderer.invoke('contas:criar', nova),
     renomear: (id, nome) => ipcRenderer.invoke('contas:renomear', id, nome),
     modelo: (id, modelo) => ipcRenderer.invoke('contas:modelo', id, modelo),
+    esforco: (id, esforco) => ipcRenderer.invoke('contas:esforco', id, esforco),
     modelos: (ia) => ipcRenderer.invoke('contas:modelos', ia),
     sair: (id) => ipcRenderer.invoke('contas:sair', id),
   },
