@@ -45,20 +45,11 @@ export function contarNucleos(s: { cpus(): unknown[]; availableParallelism(): nu
   return n >= 1 ? n : Math.max(1, s.availableParallelism());
 }
 
-/**
- * Canais: `cpu:ligar` (invoke, boolean) liga/desliga a medição da janela; `cpu:medida` (evento main -> renderer) traz uma
- * MedidaCpu. Fechar a janela, o processo da página cair ou navegar a página principal (recarregar) desliga, então o renderer
- * precisa pedir de novo depois de recarregar. Navegação bloqueada (will-navigate cancelado) não dispara did-navigate e não desliga.
- */
-export function registrarCpu(o: OpcoesCpu): { parar(): void } {
-  let dono: WebContentsCpu | null = null;
-  const ouvidos = new WeakSet<WebContentsCpu>();
-  const fabricar = o.fabricarServico ?? ((deps: DepsServico) => new ServicoCpu(deps));
-  // Pasta de cada terminal vivo, perguntada uma vez: quem sai da lista é esquecido.
+/** Acrescenta a cada terminal a pasta dele. A de cada um vivo é perguntada uma vez: quem sai da lista é esquecido. */
+function criarComPasta(projetoDe: OpcoesCpu['projetoDe']): (lista: Raiz[]) => Raiz[] {
+  if (!projetoDe) return (lista) => lista;
   const pastas = new Map<string, number>();
-  const comPasta = (lista: Raiz[]): Raiz[] => {
-    const projetoDe = o.projetoDe;
-    if (!projetoDe) return lista;
+  return (lista) => {
     const ids = new Set(lista.map((r) => r.id));
     for (const id of [...pastas.keys()]) if (!ids.has(id)) pastas.delete(id);
     return lista.map((r) => {
@@ -73,6 +64,18 @@ export function registrarCpu(o: OpcoesCpu): { parar(): void } {
       return { ...r, projeto };
     });
   };
+}
+
+/**
+ * Canais: `cpu:ligar` (invoke, boolean) liga/desliga a medição da janela; `cpu:medida` (evento main -> renderer) traz uma
+ * MedidaCpu. Fechar a janela, o processo da página cair ou navegar a página principal (recarregar) desliga, então o renderer
+ * precisa pedir de novo depois de recarregar. Navegação bloqueada (will-navigate cancelado) não dispara did-navigate e não desliga.
+ */
+export function registrarCpu(o: OpcoesCpu): { parar(): void } {
+  let dono: WebContentsCpu | null = null;
+  const ouvidos = new WeakSet<WebContentsCpu>();
+  const fabricar = o.fabricarServico ?? ((deps: DepsServico) => new ServicoCpu(deps));
+  const comPasta = criarComPasta(o.projetoDe);
 
   const servico = fabricar({
     criarLeitor: () => criarLeitorProcessos(),
@@ -98,6 +101,15 @@ export function registrarCpu(o: OpcoesCpu): { parar(): void } {
     dono = null;
     servico.ligar(false);
   };
+  const desligarAoSair = (wc: WebContentsCpu) => {
+    if (ouvidos.has(wc)) return;
+    ouvidos.add(wc);
+    wc.on('destroyed', () => desligar(wc));
+    wc.on('render-process-gone', () => desligar(wc));
+    // did-navigate (e não did-start-navigation, que dispara antes de will-navigate poder cancelar): só navegação concluída
+    // do frame principal, como recarregar. Navegação na mesma página usa did-navigate-in-page e não desliga.
+    wc.on('did-navigate', () => desligar(wc));
+  };
 
   o.ipcMain.handle('cpu:ligar', (e, ligar: unknown): Resp<null> => {
     try {
@@ -105,14 +117,7 @@ export function registrarCpu(o: OpcoesCpu): { parar(): void } {
       const wc = e.sender as WebContentsCpu;
       const j = o.janela();
       if (!j || j.isDestroyed() || j.webContents !== wc) return { ok: false, erro: 'Janela inválida.' };
-      if (!ouvidos.has(wc)) {
-        ouvidos.add(wc);
-        wc.on('destroyed', () => desligar(wc));
-        wc.on('render-process-gone', () => desligar(wc));
-        // did-navigate (e não did-start-navigation, que dispara antes de will-navigate poder cancelar): só navegação concluída
-        // do frame principal, como recarregar. Navegação na mesma página usa did-navigate-in-page e não desliga.
-        wc.on('did-navigate', () => desligar(wc));
-      }
+      desligarAoSair(wc);
       if (ligar) {
         dono = wc;
         servico.ligar(true);
