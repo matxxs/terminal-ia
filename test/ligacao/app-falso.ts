@@ -86,6 +86,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
   let janela: JanelaFalsa | null = null;
   let aberto = true;
   let saiu = false;
+  let adiando = false;
   let marcarSaida = (): void => {};
   const saida = new Promise<void>((r) => { marcarSaida = r; });
   let reaberto = 0;
@@ -116,9 +117,11 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     requestSingleInstanceLock: () => !o.segundaInstancia,
     whenReady: () => Promise.resolve(),
     // Como no Electron: quem ouve o before-quit ou o will-quit pode adiar a saída; ela vem no próximo quit() que ninguém adiar.
+    // O quit() que chega antes de ele acabar de adiar o will-quit (as promessas andam antes) é ignorado.
     quit() {
-      if (saiu) return;
+      if (saiu || adiando) return;
       for (const nome of ['before-quit', 'will-quit']) {
+        if (nome === 'will-quit') { adiando = true; setImmediate(() => { adiando = false; }); }
         let adiado = false;
         app.emit(nome, { preventDefault: () => { adiado = true; } });
         if (adiado) return;

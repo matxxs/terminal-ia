@@ -24,8 +24,11 @@ export function criarSaida(o: PartesDaSaida): Saida {
   let pedido = false;
 
   const esperar = async (chat: { encerrar(): Promise<void> }): Promise<void> => {
-    // allSettled: se falhar, sai mesmo assim, e nunca antes de este pedido de saída ter sido segurado.
+    // allSettled: se falhar, sai mesmo assim.
     await Promise.allSettled([(async () => chat.encerrar())()]);
+    // Nunca antes de este pedido de saída ter sido segurado: sem nada do Chat a esperar, isto roda quando o will-quit ainda não
+    // voltou ao Electron, que até lá ignora o app.quit(). A janela fechava, e o app ficava rodando sem ela.
+    await new Promise((r) => { setImmediate(r); });
     fase = 'pronto';
     if (pedido) o.reabrir();
     o.sair();

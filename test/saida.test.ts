@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { criarSaida } from '../src/main/saida.ts';
 
+/** O app.quit() do fim só vem depois que o Electron acabou de segurar o pedido. */
+const depoisDoPedido = async (): Promise<void> => { for (let i = 0; i < 3; i++) await new Promise((r) => { setImmediate(r); }); };
+
 function montar(o: { semChat?: boolean; falha?: 'lança' | 'rejeita'; passo?: () => void } = {}) {
   const feito: string[] = [];
   let terminar: () => void = () => {};
@@ -18,7 +21,7 @@ function montar(o: { semChat?: boolean; falha?: 'lança' | 'rejeita'; passo?: ()
   });
   /** Um pedido de saída. Verdadeiro: o app foi segurado. */
   const pedir = (): boolean => { let segurou = false; saida.aoSair({ preventDefault: () => { segurou = true; } }); return segurou; };
-  return { feito, saida, pedir, terminar: async () => { terminar(); await new Promise((r) => { setImmediate(r); }); } };
+  return { feito, saida, pedir, terminar: async () => { terminar(); await depoisDoPedido(); } };
 }
 
 test('a saída espera o Chat em todos os pedidos, e só depois encerra CPU, terminais e banco, uma vez só', async () => {
@@ -39,6 +42,29 @@ test('Chat que falha ao encerrar e passo que falha não prendem o app', async ()
     await s.terminar();
     assert.equal(s.pedir(), false);
     assert.deepEqual(s.feito, ['chat', 'sair', 'cpu', 'terminais', 'banco']);
+  }
+});
+
+test('sem nada do Chat a esperar, "Sair" encerra o app: o Electron ignora o app.quit() feito antes de ele acabar de segurar o pedido', async () => {
+  for (const falha of [false, true]) {
+    const feito: string[] = [];
+    let segurando = false;
+    // Como no Electron quando a janela fecha por causa do app.quit(): as promessas do will-quit andam antes de ele voltar atrás.
+    const quit = (): void => {
+      if (segurando) { feito.push('ignorado'); return; }
+      segurando = true;
+      setImmediate(() => { segurando = false; });
+      let segurou = false;
+      saida.aoSair({ preventDefault: () => { segurou = true; } });
+      if (!segurou) feito.push('saiu');
+    };
+    const saida = criarSaida({
+      chat: () => ({ encerrar: async () => { if (falha) throw new Error('x'); } }),
+      depois: [() => { feito.push('terminais'); }], sair: quit, reabrir: () => {},
+    });
+    quit();
+    await depoisDoPedido();
+    assert.deepEqual(feito, ['terminais', 'saiu']);
   }
 });
 
