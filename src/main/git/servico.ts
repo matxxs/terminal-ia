@@ -72,10 +72,13 @@ const EM_JUNCAO = 'Conclua ou desfaça a junção antes.';
 const FORA_DE_RAMO = 'Você não está em nenhum ramo. Crie um ramo antes (Criar ramo…).';
 const CANCELADA = { ok: false, erro: 'Sugestão cancelada.', codigo: 'cancelado' } as const;
 const REDE_CANCELADA: Record<OperacaoDeRede, string> = { puxar: 'Puxar cancelado.', enviar: 'Envio cancelado.' };
+const RAMO_MUDOU = 'O ramo mudou durante a busca. Nada foi juntado: confira o ramo e puxe de novo.';
 /** As opções pull.* da pessoa que o puxar dividido também segue: ele diz --no-rebase e --ff ou --ff-only, e a junção lê as outras. */
 const OPCOES_CONHECIDAS = ['pull.rebase', 'pull.ff', 'pull.twohead', 'pull.octopus'];
+/** As que só mudam a mensagem do commit de junção: sem ele, o puxar também se divide. */
+const OPCOES_DA_MENSAGEM = /^(merge|branch)\./;
 /** Em FETCH_HEAD, o ramo que vai na junção (os outros levam "not-for-merge" entre os dois tabs). */
-const PARA_JUNTAR = /^[0-9a-f]+\t\t/gm;
+const PARA_JUNTAR = /^([0-9a-f]+)\t\t/gm;
 /** Marca de conflito no começo da linha: <<<<<<< ou >>>>>>> (com o nome do lado, ou sozinha). */
 const MARCA_CONFLITO = /^(?:<{7}|>{7})(?:[ \t]|\r?$)/m;
 const LIMITE_LEITURA_CONFLITO = 16 * 1024 * 1024;
@@ -324,6 +327,12 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     return interpretarStatus(r.saida, c.prefixo);
   }
 
+  async function ondeEsta(c: Contexto): Promise<{ commit: string; arvore: string; ramo: string } | null> {
+    const r = await git(GIT.ondeEsta(), c);
+    const [commit = '', arvore = '', ramo = ''] = r.saida.split(/\r?\n/);
+    return r.ok && ramo !== '' ? { commit, arvore, ramo } : null;
+  }
+
   async function juntando(c: Contexto): Promise<string | null> {
     const r = await git(GIT.juntando(), c);
     return r.ok ? r.saida.trim() : null;
@@ -498,6 +507,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
    * São os mesmos passos do `git pull`, com o mesmo resultado (test/git-puxar.test.ts compara os dois). Onde o git pull faz algo a
    * mais, vale ele, inteiro e sem cancelar: sem commit ainda, índice com conflito, opção da pessoa que só ele lê, nada ou mais de um
    * ramo para juntar, ramo do servidor gravado direto no daqui. `divergiu`: só avançar não dá, e nada foi feito.
+   * Se o ramo mudou durante a busca (a pessoa ou uma IA, num terminal), recusa: a junção seria no ramo errado.
    */
   async function baixarEJuntar(c: Contexto, juntar: boolean, temCommit: boolean): Promise<RespostaGit & { divergiu?: boolean }> {
     const args = juntar ? GIT.puxarJuntando() : GIT.puxar();
@@ -511,22 +521,48 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     const opcoes = await git(GIT.opcoesDoPuxar(), c);
     // sem nenhuma, o git sai com 1
     if (!opcoes.ok && opcoes.codigo !== 1) return inteiro();
-    if (opcoes.saida.split(/\r?\n/).some((x) => x !== '' && !OPCOES_CONHECIDAS.includes(x))) return inteiro();
+    const pedeInteiro = (x: string): boolean => x !== '' && (OPCOES_DA_MENSAGEM.test(x) ? juntar : !OPCOES_CONHECIDAS.includes(x));
+    if (opcoes.saida.split(/\r?\n/).some(pedeInteiro)) return inteiro();
     const onde = await git(GIT.ondeBaixou(), c, {}, c.topo);
-    if (!onde.ok) return inteiro();
+    const antes = await ondeEsta(c);
+    if (!onde.ok || !antes) return inteiro();
+    // Logo depois da busca, e de novo na hora de juntar. Um commit novo com os mesmos arquivos (vazio, ou só a mensagem trocada) não
+    // impede, como no git pull.
+    const mesmoRamo = async (): Promise<string> => {
+      const agora = await ondeEsta(c);
+      if (agora?.ramo === antes.ramo && agora.arvore === antes.arvore) return agora.commit;
+      mudou(c.id);
+      return recusar(RAMO_MUDOU);
+    };
     // Da raiz e com o nome da ação, como o git pull: os ganchos e o histórico do ramo (reflog) veem o mesmo.
     const env = { GIT_REFLOG_ACTION: args.join(' ') };
     const b = await pelaRede(c, 'puxar', GIT.baixar(), { tempoMs: TEMPO_REDE_MS, env }, c.topo);
-    if (!b.ok) return /refusing to fetch into/i.test(b.erro) ? inteiro() : b;
+    if (!b.ok && !/refusing to fetch into/i.test(b.erro)) return b;
+    const agora = await mesmoRamo();
+    if (!b.ok) return inteiro();
     const baixado = await readFile(path.resolve(c.topo, onde.saida.trim()), 'utf8').catch(() => '');
-    const quantos = baixado.match(PARA_JUNTAR)?.length ?? 0;
-    if (quantos !== 1 && !(juntar && quantos > 1)) return inteiro(b.erro);
-    if (!juntar) {
-      const [daqui, deLa] = [await git(GIT.soDaqui(), c), await git(GIT.soDeLa(), c)];
-      if (daqui.ok && deLa.ok && daqui.saida !== '' && deLa.saida !== '') return { ...b, divergiu: true };
-    }
-    const j = await git(juntar ? GIT.juntarBaixado() : GIT.avancar(), c, { tempoMs: TEMPO_ESCRITA_MS, env }, c.topo);
-    return { ...j, erro: b.erro + j.erro };
+    const [chegou, ...outros] = [...baixado.matchAll(PARA_JUNTAR)].map((x) => x[1]!);
+    if (chegou === undefined || outros.length > 0) return inteiro(b.erro);
+    const juntarOQueChegou = async (comando: string[]): Promise<RespostaGit> => {
+      await mesmoRamo();
+      const j = await git(comando, c, { tempoMs: TEMPO_ESCRITA_MS, env }, c.topo);
+      return { ...j, erro: b.erro + j.erro };
+    };
+    // Como o git pull: só avançar dá ou não pelo commit de antes da busca; juntar é com o de agora. Sem um dos lados, é só avançar
+    // (ou já está em dia).
+    const daqui = juntar ? agora : antes.commit;
+    const [soDaqui, soDeLa] = [await git(GIT.soDeUm(daqui, chegou), c), await git(GIT.soDeUm(chegou, daqui), c)];
+    if (!soDaqui.ok || !soDeLa.ok) return inteiro(b.erro);
+    if (soDaqui.saida === '' || soDeLa.saida === '') return juntarOQueChegou(GIT.avancar(chegou));
+    if (!juntar) { await mesmoRamo(); return { ...b, divergiu: true }; }
+    return comTemporaria(async (tmp) => {
+      const [lista, mensagem] = [path.join(tmp, 'chegou'), path.join(tmp, 'mensagem')];
+      await writeFile(lista, baixado);
+      const m = await git(GIT.mensagemDoPuxar(lista), c, {}, c.topo);
+      if (!m.ok) return inteiro(b.erro);
+      await writeFile(mensagem, m.saida.replace(/\r?\n$/, '')); // o git põe a quebra do fim; com duas, sobraria uma linha no conflito
+      return juntarOQueChegou(GIT.juntarBaixado(mensagem, chegou));
+    });
   }
 
   async function feito(c: Contexto, aviso: string | null): Promise<Resp<Feito>> {

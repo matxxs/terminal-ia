@@ -14,7 +14,7 @@ export const ARGS_GLOBAIS: readonly string[] = [
 
 /** Os únicos comandos do git que o app roda. */
 export const PERMITIDOS: readonly string[] = [
-  'rev-parse', 'status', 'for-each-ref', 'remote', 'check-ref-format', 'diff', 'log',
+  'rev-parse', 'status', 'for-each-ref', 'remote', 'check-ref-format', 'diff', 'log', 'fmt-merge-msg',
   'fetch', 'pull', 'push', 'add', 'commit', 'switch', 'merge',
 ];
 
@@ -60,8 +60,9 @@ const FORMATOS_EXATOS: Readonly<Record<string, readonly string[]>> = { checkout:
  * seria rebase, e continua proibido).
  */
 const ARVORE: readonly string[] = ['ls-tree', '-r', '-z', '--name-only', '--full-tree'];
-/** config só nesta lista, que lê: os nomes das opções da pessoa que só valem no `git pull` inteiro. */
-const OPCOES_DO_PUXAR: readonly string[] = ['config', '--name-only', '--get-regexp', '^(pull[.]|submodule[.]recurse$)'];
+/** config só nesta lista, que lê: os nomes das opções da pessoa que podem pedir o `git pull` inteiro. */
+const OPCOES_DO_PUXAR: readonly string[] = ['config', '--name-only', '--get-regexp',
+  '^(pull[.]|submodule[.]recurse$|merge[.](log|summary)$|branch[.].*[.]mergeoptions$)'];
 const HASH = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 function arvoreDoCommit(resto: readonly string[]): boolean {
   return resto.length === ARVORE.length + 1 && ARVORE.every((a, k) => resto[k] === a) && HASH.test(resto[ARVORE.length] ?? '');
@@ -99,18 +100,22 @@ export const GIT = {
   /**
    * O puxar dividido, com o mesmo resultado: baixar (a rede, que dá para cancelar) e juntar o que chegou (grava os arquivos).
    * --no-auto-gc: a limpeza do git, que o fim da junção também faz, não gasta o tempo da rede nem é cancelada no meio.
+   * `chegou`: os commits, pelo hash. O FETCH_HEAD pode ser de outro servidor na primeira linha, e outro git pode reescrevê-lo.
    */
   baixar: (): string[] => ['fetch', '--no-auto-gc'],
-  avancar: (): string[] => ['merge', '--ff-only', 'FETCH_HEAD'],
-  juntarBaixado: (): string[] => ['merge', '--no-edit', '--ff', 'FETCH_HEAD'],
+  avancar: (chegou: string): string[] => ['merge', '--ff-only', chegou],
+  juntarBaixado: (arquivoMensagem: string, chegou: string): string[] => ['merge', '--no-edit', '--ff', `--file=${arquivoMensagem}`, chegou],
+  /** A mensagem que o git pull daria à junção ("Merge branch 'main' of …"), a partir de uma cópia do FETCH_HEAD: pelo hash, sairia outra. */
+  mensagemDoPuxar: (arquivoChegou: string): string[] => ['fmt-merge-msg', `--file=${arquivoChegou}`],
+  /** Três linhas, lidas juntas: o commit de agora, a árvore de arquivos dele e o ramo ("HEAD", fora de um). */
+  ondeEsta: (): string[] => ['rev-parse', 'HEAD', 'HEAD^{tree}', '--symbolic-full-name', 'HEAD'],
   /** O que o baixar trouxe, uma linha por ramo do servidor. */
   ondeBaixou: (): string[] => ['rev-parse', '--git-path', 'FETCH_HEAD'],
   opcoesDoPuxar: (): string[] => [...OPCOES_DO_PUXAR],
   /** Sai alguma coisa: o índice está com conflito (de um stash pop, por exemplo). */
   conflitosNoIndice: (): string[] => ['diff', '--cached', '--name-only', '--diff-filter=U', '--no-ext-diff'],
-  /** Sai alguma coisa: há commits daqui que o servidor não tem; e ao contrário. */
-  soDaqui: (): string[] => ['log', '--max-count=1', '--format=%H', 'FETCH_HEAD..HEAD'],
-  soDeLa: (): string[] => ['log', '--max-count=1', '--format=%H', 'HEAD..FETCH_HEAD'],
+  /** Sai alguma coisa: o commit `de` tem o que o `outro` não tem. */
+  soDeUm: (de: string, outro: string): string[] => ['log', '--max-count=1', '--format=%H', `${outro}..${de}`],
   /** O ramo daqui pelo nome (não o HEAD, que pode ter mudado desde a leitura do estado). */
   enviar: (remoto: string, ramo: string, refRemota: string): string[] => ['push', '--', remoto, `${ramoLocal(ramo)}:${refRemota}`],
   publicar: (remoto: string, ramo: string): string[] => ['push', '--set-upstream', '--', remoto, `${ramoLocal(ramo)}:${ramoLocal(ramo)}`],

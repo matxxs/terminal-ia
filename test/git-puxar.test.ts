@@ -41,6 +41,12 @@ interface Caso {
   inteiro?: boolean;
   /** A pasta do projeto dentro do repositório. */
   dentro?: string;
+  /** Comandos na cópia da pessoa durante a busca (a primeira: os de um git pull que busca de novo já não mudam nada). */
+  naBusca?: string;
+  /** Logo depois da busca, outro git reescreve o FETCH_HEAD: não muda o que é junto. */
+  depoisDaBusca?: (m: Mundo) => void;
+  /** O app recusa com o texto dele, e não com o do git pull. */
+  texto?: string;
 }
 
 const OS_DOIS = ['avançar', 'juntar'] as const;
@@ -61,7 +67,65 @@ const submodulo = (m: Mundo): void => {
   m.git(m.s, 'commit', '-q', '-am', 'Lib nova');
 };
 
+/** `origin` é o fork da pessoa, com um commit só dele e sem o último da main, e vem primeiro no FETCH_HEAD; main segue `oficial/main`. */
+const doisRemotos = (m: Mundo): void => {
+  const fork = path.join(path.dirname(m.s), 'fork');
+  m.git(path.dirname(m.s), 'clone', '-q', 's', 'fork');
+  m.escrever(fork, 'fork.txt', 'x\n');
+  m.git(fork, 'add', '-A');
+  m.git(fork, 'commit', '-q', '-m', 'Só no fork');
+  m.deLa('a.txt', 'dois\n');
+  m.git(m.p, 'pull', '-q');
+  m.git(m.p, 'remote', 'add', 'oficial', m.s);
+  m.git(m.p, 'fetch', '-q', 'oficial');
+  m.git(m.p, 'branch', '-q', '--set-upstream-to=oficial/main');
+  m.git(m.p, 'remote', 'set-url', 'origin', fork);
+  m.config('fetch.all', 'true');
+};
+/** main atrás do servidor, e mais dois ramos: um parado num commit antigo, outro com um commit próprio. */
+const comOutrosRamos = (m: Mundo): void => {
+  m.git(m.p, 'branch', '-q', '--track', 'antigo', 'origin/main');
+  m.git(m.p, 'switch', '-q', '-c', 'proprio', '--track', 'origin/main');
+  m.daqui('p.txt', 'próprio\n');
+  m.git(m.p, 'switch', '-q', 'main');
+  m.deLa('a.txt', 'dois\n');
+  m.git(m.p, 'pull', '-q');
+  m.deLa('b.txt', 'de lá\n');
+};
+const experimento = (m: Mundo): void => { m.git(m.s, 'switch', '-q', '-c', 'experimento'); m.deLa('e.txt', 'e\n'); m.git(m.s, 'switch', '-q', 'main'); };
+const MUDOU = 'O ramo mudou durante a busca. Nada foi juntado: confira o ramo e puxe de novo.';
+
 const CASOS: Caso[] = [
+  { nome: 'dois remotos com fetch.all, e o do ramo não é o primeiro: avanço simples', preparar: (m) => { doisRemotos(m); m.deLa('b.txt', 'de lá\n'); } },
+  { nome: 'dois remotos com fetch.all, e o do ramo não é o primeiro: os dois mudaram', preparar: (m) => { doisRemotos(m); divergir(m); } },
+  { nome: 'dois remotos com fetch.all, e o do ramo não é o primeiro: já em dia', preparar: doisRemotos },
+  { nome: 'outro git reescreve o FETCH_HEAD depois da busca: avanço simples', preparar: (m) => { experimento(m); m.deLa('b.txt', 'de lá\n'); }, depoisDaBusca: (m) => { m.git(m.p, 'fetch', '-q', 'origin', 'experimento'); } },
+  { nome: 'outro git reescreve o FETCH_HEAD depois da busca: os dois mudaram', preparar: (m) => { experimento(m); divergir(m); }, depoisDaBusca: (m) => { m.git(m.p, 'fetch', '-q', 'origin', 'experimento'); } },
+  { nome: 'trocar de ramo durante a busca, para um parado num commit antigo', preparar: comOutrosRamos, naBusca: 'git switch -q antigo', texto: MUDOU },
+  { nome: 'trocar de ramo durante a busca, para um com commit próprio', preparar: comOutrosRamos, naBusca: 'git switch -q proprio', texto: MUDOU },
+  { nome: 'trocar de ramo durante a busca, no caminho do git pull inteiro', preparar: (m) => { comOutrosRamos(m); m.git(m.s, 'switch', '-q', '-c', 'x'); m.git(m.s, 'branch', '-q', '-D', 'main'); }, naBusca: 'git switch -q antigo', texto: MUDOU },
+  { nome: 'commit no mesmo ramo durante a busca', preparar: (m) => { m.deLa('b.txt', 'de lá\n'); }, naBusca: 'echo meu > a.txt && git commit -q -a -m Meu', texto: MUDOU },
+  { nome: 'commit com arquivo novo durante a busca', preparar: divergir, naBusca: 'echo meu > n.txt && git add n.txt && git commit -q -m Meu', texto: MUDOU },
+  { nome: 'reset do último commit durante a busca', preparar: divergir, naBusca: 'git reset -q --hard HEAD~1', texto: MUDOU },
+  { nome: 'commit vazio durante a busca', preparar: (m) => { m.deLa('b.txt', 'de lá\n'); }, naBusca: 'git commit -q --allow-empty -m Vazio' },
+  { nome: 'mensagem do último commit trocada durante a busca', preparar: divergir, naBusca: 'git commit -q --amend -m Outra' },
+  { nome: 'num ramo que não é o principal, os dois mudaram', preparar: (m) => {
+    m.git(m.s, 'switch', '-q', '-c', 'versao');
+    m.git(m.p, 'fetch', '-q');
+    m.git(m.p, 'switch', '-q', '-c', 'minha', '--track', 'origin/versao');
+    divergir(m);
+  }, jeitos: ['juntar'] },
+  { nome: 'o servidor do ramo é outro ramo daqui', preparar: (m) => {
+    m.git(m.p, 'switch', '-q', '-c', 'minha', '--track', 'main');
+    m.daqui('a.txt', 'daqui\n');
+    m.git(m.p, 'switch', '-q', 'main');
+    m.daqui('b.txt', 'na main\n');
+    m.git(m.p, 'switch', '-q', 'minha');
+  } },
+  { nome: 'merge.log, que muda a mensagem da junção', preparar: (m) => { divergir(m); m.config('merge.log', 'true'); }, jeitos: ['juntar'], inteiro: true },
+  { nome: 'merge.log não muda o avanço', preparar: (m) => { m.deLa('b.txt', 'de lá\n'); m.config('merge.log', 'true'); }, jeitos: ['avançar'] },
+  { nome: 'branch.main.mergeOptions, que pode mudar a mensagem da junção', preparar: (m) => { divergir(m); m.config('branch.main.mergeOptions', '--log'); }, jeitos: ['juntar'], inteiro: true },
+  { nome: 'dois ramos para juntar, depois do sim', preparar: (m) => { m.git(m.s, 'switch', '-q', '-c', 'x'); m.deLa('x.txt', 'x\n'); m.git(m.s, 'switch', '-q', 'main'); divergir(m); m.config('--add', 'branch.main.merge', 'refs/heads/x'); }, jeitos: ['juntar'], inteiro: true },
   { nome: 'já em dia', preparar: (m) => { m.daqui('a.txt', 'daqui\n'); } },
   { nome: 'avanço simples, com ganchos e o projeto numa subpasta', preparar: (m) => { m.deLa('novo/n.txt', 'n\n'); m.deLa('b.txt', 'de lá\n'); ganchos(m); }, dentro: 'src' },
   { nome: 'os dois mudaram, com ganchos e o projeto numa subpasta', preparar: (m) => { divergir(m); ganchos(m); }, dentro: 'src' },
@@ -121,7 +185,16 @@ for (const [parte, partes] of [[0, 2], [1, 2]] as const) {
 
     const usados: string[] = [];
     const doApp = criarRodarGit(GIT!, env);
-    const rodar: RodarGit = (args, pasta, o) => { if (['pull', 'fetch', 'merge'].includes(args[0]!)) usados.push(args[0]!); return doApp(args, pasta, o); };
+    let depoisDaBusca = (): void => {};
+    const rodar: RodarGit = async (args, pasta, o) => {
+      // o app já leu o que chegou, e ainda não juntou
+      const agora = (): void => { if (usados.at(-1) === 'fetch') { depoisDaBusca(); depoisDaBusca = () => {}; } };
+      if (args[0] === 'merge') agora();
+      if (['pull', 'fetch', 'merge'].includes(args[0]!)) usados.push(args[0]!);
+      const x = await doApp(args, pasta, o);
+      if (['log', 'fmt-merge-msg'].includes(args[0]!)) agora();
+      return x;
+    };
     const ler = (f: string): string | null => (existsSync(path.join(p, '.git', f)) ? readFileSync(path.join(p, '.git', f), 'utf8') : null);
     const diz = (...a: string[]): string => { try { return r.git(p, ...a); } catch { return 'falhou'; } };
     const daPasta = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((x) => {
@@ -152,6 +225,11 @@ for (const [parte, partes] of [[0, 2], [1, 2]] as const) {
       rmSync(mundo, FICA);
       cpSync(base, mundo, { recursive: true });
       caso.preparar(m);
+      if (caso.naBusca) {
+        const aqui = (x: string): string => path.join(p, '.git', x).replaceAll('\\', '/');
+        writeFileSync(aqui('meio.sh'), `#!/bin/sh\n[ -f "${aqui('meio')}" ] || { : > "${aqui('meio')}"; cd "${p.replaceAll('\\', '/')}" && { ${caso.naBusca}; } >&2; }\nexec git upload-pack "$@"\n`);
+        m.config('remote.origin.uploadpack', `sh "${aqui('meio.sh')}"`);
+      }
       const pronto = path.join(r.base, 'pronto');
       rmSync(pronto, FICA);
       renameSync(mundo, pronto);
@@ -163,9 +241,16 @@ for (const [parte, partes] of [[0, 2], [1, 2]] as const) {
             cpSync(pronto, mundo, { recursive: true });
             usados.length = 0;
             const pasta = path.join(p, caso.dentro ?? '');
+            depoisDaBusca = () => { caso.depoisDaBusca?.(m); };
             const servico = criarServicoGit({ rodar: () => rodar, pastaDoProjeto: () => pasta });
             const resposta = dividido ? await servico.puxar(1, jeito === 'juntar') : await inteiro(pasta, jeito === 'juntar', () => servico.estado(1));
-            lados.push({ resposta, ...foto() });
+            if (!dividido) caso.depoisDaBusca?.(m); // no git pull, o mesmo, depois de tudo: só o FETCH_HEAD fica igual
+            if (caso.texto === undefined) lados.push({ resposta, ...foto() });
+            else {
+              assert.equal(resposta.ok, false, `dividido: ${dividido}`);
+              if (dividido) assert.deepEqual(resposta, { ok: false, erro: caso.texto });
+              lados.push(foto());
+            }
           }
           assert.equal(usados.includes('pull'), caso.inteiro === true, `o app rodou: ${usados.join(', ')}`);
           assert.deepEqual(lados[1], lados[0]);

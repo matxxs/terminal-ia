@@ -175,6 +175,28 @@ test('enviar recusado pelo servidor: resumo em português e o texto do git abaix
   assert.ok(!r.ok && /rejected/.test(r.detalhe ?? ''));
 });
 
+test('puxar: se o ramo mudou durante a busca, nada é junto, e a tela é avisada para reler o ramo', SEM_GIT, async (t) => {
+  const c = montar(t);
+  const avisados: number[] = [];
+  let naBusca = (): void => {};
+  const s = criarServicoGit({
+    pastaDoProjeto: (id) => c.pastas.get(id) ?? null, aoMudar: (id) => { avisados.push(id); },
+    rodar: () => async (args, pasta, o) => { const r = await c.rodar(args, pasta, o); if (args[0] === 'fetch') naBusca(); return r; },
+  });
+  const deFora = c.clonar('outra');
+  c.escrever(deFora, 'src/b.ts', 'da outra\n');
+  c.git(deFora, 'commit', '-q', '-am', 'Da outra');
+  c.git(deFora, 'push', '-q');
+  c.git(c.pasta, 'branch', '-q', 'versao-1.0');
+  naBusca = () => { c.git(c.pasta, 'switch', '-q', 'versao-1.0'); };
+  assert.deepEqual(await s.puxar(1, false), { ok: false, erro: 'O ramo mudou durante a busca. Nada foi juntado: confira o ramo e puxe de novo.' });
+  assert.deepEqual([avisados, c.git(c.pasta, 'log', '-1', '--format=%s', 'versao-1.0').trim(), c.ler(c.pasta, 'src/b.ts')], [[1], 'Primeiro', 'export const b = 2;\n']);
+  // de volta ao ramo, puxa normalmente
+  naBusca = () => {};
+  c.git(c.pasta, 'switch', '-q', 'main');
+  assert.equal(dados(await s.puxar(1, false)).aviso, 'Puxado do servidor.');
+});
+
 test('tempo limite: buscar e a parte de rede do puxar têm 3 min; o que grava os arquivos, enviar e publicar, 10 min', SEM_GIT, async (t) => {
   const limites: string[] = [];
   const c = montar(t);
