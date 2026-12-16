@@ -185,9 +185,10 @@ test('sair fechando a janela, com mais pedidos enquanto o Chat encerra: só depo
   app.api.aoEvento((e) => { if (e.tipo === 'subagente.encerrado') encerrados.push(e.motivo); });
   app.fecharJanela();
   app.fecharJanela();
-  assert.deepEqual([app.saiu, encerrados, readdirSync(app.pastas.fila).length], [false, [], 1], 'nada fecha antes do Chat');
+  assert.deepEqual([app.saiu, encerrados, readdirSync(app.pastas.fila).length, app.encerrou], [false, [], 1, []], 'nada fecha antes do Chat');
   await app.sair(); // mais um pedido, segurado como os outros
   assert.deepEqual([encerrados, readdirSync(app.pastas.fila), app.reaberto], [['terminal'], [], 0]);
+  assert.deepEqual(app.encerrou, ['SIGKILL'], 'o processo não passa pela desmontagem do Node, que com terminais pode não acabar');
   app.fecharJanela();
   await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(encerrados, ['terminal'], 'depois de sair, nada roda de novo');
@@ -297,11 +298,11 @@ test('Arquivos: com arquivo não salvo, sair espera a página perguntar e, liber
   // liberou, mas a página ainda diz que há um não salvo (digitou no meio): pergunta de novo, e nada sai
   assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
   await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual([perguntas, app.saiu], [3, false]);
+  assert.deepEqual([perguntas, app.saiu, app.encerrou], [3, false, []]);
   assert.deepEqual(await app.api.arquivos.naoSalvos(0), { ok: true, dados: null }); // a pessoa salvou ou descartou tudo
   assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
   await saindo;
-  assert.equal(app.saiu, true);
+  assert.deepEqual([app.saiu, app.encerrou], [true, ['SIGKILL']]);
   parar();
 });
 

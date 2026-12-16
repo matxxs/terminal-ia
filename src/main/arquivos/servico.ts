@@ -393,7 +393,10 @@ export function criarServicoArquivos(d: DepsArquivos) {
   }
   const nomeDe = (relativo: string): string => relativo.slice(relativo.lastIndexOf('/') + 1);
 
+  let gravacoes = 0;
+  /** Para gravar num arquivo aberto no app. */
   async function comAberto<T>(id: number, relativo: string, fn: (raiz: string, caminho: string) => Promise<Resp<T>>): Promise<Resp<T>> {
+    gravacoes++;
     return comRaiz(id, async (raiz) => {
       const r = await resolverNoProjeto(raiz, relativo);
       if (!r.ok) return falha(r.motivo === 'ausente' ? SUMIU : r.motivo === 'fora' ? FORA : INVALIDO);
@@ -401,7 +404,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
       if (bloqueio === undefined) return falha('Esse arquivo não está aberto no app.');
       if (bloqueio === 'grande' || bloqueio === 'formato') return falha(NAO_EDITAVEL);
       return fn(raiz, r.caminho);
-    });
+    }).finally(() => { gravacoes--; });
   }
   /**
    * Feito → resposta, e o formato dos bytes gravados fica anotado. O que foi gravado deixa de poder ser trazido de volta, a não
@@ -664,6 +667,8 @@ export function criarServicoArquivos(d: DepsArquivos) {
       if (vigias.get(id)?.quieta) relerQuandoQuieta(id);
       avisarDonos(id, { projetoId: id, caminhos: null, git: true });
     },
+    /** Há um arquivo sendo gravado agora: o fim do app não corta a escrita no meio. */
+    gravando: (): boolean => gravacoes > 0,
     /** Quantas vigias estão abertas (para os testes). */
     vigiando: (): number[] => [...vigias.keys()].filter((id) => vigias.get(id)!.observador !== null),
     parar(): void { for (const id of [...vigias.keys()]) fecharVigia(id); status.clear(); },

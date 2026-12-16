@@ -90,6 +90,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
   let marcarSaida = (): void => {};
   const saida = new Promise<void>((r) => { marcarSaida = r; });
   let reaberto = 0;
+  const encerrou: unknown[] = [];
   let api: Api | null = null;
   // Como no Electron, tudo o que passa entre main e página é copiado.
   const copiar = <T>(v: T): T => structuredClone(v);
@@ -128,6 +129,10 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
       }
       saiu = true;
       aberto = false;
+      // No quit o main encerra o próprio processo, que aqui é o dos testes: fica só anotado.
+      const matar = process.kill;
+      process.kill = (pid, sinal) => { if (pid !== process.pid) return matar.call(process, pid, sinal); encerrou.push(sinal); return true; };
+      try { app.emit('quit', {}, 0); } finally { process.kill = matar; }
       marcarSaida();
     },
     relaunch() { reaberto++; },
@@ -250,6 +255,8 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     paginaImpediu: (): void => { assert.ok(janela, 'sem janela'); janela.webContents.emit('will-prevent-unload', { preventDefault() {} }); },
     /** Quantas vezes o main pediu para abrir o app de novo depois de sair. */
     get reaberto(): number { return reaberto; },
+    /** Os sinais com que o main encerrou o próprio processo. */
+    encerrou,
     get saiu(): boolean { return saiu; },
   };
 }
