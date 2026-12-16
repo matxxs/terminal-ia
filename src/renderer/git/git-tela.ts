@@ -16,7 +16,7 @@ import {
 } from './commit-logica.ts';
 import { ICONE_RAMO } from './commit-topo.ts';
 import type { NomesConflito } from './conflito-logica.ts';
-import { escolherLado, escolherRamo, montarMenuRamo, mostrarAtencao, mostrarErroGit, pedirNomeRamo, type AcoesRamo } from './menu-ramo.ts';
+import { escolherDaLista, escolherLado, montarMenuRamo, mostrarAtencao, mostrarErroGit, pedirNomeRamo, type AcoesRamo } from './menu-ramo.ts';
 import { montarPainelCommit, type PainelCommit } from './painel-commit.ts';
 
 /** O botão: um círculo cortado por uma linha (o commit no meio do histórico). */
@@ -295,7 +295,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
       // Sem "origin" e com mais de um servidor, a pessoa escolhe; a escolha (ou a confirmação) diz o nome dele.
       let remoto = remotoPadrao(e.remotos);
       if (remoto === null) {
-        remoto = await escolherRamo({
+        remoto = await escolherDaLista({
           titulo: 'Publicar o ramo', sim: 'Publicar', opcoes: e.remotos.map((v) => ({ valor: v, rotulo: v })),
           texto: `O projeto tem ${e.remotos.length} servidores e nenhum se chama origin. Em qual publicar o ramo ${e.ramo}?`,
         });
@@ -329,7 +329,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     const { atual, locais, soNoServidor } = r.dados;
     const opcoes = [...locais.filter((x) => x !== atual).map((v) => ({ valor: v, rotulo: v })), ...soNoServidor.map((v) => ({ valor: v, rotulo: `${v} (só no servidor)` }))];
     if (opcoes.length === 0) { situacao('Não há outro ramo para trocar. Crie um em "Criar ramo…".', true); return; }
-    const escolha = await escolherRamo({
+    const escolha = await escolherDaLista({
       titulo: 'Trocar de ramo', sim: 'Trocar', opcoes,
       texto: `Agora em ${atual ?? 'nenhum ramo'}. Os arquivos do projeto passam a ser os do ramo escolhido.`,
     });
@@ -350,7 +350,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     const { atual, locais, remotos } = r.dados;
     const opcoes = [...locais.filter((x) => x !== atual).map((v) => ({ valor: v, rotulo: v })), ...remotos.map((v) => ({ valor: v, rotulo: `${v} (do servidor)` }))];
     if (opcoes.length === 0) { situacao('Não há outro ramo para juntar.', true); return; }
-    const escolha = await escolherRamo({
+    const escolha = await escolherDaLista({
       titulo: `Juntar outro ramo em ${atual ?? atualAgora}`, sim: 'Juntar', opcoes,
       texto: `O que o ramo escolhido tem e ${atual ?? atualAgora} não tem entra em ${atual ?? atualAgora}. Se as mesmas linhas mudaram dos dois lados, a junção para e o painel Commit mostra os conflitos.`,
     });

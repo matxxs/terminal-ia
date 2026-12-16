@@ -90,8 +90,8 @@ export function montarMenuRamo(botaoRamo: HTMLButtonElement, acoes: AcoesRamo, i
   return menu;
 }
 
-/** Um ramo da lista (botões de opção); null: desistiu. */
-export async function escolherRamo(p: { titulo: string; texto: string; opcoes: { valor: string; rotulo: string }[]; sim: string }): Promise<string | null> {
+/** Um item da lista (botões de opção): um ramo, ou o servidor onde publicar; null: desistiu. */
+export async function escolherDaLista(p: { titulo: string; texto: string; opcoes: { valor: string; rotulo: string }[]; sim: string }): Promise<string | null> {
   const corpo = el('div', 'gm-escolha');
   const legenda = el('p', 'confirmar-texto', p.texto);
   const grupo = el('fieldset', 'gm-lista');
