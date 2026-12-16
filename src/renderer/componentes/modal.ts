@@ -21,6 +21,37 @@ function aoTeclar(e: KeyboardEvent): void {
   focaveis[destinoDoTab(focaveis, document.activeElement, e.shiftKey)]!.focus();
 }
 
+/** Ao fechar, o foco volta a quem abriu o modal ou, se a tela o redesenhou, ao equivalente novo (mesmo data-foco). */
+function devolverFoco(): void {
+  let alvo: HTMLElement | null = gatilho;
+  if ((!alvo || !alvo.isConnected) && gatilhoFoco !== null) {
+    alvo = document.querySelector<HTMLElement>(`[data-foco="${CSS.escape(gatilhoFoco)}"]`);
+  }
+  alvo?.focus();
+  // Quem abriu sumiu ou não pode mais receber o foco (terminal já fechado, item de um menu que fechou).
+  if (alvo === null || alvo === document.body || document.activeElement !== alvo) document.getElementById('principal')?.focus();
+}
+
+interface Acao { rotulo: string; primaria?: boolean; esperaDoMouse?: number; aoClicar: () => void }
+
+/** O botão de uma ação. `aoValer`: só no clique que conta (veja abaixo o clique duplo e a `esperaDoMouse`, contada desde `apareceu`). */
+function criarBotao(a: Acao, apareceu: number, aoValer: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = a.primaria ? 'btn btn-primario' : 'btn';
+  b.textContent = a.rotulo;
+  let cedo = false;
+  b.addEventListener('mousedown', (e) => {
+    cedo = a.esperaDoMouse !== undefined && e.timeStamp - apareceu < a.esperaDoMouse;
+    if (e.detail > 1 || cedo) e.preventDefault(); // nem leva o foco para o botão
+  });
+  b.addEventListener('click', (e) => {
+    if (e.detail > 1 || (e.detail > 0 && cedo)) return;
+    aoValer();
+  });
+  return b;
+}
+
 // Política: abrirModal com outro modal já aberto fecha o anterior primeiro (resolve a promessa dele
 // e devolve o foco ao gatilho dele); o novo modal então guarda seu próprio gatilho.
 // Os botões de ação fecham o modal depois que aoClicar roda. O segundo clique de um clique duplo não conta: o primeiro pode ter
@@ -30,9 +61,7 @@ function aoTeclar(e: KeyboardEvent): void {
 // que abre depois de uma espera: um segundo clique separado (detail 1), dado enquanto nada acontecia, pode cair nele. Vale o
 // momento em que o botão do mouse desceu; o teclado e as outras ações valem desde o início.
 export function abrirModal(opts: {
-  titulo: string; corpo: HTMLElement;
-  acoes: { rotulo: string; primaria?: boolean; esperaDoMouse?: number; aoClicar: () => void }[];
-  foco?: number;
+  titulo: string; corpo: HTMLElement; acoes: Acao[]; foco?: number;
 }): Promise<void> {
   fechar?.();
   const apareceu = performance.now();
@@ -44,36 +73,17 @@ export function abrirModal(opts: {
     corpo.replaceChildren(opts.corpo);
     const acoes = document.getElementById('modal-acoes')!;
     let instancia: (() => void) | null = null;
-    acoes.replaceChildren(...opts.acoes.map((a) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = a.primaria ? 'btn btn-primario' : 'btn';
-      b.textContent = a.rotulo;
-      let cedo = false;
-      b.addEventListener('mousedown', (e) => {
-        cedo = a.esperaDoMouse !== undefined && e.timeStamp - apareceu < a.esperaDoMouse;
-        if (e.detail > 1 || cedo) e.preventDefault(); // nem leva o foco para o botão
-      });
-      b.addEventListener('click', (e) => {
-        if (e.detail > 1 || (e.detail > 0 && cedo)) return;
-        const minha = instancia; // fecha só esta instância, nunca um modal aberto depois
-        void executarAcao(a.aoClicar, () => minha?.(), () => fechar === minha, (t) => avisar(t, 'erro'),
-          (p) => { for (const x of acoes.querySelectorAll('button')) x.disabled = p; });
-      });
-      return b;
-    }));
+    acoes.replaceChildren(...opts.acoes.map((a) => criarBotao(a, apareceu, () => {
+      const minha = instancia; // fecha só esta instância, nunca um modal aberto depois
+      void executarAcao(a.aoClicar, () => minha?.(), () => fechar === minha, (t) => avisar(t, 'erro'),
+        (p) => { for (const x of acoes.querySelectorAll('button')) x.disabled = p; });
+    })));
     instancia = fechar = () => {
       fundo().hidden = true;
       corpo.replaceChildren();
       acoes.replaceChildren();
       fechar = null;
-      let alvo: HTMLElement | null = gatilho;
-      if ((!alvo || !alvo.isConnected) && gatilhoFoco !== null) {
-        alvo = document.querySelector<HTMLElement>(`[data-foco="${CSS.escape(gatilhoFoco)}"]`);
-      }
-      alvo?.focus();
-      // Quem abriu sumiu ou não pode mais receber o foco (terminal já fechado, item de um menu que fechou).
-      if (alvo === null || alvo === document.body || document.activeElement !== alvo) document.getElementById('principal')?.focus();
+      devolverFoco();
       resolve();
     };
     if (!instalado) {
