@@ -769,6 +769,15 @@ const cenarios = {
     assert.equal(await quantos('cancelar'), 2, 'nada a cancelar');
     await j.ate(`document.querySelector('.gc-situacao').textContent === 'Ramo em dia com o servidor.'`, 'puxou');
     assert.equal(await quantos('puxar'), 3);
+    // o menu do ramo aberto com "Cancelar", e clicado depois que a operação já acabou: nada a cancelar, e nada fica "Cancelando…"
+    await j.demorar('git.puxar', 1500);
+    await j.clicar('.gc-contas > button:nth-child(2)');
+    await j.ate(CANCELAR(2), 'na rede');
+    await j.clicar('.gc-ramo');
+    await j.ate(`document.querySelector('.menu:popover-open')?.textContent.includes('Cancelar: parar de puxar')`, 'menu com Cancelar');
+    await j.ate(`document.querySelector('.gc-situacao').textContent === 'Ramo em dia com o servidor.'`, 'puxou');
+    await noMenu(j, 'Cancelar');
+    assert.deepEqual([await texto(j, '.gc-situacao'), await quantos('cancelar')], ['Ramo em dia com o servidor.', 2]);
     // enviar, e publicar, que é o mesmo botão
     for (const [nome, rotulo, sim] of [['enviar', 'Enviar 1 commit', 'Enviar'], ['publicar', 'Publicar o ramo', 'Publicar']]) {
       if (nome === 'publicar') await j.js(`window.falso.git.mudar(1, { servidor: null })`);

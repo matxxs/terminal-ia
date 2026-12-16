@@ -247,6 +247,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     if (r && e && !auto) situacao(contasDoRamo(e), true);
   }
   function cancelarRede(): void {
+    if (rede === null) return; // acabou antes do clique (no menu do ramo, que fica como abriu)
     situacao('Cancelando…', false); // até uns 2 segundos: o git limpa o que é dele antes de sair
     api.git.cancelar(id).catch(() => {});
   }
