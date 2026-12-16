@@ -204,6 +204,38 @@ test('puxar: se o ramo mudou durante a busca, nada é junto, e a tela é avisada
   assert.equal(dados(await s.puxar(1, false)).aviso, 'Puxado do servidor.');
 });
 
+test('puxar: commit que só apaga, git rm --cached ou reset --soft durante a busca: recusa, e o ramo e os arquivos ficam como a pessoa deixou', { ...SEM_GIT, timeout: 300_000 }, async (t) => {
+  // Diferença de propósito: ao juntar, o git pull seguia nos três e refazia os arquivos. Com --cached, apagava do disco o da pessoa.
+  const c = montar(t);
+  let naBusca = (): void => {};
+  const s = criarServicoGit({
+    pastaDoProjeto: (id) => c.pastas.get(id) ?? null,
+    rodar: () => async (args, pasta, o) => { const r = await c.rodar(args, pasta, o); if (args[0] === 'fetch') naBusca(); return r; },
+  });
+  c.escrever(c.pasta, 'leia-me.txt', 'segundo\n');
+  c.git(c.pasta, 'commit', '-q', '-am', 'Segundo');
+  c.git(c.pasta, 'push', '-q');
+  const acoes: { nome: string; noDisco: boolean; acao(p: string): void }[] = [
+    { nome: 'só apaga', noDisco: false, acao: (p) => { c.git(p, 'rm', '-q', 'src/a.ts'); c.git(p, 'commit', '-q', '-m', 'Sem a'); } },
+    { nome: 'fora do git', noDisco: true, acao: (p) => { c.git(p, 'rm', '-q', '--cached', 'src/a.ts'); c.git(p, 'commit', '-q', '-m', 'Sem a'); } },
+    { nome: 'reset --soft', noDisco: true, acao: (p) => { c.git(p, 'reset', '-q', '--soft', 'HEAD~1'); } },
+  ];
+  const casos = acoes.flatMap((a, i) => [false, true].map((juntar) => ({ ...a, juntar, pasta: c.clonar(`copia-${i}-${juntar}`) })));
+  c.escrever(c.pasta, 'src/b.ts', 'de lá\n');
+  c.git(c.pasta, 'commit', '-q', '-am', 'De lá');
+  c.git(c.pasta, 'push', '-q');
+  for (const { nome, noDisco, acao, juntar, pasta } of casos) {
+    c.pastas.set(3, pasta);
+    const foto = () => [c.git(pasta, 'log', '-1', '--format=%H %s'), c.git(pasta, 'status', '--porcelain'), existsSync(path.join(pasta, 'src', 'a.ts')), c.ler(pasta, 'src/b.ts')];
+    let deixou: unknown = null;
+    naBusca = () => { acao(pasta); deixou = foto(); };
+    const qual = `${nome}, juntar: ${juntar}`;
+    assert.deepEqual(await s.puxar(3, juntar), { ok: false, erro: 'O ramo ou o último commit mudou durante a busca. Nada foi juntado: puxe de novo.' }, qual);
+    assert.deepEqual(foto(), deixou, qual);
+    assert.equal(existsSync(path.join(pasta, 'src', 'a.ts')), noDisco, qual);
+  }
+});
+
 test('tempo limite: buscar tem 3 min; puxar (a rede e o que grava os arquivos), enviar e publicar, 10 min', SEM_GIT, async (t) => {
   const limites: string[] = [];
   const c = montar(t);
