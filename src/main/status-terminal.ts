@@ -1,4 +1,5 @@
 import xterm from '@xterm/headless';
+import { corrigirAlternativa } from '../renderer/componentes/xterm-pausa.ts';
 
 const { Terminal } = xterm;
 
@@ -20,6 +21,7 @@ export class StatusTerminal {
 
   constructor(cols: number, rows: number, agora: () => number = Date.now, silencioMs = 2500) {
     this.term = new Terminal({ cols, rows, allowProposedApi: true, scrollback: 200 });
+    corrigirAlternativa(this.term);
     this.agora = agora;
     this.silencioMs = silencioMs;
     this.ultima = agora();

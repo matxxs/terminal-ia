@@ -537,6 +537,66 @@ const cenarios = {
     assert.deepEqual([await e.disco(CLIENTE), await e.valor(), await e.abas()], ['da IA\r\n', 'ab' + original, ['uCliente.pas, não salvo *']]);
   },
 
+  async 'edição: o disco encheu ao salvar: o texto continua no editor, não salvo, e os avisos de que o arquivo pode ter ficado incompleto dão tempo de ler'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const original = (await e.disco(CLIENTE)).replace(/\r\n/g, '\n');
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('a');
+    const avisos = () => j.js(`[...document.querySelectorAll('#avisos .aviso-erro')].map((a) => a.textContent)`);
+    const naoSalvo = async (oQue) => assert.deepEqual([await e.valor(), await e.abas(), (await e.disco(CLIENTE)).replace(/\r\n/g, '\n')], ['a' + original, ['uCliente.pas, não salvo *'], original], oQue);
+    const VOLTOU = 'Não foi possível gravar: o disco está cheio. O arquivo continua como estava.';
+    const COPIA = 'Não foi possível gravar: o disco está cheio. O arquivo pode ter ficado incompleto. O que ele tinha antes está guardado em '
+      + 'C:\\Users\\Maria Aparecida\\AppData\\Roaming\\terminal-ia-v2\\copias-ao-salvar\\1766000000000-0a1b2c3d uCliente.pas';
+    const SEM_COPIA = 'Não foi possível gravar: o disco está cheio. O arquivo pode ter ficado incompleto, e não deu para guardar o que ele tinha antes.';
+    await j.falhar('gravar');
+    for (const texto of [VOLTOU, SEM_COPIA, COPIA]) {
+      await j.js(`window.falso.erroAoGravar(${JSON.stringify(texto)})`);
+      await j.tecla('s', ['control']);
+      await j.ate(`document.querySelector('#avisos .aviso-erro:last-child')?.textContent === ${JSON.stringify(texto)}`, 'o erro');
+      await naoSalvo(texto);
+    }
+    const caixa = await j.caixa('#avisos .aviso-erro:last-child');
+    assert.ok(caixa.x >= 0 && caixa.y >= 0 && caixa.direita <= 1280 && caixa.y + caixa.altura <= 800, JSON.stringify(caixa));
+    await esperar(8500);
+    assert.deepEqual(await avisos(), [SEM_COPIA, COPIA], 'o comum sai em 8 s; os outros dois, não');
+    await naoSalvo('depois');
+    await j.falhar('gravar', false);
+    await j.tecla('s', ['control']);
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uCliente.pas, editando'`, 'com lugar no disco, salva');
+    assert.equal(await e.disco(CLIENTE), ('a' + original).replace(/\n/g, '\r\n'));
+  },
+
+  async 'edição: o arquivo pode ter ficado incompleto, com "Salvar sozinho" ligado e desligado: onde está a cópia continua na tela depois que o disco é relido, e tentar de novo não soma avisos'(abre) {
+    const copia = (n) => 'Não foi possível gravar: o disco está cheio. O arquivo pode ter ficado incompleto. O que ele tinha antes está guardado em '
+      + `C:\\Users\\Maria Aparecida\\AppData\\Roaming\\terminal-ia-v2\\copias-ao-salvar\\${n}-0a1b2c3d uCliente.pas`;
+    for (const sozinho of [true, false]) {
+      const j = await abre([term(1, 'claude')], base({ config: { 'arquivos.salvarSozinho': sozinho } }));
+      const e = ed(j);
+      const avisos = () => j.js(`[...document.querySelectorAll('#avisos .aviso-erro')].map((a) => a.textContent)`);
+      const aviso = (n) => (sozinho ? 'uCliente.pas não foi salvo. ' : '') + copia(n);
+      await e.abrir(CLIENTE);
+      await e.editar();
+      await j.falhar('gravar');
+      for (const n of [1766000000001, 1766000000002, 1766000000003]) {
+        await j.js(`window.falso.erroAoGravar(${JSON.stringify(copia(n))})`);
+        await e.digitar('a');
+        if (!sozinho) await j.tecla('s', ['control']);
+        await j.ate(`[...document.querySelectorAll('#avisos .aviso-erro')].some((a) => a.textContent === ${JSON.stringify(aviso(n))})`, `o aviso, sozinho: ${sozinho}`);
+        assert.deepEqual([await avisos(), await e.notas()], [[aviso(n)], sozinho ? [`Não foi salvo: ${copia(n)}`] : []]);
+      }
+      const caixa = await j.caixa('#avisos .aviso-erro');
+      assert.ok(caixa.x >= 0 && caixa.y >= 0 && caixa.direita <= 1280 && caixa.y + caixa.altura <= 800, JSON.stringify(caixa));
+      // a vigia da pasta vê o arquivo que ficou pela metade: a nota passa a dizer que ele mudou no disco
+      await j.js(`window.falso.mudarArquivo(1, '${CLIENTE}', { texto: 'unit uCli', codificacao: 'Windows-1252' })`);
+      await j.ate(`[...document.querySelectorAll('${VISTA} .aq-nota')].some((p) => p.textContent.startsWith('O arquivo mudou no disco'))`, 'a nota');
+      assert.ok(!(await e.notas()).some((t) => t.includes('copias-ao-salvar')));
+      await esperar(8500);
+      assert.deepEqual(await avisos(), [aviso(1766000000003)], `sozinho: ${sozinho}`);
+    }
+  },
+
   async 'edição: a gravação que não responde não prende nada: em 5 s pergunta, com o foco em "Voltar"; "Fechar assim mesmo" fecha a aba, o projeto, a pasta e o app, e o mouse só vale nele meio segundo depois; a resposta tardia não reabre a aba'(abre) {
     const TRAVADO = 'O arquivo ainda está sendo salvo';
     const SUMIU = `document.querySelectorAll('${ABA_ARQ}').length === 0`;

@@ -265,6 +265,8 @@ test('Arquivos: a página lista, lê e vigia a pasta do projeto pelo main de ver
   const salvo = await app.api.arquivos.gravar(id, 'src/uPedido.pas', 'unit uPedido; // ação\nend.\n', versao!, formato);
   assert.ok(salvo.ok, JSON.stringify(salvo));
   assert.deepEqual(readFileSync(path.join(app.pastas.projeto, 'src', 'uPedido.pas')), Buffer.from('unit uPedido; // a\xe7\xe3o\r\nend.\r\n', 'latin1'));
+  // a cópia de segurança da gravação passou pela pasta de dados do app, e saiu; no projeto, nenhum arquivo novo
+  assert.deepEqual([readdirSync(path.join(app.pastas.dados, 'copias-ao-salvar')), readdirSync(path.join(app.pastas.projeto, 'src'))], [[], ['uPedido.pas']]);
   assert.deepEqual(await app.api.arquivos.gravar(id, 'src/uPedido.pas', 'x', versao!, formato), { ok: false, erro: 'O arquivo mudou no disco depois que foi aberto.', codigo: 'mudou' });
   assert.deepEqual(await app.pedir('arquivos:gravar', id, '../fora.txt', 'x', versao, formato), { ok: false, erro: 'Caminho inválido.' });
   assert.deepEqual(await app.api.arquivos.esquecer(id, 'src/uPedido.pas'), { ok: true, dados: null });

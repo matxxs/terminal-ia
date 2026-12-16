@@ -50,3 +50,14 @@ test('terminal novo sem escritas é ocupado até o silêncio passar', () => {
   assert.equal(s.estado(), 'ocioso');
   s.liberar();
 });
+// O xterm 6.0.0 falhava no meio da leitura, e o estado do terminal nunca mais mudava: xterm-pausa.ts, corrigirAlternativa.
+test('com um programa em tela cheia, o terminal que encolheu e cresceu continua lido', async () => {
+  const s = new StatusTerminal(80, 42, () => 0);
+  s.redimensionar(80, 24);
+  await s.escrever('\x1b[?1049h' + Array.from({ length: 40 }, (_v, i) => `linha ${i}`).join('\r\n') + '\x1b[H');
+  s.redimensionar(80, 31);
+  await s.escrever('\x1b[28;30r\x1b[30;1H\r\numa\r\nduas\x1b[r');
+  await s.escrever('\x1b[H\x1b[2JDo you want to proceed? (y/n)');
+  assert.deepEqual([s.linhasVisiveis(), s.estado()], [['Do you want to proceed? (y/n)'], 'pergunta']);
+  s.liberar();
+});
