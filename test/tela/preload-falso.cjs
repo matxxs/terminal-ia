@@ -573,11 +573,13 @@ const apiAtualizacao = {
     return structuredClone(r);
   },
   // Como o main: terminal que não encerrou está rodando, e sem a confirmação ele só diz quantos são.
-  instalar: async (confirmado) => {
-    pedidos.atualizacao.push(['instalar', confirmado]);
+  // Com arquivo não salvo, ele pergunta antes, e o instalador só abre depois que a página libera.
+  instalar: async (confirmado, naoSalvos) => {
+    pedidos.atualizacao.push(['instalar', confirmado, naoSalvos]);
     if (situacaoAtualizacao.situacao.fase !== 'pronta') return { ok: false, erro: 'Nenhuma atualização pronta para instalar.' };
     const vivos = terminais.filter((t) => t.estado !== 'encerrado').length;
     if (!confirmado && vivos > 0) return ok({ terminaisVivos: vivos });
+    if (naoSalvos > 0) { setTimeout(() => { for (const cb of pedidosDeSair) cb(); }); return ok({ segurado: true }); }
     return ok({ instalando: true });
   },
   aoEvento: (cb) => { ouvintesAtualizacao.add(cb); return () => { ouvintesAtualizacao.delete(cb); }; },

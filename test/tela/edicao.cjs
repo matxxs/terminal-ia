@@ -419,6 +419,31 @@ const cenarios = {
     assert.deepEqual([await Promise.race([fechou, esperar(3000)]), segurou], [true, 1]);
   },
 
+  async 'edição: "Reiniciar agora" com o aviso ao main falhando: o pedido leva quantos faltam salvar, e a pergunta vem antes; sem nada por salvar, instala e avisa'(abre) {
+    const pronta = { modo: 'instalado', versao: '0.2.0', situacao: { fase: 'pronta', versao: '0.2.1' } };
+    const j = await abre([term(1, 'claude')], base({ atualizacao: pronta }));
+    const e = ed(j);
+    const original = await e.disco();
+    await e.abrir();
+    await e.editar();
+    await j.falhar('naoSalvos');
+    await e.digitar('a');
+    await j.clicar('.av-pronta .btn-primario');
+    assert.equal(await j.modal(), 'Reiniciar para atualizar?');
+    await e.clicarNoModal('Reiniciar agora');
+    await j.ate(`document.getElementById('modal-titulo').textContent.startsWith('Salvar as alterações')`, 'a pergunta');
+    assert.deepEqual((await j.pedidos()).atualizacao, [['instalar', false, 1], ['instalar', true, 1]]);
+    assert.ok(!(await j.avisos()).some((a) => a.startsWith('Instalando')), 'não diz que instala enquanto pergunta');
+    await e.clicarNoModal('Salvar');
+    await j.ate(`window.falso.pedidos().podeSair === 1`, 'liberou');
+    assert.equal(await e.disco(), 'a' + original);
+    // tudo salvo, com o aviso ainda falhando: o pedido diz 0, e o main instala na hora
+    await j.clicar('.av-pronta .btn-primario');
+    await e.clicarNoModal('Reiniciar agora');
+    await j.ate(`[...document.querySelectorAll('.aviso')].some((a) => a.textContent.startsWith('Instalando a atualização.'))`, 'o aviso de instalando');
+    assert.deepEqual([await j.modal(), (await j.pedidos()).atualizacao.slice(2)], [null, [['instalar', false, 0], ['instalar', true, 0]]]);
+  },
+
   async 'edição: "Salvar" ao fechar com o disco devagar: o que se digita durante a gravação também vai ao disco, na aba, no projeto e na pasta removida'(abre) {
     const j = await abre([term(1, 'claude')], base({ demoras: { gravar: 900 } }));
     const e = ed(j);

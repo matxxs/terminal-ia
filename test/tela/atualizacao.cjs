@@ -85,7 +85,7 @@ const testes = {
     // Sem terminal rodando, "Reiniciar agora" de Sobre instala sem perguntar.
     await j.clicar('#sb-reiniciar');
     await j.ate(`[...document.querySelectorAll('.aviso')].some((a) => a.textContent.startsWith('Instalando'))`, 'o aviso de instalando');
-    assert.deepEqual([await j.modal(), await pedidosAtualizacao(j)], [null, [['instalar', false]]]);
+    assert.deepEqual([await j.modal(), await pedidosAtualizacao(j)], [null, [['instalar', false, 0]]]);
     assert.ok((await j.avisos()).includes('Instalando a atualização. O Terminal IA fecha e abre de novo sozinho.'));
   },
 
@@ -99,12 +99,12 @@ const testes = {
       ['2 terminais estão com um programa rodando. Ao reiniciar, eles são encerrados e o que estiver rodando neles para.', ['Cancelar', 'Reiniciar agora']]);
     assert.equal(await j.foco(), 'Cancelar', 'o foco começa no que não muda nada');
     await j.tecla('Escape');
-    assert.deepEqual([await j.modal(), await pedidosAtualizacao(j)], [null, [['instalar', false]]]);
+    assert.deepEqual([await j.modal(), await pedidosAtualizacao(j)], [null, [['instalar', false, 0]]]);
     assert.ok(await cartao(j), 'cancelar não fecha o cartão');
     await j.clicar('.av-pronta .btn-primario');
     await j.clicar('#modal-acoes .btn-primario');
     await j.ate(`[...document.querySelectorAll('.aviso')].some((a) => a.textContent.startsWith('Instalando'))`, 'instalando');
-    assert.deepEqual(await pedidosAtualizacao(j), [['instalar', false], ['instalar', false], ['instalar', true]]);
+    assert.deepEqual(await pedidosAtualizacao(j), [['instalar', false, 0], ['instalar', false, 0], ['instalar', true, 0]]);
   },
 
   async 'cartão pelo teclado: Tab chega aos botões com o foco à vista; "Mais tarde" fecha e o foco não se perde'(abre) {

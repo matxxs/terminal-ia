@@ -94,7 +94,8 @@ export const problemaDe = (e: Edicao): ProblemaSalvar | null => (e.problema && e
 let avisados: number | null = 0;
 /** O último aviso mandado. */
 let aviso = 0;
-const quantosPendentes = (): number => [...edicoes.values()].filter(pendente).length;
+/** Quantos arquivos faltam salvar. Quem fecha o app à força (o instalador da atualização) leva esta conta no próprio pedido. */
+export const quantosPendentes = (): number => [...edicoes.values()].filter(pendente).length;
 /** Até o main confirmar a contagem, ele pode fechar a janela sem perguntar: a página não deixa, e aí ele pergunta (main.ts). */
 const segurarJanela = (ev: Event): void => { if (quantosPendentes() > 0) ev.preventDefault(); };
 /** Manda ao main quantos faltam salvar, e acaba quando ele responde. */

@@ -230,7 +230,7 @@ if (!app.requestSingleInstanceLock()) {
     // em…?"), e só depois de liberar o instalador abre (ele fecha o app à força). O 6º, depois das guardas e antes do
     // instalador: marca a saída do app (o fim dos terminais é do instalador, e a conversa de cada aba fica guardada) e encerra
     // o Chat (com o limite de tempo dele), para o taskkill não o cortar.
-    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar) => naoSalvos.segurar(continuar), () => { g.marcarSaidaDoApp(true); return c.encerrar(); });
+    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar, quantos) => { naoSalvos.definir(quantos); return naoSalvos.segurar(continuar); }, () => { g.marcarSaidaDoApp(true); return c.encerrar(); });
     bandeja = criarBandeja(marca.nome, abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
     atualizador.iniciar();

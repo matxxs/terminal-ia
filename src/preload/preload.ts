@@ -116,7 +116,7 @@ const api: Api = {
   atualizacao: {
     estado: () => ipcRenderer.invoke('atualizacao:estado'),
     procurar: () => ipcRenderer.invoke('atualizacao:procurar'),
-    instalar: (confirmado) => ipcRenderer.invoke('atualizacao:instalar', confirmado),
+    instalar: (confirmado, naoSalvos) => ipcRenderer.invoke('atualizacao:instalar', confirmado, naoSalvos),
     aoEvento: criarRepasse((repassar) => { ipcRenderer.on('atualizacao:evento', (_e, ev: unknown) => { if (eventoAtualizacaoValido(ev)) repassar(ev); }); }),
   },
   importacao: { pendente: () => ipcRenderer.invoke('importacao:pendente') },

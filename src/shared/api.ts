@@ -145,8 +145,11 @@ export interface Api {
     estado(): Promise<Resp<EstadoAtualizacao>>;
     /** O botão "Procurar atualização"; no npm start e no portátil volta com o motivo. */
     procurar(): Promise<Resp<SituacaoAtualizacao>>;
-    /** "Reiniciar agora". Com terminais rodando e confirmado false, volta { terminaisVivos } sem instalar: pergunte e chame com true. */
-    instalar(confirmado: boolean): Promise<Resp<ResultadoInstalar>>;
+    /**
+     * "Reiniciar agora". Com terminais rodando e confirmado false, volta { terminaisVivos } sem instalar: pergunte e chame com true.
+     * `naoSalvos`: quantos arquivos editados faltam salvar agora; com algum, a página pergunta antes (aoPedirParaSair).
+     */
+    instalar(confirmado: boolean, naoSalvos: number): Promise<Resp<ResultadoInstalar>>;
     aoEvento(cb: (e: EventoAtualizacao) => void): () => void;
   };
   /** Pastas trazidas do Terminal IA 0.1 nesta abertura (para o aviso); a segunda pergunta já volta 0. */

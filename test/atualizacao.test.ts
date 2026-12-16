@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { criarAtualizador, INTERVALO_MS, registrarIpcAtualizacao, type AutoUpdater, type OpcoesAtualizador } from '../src/main/atualizacao.ts';
+import { criarAtualizador, INTERVALO_MS, registrarIpcAtualizacao, type AutoUpdater, type OpcoesAtualizador, type SegurarSaida } from '../src/main/atualizacao.ts';
 import { ERRO_PROCURAR, type EventoAtualizacao } from '../src/shared/atualizacao.ts';
 
 class UpdaterFalso extends EventEmitter implements AutoUpdater {
@@ -222,13 +222,13 @@ test('main.ts liga o aviso de instalação que falhou ao retomar() do Chat, o me
   assert.match(main, /aoFalharInstalacao: \(\) => \{ c\.retomar\(\); g\.marcarSaidaDoApp\(false\); \},/);
   assert.match(main, /\(\) => \{ g\.marcarSaidaDoApp\(true\); return c\.encerrar\(\); \}\);/);
   // A saída só é marcada no 6º argumento, que roda depois da guarda dos arquivos não salvos (o 5º) deixar a instalação seguir.
-  assert.match(main, /registrarIpcAtualizacao\(ipcMain, atualizador, \(\) => win, \(\) => g\.quantosVivos\(\), \(continuar\) => naoSalvos\.segurar\(continuar\), \(\) => \{ g\.marcarSaidaDoApp\(true\); return c\.encerrar\(\); \}\);/);
+  assert.match(main, /registrarIpcAtualizacao\(ipcMain, atualizador, \(\) => win, \(\) => g\.quantosVivos\(\), \(continuar, quantos\) => \{ naoSalvos\.definir\(quantos\); return naoSalvos\.segurar\(continuar\); \}, \(\) => \{ g\.marcarSaidaDoApp\(true\); return c\.encerrar\(\); \}\);/);
 });
 
 // ---- canais
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;
-function canais(vivos = 0, segurar?: (continuar: () => void) => boolean, prepararSaida?: () => Promise<void>) {
+function canais(vivos = 0, segurar?: SegurarSaida, prepararSaida?: () => Promise<void>) {
   const m = montar();
   const handlers = new Map<string, Handler>();
   const pagina = {};
@@ -252,7 +252,7 @@ test('canais: só a página da janela do app; argumentos conferidos', async () =
   c.trocarJanela({ isDestroyed: () => false, webContents: c.pagina });
   assert.deepEqual(await c.chamar('atualizacao:estado', 1), { ok: false, erro: 'Pedido inválido.' });
   assert.deepEqual(await c.chamar('atualizacao:procurar', 'x'), { ok: false, erro: 'Pedido inválido.' });
-  for (const args of [[], ['sim'], [1], [true, true], [null]]) {
+  for (const args of [[], [true], ['sim', 0], [1, 0], [null, 0], [true, true], [true, '1'], [true, -1], [true, 1.5], [true, NaN], [true, 10_001], [true, 0, 0]]) {
     assert.deepEqual(await c.chamar('atualizacao:instalar', ...args), { ok: false, erro: 'Pedido inválido.' }, JSON.stringify(args));
   }
   assert.equal(c.m.u.procuras, 0);
@@ -261,18 +261,18 @@ test('canais: só a página da janela do app; argumentos conferidos', async () =
 
 test('canal instalar: com terminais rodando pede a confirmação antes; confirmado, instala', async () => {
   const c = canais(2);
-  assert.deepEqual(await c.chamar('atualizacao:instalar', false), { ok: false, erro: 'Nenhuma atualização pronta para instalar.' });
+  assert.deepEqual(await c.chamar('atualizacao:instalar', false, 0), { ok: false, erro: 'Nenhuma atualização pronta para instalar.' });
   c.m.u.roteiro = async (u) => { u.emit('update-available', { version: '0.2.1' }); u.emit('update-downloaded', { version: '0.2.1' }); return {}; };
   await c.chamar('atualizacao:procurar');
-  assert.deepEqual(await c.chamar('atualizacao:instalar', false), { ok: true, dados: { terminaisVivos: 2 } });
+  assert.deepEqual(await c.chamar('atualizacao:instalar', false, 0), { ok: true, dados: { terminaisVivos: 2 } });
   assert.deepEqual(c.m.u.instalacoes, []);
-  assert.deepEqual(await c.chamar('atualizacao:instalar', true), { ok: true, dados: { instalando: true } });
+  assert.deepEqual(await c.chamar('atualizacao:instalar', true, 0), { ok: true, dados: { instalando: true } });
   assert.deepEqual(c.m.u.instalacoes, [[true, true]]);
 
   const s = canais(0);
   s.m.u.roteiro = c.m.u.roteiro;
   await s.chamar('atualizacao:procurar');
-  assert.deepEqual(await s.chamar('atualizacao:instalar', false), { ok: true, dados: { instalando: true } }, 'sem terminal rodando não pergunta');
+  assert.deepEqual(await s.chamar('atualizacao:instalar', false, 0), { ok: true, dados: { instalando: true } }, 'sem terminal rodando não pergunta');
 });
 
 test('canal instalar: as guardas de saída (arquivos não salvos) vêm antes do instalador, que fecha o app à força', async () => {
@@ -283,9 +283,9 @@ test('canal instalar: as guardas de saída (arquivos não salvos) vêm antes do 
   c.m.u.roteiro = pronta;
   c.m.u.quitAndInstall = (...args: unknown[]) => { ordem.push(`instalar ${JSON.stringify(args)}`); };
   await c.chamar('atualizacao:procurar');
-  assert.deepEqual(await c.chamar('atualizacao:instalar', false), { ok: true, dados: { terminaisVivos: 1 } });
+  assert.deepEqual(await c.chamar('atualizacao:instalar', false, 0), { ok: true, dados: { terminaisVivos: 1 } });
   assert.deepEqual(ordem, [], 'a pergunta dos terminais vem antes até da guarda');
-  assert.deepEqual(await c.chamar('atualizacao:instalar', true), { ok: true, dados: { segurado: true } });
+  assert.deepEqual(await c.chamar('atualizacao:instalar', true, 0), { ok: true, dados: { segurado: true } });
   assert.deepEqual(ordem, ['guarda'], 'segurado: não instala ainda');
   continuar!();
   await esperar(); // o instalador vem depois de o Chat encerrar
@@ -296,8 +296,22 @@ test('canal instalar: as guardas de saída (arquivos não salvos) vêm antes do 
   s.m.u.roteiro = pronta;
   s.m.u.quitAndInstall = () => { livre.push('instalar'); };
   await s.chamar('atualizacao:procurar');
-  assert.deepEqual(await s.chamar('atualizacao:instalar', false), { ok: true, dados: { instalando: true } });
+  assert.deepEqual(await s.chamar('atualizacao:instalar', false, 0), { ok: true, dados: { instalando: true } });
   assert.deepEqual(livre, ['guarda', 'instalar'], 'nada a segurar: instala na hora, depois da guarda');
+});
+
+test('canal instalar: a guarda recebe quantos arquivos a página tem sem salvar agora, e só quando vai mesmo instalar', async () => {
+  const contou: number[] = [];
+  const c = canais(1, (_continuar, naoSalvos) => { contou.push(naoSalvos); return naoSalvos > 0; });
+  c.m.u.roteiro = async (u) => { u.emit('update-available', { version: '0.2.1' }); u.emit('update-downloaded', { version: '0.2.1' }); return {}; };
+  await c.chamar('atualizacao:instalar', true, 2); // nada pronto
+  await c.chamar('atualizacao:procurar');
+  await c.chamar('atualizacao:instalar', false, 2); // a pergunta dos terminais
+  assert.deepEqual(contou, []);
+  assert.deepEqual(await c.chamar('atualizacao:instalar', true, 2), { ok: true, dados: { segurado: true } });
+  assert.deepEqual([contou, c.m.u.instalacoes], [[2], []]);
+  assert.deepEqual(await c.chamar('atualizacao:instalar', true, 0), { ok: true, dados: { instalando: true } });
+  assert.deepEqual([contou, c.m.u.instalacoes.length], [[2, 0], 1]);
 });
 
 test('canal instalar: depois das guardas espera o Chat encerrar e só então abre o instalador (o taskkill não corta o Chat)', async () => {
@@ -314,7 +328,7 @@ test('canal instalar: depois das guardas espera o Chat encerrar e só então abr
   const c = montarComChat(() => { ordem.push('guarda'); return false; },
     () => { ordem.push('chat'); return new Promise<void>((r) => { soltar = () => { ordem.push('chat encerrado'); r(); }; }); }, ordem);
   await c.chamar('atualizacao:procurar');
-  const resposta = c.chamar('atualizacao:instalar', false);
+  const resposta = c.chamar('atualizacao:instalar', false, 0);
   await esperar();
   assert.deepEqual(ordem, ['guarda', 'chat'], 'o instalador espera o Chat');
   soltar();
@@ -326,7 +340,7 @@ test('canal instalar: depois das guardas espera o Chat encerrar e só então abr
   let continuar: (() => void) | null = null;
   const g = montarComChat((fn) => { s.push('guarda'); continuar = fn; return true; }, async () => { s.push('chat'); }, s);
   await g.chamar('atualizacao:procurar');
-  assert.deepEqual(await g.chamar('atualizacao:instalar', false), { ok: true, dados: { segurado: true } });
+  assert.deepEqual(await g.chamar('atualizacao:instalar', false, 0), { ok: true, dados: { segurado: true } });
   assert.deepEqual(s, ['guarda'], 'segurado: o Chat continua');
   continuar!();
   await esperar();
@@ -336,7 +350,7 @@ test('canal instalar: depois das guardas espera o Chat encerrar e só então abr
   const f: string[] = [];
   const q = montarComChat(() => false, async () => { f.push('chat'); throw new Error('falhou'); }, f);
   await q.chamar('atualizacao:procurar');
-  assert.deepEqual(await q.chamar('atualizacao:instalar', false), { ok: true, dados: { instalando: true } });
+  assert.deepEqual(await q.chamar('atualizacao:instalar', false, 0), { ok: true, dados: { instalando: true } });
   assert.deepEqual(f, ['chat', 'instalar']);
 });
 

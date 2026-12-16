@@ -319,7 +319,7 @@ test('"Reiniciar agora": a conversa só fica guardada depois que a guarda libera
   try {
     // Arquivo não salvo: a instalação espera a página. Até lá o app não está saindo.
     assert.deepEqual(await app.api.arquivos.naoSalvos(1), { ok: true, dados: null });
-    assert.deepEqual(await app.api.atualizacao.instalar(true), { ok: true, dados: { segurado: true } });
+    assert.deepEqual(await app.api.atualizacao.instalar(true, 1), { ok: true, dados: { segurado: true } });
     await digitarAteOFim(app, p, segurada, '/exit');
     assert.equal(conversaNoBanco(app, segurada), null, 'a instalação segurada não é saída');
     // A página libera e o instalador falha: o app continua aberto, e a IA que termina apaga a conversa de novo.
@@ -335,7 +335,7 @@ test('"Reiniciar agora": a conversa só fica guardada depois que a guarda libera
   await digitarAteOFim(app, p, falhou, '/exit');
   assert.equal(conversaNoBanco(app, falhou), null, 'a instalação que falhou volta atrás');
   // A instalação segue: daqui em diante o fim dos terminais é do instalador, e a conversa fica.
-  assert.deepEqual(await app.api.atualizacao.instalar(true), { ok: true, dados: { instalando: true } });
+  assert.deepEqual(await app.api.atualizacao.instalar(true, 0), { ok: true, dados: { instalando: true } });
   assert.equal(u.instalacoes, 1);
   await digitarAteOFim(app, p, instalou, '/exit');
   assert.equal(conversaNoBanco(app, instalou), guardada, 'instalando, o fim dos terminais é do app');
