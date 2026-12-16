@@ -23,6 +23,8 @@ function ilegiveis(t: Tema): string[] {
   for (const c of ['texto', 'suave'] as const) conferir(`${c} no botão`, t[c], d['--btn-fundo']);
   conferir('botão com o mouse', t.texto, d['--btn-hover']);
   for (const s of ['fundo', 'painel', 'principal'] as const) conferir(`tênue em ${s}`, d['--tenue'], t[s]);
+  conferir('selo verde', t.verde, d['--verde-suave']);
+  conferir('selo amarelo', t.amarelo, d['--amarelo-suave']);
   for (const [token, vezes] of [['--acento-suave', 1], ['--acento-forte', 2]] as const) {
     const pct = Number(/ (\d+)%, transparent\)$/.exec(d[token])?.[1]);
     assert.ok(Number.isInteger(pct) && pct <= PESO_ACENTO_SUAVE * vezes, d[token]);
@@ -38,6 +40,15 @@ test('Grafite: as cores medidas no desenho', () => {
     ['#2c2d31', '#393a3f', '#3f4249', '#505156', '#393a3f', '#616267']);
   const canal = (h: string): number[] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   canal(d['--tenue']).forEach((v, i) => assert.ok(Math.abs(v - canal('#abaeb5')[i]!) <= 2, d['--tenue'])); // linha do autor
+});
+
+test('selos: a cor do selo sobre 20% dela, como no desenho, ou menos, se não desse para ler', () => {
+  const canal = (h: string): number[] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  canal(derivar(grafite)['--verde-suave']).forEach((v, i) => assert.ok(Math.abs(v - canal('#375248')[i]!) <= 3, derivar(grafite)['--verde-suave'])); // o do desenho
+  for (const t of TEMAS) {
+    const d = derivar(t);
+    assert.ok(d['--verde-suave'] !== t.painel && d['--amarelo-suave'] !== t.painel, `${t.id}: o selo não some no cartão`);
+  }
 });
 
 test('barra lateral: painel nos temas escuros, fundo nos claros; item ativo sempre diferente dela', () => {

@@ -5,13 +5,15 @@ import type { Tema } from '../shared/temas.ts';
 
 export const TOKENS_DERIVADOS = [
   '--lateral', '--lateral-hover', '--lateral-ativo', '--contador', '--btn-fundo', '--btn-hover', '--btn-borda', '--tenue',
-  '--acento-suave', '--acento-forte', '--azul', '--magenta',
+  '--acento-suave', '--acento-forte', '--verde-suave', '--amarelo-suave', '--azul', '--magenta',
 ] as const;
 export type TokenDerivado = (typeof TOKENS_DERIVADOS)[number];
 
 const MINIMO = 4.5;
 /** Peso máximo (%) do acento na mancha de filtro marcado, "Em uso" e área de soltar. */
 export const PESO_ACENTO_SUAVE = 23;
+/** Peso máximo da cor do selo no fundo dele ("Conectado", "Falta entrar"), o do desenho. */
+const PESO_SELO = 0.2;
 /** Item ativo do Grafite no desenho: um pouco mais azulado que o texto misturado à barra. */
 const ATIVO_GRAFITE = '#3f4249';
 
@@ -65,6 +67,8 @@ export function derivar(t: Tema): Record<TokenDerivado, string> {
     '--tenue': tenue(t),
     '--acento-suave': `color-mix(in srgb, ${t.acento} ${pesoDoAcento(t, PESO_ACENTO_SUAVE)}%, transparent)`,
     '--acento-forte': `color-mix(in srgb, ${t.acento} ${pesoDoAcento(t, PESO_ACENTO_SUAVE + 13)}%, transparent)`,
+    '--verde-suave': tingir(t.principal, t.verde, PESO_SELO, [t.verde]),
+    '--amarelo-suave': tingir(t.principal, t.amarelo, PESO_SELO, [t.amarelo]),
     '--azul': azul,
     '--magenta': magenta,
   };
