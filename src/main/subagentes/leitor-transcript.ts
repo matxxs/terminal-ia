@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, type BigIntStats } from 'node:fs';
 import { metaTerminou, VigiaFim } from './fim-sem-hook.ts';
 import { abertoDentroDaRaiz } from './raiz.ts';
 import { criarFormatadorTranscript, objetoDaLinha } from './transcript.ts';
@@ -178,6 +178,22 @@ export class LeitorTranscript implements Leitor {
     this.descarregar();
   }
 
+  /** O arquivo aberto é o registro deste subagente, e o mesmo das leituras anteriores? Se não for, a leitura acaba aqui. */
+  private reconhecer(st: BigIntStats): boolean {
+    const tamanho = Number(st.size);
+    const criadoEm = Number(st.birthtimeMs);
+    if (!this.visto) {
+      if (!abertoDentroDaRaiz(this.arquivo, this.raiz, st.ino) || tamanho < this.offset) { this.abandonar(); return false; } // pasta virou link para fora da raiz depois da checagem do chamador
+      this.visto = true; this.ino = st.ino; this.criadoEm = criadoEm;
+    } else if (this.ino !== st.ino || this.criadoEm !== criadoEm || tamanho < this.offset) {
+      // Outro arquivo no mesmo nome, ou o mesmo truncado: o Claude só acrescenta, então algo mexeu nele.
+      // Reler do começo repetiria texto já entregue; para aqui.
+      this.abandonar();
+      return false;
+    }
+    return true;
+  }
+
   private lerArquivo(maximo: number, final: boolean): void {
     let fd: number;
     try { fd = openSync(this.arquivo, 'r'); } catch {
@@ -190,17 +206,8 @@ export class LeitorTranscript implements Leitor {
     try {
       const st = fstatSync(fd, { bigint: true });
       if (!st.isFile()) return;
+      if (!this.reconhecer(st)) return;
       const tamanho = Number(st.size);
-      const criadoEm = Number(st.birthtimeMs);
-      if (!this.visto) {
-        if (!abertoDentroDaRaiz(this.arquivo, this.raiz, st.ino) || tamanho < this.offset) { this.abandonar(); return; } // pasta virou link para fora da raiz depois da checagem do chamador
-        this.visto = true; this.ino = st.ino; this.criadoEm = criadoEm;
-      } else if (this.ino !== st.ino || this.criadoEm !== criadoEm || tamanho < this.offset) {
-        // Outro arquivo no mesmo nome, ou o mesmo truncado: o Claude só acrescenta, então algo mexeu nele.
-        // Reler do começo repetiria texto já entregue; para aqui.
-        this.abandonar();
-        return;
-      }
       let restante = Math.min(maximo, tamanho - this.offset);
       while (restante > 0 && !this.satisfeito) {
         const buf = Buffer.alloc(Math.min(BLOCO, restante));
