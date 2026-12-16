@@ -164,7 +164,8 @@ test('a captura das conversas que não começa, ou que não vale para um Claude,
   const casos: { extra: Partial<OpcoesServico>; comando?: string; linha: RegExp }[] = [
     { extra: { nodeDisponivel: false }, linha: /^as conversas do Claude não ficam guardadas - Node\.js não encontrado no PATH\.$/ },
     { extra: { nodeDisponivel: false, ligado: () => false }, linha: /^as conversas do Claude não ficam guardadas - Node\.js/ },
-    { extra: { raizProjetos: 'relativa' }, linha: /^as conversas do Claude não ficam guardadas - A pasta de projetos/ },
+    // Só a Principal: as contas extras têm a pasta delas, e guardam.
+    { extra: { raizProjetos: 'relativa' }, linha: /^as conversas do Claude na conta Principal não ficam guardadas - A pasta de projetos/ },
     { extra: { fonteHook: join(tmpdir(), 'nao-existe-hook-xyz.cjs') }, linha: /^as conversas do Claude não ficam guardadas - Não foi possível preparar os hooks/ },
     { extra: { shimAceitaArgumentos: false }, comando: 'C:\\x\\claude.cmd', linha: /^a conversa deste Claude não fica guardada - .*não aceita argumentos/ },
   ];

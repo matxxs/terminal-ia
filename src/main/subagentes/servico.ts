@@ -77,7 +77,6 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
     } catch { /* o log nunca atrapalha */ }
   };
   // Sem o gancho do SessionStart, a aba do Claude não volta com a conversa ao reabrir o app: o log diz por quê.
-  const semCaptura = (m: string): void => { registrar(`as conversas do Claude não ficam guardadas - ${m}`, o.logRetomada); };
   const semCapturaAqui = (m: string): void => { registrar(`a conversa deste Claude não fica guardada - ${m}`, o.logRetomada); };
 
   let central: CentralSubagentes | null = null;
@@ -86,7 +85,11 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
   let motivoLancamento: string | null = null; // por que o último Claude abriu sem painéis
   const limpezas = new Set<ReturnType<typeof setTimeout>>();
 
-  const avisarInicio = (m: string): void => { registrar(`painéis de subagente indisponíveis - ${m}`); semCaptura(m); };
+  /** `onde`: em que contas o motivo vale; vazio, em todas. */
+  const avisarInicio = (m: string, onde = ''): void => {
+    registrar(`painéis de subagente indisponíveis${onde} - ${m}`);
+    registrar(`as conversas do Claude${onde} não ficam guardadas - ${m}`, o.logRetomada);
+  };
   const falhaInicio = (m: string): void => { motivo = m; avisarInicio(m); };
   const semPaineisAqui = (m: string): void => { motivoLancamento = m; registrar(`painéis de subagente indisponíveis neste lançamento - ${m}`); };
   const falhaLancamento = (m: string): null => {
@@ -110,7 +113,7 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
     }
     try {
       // Raiz que a central recusaria: só a Principal fica sem o recurso. As contas extras têm a delas, conferida em cada lançamento.
-      if (!raizServe(o.raizProjetos, process.platform)) { motivoLancamento = MOTIVO_RAIZ; avisarInicio(MOTIVO_RAIZ); }
+      if (!raizServe(o.raizProjetos, process.platform)) { motivoLancamento = MOTIVO_RAIZ; avisarInicio(MOTIVO_RAIZ, ' na conta Principal'); }
       const c = new CentralSubagentes({
         raizProjetos: o.raizProjetos, raizDoTerminal: o.raizDoTerminal, aoEvento: o.aoEvento, aoDados: o.aoDados, intervaloLeitorMs: o.intervaloLeitorMs,
         aoDescartar: (m) => registrar(m),
