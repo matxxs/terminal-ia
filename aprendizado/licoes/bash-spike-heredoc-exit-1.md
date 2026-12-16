@@ -1,6 +1,6 @@
 ---
 slug: bash-spike-heredoc-exit-1
-vezes: 28
+vezes: 29
 ultima: 2026-12-16
 ---
 ## O que aconteceu
@@ -19,6 +19,7 @@ Em 2026-12-16 04:39, `cat > $SC/meu/mut5.mjs <<'EOF'` (em `scratchpad/revisao-t5
 Em 2026-12-16 09:43, `cat > "$D/veloz.mjs" <<'EOF'` (em `scratchpad/loteb`) com a execução na mesma chamada saiu com `Exit code 1`; a saída trazia medianas de gravação (causa não registrada).
 Em 2026-12-16 10:20 e 10:24, três chamadas com `Exit code 1` e saída aparentemente boa: `mkdir -p` e `cd` em `worktrees/v2-correcoes-b` com um script `.ts` (`t-queda3.ts`) na mesma chamada; `mkdir`, `cd` e `cp` de arquivos `e2e` para `scratchpad/lote-a/r1` com execução; e `cd` seguido de `python - <<'EOF'` editando `test/tela/rolagem.cjs`. Causa não registrada.
 Em 2026-12-16 10:45, `cat > $R/rodada1.md <<'EOF'` (em `scratchpad/lote-a/r1`) com `R=` e outros comandos na mesma chamada saiu com `Exit code 1`; a saída trazia linhas de roteiros E2E, causa não registrada.
+Em 2026-12-16 11:07, `ls -d $S && cat > ...` (heredoc, em `scratchpad/loteb` e `worktrees/v2-correcoes-b`) com a execução na mesma chamada saiu com `Exit code 2`; a saída trazia medições de CPU, causa não registrada.
 
 ## Causa
 Causa não registrada nos casos de 09:07, 09:08, 10:45, 10:55, 11:15 e 11:45: o diário guarda o comando sem quebras de linha e não mostra o erro completo.
