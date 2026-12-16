@@ -12,7 +12,9 @@ import { mensagemFalhaInicio, tituloFalhaInicio } from './falha-inicio.ts';
 import { identidade } from './identidade.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
+import { registrarIpcContas } from './contas/contas-ipc.ts';
 import { criarServicoContas } from './contas/servico.ts';
+import { criarLeitorDeIas, type LeitorDeIas } from './contas/situacao.ts';
 import { criarCallbacks, criarTerminal, registrarIpc } from './ipc.ts';
 import { criarRodarGit, type RodarGit } from './git/executor.ts';
 import { registrarIpcGit } from './git/ipc.ts';
@@ -132,11 +134,12 @@ if (!app.requestSingleInstanceLock()) {
   let subagentes: ServicoSubagentes | null = null; // só na instância única: ao iniciar ele apaga todas as filas
   let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
   let arquivos: ServicoArquivos | null = null; // as vigias das pastas dos projetos
+  let ias: LeitorDeIas | null = null; // as perguntas às IAs sobre as contas
   // Todo pedido de saída passa por aqui. Nesta ordem: fechar os terminais encerra os subagentes deles, o que ainda vai
   // para o banco e apaga as filas.
   const saida = criarSaida({
     chat: () => chat,
-    depois: [() => arquivos?.parar(), () => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; }],
+    depois: [() => ias?.parar(), () => arquivos?.parar(), () => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; }],
     sair: () => app.quit(), reabrir: () => app.relaunch(),
   });
   const abrir = (): void => { if (!saida.reabrir() && gerenciador) mostrar(gerenciador); };
@@ -193,6 +196,9 @@ if (!app.requestSingleInstanceLock()) {
     arquivos = arq;
     registrarIpc(b, g, contas, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
     registrarIpcArquivos(ipcMain, arq, () => win, naoSalvos);
+    const leitor = criarLeitorDeIas(b.contas, { raiz: app.getPath('userData') });
+    ias = leitor;
+    registrarIpcContas(ipcMain, b.contas, leitor, () => win);
     registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
     // Painel Commit e menu do ramo: o mesmo git do PATH, com o login da pessoa; a sugestão e o "Resolver" usam a IA do Chat.
     let rodarGit: RodarGit | null | undefined;

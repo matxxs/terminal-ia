@@ -9,7 +9,7 @@ import { verificarPastaProjeto, verificarPastaSemTravar } from './pasta-projeto.
 import type { JanelaRemover } from './remover-projeto.ts';
 import type { Resp } from '../shared/api.ts';
 import { ID_TERMINAL, TIPOS_CLI, type TipoCli } from '../shared/eventos.ts';
-import { contaExtra, IAS_DA_TELA, ID_CONTA_EXTRA } from '../shared/contas.ts';
+import { contaExtra, ehIdDeConta } from '../shared/contas.ts';
 import { ROTULO_CLI } from '../shared/nome-terminal.ts';
 import { CHAVE_TERMINAL_ATIVO, podeRetomar, type OpcaoCriar, type TerminalLista } from '../shared/retomada.ts';
 import { tituloNovoTerminal } from './titulo-terminal.ts';
@@ -57,7 +57,7 @@ export function lerOpcao(bruto: unknown): OpcaoCriar | undefined | null {
   if (chaves.length !== 1) return null;
   const chave = chaves[0]!;
   const valor = (bruto as Record<string, unknown>)[chave];
-  if (chave === 'conta') return typeof valor === 'string' && (ID_CONTA_EXTRA.test(valor) || (IAS_DA_TELA as readonly string[]).includes(valor)) ? { conta: valor } : null;
+  if (chave === 'conta') return ehIdDeConta(valor) ? { conta: valor } : null;
   if ((chave !== 'retomar' && chave !== 'substituir') || typeof valor !== 'string' || !ID_TERMINAL.test(valor)) return null;
   return chave === 'retomar' ? { retomar: valor } : { substituir: valor };
 }

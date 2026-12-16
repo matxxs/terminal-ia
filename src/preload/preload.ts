@@ -22,6 +22,16 @@ const api: Api = {
     ramo: (id) => ipcRenderer.invoke('projeto:ramo', id),
   },
   clis: { detectar: () => ipcRenderer.invoke('cli:detectar') },
+  contas: {
+    listar: () => ipcRenderer.invoke('contas:listar'),
+    versao: (ia) => ipcRenderer.invoke('contas:versao', ia),
+    situacao: (id) => ipcRenderer.invoke('contas:situacao', id),
+    criar: (nova) => ipcRenderer.invoke('contas:criar', nova),
+    renomear: (id, nome) => ipcRenderer.invoke('contas:renomear', id, nome),
+    modelo: (id, modelo) => ipcRenderer.invoke('contas:modelo', id, modelo),
+    modelos: (ia) => ipcRenderer.invoke('contas:modelos', ia),
+    sair: (id) => ipcRenderer.invoke('contas:sair', id),
+  },
   terminais: {
     criar: (projetoId, tipo, opcao) => (opcao === undefined
       ? ipcRenderer.invoke('terminal:criar', projetoId, tipo)

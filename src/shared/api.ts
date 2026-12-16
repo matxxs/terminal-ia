@@ -1,6 +1,7 @@
 import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
+import type { ApiContas } from './contas.ts';
 import type { OpcaoCriar, TerminalLista } from './retomada.ts';
 import type { Codificacao, FormatoGravar, LeituraArquivo, ListaAlterados, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
 import type { Quebra } from './codificar.ts';
@@ -51,6 +52,8 @@ export interface Api {
               /** Ramo git atual (SHA curto se destacado); null se a pasta não é repositório git. */
               ramo(id: number): Promise<Resp<string | null>> };
   clis: { detectar(): Promise<CliInfo[]> };
+  /** A tela "CLIs e modelos": as contas de cada IA, a situação e o modelo delas. */
+  contas: ApiContas;
   terminais: { /**
                 * Sem opção: terminal novo, na conta padrão do projeto. `conta`: terminal novo nesta conta. `retomar`: a conversa
                 * guardada da aba pausada (o main lê o código no banco; a tela nunca o tem). `substituir`: "Começar uma nova" no lugar da

@@ -24,7 +24,7 @@ export interface JanelaChat { isDestroyed(): boolean; webContents: unknown }
 type Canal = (nome: string, erro: string, fn: (...args: unknown[]) => Resp<unknown> | Promise<Resp<unknown>>) => void;
 
 /** Canais com o prefixo dado que só a página da janela do app usa; erro inesperado vira o texto do canal, sem detalhe. */
-function canais(ipc: ReceptorIpc, prefixo: string, janela: () => JanelaChat | null): Canal {
+export function canais(ipc: ReceptorIpc, prefixo: string, janela: () => JanelaChat | null): Canal {
   return (nome, erro, fn) => {
     ipc.handle(`${prefixo}:${nome}`, async (e, ...args) => {
       try {

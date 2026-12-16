@@ -1,5 +1,6 @@
 // Contas das IAs (mais de um login do Claude e do Codex): o que o main e a tela usam. Nada de login passa por aqui; o e-mail e o plano
 // (SituacaoConta) só vão do main para a tela, e nenhum dos dois os guarda.
+import type { Resp } from './api.ts';
 import type { TipoCli } from './eventos.ts';
 import { limparNome } from './nome-terminal.ts';
 
@@ -25,6 +26,22 @@ export type Conexao = 'conectada' | 'falta-entrar' | 'desconhecida';
 export interface SituacaoConta { contaId: string; conexao: Conexao; email: string | null; plano: string | null; mesmaQue: string | null }
 /** Uma IA na tela "CLIs e modelos", com a Principal primeiro. */
 export interface CartaoIa { ia: IaDaTela; instalada: boolean; contas: Conta[] }
+/** Canais contas:*. Nenhum abre terminal nem faz login: isso é terminais.criar com { entrar }. */
+export interface ApiContas {
+  /** Na hora, sem abrir a IA; versao e situacao perguntam a ela, e cada uma pode levar até 10 s. */
+  listar(): Promise<Resp<CartaoIa[]>>;
+  /** null: a IA não está instalada ou não disse. */
+  versao(ia: IaDaTela): Promise<Resp<string | null>>;
+  situacao(id: string): Promise<Resp<SituacaoConta>>;
+  criar(nova: { ia: IaComConta; nome: string }): Promise<Resp<Conta>>;
+  renomear(id: string, nome: string): Promise<Resp<Conta>>;
+  /** null: o padrão da IA. */
+  modelo(id: string, modelo: string | null): Promise<Resp<Conta>>;
+  /** Os que dá para escolher sem digitar; vazio: não deu para saber. */
+  modelos(ia: IaDaTela): Promise<Resp<string[]>>;
+  /** Sai do login desta conta com o comando da própria IA. */
+  sair(id: string): Promise<Resp<null>>;
+}
 /** Os nomes curtos que o Claude Code aceita em --model: cada um é sempre o modelo mais novo da família. */
 export const MODELOS_DO_CLAUDE: readonly string[] = ['opus', 'sonnet', 'haiku', 'fable'];
 
@@ -34,6 +51,9 @@ export const temContas = (ia: string): ia is IaComConta => ia === 'claude' || ia
  * quem recebe uma conta passa por aqui. Um id que não vale fica como veio, para ser recusado, e nunca vira a Principal.
  */
 export const contaExtra = (ia: TipoCli, id: string | null): string | null => (id === ia ? null : id);
+export const ehIaDaTela = (v: unknown): v is IaDaTela => (IAS_DA_TELA as readonly unknown[]).includes(v);
+/** O formato de um id de conta, extra ou Principal; não diz se ela existe. */
+export const ehIdDeConta = (v: unknown): v is string => ehIaDaTela(v) || (typeof v === 'string' && ID_CONTA_EXTRA.test(v));
 export const ehPrincipal = (c: Pick<Conta, 'id' | 'ia'>): boolean => contaExtra(c.ia, c.id) === null;
 
 /** Sem espaços nas pontas e com espaços internos juntos; null: vazio, longo demais ou com caractere de controle. */
