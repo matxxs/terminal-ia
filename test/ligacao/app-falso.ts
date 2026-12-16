@@ -48,6 +48,8 @@ export interface OpcoesApp {
   empacotado?: boolean;
   /** O autoUpdater que o main recebe ao carregar o electron-updater; sem ele, carregar é erro do teste. */
   autoUpdater?: unknown;
+  /** Na hora em que o main solta a trava de instância única, logo antes de encerrar o processo. */
+  aoSoltarTrava?: () => void;
 }
 export interface Pastas { raiz: string; dados: string; fila: string; projeto: string; projetosClaude: string; painelAberto: string; passos: string; conversas: string }
 
@@ -117,7 +119,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     getPath(nome: string) { const p = caminhos[nome]; assert.ok(p, `app.getPath('${nome}') não existe no electron falso`); return p; },
     requestSingleInstanceLock: () => !o.segundaInstancia,
     // O -wal some quando o banco fecha.
-    releaseSingleInstanceLock() { encerrou.push(existsSync(path.join(dados, 'terminal-ia.db-wal')) ? 'trava solta com o banco aberto' : 'trava solta'); },
+    releaseSingleInstanceLock() { o.aoSoltarTrava?.(); encerrou.push(existsSync(path.join(dados, 'terminal-ia.db-wal')) ? 'trava solta com o banco aberto' : 'trava solta'); },
     whenReady: () => Promise.resolve(),
     // Como no Electron: quem ouve o before-quit ou o will-quit pode adiar a saída; ela vem no próximo quit() que ninguém adiar.
     // O quit() que chega antes de ele acabar de adiar o will-quit (as promessas andam antes) é ignorado.

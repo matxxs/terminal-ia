@@ -118,16 +118,19 @@ test('entrar, conferir e sair de uma conta; o e-mail só chega à tela: não fic
   assert.doesNotMatch(JSON.stringify([app.avisos, eventos]), /ana@exemplo|org-secreta/);
 });
 
-test('sair do app no meio da leitura de uma conta: ele espera a IA acabar antes de sair, e ela não fica viva', NO_WINDOWS, async (t) => {
-  const app = await abrirApp(t, construido, { env: { FAKE_LEITURA_PRESA: '1' } });
+test('sair do app no meio da leitura de uma conta: a IA acaba, o banco fecha, a trava de instância única é solta e só então o processo é encerrado', NO_WINDOWS, async (t) => {
+  const vivas: boolean[] = [];
+  const app = await abrirApp(t, construido, { env: { FAKE_LEITURA_PRESA: '1' }, aoSoltarTrava: () => { vivas.push(viva()); } });
   void app.api.contas.situacao('claude');
   const presa = (): number => Number(linhas(app.pastas.passos).flatMap((l) => / presa (\d+)$/.exec(l)?.[1] ?? [])[0]);
+  const viva = (): boolean => { try { process.kill(presa(), 0); return true; } catch { return false; } };
   await ate('a leitura abrir a IA', () => presa() > 0, contexto(app));
-  process.kill(presa(), 0); // viva: não lança
+  assert.equal(viva(), true);
   const t0 = Date.now();
   await app.sair();
   // Com a máquina muito cheia, o limite da espera (10 s) vence antes de a IA acabar.
-  if (Date.now() - t0 < 10_000) assert.throws(() => process.kill(presa(), 0), { code: 'ESRCH' });
+  if (Date.now() - t0 < 10_000) assert.deepEqual(vivas, [false]);
+  assert.deepEqual(app.encerrou, ['trava solta', 'SIGKILL'], 'com o banco já fechado');
 });
 
 test('o painel mostra o subagente de um Claude da conta extra, lido da pasta dela', NO_WINDOWS, async (t) => {
