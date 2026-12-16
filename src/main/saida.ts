@@ -1,6 +1,23 @@
 // Saída do app. O Chat vem antes de tudo: ele ainda grava no banco e espera os processos do Claude, e nenhum pedido de saída
 // passa enquanto isso não acaba. Quem garante que acaba é o limite de tempo do encerrar() do Chat.
 
+/**
+ * O que espera os processos das IAs acabarem, cada parte até o seu limite de tempo. O "Reiniciar agora" pede antes do instalador, e a saída do
+ * app pede de novo: a segunda vez aproveita a primeira, em andamento ou já feita. Esperar outra vez daria tempo de o instalador fechar o app
+ * à força antes dos outros passos da saída.
+ */
+export function criarEncerramento(partes: () => (Promise<void> | undefined)[]): { encerrar(): Promise<void>; retomar(): void } {
+  let feito: Promise<void> | null = null;
+  return {
+    encerrar() {
+      feito ??= Promise.allSettled(partes()).then(() => {});
+      return feito;
+    },
+    /** O app não saiu: da próxima vez, encerra de novo. */
+    retomar() { feito = null; },
+  };
+}
+
 export interface PartesDaSaida {
   /** null: o app não chegou a abrir o Chat. */
   chat: () => { encerrar(): Promise<void> } | null;

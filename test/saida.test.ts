@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { criarSaida } from '../src/main/saida.ts';
+import { criarEncerramento, criarSaida } from '../src/main/saida.ts';
 
 /** O app.quit() do fim só vem depois que o Electron acabou de segurar o pedido. */
 const depoisDoPedido = async (): Promise<void> => { for (let i = 0; i < 3; i++) await new Promise((r) => { setImmediate(r); }); };
@@ -102,6 +102,21 @@ test('durante a espera vale o último pedido da pessoa: sair ou abrir', async ()
   }
 });
 
+test('"Reiniciar agora" e a saída que vem depois esperam as IAs uma vez só; se o app não saiu, a próxima saída espera de novo', async () => {
+  let vezes = 0;
+  let terminar: () => void = () => {};
+  const e = criarEncerramento(() => { vezes++; return [Promise.reject(new Error('x')), new Promise<void>((r) => { terminar = r; }), undefined]; });
+  const acabou = async (p: Promise<void>): Promise<boolean> => { let sim = false; void p.then(() => { sim = true; }); await depoisDoPedido(); return sim; };
+  const primeira = e.encerrar();
+  assert.deepEqual([await acabou(primeira), await acabou(e.encerrar())], [false, false], 'no meio: espera o mesmo fim');
+  terminar();
+  await primeira;
+  assert.deepEqual([await acabou(e.encerrar()), vezes], [true, 1], 'já feito: não espera outra vez');
+  e.retomar();
+  assert.deepEqual([await acabou(e.encerrar()), vezes], [false, 2]);
+  terminar();
+});
+
 test('o main usa a regra: will-quit passa por ela, e quem abre a janela pergunta antes', () => {
   const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
   assert.match(main, /app\.on\('will-quit', \(ev\) => saida\.aoSair\(ev\)\);/);
@@ -109,8 +124,8 @@ test('o main usa a regra: will-quit passa por ela, e quem abre a janela pergunta
   // As vigias do painel Arquivos param primeiro: não leem nada do banco nem dos terminais.
   assert.match(main, /depois: \[\(\) => arquivos\?\.parar\(\), \(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => subagentes\?\.parar\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \}\]/);
   // As leituras das contas são esperadas junto com o Chat, antes de tudo: sem isso, a IA aberta por um atalho .cmd ficaria viva sem o app.
-  assert.match(main, /const encerrarIas = async \(\): Promise<void> => \{ await Promise\.allSettled\(\[chat\?\.encerrar\(\), ias\?\.parar\(\)\]\); \};/);
-  assert.match(main, /chat: \(\) => chat && \{ encerrar: encerrarIas \},/);
+  assert.match(main, /const encerramento = criarEncerramento\(\(\) => \[chat\?\.encerrar\(\), ias\?\.parar\(\)\]\);/);
+  assert.match(main, /chat: \(\) => chat && encerramento,/);
   assert.match(main, /app\.on\('second-instance', abrir\);/);
   // Sair pela bandeja é só mais um pedido: nada é encerrado antes do Chat, nem duas vezes.
   assert.match(main, /criarBandeja\(marca\.nome, abrir, \(\) => \{ saindo = true; app\.quit\(\); \}\);/);
