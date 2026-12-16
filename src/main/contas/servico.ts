@@ -1,5 +1,6 @@
 // O que é preciso para abrir um terminal numa conta: junta o banco e a pasta dela. Conta que não existe mais nunca vira a Principal.
 import type { Resp } from '../../shared/api.ts';
+import { contaExtra } from '../../shared/contas.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
 import type { Banco } from '../db.ts';
 import { garantirPasta, pastaDaConta } from './pasta.ts';
@@ -17,9 +18,9 @@ export interface ServicoContas {
 export function criarServicoContas(banco: Pick<Banco, 'contas' | 'obterTerminal'>, raiz: string): ServicoContas {
   return {
     lancamento(tipo, contaId) {
-      if (contaId === null && tipo === 'comum') return { ok: true, dados: { pasta: null, modelo: null } };
-      const conta = banco.contas.obter(contaId ?? tipo);
-      if (contaId === null) return { ok: true, dados: { pasta: null, modelo: conta?.modelo ?? null } };
+      const extra = contaExtra(tipo, contaId);
+      const conta = banco.contas.obter(extra ?? tipo); // o terminal comum não tem linha na tabela: sem pasta e sem modelo
+      if (extra === null) return { ok: true, dados: { pasta: null, modelo: conta?.modelo ?? null } };
       if (!conta || conta.ia !== tipo) return { ok: false, erro: 'Esta conta não existe mais.' };
       try {
         return { ok: true, dados: { pasta: garantirPasta(raiz, conta), modelo: conta.modelo } };
@@ -29,7 +30,9 @@ export function criarServicoContas(banco: Pick<Banco, 'contas' | 'obterTerminal'
     },
     pastaDoTerminal(terminalId) {
       const t = banco.obterTerminal(terminalId);
-      return !t || t.conta === null || t.tipo === 'comum' ? null : pastaDaConta(raiz, { id: t.conta, ia: t.tipo });
+      if (!t || t.tipo === 'comum') return null;
+      const extra = contaExtra(t.tipo, t.conta);
+      return extra === null ? null : pastaDaConta(raiz, { id: extra, ia: t.tipo });
     },
   };
 }

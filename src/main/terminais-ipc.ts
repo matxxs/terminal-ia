@@ -9,7 +9,7 @@ import { verificarPastaProjeto, verificarPastaSemTravar } from './pasta-projeto.
 import type { JanelaRemover } from './remover-projeto.ts';
 import type { Resp } from '../shared/api.ts';
 import { ID_TERMINAL, TIPOS_CLI, type TipoCli } from '../shared/eventos.ts';
-import { IAS_DA_TELA, ID_CONTA_EXTRA } from '../shared/contas.ts';
+import { contaExtra, IAS_DA_TELA, ID_CONTA_EXTRA } from '../shared/contas.ts';
 import { ROTULO_CLI } from '../shared/nome-terminal.ts';
 import { CHAVE_TERMINAL_ATIVO, podeRetomar, type OpcaoCriar, type TerminalLista } from '../shared/retomada.ts';
 import { tituloNovoTerminal } from './titulo-terminal.ts';
@@ -40,8 +40,7 @@ export async function criarTerminal(
   if (!projeto) return falha('Projeto não encontrado.');
   if (!pasta.ok) return pasta.codigo === 'inexistente' ? { ...pasta, erro: 'Pasta não encontrada.' } : pasta;
   const { pedido } = opcoes;
-  const escolhida = opcoes.conta ?? (tipo === 'comum' ? tipo : banco.contas.doProjeto(projetoId, tipo));
-  const conta = escolhida === tipo ? null : escolhida; // o id da Principal é o nome da IA
+  const conta = contaExtra(tipo, opcoes.conta ?? (tipo === 'comum' ? null : banco.contas.doProjeto(projetoId, tipo)));
   const l = contas.lancamento(tipo, conta);
   if (!l.ok) return l;
   const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[tipo]);

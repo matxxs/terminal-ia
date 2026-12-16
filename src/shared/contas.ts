@@ -8,7 +8,6 @@ export type IaComConta = 'claude' | 'codex';
 /** Por IA, contando a Principal. */
 export const MAX_CONTAS = 4;
 export const TAM_NOME_CONTA = 30;
-export const NOME_PRINCIPAL = 'Principal';
 /** Conta extra: UUID v4 minúsculo. Só ele vira nome de pasta. */
 export const ID_CONTA_EXTRA = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MODELO = /^[A-Za-z0-9._:/[\]][A-Za-z0-9._:/[\]-]{0,99}$/;
@@ -17,7 +16,12 @@ const MODELO = /^[A-Za-z0-9._:/[\]][A-Za-z0-9._:/[\]-]{0,99}$/;
 export interface Conta { id: string; ia: IaDaTela; nome: string; modelo: string | null }
 
 export const temContas = (ia: string): ia is IaComConta => ia === 'claude' || ia === 'codex';
-export const ehPrincipal = (c: Pick<Conta, 'id' | 'ia'>): boolean => c.id === c.ia;
+/**
+ * O id da conta extra; null: a Principal. Ela tem duas formas, null na aba (terminais.conta) e o nome da IA na tabela de contas e na tela:
+ * quem recebe uma conta passa por aqui. Um id que não vale fica como veio, para ser recusado, e nunca vira a Principal.
+ */
+export const contaExtra = (ia: TipoCli, id: string | null): string | null => (id === ia ? null : id);
+export const ehPrincipal = (c: Pick<Conta, 'id' | 'ia'>): boolean => contaExtra(c.ia, c.id) === null;
 
 /** Sem espaços nas pontas e com espaços internos juntos; null: vazio, longo demais ou com caractere de controle. */
 export function lerNomeDeConta(bruto: unknown): string | null {

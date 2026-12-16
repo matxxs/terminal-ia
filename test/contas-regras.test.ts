@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { ehPrincipal, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, modeloValido, TAM_NOME_CONTA, temContas } from '../src/shared/contas.ts';
+import { contaExtra, ehPrincipal, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, modeloValido, TAM_NOME_CONTA, temContas } from '../src/shared/contas.ts';
 
 test('id de conta extra: só UUID v4 minúsculo; nada que possa virar outro caminho', () => {
   for (let i = 0; i < 20; i++) assert.ok(ID_CONTA_EXTRA.test(randomUUID()));
@@ -17,6 +17,14 @@ test('só Claude e Codex têm contas extras; a Principal é a que tem o nome da 
   assert.equal(temContas('comum'), false);
   assert.equal(ehPrincipal({ id: 'claude', ia: 'claude' }), true);
   assert.equal(ehPrincipal({ id: 'codex', ia: 'claude' }), false);
+});
+
+test('a Principal é null na aba e o nome da IA na tabela: as duas formas viram null, e só a conta extra fica com id', () => {
+  const extra = '3f2b8c1a-5d4e-4f6a-9b7c-0123456789ab';
+  for (const ia of [...IAS_DA_TELA, 'comum'] as const) {
+    assert.deepEqual([contaExtra(ia, null), contaExtra(ia, ia), contaExtra(ia, extra)], [null, null, extra], ia);
+  }
+  for (const ruim of ['codex', 'Claude', '', '../fora']) assert.equal(contaExtra('claude', ruim), ruim, 'o que não é a Principal nunca vira a Principal');
 });
 
 test('nome da conta: espaços arrumados e o que não aparece na tela fora; vazio, longo ou com caractere de controle é recusado', () => {
