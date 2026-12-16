@@ -5,7 +5,7 @@
 // antes fica guardado fora do projeto (gravarComCopia): se o disco enche no meio, o arquivo volta ao que era.
 import { createHash, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, stat, unlink, type FileHandle } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rm, stat, unlink, writeFile, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type { Codificacao, EscolhaAscii, PedacoDesfazer, Trecho } from '../../shared/arquivos.ts';
 import { LIMITE_BYTES, unidadesDoTrecho } from '../../shared/arquivos.ts';
@@ -216,6 +216,32 @@ async function escreverTudo(f: FileHandle, dados: Uint8Array): Promise<void> {
   await f.sync();
 }
 
+/** Na pasta das cópias, um arquivo vazio com este começo e o nome de uma cópia: a gravação dela deu certo, e ela pode sair. */
+const PODE_APAGAR = 'pode-apagar ';
+const NOME_DA_COPIA = /^\d+-[0-9a-f]{8} ./;
+const marcaDe = (copia: string): string => path.join(path.dirname(copia), PODE_APAGAR + path.basename(copia));
+/** Apaga a cópia e a marca dela; se outro programa está com a cópia, tenta por cerca de 1 s. */
+async function insistirEmApagar(copia: string): Promise<void> {
+  try { for (const x of [copia, marcaDe(copia)]) await rm(x, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }); } catch { /* com a marca, sai depois */ }
+}
+/** As cópias marcadas que ainda estão em `pasta`. Sem a marca, nenhuma é apagada: pode ser a única com o que o arquivo tinha. */
+export async function apagarCopiasMarcadas(pasta: string): Promise<void> {
+  for (const nome of await readdir(pasta).catch((): string[] => [])) {
+    const copia = nome.startsWith(PODE_APAGAR) ? nome.slice(PODE_APAGAR.length) : '';
+    if (NOME_DA_COPIA.test(copia)) await insistirEmApagar(path.join(pasta, copia));
+  }
+}
+/**
+ * A cópia já não serve. Quase sempre ela sai na hora; se outro programa a está lendo (um antivírus, um backup), quem salvou não
+ * espera, e ela sai logo depois. `deuCerto`: a gravação terminou, e a cópia que nem assim saiu é apagada mais tarde.
+ */
+async function largarCopia(copia: string, deuCerto: boolean): Promise<void> {
+  try { await unlink(copia); } catch {
+    if (deuCerto) await writeFile(marcaDe(copia), '').catch(() => {});
+    void insistirEmApagar(copia);
+  }
+}
+
 /** Guarda `antes` num arquivo novo em `pasta`, já no disco: o caminho dele, ou null se não deu. */
 async function guardarCopia(pasta: string, caminho: string, antes: Uint8Array): Promise<string | null> {
   // o fim do nome: com a extensão, a cópia abre no programa certo; inteiro, poderia passar do limite do Windows
@@ -231,7 +257,7 @@ async function guardarCopia(pasta: string, caminho: string, antes: Uint8Array): 
     return copia;
   } catch {
     await f.close().catch(() => {});
-    await unlink(copia).catch(() => {}); // pela metade, não serve
+    await largarCopia(copia, false); // pela metade, não serve
     return null;
   }
 }
@@ -270,13 +296,12 @@ async function mesmoDisco(f: FileHandle, outro: string): Promise<boolean> {
 async function gravarComCopia(f: FileHandle, caminho: string, antes: Uint8Array, novos: Uint8Array, pasta: string | null,
   mudou: () => Promise<boolean>): Promise<Feito<null>> {
   let copia = pasta === null ? null : await guardarCopia(pasta, caminho, antes);
-  const largarCopia = async (): Promise<void> => { if (copia !== null) await unlink(copia).catch(() => {}); };
   const incompleto = (porque: string): Feito<null> => falha(`${porque} O arquivo pode ter ficado incompleto${copia === null
     ? ', e não deu para guardar o que ele tinha antes.' : `. O que ele tinha antes está guardado em ${copia}`}`);
   // a última conferência, depois da cópia: entre ela e a primeira escrita não há mais nada
   const conferido = await mudou().catch(() => null);
   if (conferido !== false) {
-    await largarCopia();
+    if (copia !== null) await largarCopia(copia, false);
     return conferido ? falha(MUDOU, 'mudou') : falha('Não foi possível gravar o arquivo.');
   }
   for (;;) {
@@ -291,10 +316,11 @@ async function gravarComCopia(f: FileHandle, caminho: string, antes: Uint8Array,
         if (copia === null && pasta !== null) copia = await guardarCopia(pasta, caminho, antes); // o de antes só está na memória: mais uma tentativa
         return incompleto(porque);
       }
-      const deNovo = cheio && copia !== null && await mesmoDisco(f, copia);
-      await largarCopia();
-      if (!deNovo) return falha(`${porque} O arquivo continua como estava.`);
-      copia = null;
+      // o arquivo da pessoa ainda está aberto aqui: por uma cópia presa, a espera é de no máximo 0,2 s
+      if (cheio && copia !== null && await mesmoDisco(f, copia)
+        && await rm(copia, { recursive: true, force: true, maxRetries: 4, retryDelay: 20 }).then(() => true, () => false)) { copia = null; continue; }
+      if (copia !== null) await largarCopia(copia, false);
+      return falha(`${porque} O arquivo continua como estava.`);
     }
   }
   try { await f.close(); } catch {
@@ -302,7 +328,8 @@ async function gravarComCopia(f: FileHandle, caminho: string, antes: Uint8Array,
     const noDisco = await readFile(caminho).catch(() => null);
     if (noDisco === null || versaoDe(noDisco) !== versaoDe(novos)) return incompleto('Não foi possível gravar o arquivo.');
   }
-  await largarCopia();
+  if (copia !== null) await largarCopia(copia, true);
+  if (pasta !== null) void apagarCopiasMarcadas(pasta); // as que ficaram de outras gravações; ninguém espera
   return { ok: true, dados: null };
 }
 

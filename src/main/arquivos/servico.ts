@@ -17,8 +17,8 @@ import { raizReal, resolverNoProjeto } from './confinar.ts';
 import type { ExecutorGit, InfoGit, StatusGit } from './git-status.ts';
 import { lerStatus, versaoNoCommit } from './git-status.ts';
 import {
-  MUDOU, NAO_EDITAVEL, SUMIU, bytesNovos, ehDeUtf8, formatoParaAscii, gravarNoLugar, interpretar, semPerda, textoDesfeito, versaoDe,
-  type Feito,
+  MUDOU, NAO_EDITAVEL, SUMIU, apagarCopiasMarcadas, bytesNovos, ehDeUtf8, formatoParaAscii, gravarNoLugar, interpretar, semPerda, textoDesfeito,
+  versaoDe, type Feito,
 } from './gravar.ts';
 import { filtrarArvore, listarPasta, type FsLeitura, type LimitesFiltro } from './listar.ts';
 import { decodificar, ehBinario, lerComeco, separarLinhas, textoDeBytes, type Bruto } from './texto.ts';
@@ -142,6 +142,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
   const agora = d.agora ?? Date.now;
   const status = new Map<number, StatusGuardado>();
   const vigias = new Map<number, Vigia>();
+  if (d.pastaCopias) void apagarCopiasMarcadas(d.pastaCopias); // as que outro programa segurou até o app fechar
 
   async function raizDe(id: number): Promise<string | null> {
     const c = d.caminhoDoProjeto(id);

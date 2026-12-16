@@ -5,7 +5,7 @@ import { after, afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  closeSync, linkSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync,
+  closeSync, constants, linkSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import fsp, { type FileHandle } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -305,6 +305,98 @@ test('se a volta falha, o arquivo não fica com zeros no fim: continua sendo tex
     assert.ok((await gravar(ficou, novos)).ok, oQue);
     assert.deepEqual(readFileSync(ALVO), novos, oQue);
     rmSync(copias, { recursive: true });
+  }
+});
+
+// ---------- a cópia que outro programa está lendo na hora de apagar ----------
+const SO_WINDOWS = { skip: process.platform !== 'win32' && 'só o Windows impede apagar um arquivo aberto' };
+const SEM_COMPARTILHAR = 0x10000000;
+const passar = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
+const ate = async (f: () => boolean, oQue: string): Promise<void> => {
+  for (const fim = Date.now() + 5000; !f(); await passar(10)) assert.ok(Date.now() < fim, `${oQue}: ${JSON.stringify(guardadas())}`);
+};
+/** Outro programa abre cada cópia assim que ela fica pronta, sem deixar apagar (um antivírus, um backup). Devolve o que solta as presas. */
+const lerAsCopias = (falha: (c: Chamada) => Promise<unknown> | null = () => null): (() => void) => {
+  const fds: number[] = [];
+  falharNoAlvo(falha);
+  const noAlvo = interferir!;
+  interferir = async (c) => {
+    const r = await noAlvo(c);
+    if (c.arquivo === 'copia' && c.passo === 'close') for (const g of guardadas()) { try { fds.push(openSync(path.join(copias, g), constants.O_RDONLY | SEM_COMPARTILHAR)); } catch { /* já aberta */ } }
+    return r;
+  };
+  return () => { for (const fd of fds.splice(0)) closeSync(fd); };
+};
+const servico = () => criarServicoArquivos({ caminhoDoProjeto: () => proj, git: () => null, mostrarNaPasta: () => {}, abrirPasta: async () => '', pastaCopias: copias });
+
+test('a cópia que outro programa está lendo: salvar não espera por ela nem segura o arquivo, e ela sai logo depois', SO_WINDOWS, async () => {
+  for (const [oQue, falha, ok] of [['deu certo', () => null, true], ['falhou, e o arquivo voltou', FALHAS['sincronizar, por outro motivo']!, false]] as const) {
+    const [, antes, novos] = TAMANHOS[0]!;
+    writeFileSync(ALVO, antes);
+    const soltar = lerAsCopias(falha);
+    try {
+      const inicio = performance.now();
+      assert.equal((await gravar(antes, novos)).ok, ok, oQue);
+      assert.ok(performance.now() - inicio < 500, 'insistir em apagar leva mais de 1 s');
+      const [presa, marca] = guardadas().sort(); // a marca diz que ela pode sair até em outra abertura do app: só a da gravação que deu certo
+      assert.match(presa ?? '', /^\d.*uPedido\.pas$/, 'ainda presa quando salvar respondeu');
+      assert.equal(marca, ok ? `pode-apagar ${presa}` : undefined, oQue);
+      closeSync(openSync(ALVO, constants.O_RDWR | SEM_COMPARTILHAR)); // ninguém mais está com o arquivo
+      assert.deepEqual(readFileSync(ALVO), ok ? novos : antes, oQue);
+    } finally { soltar(); }
+    await ate(() => guardadas().length === 0, oQue);
+  }
+});
+
+test('se a cópia fica presa por mais tempo, ela sai na gravação seguinte ou quando o app abre de novo', SO_WINDOWS, async () => {
+  for (const [oQue, depois] of [['outra gravação', () => gravar(TAMANHOS[0]![2], TAMANHOS[0]![1])], ['abrir o app', async () => { servico(); }]] as const) {
+    const [, antes, novos] = TAMANHOS[0]!;
+    writeFileSync(ALVO, antes);
+    const soltar = lerAsCopias();
+    try { assert.ok((await gravar(antes, novos)).ok); await passar(2500); } finally { interferir = null; soltar(); }
+    await passar(300);
+    assert.ok(guardadas().some((g) => /^\d.*uPedido\.pas$/.test(g)), `${oQue}: já desistiu de insistir`);
+    await depois();
+    await ate(() => guardadas().length === 0, oQue);
+  }
+});
+
+test('a cópia de uma gravação que falhou nunca é apagada: nem pelas gravações seguintes, nem quando o app abre de novo', async () => {
+  const [, antes, novos] = TAMANHOS[0]!;
+  writeFileSync(ALVO, antes);
+  falharNoAlvo((c) => (c.passo === 'sync' ? CHEIO() : null));
+  assert.equal((await gravar(antes, novos)).ok, false);
+  interferir = null;
+  const [copia, ...mais] = guardadas();
+  assert.ok(copia && mais.length === 0);
+  // nem com um nome que a pessoa pôs na pasta, parecido com os do app
+  for (const nome of ['pode-apagar', 'pode-apagar nada.txt', 'pode-apagar ..']) { try { writeFileSync(path.join(copias, nome), ''); } catch { /* o Windows recusa */ } }
+  const antesDisso = guardadas();
+  const agora = readFileSync(ALVO);
+  for (let i = 0; i < 3; i++) assert.ok((await gravar(i ? novos : agora, novos)).ok);
+  servico();
+  await passar(300);
+  assert.deepEqual([guardadas(), readFileSync(path.join(copias, copia))], [antesDisso, antes]);
+});
+
+test('o disco encheu e a cópia que tomou o lugar está presa: espera um instante por ela e salva; se não sai, o arquivo fica como estava', SO_WINDOWS, async () => {
+  const [, antes, novos] = TAMANHOS[0]!;
+  for (const solta of [true, false]) {
+    writeFileSync(ALVO, antes);
+    const soltar = lerAsCopias((c) => {
+      if (c.passo !== 'truncate' || !c.novo || guardadas().length === 0) return null;
+      if (solta) setTimeout(soltar, 30); // ainda presa quando o app a quer tirar
+      return CHEIO();
+    });
+    try {
+      const inicio = performance.now();
+      const r = await gravar(antes, novos);
+      const levou = performance.now() - inicio;
+      assert.deepEqual(solta ? r.ok : r, solta ? true : { ok: false, erro: 'Não foi possível gravar: o disco está cheio. O arquivo continua como estava.' });
+      assert.ok(levou < 800, `o arquivo da pessoa ficou preso por ${levou} ms`);
+      assert.deepEqual(readFileSync(ALVO), solta ? novos : antes);
+    } finally { soltar(); }
+    await ate(() => guardadas().length === 0, String(solta));
   }
 });
 
