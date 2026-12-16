@@ -189,7 +189,9 @@ test('sair fechando a janela, com mais pedidos enquanto o Chat encerra: só depo
   assert.deepEqual([app.saiu, encerrados, readdirSync(app.pastas.fila).length, app.encerrou], [false, [], 1, []], 'nada fecha antes do Chat');
   await app.sair(); // mais um pedido, segurado como os outros
   assert.deepEqual([encerrados, readdirSync(app.pastas.fila), app.reaberto], [['terminal'], [], 0]);
-  assert.deepEqual(app.encerrou, ['SIGKILL'], 'o processo não passa pela desmontagem do Node, que com terminais pode não acabar');
+  // O processo não passa pela desmontagem do Node, que com terminais pode não acabar. Era ela que soltava a trava de instância única:
+  // sem soltar antes, o app aberto logo em seguida desiste calado enquanto o Windows não termina de encerrar este.
+  assert.deepEqual(app.encerrou, ['trava solta', 'SIGKILL']);
   app.fecharJanela();
   await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(encerrados, ['terminal'], 'depois de sair, nada roda de novo');
@@ -305,7 +307,7 @@ test('Arquivos: com arquivo não salvo, sair espera a página perguntar e, liber
   assert.deepEqual(await app.api.arquivos.naoSalvos(0), { ok: true, dados: null }); // a pessoa salvou ou descartou tudo
   assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
   await saindo;
-  assert.deepEqual([app.saiu, app.encerrou], [true, ['SIGKILL']]);
+  assert.deepEqual([app.saiu, app.encerrou], [true, ['trava solta', 'SIGKILL']]);
   parar();
 });
 

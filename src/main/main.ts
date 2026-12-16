@@ -136,7 +136,12 @@ if (!app.requestSingleInstanceLock()) {
     depois: [() => arquivos?.parar(), () => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; },
       () => acabarNoQuit({
         app, plataforma: process.platform, gravando: () => arquivos?.gravando() === true || painelGit?.gravando() === true,
-        tirarIcone: () => bandeja?.destroy(), matar: () => process.kill(process.pid, 'SIGKILL'),
+        tirarIcone: () => bandeja?.destroy(),
+        matar: () => {
+          // Senão, quem abrisse o app logo depois não veria nada até o Windows terminar de encerrar este processo.
+          try { app.releaseSingleInstanceLock(); } catch { /* acaba do mesmo jeito */ }
+          process.kill(process.pid, 'SIGKILL');
+        },
       })],
     sair: () => app.quit(), reabrir: () => app.relaunch(),
   });
