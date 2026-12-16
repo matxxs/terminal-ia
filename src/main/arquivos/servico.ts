@@ -1,6 +1,6 @@
 // O painel Arquivos e as abas de arquivo, no main: listar, procurar, ler (com as mudanças desde o último commit), mostrar no
 // Explorador, vigiar a pasta e gravar o arquivo aberto na aba. Só grava o arquivo que a página leu, quando a pessoa salva ou
-// desfaz um trecho, e só se o disco ainda tem o que ela leu (gravar.ts); nada aqui cria, move, abre com outro programa ou
+// desfaz um trecho, e só se o disco ainda tem o que ela leu (gravar-no-lugar.ts); nada aqui cria, move, abre com outro programa ou
 // executa arquivo do projeto. Tudo o que a tela pede passa por resolverNoProjeto: nada fora da pasta do projeto é lido.
 // Listar e ler nunca esperam pelo git (num repositório grande o status leva segundos): vão com as marcas que já se tem, ou
 // com git 'lendo', e a tela pede de novo com `esperar`. Quando o status relido muda, as páginas que vigiam são avisadas.
@@ -16,10 +16,8 @@ import { trechosDaDiferenca, trechosDeArquivoNovo } from '../../shared/diff-linh
 import { raizReal, resolverNoProjeto } from './confinar.ts';
 import type { ExecutorGit, InfoGit, StatusGit } from './git-status.ts';
 import { lerStatus, versaoNoCommit } from './git-status.ts';
-import {
-  MUDOU, NAO_EDITAVEL, SUMIU, bytesNovos, ehDeUtf8, formatoParaAscii, gravarNoLugar, interpretar, semPerda, textoDesfeito, versaoDe,
-  type Feito,
-} from './gravar.ts';
+import { bytesNovos, ehDeUtf8, formatoParaAscii, interpretar, semPerda, textoDesfeito, versaoDe } from './gravar.ts';
+import { MUDOU, NAO_EDITAVEL, SUMIU, gravarNoLugar, type Feito } from './gravar-no-lugar.ts';
 import { filtrarArvore, listarPasta, type FsLeitura, type LimitesFiltro } from './listar.ts';
 import { decodificar, ehBinario, lerComeco, separarLinhas, textoDeBytes, type Bruto } from './texto.ts';
 
