@@ -15,6 +15,19 @@ const passo = (nome, quando = Date.now()) => { if (process.env.FAKE_PASSOS) fs.a
 passo('processo criado', performance.timeOrigin);
 passo(`argumentos ${JSON.stringify(process.argv.slice(2))} variável ${JSON.stringify(process.env.TERMINAL_IA_TERMINAL_ID ?? null)}`);
 passo(`conta ${JSON.stringify({ terminal: process.env.TERMINAL_IA_TERMINAL_ID, pasta: process.env.CLAUDE_CONFIG_DIR ?? null, chave: process.env.ANTHROPIC_API_KEY ?? null })}`);
+// O login de mentira: entrar e sair mudam um arquivo na pasta da conta (na Principal, ao lado da pasta de projetos), e a situação o lê. Como
+// um programa qualquer, o login põe um título na janela, e aqui ele tem o e-mail.
+if (process.argv[2] === 'auth') {
+  const pasta = process.env.CLAUDE_CONFIG_DIR ?? path.dirname(process.env.FAKE_RAIZ_PROJETOS);
+  const arquivo = path.join(pasta, 'login-de-mentira.json');
+  const pedido = process.argv[3];
+  if (pedido === 'login') {
+    fs.writeFileSync(arquivo, JSON.stringify({ loggedIn: true, email: 'ana@exemplo.com', orgId: 'org-secreta', subscriptionType: 'max' }));
+    process.stdout.write('\x1b]0;ana@exemplo.com\x07Login concluído\r\n');
+  } else if (pedido === 'logout') fs.rmSync(arquivo, { force: true });
+  else process.stdout.write(fs.existsSync(arquivo) ? fs.readFileSync(arquivo, 'utf8') : '{"loggedIn":false}');
+  return;
+}
 // Conversas que voltam ao reabrir o app: outro Claude falso, que finge abrir, retomar e trocar de conversa.
 if (process.env.FAKE_MODO === 'sessao') { require('./claude-sessao.cjs'); return; }
 const settings = JSON.parse(fs.readFileSync(arg('--settings'), 'utf8'));

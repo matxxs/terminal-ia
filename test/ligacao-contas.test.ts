@@ -2,10 +2,11 @@
 // Nenhuma CLI de verdade roda, e as pastas da pessoa são temporárias (test/ligacao/app-falso.ts).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Banco } from '../src/main/db.ts';
+import type { Conexao } from '../src/shared/contas.ts';
 import type { DadosSubagente, Evento } from '../src/shared/eventos.ts';
 import { CONVERSA_VALIDA, type OpcaoCriar } from '../src/shared/retomada.ts';
 import { abrirApp, construirApp, type AppFalso, type Construido, type Pastas } from './ligacao/app-falso.ts';
@@ -83,6 +84,38 @@ test('app aberto de novo: cada aba retoma na conta dela, o terminal novo abre na
   assert.deepEqual(abertura(app, await abrir({ conta: 'claude' })), daPrincipal);
   await ate('a conversa da conta extra no banco', () => CONVERSA_VALIDA.test(conversaNoBanco(app, nova) ?? ''), contexto(app));
   assert.deepEqual([conversaNoBanco(app, 't-trabalho'), conversaNoBanco(app, 't-principal')], [K1, K2]);
+});
+
+test('entrar, conferir e sair de uma conta; o e-mail só chega à tela: não fica no banco, nos arquivos do app, no nome da aba nem no registro', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { antes: semear });
+  const [projeto] = await app.api.projetos.listar();
+  assert.ok(projeto);
+  const encerrados = new Set<string>();
+  const eventos: Evento[] = [];
+  app.api.aoEvento((e) => { eventos.push(e); if (e.tipo === 'terminal.estado' && e.estado === 'encerrado') encerrados.add(e.terminalId); });
+  const conexao = async (): Promise<[Conexao, string | null]> => {
+    const r = await app.api.contas.situacao(TRABALHO);
+    assert.ok(r.ok, JSON.stringify(r));
+    return [r.dados.conexao, r.dados.email];
+  };
+  const cartoes = await app.api.contas.listar();
+  assert.ok(cartoes.ok);
+  assert.deepEqual(cartoes.dados.map((c) => [c.ia, c.instalada, c.contas.length]), [['claude', true, 3], ['codex', false, 1], ['gemini', false, 1], ['opencode', false, 1]]);
+  assert.deepEqual(await conexao(), ['falta-entrar', null]);
+  assert.equal(existsSync(pastaDa(app.pastas, TRABALHO)), false, 'conferir não cria a pasta da conta');
+  const r = await app.api.terminais.criar(projeto.id, 'claude', { entrar: TRABALHO });
+  assert.ok(r.ok, JSON.stringify(r));
+  await ate('o login acabar', () => encerrados.has(r.dados.id), contexto(app));
+  assert.ok(linhas(app.pastas.passos).some((l) => l.includes('argumentos ["auth","login"] variável null')), contexto(app)());
+  assert.deepEqual(await conexao(), ['conectada', 'ana@exemplo.com']);
+  assert.equal((await app.api.terminais.listar(projeto.id)).find((x) => x.id === r.dados.id)?.nome, 'Entrar · Trabalho');
+  assert.deepEqual(await app.api.contas.sair(TRABALHO), { ok: true, dados: null });
+  assert.deepEqual(await conexao(), ['falta-entrar', null]);
+  await app.sair();
+  const doApp = readdirSync(app.pastas.dados, { recursive: true, withFileTypes: true }).filter((d) => d.isFile() && !d.parentPath.startsWith(path.join(app.pastas.dados, 'contas')));
+  assert.ok(doApp.some((d) => d.name === 'terminal-ia.db'));
+  for (const d of doApp) assert.ok(!/ana@exemplo|org-secreta/.test(readFileSync(path.join(d.parentPath, d.name), 'latin1')), d.name);
+  assert.doesNotMatch(JSON.stringify([app.avisos, eventos]), /ana@exemplo|org-secreta/);
 });
 
 test('o painel mostra o subagente de um Claude da conta extra, lido da pasta dela', NO_WINDOWS, async (t) => {
