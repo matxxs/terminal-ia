@@ -27,7 +27,7 @@ export function registrarIpcContas(
 ): void {
   const canal = canais(ipc, 'contas', janela);
 
-  canal('listar', 'Não deu para ler as contas.', (...args) => (args.length === 0 ? ok(leitor.cartoes()) : INVALIDO));
+  canal('listar', 'Não deu para ler as contas.', async (...args) => (args.length === 0 ? ok(await leitor.cartoes()) : INVALIDO));
   canal('versao', 'Não deu para ler a versão.', async (ia, ...mais) => (ehIaDaTela(ia) && mais.length === 0 ? ok(await leitor.versao(ia)) : INVALIDO));
   canal('modelos', 'Não deu para ler os modelos.', async (ia, ...mais) => (ehIaDaTela(ia) && mais.length === 0 ? ok(await leitor.modelos(ia)) : INVALIDO));
   canal('situacao', 'Não deu para conferir esta conta.', async (id, ...mais) => {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { IAS_DA_TELA, MODELOS_DO_CLAUDE, temContas, type CartaoIa, type Conta, type IaComConta, type IaDaTela, type SituacaoConta } from '../../shared/contas.ts';
 import { lerVersao, montarComando, type Ambiente, type Comando } from '../chat/comando.ts';
 import { rodarCurto, type FimCurto } from '../chat/filho.ts';
-import { acharNoPath } from '../clis.ts';
+import { acharSemTravar } from '../clis.ts';
 import type { BancoContas } from './banco-contas.ts';
 import { COMANDOS_DE_LOGIN } from './comandos.ts';
 import { ambienteDaConta, garantirPasta, pastaDaConta } from './pasta.ts';
@@ -22,8 +22,8 @@ export interface OpcoesLeitor {
   limite?: number;
 }
 export interface LeitorDeIas {
-  /** Na hora, sem abrir a IA. */
-  cartoes(): CartaoIa[];
+  /** Sem abrir a IA. */
+  cartoes(): Promise<CartaoIa[]>;
   versao(ia: IaDaTela): Promise<string | null>;
   /** null: a conta não existe, ou a IA não tem contas. */
   situacao(contaId: string): Promise<SituacaoConta | null>;
@@ -49,7 +49,9 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   const limite = o.limite ?? 10_000;
   const base = (): Ambiente => ({ ...(o.ambiente?.() ?? process.env), NoDefaultCurrentDirectoryInExePath: '1' }); // como no terminal
   const montar = o.montar ?? ((caminho, args, env) => montarComando(caminho, args, env, 'TERMINAL_IA_CLI'));
-  const achar = (ia: IaDaTela): string | null => acharNoPath(ia, o.ambiente?.() ?? process.env, process.platform);
+  const procuras = new Map<string, Promise<Map<IaDaTela, string | null>>>();
+  /** Onde está cada IA, agora. */
+  const procurar = () => juntar(procuras, '', () => acharSemTravar(IAS_DA_TELA, o.ambiente?.() ?? process.env, process.platform));
   /** Nunca a do projeto: as IAs leem configurações da pasta em que abrem. */
   const neutra = path.join(o.raiz, 'leitura-contas');
   const fim = new AbortController();
@@ -64,7 +66,7 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
 
   /** null: a IA não está instalada. `conta` null: a Principal. */
   async function rodar<T>(ia: IaDaTela, args: readonly string[], pasta: string | null, como: (c: Comando) => Promise<T>): Promise<T | null> {
-    const caminho = achar(ia);
+    const caminho = (await procurar()).get(ia);
     if (!caminho) return null;
     await mkdir(neutra, { recursive: true });
     return como(montar(caminho, args, ambienteDaConta(base() as NodeJS.ProcessEnv, ia, pasta)));
@@ -132,6 +134,7 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   }
   async function sairDaConta(conta: Conta, ia: IaComConta): Promise<boolean> {
     try {
+      if (!(await procurar()).get(ia)) return false;
       const pasta = await pastaPronta(conta);
       if (pasta === undefined) return true; // sem a pasta, o login dela já não existe
       const r = await rodar(ia, COMANDOS_DE_LOGIN[ia].sair, pasta, (c) => rodarCurto(c, neutra, { limite: limite * 3, desistir: fim.signal }));
@@ -142,9 +145,10 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   }
 
   return {
-    cartoes() {
+    async cartoes() {
+      const onde = await procurar();
       const todas = contas.listar();
-      return IAS_DA_TELA.map((ia) => ({ ia, instalada: achar(ia) !== null, contas: todas.filter((c) => c.ia === ia) }));
+      return IAS_DA_TELA.map((ia) => ({ ia, instalada: !!onde.get(ia), contas: todas.filter((c) => c.ia === ia) }));
     },
     versao: (ia) => juntar(versoes, ia, () => lerAVersao(ia)),
     async situacao(contaId) {
@@ -168,7 +172,7 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
     async sair(contaId) {
       const conta = contas.obter(contaId);
       const ia = conta?.ia;
-      if (!conta || !ia || !temContas(ia) || !achar(ia)) return false;
+      if (!conta || !ia || !temContas(ia)) return false;
       const saida = juntar(saindo, contaId, () => sairDaConta(conta, ia));
       saidas.set(contaId, saida);
       return saida;

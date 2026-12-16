@@ -160,9 +160,9 @@ export function registrarIpc(
 ): void {
   registrarConfig(banco, janela);
   registrarProjetos(banco, gerenciador, janela, aoRemoverProjeto);
-  ipcMain.handle('cli:detectar', (): CliInfo[] => {
+  ipcMain.handle('cli:detectar', async (): Promise<CliInfo[]> => {
     try {
-      return detectarClis();
+      return await detectarClis();
     } catch {
       return [];
     }

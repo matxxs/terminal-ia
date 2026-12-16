@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { acharGit } from '../src/main/arquivos/git-status.ts';
 import { acharClaude } from '../src/main/chat/comando.ts';
-import { acharNoPath, comandoPadrao, pastasDoPath } from '../src/main/clis.ts';
+import { acharNoPath, acharSemTravar, comandoPadrao, pastasDoPath, type Disco } from '../src/main/clis.ts';
 
 test('acharNoPath encontra executável pelo PATH e PATHEXT', () => {
   const d = mkdtempSync(path.join(tmpdir(), 'cli-'));
@@ -33,6 +33,46 @@ test('pastasDoPath: no Windows, a partir da unidade ou de rede; fora dele, a par
   assert.deepEqual(pastasDoPath({ Path: 'C:\\a;"D:/b c";\\\\servidor\\x;;.;C:x;\\y;/z' }, 'win32'), ['C:\\a', 'D:/b c', '\\\\servidor\\x']);
   assert.deepEqual(pastasDoPath({ PATH: '/usr/bin:.::bin:/opt/x' }, 'linux'), ['/usr/bin', '/opt/x']);
   assert.deepEqual(pastasDoPath({}, 'win32'), []);
+});
+test('acharSemTravar acha o mesmo que acharNoPath, vários de uma vez e com o app andando', async (t) => {
+  const d = mkdtempSync(path.join(tmpdir(), 'cli-'));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
+  const pasta = (nome: string, ...arquivos: string[]): string => { const p = path.join(d, nome); mkdirSync(p); for (const a of arquivos) writeFileSync(path.join(p, a), ''); return p; };
+  const a = pasta('a', 'claude', 'GEMINI.CMD');
+  mkdirSync(path.join(a, 'codex.exe')); // uma pasta com o nome do programa não é ele
+  const b = pasta('b', 'claude.cmd', 'claude.exe', 'codex.cmd');
+  const env = { PATH: [path.join(d, 'não existe'), a, path.join(b, 'claude.exe'), b, pasta('c', 'claude.exe', 'gemini.cmd', 'codex.exe')].join(';'), PATHEXT: '.EXE;.CMD' };
+  const nomes = ['claude', 'codex', 'gemini', 'opencode', 'claude.cmd'] as const;
+  let andou = false;
+  setImmediate(() => { andou = true; });
+  const achados = await acharSemTravar(nomes, env, 'win32');
+  assert.ok(andou, 'o app não espera parado');
+  assert.deepEqual(achados, new Map(nomes.map((n) => [n, acharNoPath(n, env, 'win32')])));
+  assert.equal(achados.get('claude'), path.join(b, 'claude.exe'));
+});
+test('unidade que não responde fica de fora: vale o que as outras têm, e ela só é perguntada de novo quando responder', async () => {
+  const perguntas: string[] = [];
+  let voltar = (): void => {};
+  const disco: Disco = {
+    stat: (p) => {
+      perguntas.push(p);
+      if (/^y:/i.test(p)) return new Promise((r) => { voltar = () => { r({ isFile: () => true }); }; });
+      return Promise.resolve({ isFile: () => true });
+    },
+    readdir: (p) => { perguntas.push(p); return Promise.resolve(/codex/.test(p) ? ['codex.exe'] : ['claude.exe']); },
+  };
+  const env = { PATH: 'Y:\\rede;x:\\um;Y:\\outra;X:\\codex', PATHEXT: '.EXE' };
+  const achar = async (prazo: number): Promise<(string | null)[]> => [...(await acharSemTravar(['claude', 'codex'], env, 'win32', disco, prazo)).values()];
+  const daX = ['x:\\um\\claude.exe', 'X:\\codex\\codex.exe'];
+  assert.deepEqual(await Promise.all([achar(60), achar(60)]), [daX, daX]);
+  const t0 = Date.now();
+  assert.deepEqual(await achar(60_000), daX, 'já passou do prazo dela: não espera outra vez');
+  assert.ok(Date.now() - t0 < 20_000);
+  assert.deepEqual(perguntas.filter((p) => /^y:/i.test(p)), ['y:\\'], 'cada pergunta sem resposta ocupa o Node por uns 20 s');
+  voltar();
+  await new Promise((r) => { setImmediate(r); });
+  disco.stat = () => Promise.resolve({ isFile: () => true });
+  assert.deepEqual(await achar(60_000), ['Y:\\rede\\claude.exe', 'X:\\codex\\codex.exe'], 'voltou: vale a ordem do PATH');
 });
 test('comandoPadrao do terminal comum por plataforma', () => {
   assert.equal(comandoPadrao('comum', 'win32', {}), 'powershell.exe');

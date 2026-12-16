@@ -132,12 +132,15 @@ for (const jeito of JEITOS) {
   });
 }
 
-test('os cartões, na hora e sem abrir nada: o que está instalado e as contas de cada IA', (t) => {
+test('os cartões, sem abrir nada nem parar o app: o que está instalado e as contas de cada IA', async (t) => {
   const ias = montarIas(t, 'exe', ['claude']);
   const { leitor, nova, banco } = montar(t, ias);
   const extra = nova('claude', 'Trabalho');
   banco.contas.definirModelo('gemini', 'gemini-x');
-  const cartoes = leitor.cartoes();
+  let andou = false;
+  setImmediate(() => { andou = true; });
+  const cartoes = await leitor.cartoes();
+  assert.ok(andou, 'procurar as IAs no PATH não segura o app');
   assert.deepEqual(cartoes.map((c) => [c.ia, c.instalada, c.contas.map((k) => k.id)]), [
     ['claude', true, ['claude', extra.id]], ['codex', false, ['codex']], ['gemini', false, ['gemini']], ['opencode', false, ['opencode']],
   ]);
