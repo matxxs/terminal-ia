@@ -1,6 +1,6 @@
 ---
 slug: bash-grep-sem-resultado-exit-1
-vezes: 16
+vezes: 20
 ultima: 2026-12-16
 ---
 ## O que aconteceu
@@ -18,6 +18,7 @@ Em 2026-12-16 04:38, um `cd ...v2-mapa && git add src/renderer/arquivos/...` ter
 Em 2026-12-16 06:35, um `cd ...mapa-d2 && cut -c1-170 mut-servico-2.txt | grep -v "^$" | tail ...; W=...` terminou com `Exit code 2` e a saída já trazia o resultado das mutações (causa não registrada).
 Em 2026-12-16 09:14, um `grep -rn` em `.superpowers/worktrees/v2-correcoes-b` terminou com `Exit code 1` e a saída já trazia as linhas achadas (causa não registrada).
 Em 2026-12-16 09:37, um laço `for ... grep -q` esperando `fim-test.txt` terminou com `Exit code 1`; a saída mostrava `tests 1829`, `pass 1827`, `fail 1` (teste "PTY real: shim .cmd com aspas ou %"), e o exit 1 refletia o teste em falha.
+Em 2026-12-16 10:10 a 10:17, quatro casos iguais (Get-CimInstance no PowerShell, `grep -n` em cadeia, e dois testes de queda de rede com `docker unpause`/`sed`) terminaram com `Exit code` 1 ou 2 e a saída esperada já impressa (causa não registrada).
 
 ## Causa
 Causa não registrada no diário. O exit code de uma cadeia é o do último comando executado; `grep` sem correspondência e `diff` com diferenças também devolvem 1, mesmo com a saída útil impressa.
