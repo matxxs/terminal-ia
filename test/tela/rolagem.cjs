@@ -306,41 +306,66 @@ module.exports = {
     await t.semVelhas('depois dos links');
   },
 
-  async 'rolagem do terminal: em sequências sorteadas de saída, rolagem e tela alternativa, a tela é sempre a de um desenho completo'(abre) {
+  async 'rolagem do terminal: em sequências sorteadas de saída, rolagem, tamanho e tela alternativa, a tela é sempre a de um desenho completo'(abre) {
     const { j } = await comSaida(abre, 120);
     const r = await j.js(`(async () => {
       const { x } = t1;
       x.options.scrollback = 150;
+      const { cols, rows } = x;
+      // mulberry32: só conta com inteiros de 32 bits, sem passar da precisão dos números do JavaScript, o que faria a sequência se repetir.
       let semente = 20261215;
-      const sorte = (n) => { semente = (semente * 1103515245 + 12345) % 2147483648; return Math.floor(semente / 2147483648 * n); };
+      const sorte = (n) => {
+        semente = (semente + 0x6D2B79F5) | 0;
+        let t = Math.imul(semente ^ (semente >>> 15), 1 | semente);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return Math.floor(((t ^ (t >>> 14)) >>> 0) / 4294967296 * n);
+      };
       let n = 0;
-      const texto = () => '\\x1b[3' + sorte(8) + 'mtexto ' + (++n) + '\\x1b[0m';
+      // Cada linha é diferente das outras: uma fora do lugar aparece. Uma em cada três é comprida, e a quebra dela muda com a largura.
+      const texto = () => '\\x1b[3' + sorte(8) + 'mtexto ' + (++n) + (sorte(3) ? '' : ' ' + 'x'.repeat(60 + sorte(120))) + '\\x1b[0m';
+      const varias = (quantas) => Array.from({ length: quantas }, () => texto() + '\\r\\n').join('');
       const saidas = [
-        () => (texto() + '\\r\\n').repeat(1 + sorte(6)), () => (texto() + '\\r\\n').repeat(60 + sorte(200)), texto,
-        () => '\\x1b[' + (1 + sorte(x.rows)) + ';' + (1 + sorte(20)) + 'H' + texto(), () => '\\x1b[' + (1 + sorte(x.rows)) + ';1H\\x1b[2K' + texto(),
-        () => { const a = 1 + sorte(x.rows - 2), b = a + 1 + sorte(x.rows - a - 1); return '\\x1b[' + a + ';' + b + 'r\\x1b[' + b + ';1H' + ('\\r\\n' + texto()).repeat(1 + sorte(4)) + '\\x1b[r\\x1b[' + x.rows + ';1H'; },
-        () => '\\x1b[1;' + (3 + sorte(x.rows - 4)) + 'r\\x1b[' + x.rows + ';1H\\x1b[A' + ('\\r\\n' + texto()).repeat(1 + sorte(4)) + '\\x1b[r\\x1b[' + x.rows + ';1H',
+        () => varias(1 + sorte(6)), () => varias(30 + sorte(60)), () => varias(60 + sorte(60)), () => varias(60 + sorte(200)), texto,
+        () => '\\x1b[' + (1 + sorte(x.rows)) + ';' + (1 + sorte(20)) + 'H' + texto(), () => '\\x1b[' + (1 + sorte(x.rows)) + ';1H\\x1b[2K' + texto() + '\\x1b[' + x.rows + ';1H' + varias(sorte(2 * x.rows)),
+        () => { const a = 1 + sorte(x.rows - 2), b = a + 1 + sorte(x.rows - a - 1); return '\\x1b[' + a + ';' + b + 'r\\x1b[' + b + ';1H' + varias(1 + sorte(4)) + '\\x1b[r\\x1b[' + x.rows + ';1H'; },
+        () => { const b = 3 + sorte(x.rows - 4); return '\\x1b[1;' + b + 'r\\x1b[' + b + ';1H' + varias(1 + sorte(40)) + '\\x1b[r\\x1b[' + x.rows + ';1H'; },
         () => '\\x1b[' + (1 + sorte(3)) + 'S' + texto(), () => '\\x1b[H\\x1bM' + texto(), () => '\\x1b[' + (1 + sorte(5)) + 'L' + texto(), () => '\\x1b[' + (1 + sorte(5)) + 'M',
-        () => '\\x1b[3J', () => '\\x1b[H\\x1b[2J' + texto(), () => '\\x1b[?1049h' + (texto() + '\\r\\n').repeat(1 + sorte(50)), () => '\\x1b[?1049l' + texto(),
-        () => '\\x1b[?2026h' + (texto() + '\\r\\n').repeat(1 + sorte(10)) + '\\x1b[?2026l',
+        () => '\\x1b[3J', () => '\\x1b[H\\x1b[2J' + texto(), () => '\\x1b[H\\x1b[J' + varias(1 + sorte(80)), () => '\\x1b[?1049h' + varias(1 + sorte(50)), () => '\\x1b[?1049l' + texto(),
+        () => '\\x1b[?2026h' + varias(1 + sorte(10)) + '\\x1b[?2026l', () => '\\x1b[?2026h' + varias(sorte(4)), () => varias(sorte(4)) + '\\x1b[?2026l',
       ];
-      const rolagens = [() => x.scrollLines(-3), () => x.scrollLines(-1 - sorte(2 * x.rows)), () => x.scrollLines(1 + sorte(x.rows)), () => x.scrollToTop(), () => x.scrollToBottom()];
+      const acoes = {
+        roda: () => x.scrollLines(-3), sobe: () => x.scrollLines(-1 - sorte(2 * x.rows)), sobeUmaTela: () => x.scrollLines(-x.rows - sorte(6)), desce: () => x.scrollLines(1 + sorte(x.rows)), comeco: () => x.scrollToTop(), fim: () => x.scrollToBottom(),
+        largura: () => x.resize(40 + sorte(100), x.rows), altura: () => x.resize(x.cols, 15 + sorte(30)), guardadas: () => { x.options.scrollback = [60, 150, 400][sorte(3)]; },
+      };
+      const nomes = Object.keys(acoes);
+      const mandar = (s) => new Promise((f) => { feito.push(s.length > 120 ? s.slice(0, 120) + '… ' + s.length : s); x.write(s, f); });
+      // Sozinhas, estas quase nunca saem em seguida: uma conversa, a pessoa sobe, só a largura muda e a CLI escreve.
+      const mudarLendo = async () => {
+        feito.push('lendo'); x.scrollToBottom(); x.options.scrollback = 400; x.resize(50 + sorte(40), x.rows); await mandar('\\x1b[?2026l\\x1b[?1049l\\x1b[r' + varias(160)); await t1.quadros(1);
+        x.scrollLines(-1 - sorte(2 * x.rows)); await t1.quadros(2); x.resize(50 + sorte(110), x.rows); await t1.quadros(2);
+        await mandar(['', '\\x1b[H\\x1b[J', '\\x1b[2;1H\\x1b[2K'][sorte(3)] + varias(1 + sorte(2 * x.rows)));
+      };
       const errados = [];
-      for (let passo = 0; passo < 160; passo++) {
-        const feito = [];
-        for (let k = 1 + sorte(3); k > 0; k--) {
-          if (sorte(3) === 0) { const i = sorte(rolagens.length); feito.push('rolagem ' + i); rolagens[i](); continue; }
-          const s = saidas[sorte(saidas.length)]();
-          feito.push(s.length > 120 ? s.slice(0, 120) + '…' : s);
-          await new Promise((f) => { x.write(s, f); });
+      let [feito, conferidas] = [[], 0];
+      for (let passo = 0; passo < 250; passo++) {
+        if (sorte(4) === 0) await mudarLendo(); else for (let k = 1 + sorte(3); k > 0; k--) {
+          if (sorte(5) < 2) { const nome = nomes[sorte(nomes.length)]; feito.push(nome); acoes[nome](); await t1.quadros(sorte(2)); continue; }
+          await mandar(saidas[sorte(saidas.length)]());
         }
+        // Com a saída sincronizada aberta, a tela ainda não está pronta; ao fechar, o xterm desenha tudo.
+        if (x.modes.synchronizedOutputMode) { if (sorte(2)) await mandar('\\x1b[?2026l'); continue; }
+        if (sorte(4) === 0) continue; // conferir acerta a tela: nem sempre, para um erro antigo também aparecer
         await t1.quadros(2);
         const velhas = await t1.velhas();
-        if (velhas.length > 0) errados.push({ passo, feito, velhas: velhas.length });
+        conferidas++;
+        if (velhas.length > 0) errados.push({ passo, feito: feito.slice(-12), velhas: velhas.length, vista: [x.buffer.active.baseY, x.buffer.active.viewportY, x.cols, x.rows] });
+        feito = [];
       }
-      return errados;
+      x.resize(cols, rows);
+      return { errados: errados.slice(0, 3), quantos: errados.length, conferidas };
     })()`);
-    assert.deepEqual(r, []);
+    assert.deepEqual([r.quantos, r.errados], [0, []]);
+    assert.ok(r.conferidas > 100, `só ${r.conferidas} conferidas`);
   },
 
   async 'seleção no terminal: arrastar, clique duplo, clique triplo e por coluna (Alt) marcam na tela o texto que se copia; um clique desmarca'(abre) {
