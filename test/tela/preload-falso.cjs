@@ -647,6 +647,7 @@ contextBridge.exposeInMainWorld('api', {
     },
     // Como o main: { retomar } abre a CLI da aba pausada, na hora (falhar('retomar'): o main recusa); { substituir } troca a aba
     // pela de uma conversa nova, no mesmo lugar, com outro id (o de antes + "r"; falhar('substituir'): a pasta está fora do ar).
+    // falhar('criar'): idem para o terminal novo.
     criar: async (projetoId, tipo, opcao) => {
       pedidos.criar.push(opcao === undefined ? [projetoId, tipo] : [projetoId, tipo, opcao]);
       if (opcao?.retomar !== undefined) {
@@ -666,6 +667,7 @@ contextBridge.exposeInMainWorld('api', {
         return ok(registro(t));
       }
       await demora('criar');
+      if (falhas.has('criar')) return { ok: false, erro: 'Pasta não encontrada.', codigo: 'inexistente' };
       const n = 1 + Math.max(0, ...terminais.filter((t) => t.projetoId === projetoId).map((t) => parseInt(t.titulo, 10)));
       const t = { id: `p${projetoId}n${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome: null, criadoEm: Date.now(), estado: 'ocioso' };
       terminais.push(t);

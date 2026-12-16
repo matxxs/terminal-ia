@@ -37,8 +37,8 @@ let janela: unknown = { isDestroyed: () => false, webContents: pagina };
 registrarIpc(banco, g as never, { atualizado: (t: unknown) => t } as never, () => janela as never, null);
 const pedir = (canal: string, sender: unknown, ...a: unknown[]): unknown => canais.get(canal)!({ sender }, ...a);
 
-test('terminal:criar, terminal:listar e config:salvar recusam outra página', () => {
-  assert.deepEqual(pedir('terminal:criar', {}, projeto.id, 'claude'), { ok: false, erro: 'Janela inválida.' });
+test('terminal:criar, terminal:listar e config:salvar recusam outra página', async () => {
+  assert.deepEqual(await pedir('terminal:criar', {}, projeto.id, 'claude'), { ok: false, erro: 'Janela inválida.' });
   assert.deepEqual(pedir('terminal:listar', {}, projeto.id), []);
   assert.deepEqual(pedir('config:salvar', {}, 'tema', 'x'), { ok: false, erro: 'Janela inválida.' });
   assert.deepEqual(criados, []);
@@ -76,9 +76,9 @@ test('projeto:listar e terminal:listar: a falha do banco chega à tela (a promes
   await assert.rejects(async () => pedir('terminal:listar', pagina, projeto.id), { message: 'Não foi possível listar os terminais.' });
 });
 
-test('terminal:listar diz quais abas estão pausadas; terminal:criar retoma pelo id da aba', () => {
+test('terminal:listar diz quais abas estão pausadas; terminal:criar retoma pelo id da aba', async () => {
   assert.deepEqual((pedir('terminal:listar', pagina, projeto.id) as { id: string; pausada: boolean }[]).map((x) => [x.id, x.pausada]), [['t1', true]]);
-  assert.deepEqual(pedir('terminal:criar', pagina, projeto.id, 'claude', { retomar: 't1' }), { ok: true, dados: banco.obterTerminal('t1') });
+  assert.deepEqual(await pedir('terminal:criar', pagina, projeto.id, 'claude', { retomar: 't1' }), { ok: true, dados: banco.obterTerminal('t1') });
   assert.equal(criados.at(-1)?.retomar, K1);
   assert.deepEqual((pedir('terminal:listar', pagina, projeto.id) as { pausada: boolean }[]).map((x) => x.pausada), [false]);
 });
