@@ -28,7 +28,7 @@ public static class QuemUsa {
  * Só vale quem nasceu depois de `desde` e antes da lista: quem já estava com a pasta aberta (o Explorador da pessoa) fica, e o número que o
  * Windows deu a outro programa nesse meio tempo também. Com o Handle aberto, o número não muda de dono até o Kill.
  */
-const roteiro = (desde: number): string => [
+export const roteiro = (desde: number): string => [
   `Add-Type -TypeDefinition '${CSHARP}'`,
   `$desde = [DateTimeOffset]::FromUnixTimeMilliseconds(${desde}).UtcDateTime; $agora = [DateTime]::UtcNow`,
   'foreach ($n in [QuemUsa]::Pasta($env:TERMINAL_IA_PASTA)) { if ($n -ne $PID) { try {',
