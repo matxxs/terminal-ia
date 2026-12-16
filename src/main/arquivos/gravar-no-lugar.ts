@@ -61,16 +61,26 @@ async function escreverTudo(f: FileHandle, dados: Uint8Array): Promise<void> {
 const PODE_APAGAR = 'pode-apagar ';
 const NOME_DA_COPIA = /^\d+-[0-9a-f]{8} ./;
 const marcaDe = (copia: string): string => path.join(path.dirname(copia), PODE_APAGAR + path.basename(copia));
-/** Apaga a cópia e a marca dela; se outro programa está com a cópia, tenta por cerca de 1 s. */
-async function insistirEmApagar(copia: string): Promise<void> {
-  try { for (const x of [copia, marcaDe(copia)]) await rm(x, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }); } catch { /* com a marca, sai depois */ }
+/** Apaga a cópia e a marca dela; se outro programa está com a cópia, tenta mais `vezes` (10: cerca de 1 s). */
+async function apagarComMarca(copia: string, vezes: number): Promise<void> {
+  try { for (const x of [copia, marcaDe(copia)]) await rm(x, { recursive: true, force: true, maxRetries: vezes, retryDelay: 20 }); } catch { /* com a marca, sai depois */ }
 }
-/** As cópias marcadas que ainda estão em `pasta`. Sem a marca, nenhuma é apagada: pode ser a única com o que o arquivo tinha. */
+/** As pastas com uma limpeza em andamento. */
+const limpando = new Set<string>();
+/**
+ * As cópias marcadas que ainda estão em `pasta`. Sem a marca, nenhuma é apagada: pode ser a única com o que o arquivo tinha.
+ * Uma limpeza por vez, e uma tentativa por cópia: numa pasta que não deixa apagar, limpezas somadas não acabariam nunca. A cópia
+ * marcada durante a limpeza, se não entrar nela, sai na seguinte (a próxima gravação que der certo, ou o app abrindo).
+ */
 export async function apagarCopiasMarcadas(pasta: string): Promise<void> {
-  for (const nome of await readdir(pasta).catch((): string[] => [])) {
-    const copia = nome.startsWith(PODE_APAGAR) ? nome.slice(PODE_APAGAR.length) : '';
-    if (NOME_DA_COPIA.test(copia)) await insistirEmApagar(path.join(pasta, copia));
-  }
+  if (limpando.has(pasta)) return;
+  limpando.add(pasta);
+  try {
+    for (const nome of await readdir(pasta).catch((): string[] => [])) {
+      const copia = nome.startsWith(PODE_APAGAR) ? nome.slice(PODE_APAGAR.length) : '';
+      if (NOME_DA_COPIA.test(copia)) await apagarComMarca(path.join(pasta, copia), 0);
+    }
+  } finally { limpando.delete(pasta); }
 }
 /**
  * A cópia já não serve. Quase sempre ela sai na hora; se outro programa a está lendo (um antivírus, um backup), quem salvou não
@@ -79,7 +89,7 @@ export async function apagarCopiasMarcadas(pasta: string): Promise<void> {
 async function largarCopia(copia: string, deuCerto: boolean): Promise<void> {
   try { await unlink(copia); } catch {
     if (deuCerto) await writeFile(marcaDe(copia), '').catch(() => {});
-    void insistirEmApagar(copia);
+    void apagarComMarca(copia, 10);
   }
 }
 
