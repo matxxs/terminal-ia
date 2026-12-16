@@ -319,7 +319,8 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
 
   /**
    * Comandos que mudam o repositório e ainda rodam: os do tempo limite de escrita. Buscar do servidor não conta: roda sozinho quando o
-   * painel abre, pode esperar minutos por um servidor que não responde, e cortado não muda nada da pessoa.
+   * painel abre e pode esperar minutos por um servidor que não responde. Cortado, não mexe nos arquivos nem nos commits da pessoa, mas, no
+   * instante em que grava os ramos do servidor, pode deixar travas (.lock) que fazem a busca seguinte falhar.
    */
   let gravacoes = 0;
   const git = async (args: string[], c: Contexto, o: OpcoesRodar = {}, pasta = c.pasta): Promise<RespostaGit> => {
