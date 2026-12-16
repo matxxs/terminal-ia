@@ -1,22 +1,38 @@
 // O tempo limite do git: o que ele abriu (o gancho do projeto) é encerrado junto, e a resposta não fica presa. Processos de
 // verdade, com o relógio do tempo limite na mão do teste.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarExecutorGit } from '../src/main/arquivos/git-status.ts';
+import { doSistema } from '../src/main/chat/filho.ts';
 import { GIT as COMANDOS } from '../src/main/git/comandos.ts';
 import { TEMPO_ESCRITA_MS, criarRodarGit } from '../src/main/git/executor.ts';
 import { criarServicoGit } from '../src/main/git/servico.ts';
-import { soltarRede } from '../src/main/git/soltar.ts';
+import { roteiro, soltarRede } from '../src/main/git/soltar.ts';
 import { abrirCano as cano } from './apoio/cano.ts';
 import { GIT, montarRepos } from './apoio/git-real.ts';
 
 const PRESO = fileURLToPath(new URL('./apoio/git-preso.mjs', import.meta.url));
 const LIMITE = { timeout: 60_000 };
+const SO_WINDOWS = { ...LIMITE, skip: process.platform === 'win32' ? false : 'só no Windows' };
+/** Uma pasta temporária, apagada no fim, quando os executáveis dela já saíram (o cano desliga antes). */
+function pasta(t: TestContext): string {
+  const p = mkdtempSync(path.join(tmpdir(), 'tia-exec-'));
+  t.after(() => rm(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  return p;
+}
+/** O Node com outro nome: o ajudante do cancelar conhece o git e a janela de login pelo nome do programa. */
+function comNome(t: TestContext, nome: string): string {
+  const p = path.join(pasta(t), nome);
+  copyFileSync(process.execPath, p);
+  return p;
+}
 
 test('painel Commit, no tempo limite: o git e o gancho que ele abriu são encerrados, com o que o gancho já tinha dito', LIMITE, async (t) => {
   const c = await cano(t);
@@ -78,6 +94,48 @@ test('cancelar: o que ficou sem pai, porque só o git foi encerrado, é encerrad
   preso.kill();
   await solto;
   await c.saiu('gancho');
+});
+
+// Permissão negada, política da empresa ou antivírus: o Windows recusa na hora, e o spawn lança em vez de avisar por evento.
+test('cancelar com o PowerShell barrado: o git e o que ele abriu são encerrados com a árvore', SO_WINDOWS, async (t) => {
+  const c = await cano(t);
+  const raiz = pasta(t);
+  mkdirSync(path.join(raiz, 'System32', 'WindowsPowerShell', 'v1.0'), { recursive: true });
+  writeFileSync(path.join(raiz, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), 'não é um programa');
+  const parada = new AbortController();
+  const r = criarRodarGit(process.execPath, { ...process.env, ...c.env }, [PRESO])(COMANDOS.baixar(), tmpdir(), { sinal: parada.signal });
+  await c.ligou('gancho');
+  const deVerdade = process.env.SystemRoot;
+  process.env.SystemRoot = raiz; // só para o PowerShell, aberto dentro do abort(); o taskkill, logo depois, é o de verdade
+  try { parada.abort(); } finally { process.env.SystemRoot = deVerdade; }
+  assert.equal((await r).ok, false);
+  await c.saiu('gancho');
+});
+
+test('o ajudante do cancelar desiste sozinho: não roda para sempre se o git não sai', SO_WINDOWS, async (t) => {
+  const c = await cano(t);
+  const desde = new Date();
+  const preso = spawn(comNome(t, 'git.exe'), [PRESO], { env: { ...process.env, ...c.env }, stdio: 'ignore' });
+  await Promise.all([c.ligou('git'), c.ligou('gancho')]);
+  const ajudante = spawn(doSistema('WindowsPowerShell\\v1.0\\powershell.exe', process.env),
+    ['-NoProfile', '-NonInteractive', '-Command', roteiro(preso.pid!, desde, new Date(), 3000)], { stdio: 'ignore', windowsHide: true });
+  t.after(() => { ajudante.kill(); });
+  await once(ajudante, 'exit');
+  assert.ok(c.vivo('git'));
+});
+
+test('cancelar com a janela de login aberta encerra a janela, e não o navegador que ela abriu, nem se o git insiste', SO_WINDOWS, async (t) => {
+  const c = await cano(t);
+  const env = { ...process.env, ...c.env, GIT_PRESO_CREDENCIAL: comNome(t, 'git-credential-manager.exe'), GIT_PRESO_NODE: process.execPath };
+  const desde = new Date();
+  const preso = spawn(comNome(t, 'git.exe'), [PRESO], { env, stdio: 'ignore' });
+  await Promise.all([c.ligou('git'), c.ligou('navegador')]);
+  const solto = soltarRede(preso, desde, 50_000);
+  await c.saiu('credencial');
+  assert.ok(c.vivo('git'), 'este git não sai sozinho');
+  await Promise.all([soltarRede(preso, desde, 1), solto, c.saiu('git')]); // acabou o prazo: a árvore
+  await new Promise((f) => { setTimeout(f, 1000); });
+  assert.ok(c.vivo('navegador'));
 });
 
 test('git de verdade: o commit que passa do tempo num pre-commit para o gancho também, e o painel diz que demorou',
