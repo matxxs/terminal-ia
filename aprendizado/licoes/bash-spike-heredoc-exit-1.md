@@ -1,7 +1,7 @@
 ---
 slug: bash-spike-heredoc-exit-1
-vezes: 19
-ultima: 2026-12-15
+vezes: 20
+ultima: 2026-12-16
 ---
 ## O que aconteceu
 Em 2026-12-10, comandos Bash com `Exit code 1` misturavam `cd`, variáveis, `node` e heredoc `cat > arquivo <<'EOF'` numa mesma chamada: 09:07 e 09:08 (`scratchpad/spike-hooks`), 10:10 (`scratchpad/plano/t11.md`) e 10:13 (`scratchpad/rv`); em 12:52 (`terminal_ia_v2_titulo`) o harness recusou um heredoc longo com a mesma mensagem de 10:10; em 14:15 (`terminal_ia_v2_subagentes`, script Python em heredoc) e em 15:15 (`terminal_ia_v2_atalhos`, arquivo TypeScript em heredoc) a recusa se repetiu; em 15:56 (`scratchpad/chat`, arquivo `parte8.mts` em heredoc) a chamada saiu com `Exit code 2`, causa não registrada.
@@ -13,6 +13,7 @@ Em 2026-12-15 21:25, comando com `git config`, `cat .gitattributes` e um `for f 
 Em 2026-12-15 22:40, `cat > .../mapa-b/novo-sintaxe.txt <<'EOF'` seguido de `cp`, `node --test` e `grep -E "^(...` em `.superpowers/worktrees/v2-mapa` saiu com `Exit code 2` e `eval: line 27: syntax error near unexpected token '('`; o heredoc e os comandos seguintes iam na mesma chamada.
 Em 2026-12-15 22:45, `python - <<'EOF'` editando `.superpowers/ferramentas/mapa-b/fria.mts` (`s.replace` de `AREAS.sintaxe!`) saiu com `Exit code 1` e só a saída de um grep de `fria.mts`; causa não registrada. Edite esse arquivo com Edit.
 Em 2026-12-15 22:52, `cp` seguido de `node -e '...'` multilinha (editando `test/sintaxe.test.ts` em `.superpowers/worktrees/v2-mapa`) saiu com `Exit code 2` e `syntax error near unexpected token '('`; o script entre aspas simples com `(` e aspas internas quebrou o `eval` do Bash.
+Em 2026-12-16 00:16, `node -e '...'` multilinha (lendo `sorteio.cj...` em `scratchpad/revisao-t5/meu`) saiu com `Exit code 2` e `unexpected EOF while looking for matching '"'`; aspas internas no script entre aspas simples.
 
 ## Causa
 Causa não registrada nos casos de 09:07, 09:08, 10:45, 10:55, 11:15 e 11:45: o diário guarda o comando sem quebras de linha e não mostra o erro completo.
