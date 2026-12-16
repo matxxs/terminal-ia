@@ -48,6 +48,10 @@ export function caminhoTranscriptSubagente(
   return p.join(pastaProjeto, sessionId, 'subagents', `agent-${agentId}.jsonl`);
 }
 
+/** Falso: a raiz é relativa, de rede ou vazia, e todo sinal com ela seria descartado. */
+export const raizServe = (raiz: string, plataforma: NodeJS.Platform): boolean =>
+  caminhoTranscriptSubagente(path.join(raiz, 'p', 's.jsonl'), 's', 'a', raiz, plataforma) !== null;
+
 export const SGR = {
   negrito: '\x1b[1m', fimNegrito: '\x1b[22m', ciano: '\x1b[36m', cinza: '\x1b[90m', vermelho: '\x1b[31m', fimCor: '\x1b[39m',
 } as const;

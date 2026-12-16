@@ -146,8 +146,8 @@ export class CentralSubagentes {
     return true;
   }
 
-  /** Sem saber qual é, vazia: nenhum caminho fica dentro dela, e a pasta de outra conta não entra no lugar. */
-  private raizDe(terminalId: string): string {
+  /** A pasta das conversas deste terminal. Sem saber qual é, vazia: nenhum caminho fica dentro dela, e a de outra conta não entra no lugar. */
+  raizDe(terminalId: string): string {
     try { return this.o.raizDoTerminal ? this.o.raizDoTerminal(terminalId) : this.o.raizProjetos; } catch { return ''; }
   }
 

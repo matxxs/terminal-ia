@@ -4,7 +4,7 @@ import { prepararArgumentos, type ContextoLancamento, type ExtrasLancamento } fr
 import { CentralSubagentes } from './central.ts';
 import { apagarFilasVelhas, ObservadorFila } from './fila.ts';
 import { pastaDaFila, prepararHooks, VAR_TERMINAL } from './hooks-config.ts';
-import { caminhoTranscriptSubagente } from './transcript.ts';
+import { raizServe } from './transcript.ts';
 
 // Painéis de subagente por hooks: prepara <userData>/hooks/, passa --settings a cada Claude aberto pelo app,
 // lê a fila e entrega eventos/texto. Nada em ~/.claude é criado ou alterado.
@@ -86,10 +86,11 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
   let motivoLancamento: string | null = null; // por que o último Claude abriu sem painéis
   const limpezas = new Set<ReturnType<typeof setTimeout>>();
 
-  const falhaInicio = (m: string): void => { motivo = m; registrar(`painéis de subagente indisponíveis - ${m}`); semCaptura(m); };
+  const avisarInicio = (m: string): void => { registrar(`painéis de subagente indisponíveis - ${m}`); semCaptura(m); };
+  const falhaInicio = (m: string): void => { motivo = m; avisarInicio(m); };
+  const semPaineisAqui = (m: string): void => { motivoLancamento = m; registrar(`painéis de subagente indisponíveis neste lançamento - ${m}`); };
   const falhaLancamento = (m: string): null => {
-    motivoLancamento = m;
-    registrar(`painéis de subagente indisponíveis neste lançamento - ${m}`);
+    semPaineisAqui(m);
     semCapturaAqui(m);
     return null;
   };
@@ -108,11 +109,8 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
       return;
     }
     try {
-      // Raiz que a central recusaria (relativa, de rede): todo sinal seria descartado e o estado diria "disponível".
-      if (!caminhoTranscriptSubagente(path.join(o.raizProjetos, 'p', 's.jsonl'), 's', 'a', o.raizProjetos, process.platform)) {
-        falhaInicio(MOTIVO_RAIZ);
-        return;
-      }
+      // Raiz que a central recusaria: só a Principal fica sem o recurso. As contas extras têm a delas, conferida em cada lançamento.
+      if (!raizServe(o.raizProjetos, process.platform)) { motivoLancamento = MOTIVO_RAIZ; avisarInicio(MOTIVO_RAIZ); }
       const c = new CentralSubagentes({
         raizProjetos: o.raizProjetos, raizDoTerminal: o.raizDoTerminal, aoEvento: o.aoEvento, aoDados: o.aoDados, intervaloLeitorMs: o.intervaloLeitorMs,
         aoDescartar: (m) => registrar(m),
@@ -152,15 +150,20 @@ export function criarServicoSubagentes(o: OpcoesServico): ServicoSubagentes {
           semCapturaAqui('id de terminal inválido');
           return null;
         }
+        // Sem a pasta desta conta não há painel, e o estado diz por quê. O gancho da conversa não depende dela: a conta extra o mantém.
+        const raiz = central.raizDe(ctx.terminalId);
+        const semPasta = !raizServe(raiz, process.platform);
+        if (semPasta && raiz === o.raizProjetos) return falhaLancamento(MOTIVO_RAIZ); // a Principal abre sem extras, como sempre
         const ext = path.extname(ctx.comando).toLowerCase();
         if (!shimOk && (ext === '.cmd' || ext === '.bat')) return falhaLancamento(MOTIVO_SHIM_SEM_ARGUMENTOS);
         // O app pode ficar dias aberto: uma limpeza ou um antivírus pode ter apagado os arquivos. Só regrava o que mudou.
         const h = prepararHooks({ pastaUserData: o.pastaUserData, fonteHook: o.fonteHook, nodeDisponivel: o.nodeDisponivel });
         if (!h.ok) return falhaLancamento(motivoLimpo(h.motivo));
-        const args = ['--settings', paineis ? h.arquivoSettings : h.arquivoSessao];
+        const args = ['--settings', paineis && !semPasta ? h.arquivoSettings : h.arquivoSessao];
         // O gerenciador também confere: se ele recusasse, o Claude abriria sem painéis e o estado diria "disponível".
         if (prepararArgumentos(ctx.comando, args) === null) return falhaLancamento(MOTIVO_SHIM_CAMINHO);
         motivoLancamento = null;
+        if (semPasta) semPaineisAqui(MOTIVO_RAIZ);
         return { args, env: { [VAR_TERMINAL]: ctx.terminalId } };
       } catch (e) {
         registrar(`falha ao preparar o lançamento (código ${codigoDe(e)})`);
