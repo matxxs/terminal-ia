@@ -184,7 +184,7 @@ test('ao reabrir: só as abas do Claude com conversa voltam, pausadas (o Codex e
   assert.equal(JSON.stringify(lista).includes(K1), false, 'o código da conversa não vai para a página');
   for (const id of ['t-sem', 't-codex', 't-comum']) assert.equal(conversaNoBanco(app, id), undefined, id);
   const r = await app.api.terminais.criar(projeto.id, 'claude', { retomar: 't-claude' });
-  assert.deepEqual(r, { ok: true, dados: { id: 't-claude', projetoId: projeto.id, tipo: 'claude', titulo: '1 · Claude Code', criadoEm: 1, nome: null } });
+  assert.deepEqual(r, { ok: true, dados: { id: 't-claude', projetoId: projeto.id, tipo: 'claude', titulo: '1 · Claude Code', criadoEm: 1, nome: null, conta: null } });
   await ate('o sinal de pronto', () => p.prontos.includes('t-claude'), contexto(app));
   assert.match(aberturas(app.pastas).at(-1) ?? '', /^argumentos \["--resume","11111111-1111-4111-8111-111111111111","--settings",".+claude-settings\.json"\] variável "t-claude"$/);
   assert.deepEqual((await app.api.terminais.listar(projeto.id)).map((x) => [x.id, x.pausada]), [['t-claude', false], ['t-sumida', true]]);
@@ -215,7 +215,7 @@ test('conversa que não existe mais: a falha traz a última linha e guarda a con
   const n = await app.api.terminais.criar(projeto.id, 'claude', { substituir: 't-sumida' });
   assert.ok(n.ok, JSON.stringify(n));
   assert.notEqual(n.dados.id, 't-sumida');
-  assert.deepEqual({ ...n.dados, id: 'novo' }, { id: 'novo', projetoId: projeto.id, tipo: 'claude', titulo: '2 · Claude Code', criadoEm: 2, nome: null });
+  assert.deepEqual({ ...n.dados, id: 'novo' }, { id: 'novo', projetoId: projeto.id, tipo: 'claude', titulo: '2 · Claude Code', criadoEm: 2, nome: null, conta: null });
   assert.deepEqual((await app.api.terminais.listar(projeto.id)).map((x) => x.id), ['t-claude', n.dados.id]);
   assert.equal(conversaNoBanco(app, 't-sumida'), undefined);
   await ate('a conversa nova no banco', () => CONVERSA_VALIDA.test(conversaNoBanco(app, n.dados.id) ?? ''), contexto(app));
