@@ -17,9 +17,10 @@ const [PASTA_CLAUDE, PASTA_CODEX] = [path.join(dir, 'contas', 'claude-x'), path.
 const CHAVES = {
   anthropic_api_key: 'k', ANTHROPIC_AUTH_TOKEN: 't', CLAUDE_CODE_OAUTH_TOKEN: 'c', openai_api_key: 'o', CODEX_API_KEY: 'd',
   claude_code_use_bedrock: '1', CLAUDE_CODE_USE_VERTEX: '1', Claude_Code_Use_Foundry: '1', anthropic_base_url: 'https://a', OPENAI_BASE_URL: 'https://o',
-  Claude_Config_Dir: path.join(dir, 'principal'), codex_home: path.join(dir, 'codex'),
+  anthropic_profile: 'trabalho', CODEX_ACCESS_TOKEN: 'a', Claude_Config_Dir: path.join(dir, 'principal'), codex_home: path.join(dir, 'codex'),
 };
-for (const k of Object.keys(process.env)) if (Object.keys(CHAVES).some((c) => c.toUpperCase() === k.toUpperCase())) delete process.env[k];
+// As de quem roda os testes saem antes, para o ambiente esperado ser só o daqui.
+for (const k of Object.keys(process.env)) if (/^(ANTHROPIC|OPENAI|CODEX|CLAUDE)_/i.test(k)) delete process.env[k];
 Object.assign(process.env, CHAVES);
 after(() => rmSync(dir, { recursive: true, force: true }));
 

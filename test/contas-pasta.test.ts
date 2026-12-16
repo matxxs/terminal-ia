@@ -52,11 +52,23 @@ test('garantirPasta: cria a pasta; a do Codex com o login em arquivo, sem trocar
   assert.equal(readFileSync(path.join(codex, 'config.toml'), 'utf8'), CONFIG);
 });
 
+// O que passaria na frente do login da conta, mandaria o uso para outro lugar ou juntaria as contas; e um nome inventado de cada família.
+const DA_PESSOA = [
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', 'ANTHROPIC_PROFILE', 'ANTHROPIC_CONFIG_DIR',
+  'ANTHROPIC_FEDERATION_RULE_ID', 'ANTHROPIC_ORGANIZATION_ID', 'ANTHROPIC_IDENTITY_TOKEN', 'ANTHROPIC_IDENTITY_TOKEN_FILE', 'ANTHROPIC_INVENTADA',
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+  'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_USE_MANTLE', 'CLAUDE_CODE_USE_INVENTADA',
+  'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'CLAUDE_CODE_OAUTH_INVENTADA', 'CLAUDE_CONFIG_DIR',
+  'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_FEDERATION_RULE_ID', 'OPENAI_IDENTITY_TOKEN_FILE', 'OPENAI_INVENTADA',
+  'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN', 'CODEX_HOME', 'CODEX_SQLITE_HOME', 'CODEX_INVENTADA',
+];
+/** Sem relação com login. As duas primeiras são de famílias que saem. */
+const FICAM = ['CODEX_CA_CERTIFICATE', 'CLAUDE_CODE_USE_POWERSHELL_TOOL', 'Path', 'HTTPS_PROXY', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS', 'MINHA_OPENAI_API_KEY', 'CODEXTER'];
+const CAIXAS: ((n: string) => string)[] = [(n) => n, (n) => n.toLowerCase(), (n) => n.replace(/[A-Z]/g, (l, i: number) => (i % 2 ? l.toLowerCase() : l))];
+const comValor = (nomes: string[], caixa: (n: string) => string): Record<string, string> => Object.fromEntries(nomes.map((n) => [caixa(n), 'da-pessoa']));
+
 test('ambiente da Principal: cópia igual, com as chaves e a pasta da pessoa', () => {
-  const base = {
-    Path: 'x', anthropic_api_key: 'k', OPENAI_API_KEY: 'o', CLAUDE_CONFIG_DIR: 'D:\\claude', CODEX_HOME: 'D:\\codex',
-    CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_USE_VERTEX: '1', CLAUDE_CODE_USE_FOUNDRY: '1', ANTHROPIC_BASE_URL: 'https://a', OPENAI_BASE_URL: 'https://o',
-  };
+  const base = { ...comValor(DA_PESSOA, CAIXAS[0]!), ...comValor(FICAM, CAIXAS[2]!), openai_api_key: 'outra caixa' };
   for (const ia of ['claude', 'codex', 'gemini', 'opencode', 'comum'] as const) {
     const env = ambienteDaConta(base, ia, null);
     assert.deepEqual(env, base, ia);
@@ -64,16 +76,15 @@ test('ambiente da Principal: cópia igual, com as chaves e a pasta da pessoa', (
   }
 });
 
-test('ambiente da conta extra: sai tudo o que passaria na frente do login ou mandaria o uso para outro lugar, em qualquer caixa; entra só a pasta da IA', () => {
-  const base = {
-    Path: 'x', HTTPS_PROXY: 'p', anthropic_api_key: 'k', Anthropic_Auth_Token: 't', claude_code_oauth_token: 'c', OpenAI_Api_Key: 'o', CODEX_API_KEY: 'd',
-    Claude_Config_Dir: 'D:\\de-fora', codex_home: 'D:\\de-fora',
-    claude_code_use_bedrock: '1', Claude_Code_Use_Vertex: '1', CLAUDE_CODE_USE_FOUNDRY: '1', anthropic_base_url: 'https://a', OpenAI_Base_Url: 'https://o',
-  };
-  const antes = { ...base };
-  assert.deepEqual(ambienteDaConta(base, 'claude', PASTA), { Path: 'x', HTTPS_PROXY: 'p', CLAUDE_CONFIG_DIR: PASTA });
-  assert.deepEqual(ambienteDaConta(base, 'codex', PASTA), { Path: 'x', HTTPS_PROXY: 'p', CODEX_HOME: PASTA });
-  assert.deepEqual(base, antes, 'o ambiente de quem chama não muda');
+test('ambiente da conta extra: nada do que pode decidir a conta passa, em qualquer caixa; fica o que não tem a ver com login, e entra só a pasta da IA', () => {
+  for (const caixa of CAIXAS) {
+    const fica = comValor(FICAM, caixa);
+    const base = { ...comValor(DA_PESSOA, caixa), ...fica };
+    const antes = { ...base };
+    assert.deepEqual(ambienteDaConta(base, 'claude', PASTA), { ...fica, CLAUDE_CONFIG_DIR: PASTA });
+    assert.deepEqual(ambienteDaConta(base, 'codex', PASTA), { ...fica, CODEX_HOME: PASTA });
+    assert.deepEqual(base, antes, 'o ambiente de quem chama não muda');
+  }
 });
 
 test('pasta vazia ou relativa, ou IA sem contas extras: erro, em vez de abrir a Principal', () => {

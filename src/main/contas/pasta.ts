@@ -5,12 +5,17 @@ import { ehPrincipal, ID_CONTA_EXTRA, temContas, type Conta, type IaComConta } f
 import type { TipoCli } from '../../shared/eventos.ts';
 
 const VARIAVEL_DA_PASTA: Readonly<Record<IaComConta, string>> = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' };
-/** Numa conta extra, quem decide é o login dela: isto passaria na frente dele, mandaria o uso para outro lugar ou apontaria para outra conta. */
-const FORA_DA_CONTA: ReadonlySet<string> = new Set([
-  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY',
-  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL',
-  'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
-]);
+/**
+ * Numa conta extra, quem decide é o login dela. Estas famílias têm o que passa na frente dele (chaves, perfis), manda o uso para outro
+ * lugar (provedores, endereços) ou junta as contas (pastas). Por família, e não por nome: as IAs criam nomes novos a cada versão.
+ */
+const FAMILIAS_DE_LOGIN = ['ANTHROPIC_', 'OPENAI_', 'CODEX_', 'CLAUDE_CODE_USE_', 'CLAUDE_CODE_OAUTH_'];
+/** Destas famílias, mas sem relação com login. */
+const SEM_LOGIN: ReadonlySet<string> = new Set(['CODEX_CA_CERTIFICATE', 'CLAUDE_CODE_USE_POWERSHELL_TOOL']);
+function decideAConta(variavel: string): boolean {
+  const nome = variavel.toUpperCase(); // no Windows o nome da variável não diferencia maiúsculas
+  return nome === 'CLAUDE_CONFIG_DIR' || (!SEM_LOGIN.has(nome) && FAMILIAS_DE_LOGIN.some((f) => nome.startsWith(f)));
+}
 /** O login fica no arquivo da pasta, e não no cofre do Windows, onde as contas poderiam se misturar. */
 const CONFIG_DO_CODEX = 'cli_auth_credentials_store = "file"\n';
 
@@ -41,14 +46,14 @@ function criarConfigDoCodex(arquivo: string): void {
 }
 
 /**
- * O ambiente da IA nesta conta. `pasta` null (a Principal): a cópia do ambiente, igual. Com pasta: sai o que passaria na frente do
- * login dela, sem diferenciar maiúsculas (no Windows o nome da variável não diferencia, mas esta cópia sim), e entra a pasta.
+ * O ambiente da IA nesta conta. `pasta` null (a Principal): a cópia do ambiente, igual. Com pasta: sai o que decidiria a conta no
+ * lugar do login dela, e entra a pasta.
  */
 export function ambienteDaConta(base: NodeJS.ProcessEnv, ia: TipoCli, pasta: string | null): { [k: string]: string } {
   const env = { ...base } as { [k: string]: string };
   if (pasta === null) return env;
   if (!temContas(ia) || !path.isAbsolute(pasta)) throw new Error('Conta inválida'); // pasta vazia abriria a Principal
-  for (const k of Object.keys(env)) if (FORA_DA_CONTA.has(k.toUpperCase())) delete env[k];
+  for (const k of Object.keys(env)) if (decideAConta(k)) delete env[k];
   env[VARIAVEL_DA_PASTA[ia]] = pasta;
   return env;
 }
