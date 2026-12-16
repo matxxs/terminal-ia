@@ -1,7 +1,7 @@
 ---
 slug: bash-grep-sem-resultado-exit-1
-vezes: 9
-ultima: 2026-12-15
+vezes: 11
+ultima: 2026-12-16
 ---
 ## O que aconteceu
 Em 2026-12-10, três comandos Bash encadeados (`;` e `|`) terminaram com `Exit code 1` depois de imprimir a saída esperada: 10:45 (`grep -n -i "evento" src/main/db.ts | head -20` seguido de outros comandos), 11:26 (`git diff src/renderer/app.css | grep "^-" | head -70; for c in ...`) e 14:00 (`sed -n '/ACOES/,/^\]/p' src/shared/atalhos.ts ...; for b in ...; echo ...`).
@@ -12,6 +12,7 @@ Em 2026-12-11 10:05 um `cd ... && ls; test -f CLAUDE.md && grep ...` terminou co
 Em 2026-12-15 18:22 um `cd ... && cat src/shared/git.ts; cat ...| head -30; grep -n "git" ...` terminou com `Exit code 2` depois de imprimir os arquivos (causa não registrada; o grep devolve 2 com caminho inexistente).
 Em 2026-12-15 19:21 um `cd ...; sed -n 1,200p scripts/build.mjs | grep -n "export\|outdir..." | head -20; ls; ...` terminou com `Exit code 1` depois de imprimir as linhas pedidas (causa não registrada).
 Em 2026-12-15 22:53 `bash ../../ferramentas/mapa-b/linhas.sh renderer/componentes/markdown-trechos.ts renderer/componentes` (em `.superpowers/worktrees/v2-mapa`) terminou com `Exit code 2` depois de imprimir as linhas por arquivo (causa não registrada).
+Em 2026-12-16 01:23 e 01:29, `sed -i '...'` (em `.superpowers/worktrees/v2-mapa-telas` e `.superpowers/ferramentas/mapa-a`) terminou com `Exit code 1` e a saída já mostrava as linhas pedidas (causa não registrada).
 
 ## Causa
 Causa não registrada no diário. O exit code de uma cadeia é o do último comando executado; `grep` sem correspondência e `diff` com diferenças também devolvem 1, mesmo com a saída útil impressa.
