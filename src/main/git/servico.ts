@@ -340,7 +340,8 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
 
   async function lerRemotos(c: Contexto): Promise<string[]> {
     const r = await git(GIT.remotos(), c);
-    return r.ok ? r.saida.split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('-')).sort() : [];
+    if (!r.ok) falhou('estado', r); // não é "sem servidor"
+    return r.saida.split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('-')).sort();
   }
 
   /** Com marca de conflito no começo de alguma linha. Arquivo que sumiu não tem marca. */

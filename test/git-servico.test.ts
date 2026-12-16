@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { criarServicoGit } from '../src/main/git/servico.ts';
 import type { DepsServicoGit } from '../src/main/git/servico.ts';
+import type { RespostaGit } from '../src/main/git/executor.ts';
 import type { Resp } from '../src/shared/api.ts';
 import type { EstadoGit, EstadoRepo } from '../src/shared/git.ts';
 import { GIT, montarRepos } from './apoio/git-real.ts';
@@ -62,6 +63,34 @@ test('estado: pasta que não é repositório', SEM_GIT, async (t) => {
   c.pastas.set(3, fora);
   assert.deepEqual(dados(await c.s.estado(3)), { repositorio: false });
   assert.equal((await c.s.estado(99)).ok, false);
+});
+
+test('servidores que o git não conseguiu ler são um erro, e não "sem servidor"; só a lista vazia de verdade diz que não há', SEM_GIT, async (t) => {
+  const c = montar(t);
+  let remotos: RespostaGit | null = null;
+  const usados: string[] = [];
+  const s = criarServicoGit({
+    pastaDoProjeto: (id) => c.pastas.get(id) ?? null,
+    rodar: () => async (args, pasta, o) => { usados.push(args[0]!); return args[0] === 'remote' && remotos ? remotos : c.rodar(args, pasta, o); },
+  });
+  c.git(c.pasta, 'switch', '-q', '-c', 'novo');
+  const nada = { ok: false, saida: '', demorou: false };
+  const casos: [RespostaGit, object][] = [
+    [{ ...nada, codigo: 128, erro: 'fatal: bad config line 9\n' }, { ok: false, erro: 'Não deu para ler o git deste projeto.', detalhe: 'fatal: bad config line 9' }],
+    [{ ...nada, codigo: null, erro: '', demorou: true }, { ok: false, erro: 'O git demorou demais e foi parado. Tente de novo.' }],
+    [{ ...nada, codigo: null, erro: '' }, { ok: false, erro: 'Não deu para rodar o git. Confira se ele está instalado.' }],
+  ];
+  for (const [falha, erro] of casos) {
+    remotos = falha;
+    assert.deepEqual([await s.estado(1), await s.publicar(1, 'origin')], [erro, erro]);
+  }
+  assert.equal(usados.includes('push'), false);
+  remotos = null;
+  assert.equal(dados(await s.publicar(1, 'origin')).aviso, 'Ramo novo publicado em origin.');
+  // sem servidor de verdade
+  c.git(c.pasta, 'remote', 'remove', 'origin');
+  const e = repo(dados(await s.estado(1)));
+  assert.deepEqual([e.temRemoto, e.remotos, await s.publicar(1, 'origin')], [false, [], { ok: false, erro: 'O projeto não tem servidor configurado.' }]);
 });
 
 test('commit: só os arquivos marcados, com a mensagem como está; o resto continua mudado', SEM_GIT, async (t) => {
