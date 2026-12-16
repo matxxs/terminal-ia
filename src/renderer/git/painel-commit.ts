@@ -342,8 +342,10 @@ export function montarPainelCommit(o: { prefixo: string; acoes: AcoesPainelCommi
       if (caminho === atual) return;
       atual = caminho;
       for (const x of painel.querySelectorAll('[aria-current="true"]')) x.removeAttribute('aria-current');
-      const css = caminho === null ? null : CSS.escape(caminho);
-      if (css) painel.querySelector(`.gc-item[data-caminho="${css}"]:not(.aq-item-pasta), .gc-conflito[data-caminho="${css}"]`)?.setAttribute('aria-current', 'true');
+      if (caminho === null) return;
+      // Na junção parada, a árvore das mudanças de antes continua montada, escondida: a linha é a da lista à vista (pintarConflitos).
+      const linha = estado?.juncao ? '.gc-conflito:not(.gc-fora)' : '.gc-item:not(.aq-item-pasta)';
+      painel.querySelector(`${linha}[data-caminho="${CSS.escape(caminho)}"]`)?.setAttribute('aria-current', 'true');
     },
     destruir() { /* nada a parar: os pedidos ao git são de quem monta */ },
   };

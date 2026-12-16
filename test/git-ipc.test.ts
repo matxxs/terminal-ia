@@ -22,7 +22,7 @@ function montar(ia: 'claude' | 'codex' = 'claude', comando = '') {
   registrarIpcGit({ handle: (c, f) => { assert.ok(!canais.has(c)); canais.set(c, f); } }, servico, () => janela, {
     iaDoChat: () => ia,
     comandoAgente: () => comando,
-    abrirTerminal: (...a) => { terminais.push(a); return { ok: true, dados: { id: 't1' } as never }; },
+    abrirTerminal: async (...a) => { terminais.push(a); return { ok: true, dados: { id: 't1' } as never }; },
   });
   const pedir = (canal: string, ...args: unknown[]): Promise<Resp<unknown>> => Promise.resolve(canais.get(`git:${canal}`)!({ sender: pagina }, ...args) as Resp<unknown>);
   return { canais, chamadas, pagina, janela, pedir, terminais };

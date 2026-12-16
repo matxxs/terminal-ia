@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { Codificacao, LeituraArquivo } from '../src/shared/arquivos.ts';
 import type { Quebra } from '../src/shared/codificar.ts';
-import { criarGuardaNaoSalvos, type GuardaNaoSalvos } from '../src/main/arquivos/nao-salvos.ts';
+import { aoPaginaImpedir, criarGuardaNaoSalvos, type GuardaNaoSalvos } from '../src/main/arquivos/nao-salvos.ts';
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
 const h = (t: string): string => createHash('sha256').update(t).digest('hex');
@@ -31,8 +31,13 @@ let podeSairChamadas = 0;
 let aoPodeSair = (): void => {};
 /** As contagens de não salvos mandadas ao main. */
 const contagens: number[] = [];
-/** O aviso dos não salvos não chega: a ponte recusa a promessa, ou o main responde com erro. */
-let avisoFalha: 'lança' | 'recusa' | null = null;
+/** O aviso dos não salvos não chega: a ponte recusa a promessa, o main responde com erro, ou nunca responde. */
+type Falha = 'lança' | 'recusa' | 'sem resposta';
+let avisoFalha: Falha | null = null;
+/** O que a página faz com um aviso a caminho: é mandado, e o teste digita antes de o main responder. */
+let aoAvisar = (): void => {};
+/** O beforeunload da página; null: ela não segura a janela. */
+let impedir: ((e: { preventDefault(): void }) => void) | null = null;
 /** O relógio de verdade, também com o do teste parado (relogioParado). */
 const esperarDeVerdade = globalThis.setTimeout;
 type Resposta = { erro: string; codigo?: string } | null;
@@ -80,12 +85,14 @@ async function responder(titulo: string, rotulo: string): Promise<void> {
   b.clicar();
 }
 
-g.window = { api: { config: { salvar: async () => ({ ok: true, dados: null }) }, arquivos: {
+g.window = { addEventListener: (_t: string, f: typeof impedir) => { impedir = f; }, removeEventListener: () => { impedir = null; }, api: { config: { salvar: async () => ({ ok: true, dados: null }) }, arquivos: {
   naoSalvos: async (q: number) => {
     contagens.push(q);
     if (avisoFalha === 'lança') throw new Error('sem resposta');
     if (avisoFalha === 'recusa') return { ok: false, erro: 'Janela inválida.' };
+    if (avisoFalha === 'sem resposta') return new Promise<never>(() => {});
     guarda?.definir(q);
+    aoAvisar();
     return { ok: true, dados: null };
   },
   gravar: async (_p: number, c: string, texto: string, versao: string, formato: unknown) => {
@@ -847,6 +854,146 @@ test('o aviso dos não salvos que falha é mandado de novo na próxima mudança,
       assert.deepEqual([contagens, guarda.segurar(() => {})], [[1, 1, 1, 0, 0], false], falha);
     } finally { avisoFalha = null; guarda = null; }
   }
+});
+
+// ---------- sair do app com o aviso dos não salvos falhando: a guarda do main (a de verdade) e a página ----------
+
+const FALHAS: Falha[] = ['lança', 'recusa', 'sem resposta'];
+/**
+ * O app de um teste: `fechar` é a pessoa pedindo para sair. Como o main e o Electron fazem: a guarda segura e a página pergunta;
+ * sem a guarda, a janela fecha, a não ser que a página não deixe (beforeunload), e aí o main pergunta (main.ts).
+ */
+async function comSaida(t: TestContext, f: (app: { fechar(): void; saiu(): number; passar(ms: number): Promise<void> }) => Promise<void>): Promise<void> {
+  m.esquecerEdicoesDoProjeto(1);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const passar = async (ms: number): Promise<void> => { await assentar(); t.mock.timers.tick(ms); await assentar(); };
+  let saiu = 0;
+  const minha = guarda = criarGuardaNaoSalvos(() => { pedidoDeSair!(); return true; });
+  const fechar = (): void => {
+    if (minha.segurar(fechar)) return;
+    let segurou = false;
+    impedir?.({ preventDefault() { segurou = true; } });
+    if (segurou) aoPaginaImpedir(minha, fechar); else saiu++;
+  };
+  podeSairChamadas = 0;
+  contagens.length = 0;
+  try { await f({ fechar, saiu: () => saiu, passar }); } finally {
+    avisoFalha = null;
+    aoAvisar = () => {};
+    guarda = null;
+    if (janela()) teclas[0]!({ key: 'Escape', preventDefault() {} });
+    await assentar();
+    m.esquecerEdicoesDoProjeto(1);
+    t.mock.timers.reset();
+  }
+}
+
+test('sair com o aviso de que nada mais falta salvar perdido, uma vez ou sempre: o app sai, sem pergunta e sem rodar em círculo', async (t) => {
+  for (const falha of FALHAS) for (const sempre of [false, true]) {
+    const caso = `${falha}, ${sempre ? 'sempre' : 'uma vez'}`;
+    await comSaida(t, async (app) => {
+      const e = nova('a\n');
+      digitar(e, 'a\nb\n');
+      await assentar();
+      avisoFalha = falha;
+      digitar(e, 'a\n'); // desfez tudo: nada falta salvar, e o main não fica sabendo
+      await assentar();
+      assert.equal(guarda!.quantos(), 1, caso);
+      if (!sempre) avisoFalha = null;
+      app.fechar();
+      await app.passar(2000); // sem resposta, a saída não espera mais que isto por vez
+      await app.passar(2000);
+      assert.deepEqual([app.saiu(), janela(), contagens.slice(0, 3)], [1, null, [1, 0, 0]], caso);
+      assert.ok(podeSairChamadas <= 2, `${caso}: ${podeSairChamadas} vezes`);
+    });
+  }
+});
+
+test('sair espera a resposta do aviso: o que se digita nessa espera, e entre liberar e sair, tem a pergunta dele', async (t) => {
+  for (const quando of ['durante o aviso', 'depois de liberar']) for (const salvar of [true, false]) {
+    await comSaida(t, async (app) => {
+      const e = nova('a\n');
+      digitar(e, 'a\nb\n');
+      await assentar();
+      const digitarMais = (): void => { aoAvisar = aoPodeSair = () => {}; digitar(e, 'a\nmais\n'); };
+      app.fechar();
+      await ate(() => janela() !== null);
+      if (quando === 'durante o aviso') aoAvisar = () => { if (contagens.at(-1) === 0 && contagens.filter((q) => q === 0).length === 2) digitarMais(); };
+      else aoPodeSair = digitarMais;
+      await responder(`Salvar as alterações em ${e.nome}?`, 'Descartar alterações');
+      await ate(() => janela() !== null);
+      assert.deepEqual([app.saiu(), janela(), e.texto], [0, `Salvar as alterações em ${e.nome}?`, 'a\nmais\n'], quando);
+      await responder(`Salvar as alterações em ${e.nome}?`, salvar ? 'Salvar' : 'Voltar');
+      if (salvar) await ate(() => app.saiu() === 1);
+      await assentar();
+      assert.deepEqual([app.saiu(), disco, janela()], salvar ? [1, 'a\nmais\n', null] : [0, 'a\n', null], quando);
+    });
+  }
+});
+
+test('texto não salvo com o aviso falhando sempre: fechar nunca leva o texto sem perguntar, mesmo que o main conte 0; Voltar fica, e depois se sai', async (t) => {
+  for (const falha of FALHAS) for (const mainConta of [0, 1]) {
+    const caso = `${falha}, o main conta ${mainConta}`;
+    await comSaida(t, async (app) => {
+      const e = nova('a\n');
+      if (mainConta === 1) { digitar(e, 'a\nb'); await assentar(); }
+      avisoFalha = falha;
+      digitar(e, 'a\nb\n');
+      await assentar();
+      assert.equal(guarda!.quantos(), mainConta, caso);
+      const pergunta = `Salvar as alterações em ${e.nome}?`;
+      for (let vez = 0; vez < 2; vez++) {
+        app.fechar();
+        await responder(pergunta, 'Voltar');
+        await app.passar(5000);
+        assert.deepEqual([app.saiu(), janela(), e.texto], [0, null, 'a\nb\n'], caso);
+      }
+      app.fechar();
+      await responder(pergunta, 'Salvar');
+      await ate(() => disco === 'a\nb\n');
+      for (let vez = 0; vez < 3; vez++) await app.passar(2000);
+      assert.deepEqual([app.saiu(), janela()], [1, null], caso);
+      assert.ok(podeSairChamadas <= 2, `${caso}: ${podeSairChamadas} vezes`);
+    });
+  }
+});
+
+test('"Reiniciar agora": o que se digita enquanto a página espera a resposta do aviso tem a pergunta dele antes do instalador, mesmo que o main não fique sabendo', async (t) => {
+  for (const falha of FALHAS) {
+    await comSaida(t, async (app) => {
+      const e = nova('a\n');
+      digitar(e, 'a\nb\n');
+      await assentar();
+      const pergunta = `Salvar as alterações em ${e.nome}?`;
+      let instalou = 0;
+      assert.ok(guarda!.segurar(() => { instalou++; })); // o instalador fecha o app à força: o beforeunload da página não o segura
+      // o aviso de que nada falta chegou (o main conta 0), e o do que a pessoa digita em seguida, não
+      aoAvisar = () => {
+        if (contagens.filter((q) => q === 0).length < 2) return;
+        aoAvisar = () => {};
+        avisoFalha = falha;
+        digitar(e, 'a\nmais\n');
+      };
+      await responder(pergunta, 'Descartar alterações');
+      await app.passar(2000);
+      assert.deepEqual([instalou, janela(), e.texto, guarda!.quantos()], [0, pergunta, 'a\nmais\n', 0], falha);
+      await responder(pergunta, 'Salvar');
+      await ate(() => disco === 'a\nmais\n');
+      for (let vez = 0; vez < 2; vez++) await app.passar(2000);
+      assert.deepEqual([instalou, janela()], [1, null], falha);
+    });
+  }
+});
+
+test('com o main avisado, a página não segura a janela (uma página parada fecharia só à força)', async () => {
+  m.esquecerEdicoesDoProjeto(1);
+  const e = nova('a\n');
+  digitar(e, 'a\nb\n');
+  await assentar();
+  assert.equal(impedir, null);
+  digitar(e, 'a\n');
+  await assentar();
+  assert.equal(impedir, null);
 });
 
 test('antes do commit: sem nada por salvar neste projeto, segue sem pergunta; o não salvo de outro projeto não conta', async () => {

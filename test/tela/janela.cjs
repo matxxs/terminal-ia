@@ -341,6 +341,36 @@ const testes = {
     assert.equal(await j.menu(), null, 'o botão também fecha');
   },
 
+  async 'terminal novo com a pasta do projeto sumida: o "+", os atalhos e a tela sem terminais avisam, e nenhuma aba aparece'(abre) {
+    const CS = ['control', 'shift'];
+    const PEDIR = {
+      '"+"': async (j) => { await j.clicar(MAIS); await j.clicar('#tt-menu-novo .op:nth-child(1)'); },
+      'Ctrl+Shift+N': async (j) => { await j.tecla('N', CS); await j.tecla('Enter'); },
+      'Ctrl+Shift+T': async (j) => { await j.tecla('T', CS); },
+    };
+    const j = await abre([term(1, 'claude'), term(2, 'codex')]);
+    const quantidade = () => j.js(`document.querySelector('[data-foco="projeto-1"] .contador .so-leitor').textContent`);
+    await j.clicar(aba('t1'));
+    const tela = async () => [await j.abas(), await j.vista(), await quantidade(), await j.rodape()];
+    const antes = await tela();
+    await j.falhar('criar');
+    for (const [i, [nome, pedir]] of Object.entries(PEDIR).entries()) {
+      await j.focar('#ct-t1-corpo textarea');
+      await pedir(j);
+      await j.ate(`window.falso.pedidos().criar.length === ${i + 1} && document.querySelectorAll('.aviso').length > 0`, `${nome}: pediu e avisou`);
+      assert.deepEqual([(await j.avisos()).at(-1), await tela()], ['Pasta não encontrada.', antes], nome);
+    }
+    await j.falhar('criar', false); // a pasta voltou
+    await PEDIR['Ctrl+Shift+T'](j);
+    await j.ate(`document.querySelectorAll('.ab-aba').length === 3`, 'a aba nova');
+    j.fechar();
+    const vazia = await abre([]);
+    await vazia.falhar('criar');
+    await vazia.clicar('.tt-vazio .op');
+    await vazia.ate(`document.querySelectorAll('.aviso').length === 1`, 'o aviso');
+    assert.deepEqual([await vazia.avisos(), await vazia.abas(), await vazia.js(`document.querySelector('.tt-vazio').checkVisibility()`)], [['Pasta não encontrada.'], [], true]);
+  },
+
   async '"+" com o teclado: setas, Home, End, Esc e Tab; Enter cria'(abre) {
     const j = await abre([term(1, 'claude')], { instaladas: ['codex'] });
     const expandido = () => j.js(`document.querySelector('${MAIS}').getAttribute('aria-expanded')`);

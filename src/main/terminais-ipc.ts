@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Banco, TerminalReg } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
-import { verificarPastaProjeto } from './pasta-projeto.ts';
+import { verificarPastaProjeto, verificarPastaSemTravar } from './pasta-projeto.ts';
 import type { JanelaRemover } from './remover-projeto.ts';
 import type { Resp } from '../shared/api.ts';
 import { ID_TERMINAL, TIPOS_CLI, type TipoCli } from '../shared/eventos.ts';
@@ -21,10 +21,16 @@ const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro 
 export const janelaInvalida = (janela: JanelaRemover | null, remetente: unknown): boolean =>
   !janela || janela.isDestroyed() || janela.webContents !== remetente;
 
-/** Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Corrigir com agente" do painel Commit). */
-export function criarTerminal(banco: Banco, gerenciador: GerenciadorPty, projetoId: number, tipo: TipoCli, pedido?: string): Resp<TerminalReg> {
-  const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
+/**
+ * Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Corrigir com agente" do painel Commit).
+ * Com a pasta do projeto fora do ar, o terminal não abriria: nada é criado, e quem pediu fica sabendo.
+ */
+export async function criarTerminal(banco: Banco, gerenciador: GerenciadorPty, projetoId: number, tipo: TipoCli, pedido?: string): Promise<Resp<TerminalReg>> {
+  const achar = () => banco.listarProjetos().find((p) => p.id === projetoId);
+  const pasta = await verificarPastaSemTravar(achar()?.caminho);
+  const projeto = achar(); // depois da espera: a pasta pode ter saído do app enquanto o disco não respondia
   if (!projeto) return falha('Projeto não encontrado.');
+  if (!pasta.ok) return pasta.codigo === 'inexistente' ? { ...pasta, erro: 'Pasta não encontrada.' } : pasta;
   const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[tipo]);
   const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo, titulo });
   gerenciador.criar({ id: reg.id, tipo, cwd: projeto.caminho, cols: 80, rows: 24, ...(pedido === undefined ? {} : { pedido }) });
@@ -43,9 +49,9 @@ export function lerOpcao(bruto: unknown): OpcaoCriar | undefined | null {
   return chave === 'retomar' ? { retomar: valor } : { substituir: valor };
 }
 
-export function tratarCriarTerminal(
+export async function tratarCriarTerminal(
   banco: Banco, gerenciador: GerenciadorPty, janela: JanelaRemover | null, remetente: unknown, args: unknown[],
-): Resp<TerminalReg> {
+): Promise<Resp<TerminalReg>> {
   if (janelaInvalida(janela, remetente)) return falha('Janela inválida.');
   if (args.length < 2 || args.length > 3) return falha('Pedido inválido.');
   const [projetoId, tipo, bruto] = args;

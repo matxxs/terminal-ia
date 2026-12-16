@@ -8,6 +8,7 @@ import {
   aplicarEvento, ERRO_INSTALAR, ERRO_PROCURAR, motivoDesligada,
   type EstadoAtualizacao, type EventoAtualizacao, type ModoAtualizacao, type ResultadoInstalar, type SituacaoAtualizacao,
 } from '../shared/atualizacao.ts';
+import { MAX_NAO_SALVOS } from './arquivos/nao-salvos.ts';
 
 export const INTERVALO_MS = 4 * 60 * 60 * 1000;
 export const SEM_ATUALIZACAO_PRONTA = 'Nenhuma atualização pronta para instalar.';
@@ -193,13 +194,14 @@ export interface JanelaAtualizacao { isDestroyed(): boolean; webContents: unknow
 
 /**
  * Guarda de saída que pode segurar a instalação (ex.: arquivos não salvos): verdadeiro se segurou, e aí ela chama
- * `continuar` quando a pessoa deixar; falso se não há o que segurar.
+ * `continuar` quando a pessoa deixar; falso se não há o que segurar. `naoSalvos`: quantos arquivos a página tem sem salvar.
  */
-export type SegurarSaida = (continuar: () => void) => boolean;
+export type SegurarSaida = (continuar: () => void, naoSalvos: number) => boolean;
 
 /**
- * atualizacao:estado e atualizacao:procurar, sem argumentos; atualizacao:instalar(confirmado). Com terminais rodando e sem
- * a confirmação, instalar devolve quantos são, e a tela pergunta antes de chamar de novo com true.
+ * atualizacao:estado e atualizacao:procurar, sem argumentos; atualizacao:instalar(confirmado, naoSalvos). Com terminais rodando
+ * e sem a confirmação, instalar devolve quantos são, e a tela pergunta antes de chamar de novo com true. `naoSalvos` vem no
+ * próprio pedido: um aviso de antes (arquivos:naoSalvos) pode não ter chegado, e o instalador levaria o texto.
  *
  * As guardas da saída rodam ANTES do quitAndInstall, nunca num before-quit: o instalador do NSIS que ele abre fecha o app
  * à força (taskkill em uns 2,6 s). Ordem: a pergunta dos terminais (na tela), depois `segurar`, depois `prepararSaida`
@@ -227,14 +229,15 @@ export function registrarIpcAtualizacao(
   canal('estado', 'Não foi possível ler a situação da atualização.', (...args) => (args.length > 0 ? falha('Pedido inválido.') : ok(a.estado())));
   canal('procurar', ERRO_PROCURAR, (...args) => (args.length > 0 ? falha('Pedido inválido.') : a.procurar()));
   canal('instalar', ERRO_INSTALAR, async (...args): Promise<Resp<ResultadoInstalar>> => {
-    const [confirmado] = args;
-    if (args.length !== 1 || typeof confirmado !== 'boolean') return falha('Pedido inválido.');
+    const [confirmado, naoSalvos] = args;
+    if (args.length !== 2 || typeof confirmado !== 'boolean') return falha('Pedido inválido.');
+    if (typeof naoSalvos !== 'number' || !Number.isSafeInteger(naoSalvos) || naoSalvos < 0 || naoSalvos > MAX_NAO_SALVOS) return falha('Pedido inválido.');
     if (a.estado().situacao.fase !== 'pronta') return falha(SEM_ATUALIZACAO_PRONTA);
     if (!confirmado) {
       const n = vivos();
       if (n > 0) return ok({ terminaisVivos: n });
     }
-    if (segurar(() => { void instalarDepoisDoChat(); })) return ok({ segurado: true }); // o erro, se houver, fica no log
+    if (segurar(() => { void instalarDepoisDoChat(); }, naoSalvos)) return ok({ segurado: true }); // o erro, se houver, fica no log
     const r = await instalarDepoisDoChat();
     return r.ok ? ok({ instalando: true }) : r;
   });

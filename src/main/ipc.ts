@@ -1,6 +1,6 @@
 import { dialog, ipcMain } from 'electron';
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
-import type { Banco, Projeto } from './db.ts';
+import type { Banco, Projeto, TerminalReg } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
@@ -99,8 +99,13 @@ function registrarProjetos(banco: Banco, gerenciador: GerenciadorPty, janela: Ja
 /** A aba: criar, listar, fechar, renomear e colar. */
 function registrarAbas(banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: Janela): void {
   // Terminal novo, retomar a conversa de uma aba pausada ou começar uma nova no lugar da que não voltou (terminais-ipc.ts).
-  ipcMain.handle('terminal:criar', proteger('Não foi possível criar o terminal.',
-    (e: IpcMainInvokeEvent, ...args: unknown[]) => tratarCriarTerminal(banco, gerenciador, janela(), e.sender, args)));
+  ipcMain.handle('terminal:criar', async (e, ...args: unknown[]): Promise<Resp<TerminalReg>> => {
+    try {
+      return await tratarCriarTerminal(banco, gerenciador, janela(), e.sender, args);
+    } catch {
+      return falha('Não foi possível criar o terminal.');
+    }
+  });
   ipcMain.handle('terminal:listar', lista('Não foi possível listar os terminais.', (e: IpcMainInvokeEvent, projetoId: unknown) =>
     listarTerminais(banco, gerenciador, nomes, janela(), e.sender, projetoId)));
   ipcMain.handle('terminal:fechar', proteger('Não foi possível fechar o terminal.', (e: IpcMainInvokeEvent, id: unknown) => {

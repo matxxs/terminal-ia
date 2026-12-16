@@ -17,6 +17,8 @@ import { opcaoSalvar } from './opcao-salvar.ts';
 
 /** Fechar espera por um gravar no máximo isto; sem resposta (um disco de rede que caiu, por exemplo), pergunta. */
 const ESPERA_GRAVAR_MS = 5000;
+/** Sair espera a resposta do aviso dos não salvos no máximo isto: sem ela, quem decide é a guarda do main. */
+const ESPERA_AVISO_MS = 2000;
 
 type Texto = Extract<LeituraArquivo, { tipo: 'texto' }>;
 
@@ -90,13 +92,27 @@ export const problemaDe = (e: Edicao): ProblemaSalvar | null => (e.problema && e
 
 /** O que o main sabe, ou está a caminho dele; null: o último aviso falhou. */
 let avisados: number | null = 0;
-/** O main segura o fechar do app enquanto houver algum arquivo pendente. Só sabe por aqui: o aviso que falha vai de novo na próxima mudança. */
-function contarAoMain(): void {
-  const n = [...edicoes.values()].filter(pendente).length;
-  if (n === avisados) return;
+/** O último aviso mandado. */
+let aviso = 0;
+/** Quantos arquivos faltam salvar. Quem fecha o app à força (o instalador da atualização) leva esta conta no próprio pedido. */
+export const quantosPendentes = (): number => [...edicoes.values()].filter(pendente).length;
+/** Até o main confirmar a contagem, ele pode fechar a janela sem perguntar: a página não deixa, e aí ele pergunta (main.ts). */
+const segurarJanela = (ev: Event): void => { if (quantosPendentes() > 0) ev.preventDefault(); };
+/** Manda ao main quantos faltam salvar, e acaba quando ele responde. */
+function avisarMain(): Promise<void> {
+  const n = quantosPendentes();
+  const este = ++aviso;
   avisados = n;
-  const falhou = (): void => { if (avisados === n) avisados = null; };
-  window.api.arquivos.naoSalvos(n).then((r) => { if (!r.ok) falhou(); }, falhou);
+  window.addEventListener('beforeunload', segurarJanela);
+  const falhou = (): void => { if (este === aviso) avisados = null; };
+  return window.api.arquivos.naoSalvos(n).then((r) => {
+    if (!r.ok) falhou();
+    else if (este === aviso) window.removeEventListener('beforeunload', segurarJanela);
+  }, falhou);
+}
+/** O main segura o fechar do app enquanto houver algum arquivo pendente. Só sabe por aqui: o aviso que falha vai de novo na próxima mudança e ao sair. */
+function contarAoMain(): void {
+  if (quantosPendentes() !== avisados) void avisarMain();
 }
 /** Algo mudou (texto, salvo, começou ou acabou a edição): a aba, o rodapé e o main ficam sabendo. */
 export function notificar(): void {
@@ -597,6 +613,8 @@ let pedidoNoLiberar = false;
 /**
  * O main segurou o fechar da janela ou a saída: pergunta de cada arquivo e, resolvidos todos, libera. Se o main pede de novo
  * enquanto o podeSair está a caminho (ele ainda contou arquivo sem salvar), as perguntas voltam quando este acabar.
+ * Antes de liberar, a contagem vai de novo, e a saída espera a resposta: se a última não chegou, o main ainda conta um arquivo já
+ * resolvido, e seguraria o app. O que se digita nessa espera tem a pergunta dele.
  */
 export function instalarSaida(): void {
   const perguntarSaida = (): void => {
@@ -605,7 +623,10 @@ export function instalarSaida(): void {
     saida = 'perguntando';
     void (async () => {
       try {
-        if (!(await podeFecharTodos(() => true))) return;
+        do {
+          if (!(await podeFecharTodos(() => true))) return;
+          await Promise.race([avisarMain(), new Promise((r) => { setTimeout(r, ESPERA_AVISO_MS); })]);
+        } while (quantosPendentes() > 0);
         saida = 'liberando';
         await window.api.arquivos.podeSair();
       } catch { /* sem resposta, o app continua aberto */ } finally {

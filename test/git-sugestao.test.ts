@@ -69,6 +69,28 @@ for (const programa of ['claude', 'codex'] as const) {
   });
 }
 
+test('limparSugestao: tira as aspas só quando são um par em volta da mensagem inteira', () => {
+  const casos: [string, string][] = [
+    // um par em volta de tudo
+    ['"Corrige o total"', 'Corrige o total'], ["'Corrige o total'", 'Corrige o total'], ['`Corrige o total`', 'Corrige o total'], ['“Corrige o total”', 'Corrige o total'],
+    ['  " Corrige o total "  ', 'Corrige o total'], ['"Corrige o total\n\nO desconto entrava duas vezes."', 'Corrige o total\n\nO desconto entrava duas vezes.'],
+    ['```text\n"Corrige o total"\n```', 'Corrige o total'],
+    // a primeira fecha no meio: são de partes da mensagem, e ficam
+    ...['"Salvar" vira "Gravar"', "'Salvar' vira 'Gravar'", '`Salvar` vira `Gravar`', '“Salvar” vira “Gravar”', '"Salvar", "Abrir" e "Fechar"', '"Salvar" e "Fechar" (o "X")',
+      '"a" -> "b"', '"Salvar:" vira "Gravar:"', '"Salvar"\n\nO botão agora diz "Gravar"', "'d'água' vira 'de água'"].map((t): [string, string] => [t, t]),
+    // aspas dentro das que abraçam
+    ['"Corrige o "Salvar" do painel"', 'Corrige o "Salvar" do painel'], ['"Troca "Salvar" por "Gravar""', 'Troca "Salvar" por "Gravar"'],
+    ['""Salvar" vira "Gravar""', '"Salvar" vira "Gravar"'], ['"Troca ("a") por ("b")"', 'Troca ("a") por ("b")'],
+    ['“Corrige o “Salvar” do painel”', 'Corrige o “Salvar” do painel'], ['`Usa `git add` antes`', 'Usa `git add` antes'], ["'Corrige o copo d'água'", "Corrige o copo d'água"],
+    ['"Usa `git add` e \'x\'"', "Usa `git add` e 'x'"],
+    // sem par: ficam como a IA escreveu
+    ...['"Salvar" agora grava', 'Agora grava "Salvar"', 'Troca "Salvar" por "Gravar"', '"Corrige o total', 'Corrige o total"', '“Corrige o total"', '"Corrige o total\'', 'Corrige o "Salvar', '"Corrige o "Salvar"', '"']
+      .map((t): [string, string] => [t, t]),
+    ['""', ''], ['', ''],
+  ];
+  for (const [veio, fica] of casos) assert.equal(limparSugestao(veio), fica, veio);
+});
+
 test('sugestão: sem nada marcado, nem pergunta', SEM_GIT, async (t) => {
   const c = montar(t, 'claude');
   const r = await c.s.sugerir(1, []);
@@ -216,7 +238,7 @@ test('a sugestão da IA sem cerca de código nem aspas em volta, até o limite d
   assert.equal(limparSugestao('```text\nfix: soma\n```'), 'fix: soma');
   assert.equal(limparSugestao('```\n"fix: soma"\n```\n'), 'fix: soma');
   assert.equal(limparSugestao('“fix: soma”'), 'fix: soma');
-  assert.equal(limparSugestao('"Salvar" vira "Gravar"'), 'Salvar" vira "Gravar', 'como sempre foi: só olha as pontas');
+  assert.equal(limparSugestao('"Salvar" vira "Gravar"'), '"Salvar" vira "Gravar"', 'não são um par em volta do texto: ficam');
   for (const igual of ['fix: usa `x`', 'veja:\n```\ncódigo\n```', '"', '']) assert.equal(limparSugestao(igual), igual);
   assert.equal(limparSugestao('a'.repeat(MAX_MENSAGEM + 5)).length, MAX_MENSAGEM);
 });

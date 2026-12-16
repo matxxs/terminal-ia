@@ -42,7 +42,7 @@ test('npm start: pastas do 0.1 trazidas antes da tela listar, aviso uma vez; atu
     ok: true, dados: { versao: VERSAO, modo: 'desenvolvimento', situacao: { fase: 'parada' } },
   });
   assert.deepEqual(await app.api.atualizacao.procurar(), { ok: false, erro: 'A atualização automática só funciona no app instalado.' });
-  assert.deepEqual(await app.api.atualizacao.instalar(true), { ok: false, erro: 'Nenhuma atualização pronta para instalar.' });
+  assert.deepEqual(await app.api.atualizacao.instalar(true, 0), { ok: false, erro: 'Nenhuma atualização pronta para instalar.' });
   assert.deepEqual(readdirSync(pasta01(app.pastas)), ['terminal-ia.db'], 'a pasta do 0.1 continua só com o banco dele');
   await app.sair();
   const b = new Banco(app.caminhoBanco);
@@ -91,9 +91,9 @@ test('app instalado: procura ao abrir, eventos chegam à página pelo preload e 
   assert.ok(projeto.ok);
   const terminal = await app.api.terminais.criar(projeto.dados.id, 'comum');
   assert.ok(terminal.ok, JSON.stringify(terminal));
-  assert.deepEqual(await app.api.atualizacao.instalar(false), { ok: true, dados: { terminaisVivos: 1 } });
+  assert.deepEqual(await app.api.atualizacao.instalar(false, 0), { ok: true, dados: { terminaisVivos: 1 } });
   assert.deepEqual(u.instalacoes, []);
-  assert.deepEqual(await app.api.atualizacao.instalar(true), { ok: true, dados: { instalando: true } });
+  assert.deepEqual(await app.api.atualizacao.instalar(true, 0), { ok: true, dados: { instalando: true } });
   assert.deepEqual(u.instalacoes, [[true, true]]);
   const log = path.join(app.pastas.dados, 'logs', 'atualizacao.log');
   assert.ok(existsSync(log) && readFileSync(log, 'utf8').includes('instalando a versão 0.2.1'), log);
@@ -107,7 +107,7 @@ test('"Reiniciar agora" com arquivo editado e não salvo: a página pergunta ant
   const parar = app.api.arquivos.aoPedirParaSair(() => { perguntas++; });
   try {
     assert.deepEqual(await app.api.arquivos.naoSalvos(1), { ok: true, dados: null });
-    assert.deepEqual(await app.api.atualizacao.instalar(true), { ok: true, dados: { segurado: true } });
+    assert.deepEqual(await app.api.atualizacao.instalar(true, 1), { ok: true, dados: { segurado: true } });
     await new Promise((r) => setTimeout(r, 50));
     assert.deepEqual([perguntas, u.instalacoes], [1, []], 'perguntou, e nada instalou');
     // a pessoa salvou (ou descartou) e a página libera: só agora o instalador abre
@@ -117,6 +117,36 @@ test('"Reiniciar agora" com arquivo editado e não salvo: a página pergunta ant
     assert.deepEqual(u.instalacoes, [[true, true]]);
   } finally {
     // se algo falhou no meio, a guarda não segura o fim do teste (o app sairia só depois de a página liberar)
+    parar();
+    await app.api.arquivos.naoSalvos(0);
+    await app.api.arquivos.podeSair();
+  }
+});
+
+test('"Reiniciar agora" com o aviso dos não salvos perdido: vale a contagem que vem no pedido, e não a que o main tem', NO_WINDOWS, async (t) => {
+  const u = new UpdaterFalso();
+  const app = await abrirApp(t, construido, { empacotado: true, autoUpdater: u });
+  assert.deepEqual(await app.api.atualizacao.procurar(), { ok: true, dados: { fase: 'pronta', versao: '0.2.1' } });
+  let perguntas = 0;
+  const parar = app.api.arquivos.aoPedirParaSair(() => { perguntas++; });
+  const passar = (): Promise<unknown> => new Promise((r) => setTimeout(r, 50));
+  try {
+    // há texto por salvar, e nenhum aviso chegou: a pergunta vem, e o instalador não abre
+    assert.deepEqual(await app.api.atualizacao.instalar(true, 1), { ok: true, dados: { segurado: true } });
+    await passar();
+    assert.deepEqual([perguntas, u.instalacoes], [1, []]);
+    // salvo, o aviso de que nada falta também não chega: o main pergunta mais uma vez e, liberado de novo, instala
+    for (const instalou of [[], [[true, true]]]) {
+      assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
+      await passar();
+      assert.deepEqual([perguntas, u.instalacoes], [2, instalou]);
+    }
+    // nada por salvar, e o main ainda conta 1: instala na hora, sem pergunta
+    u.emit('error', new Error('o instalador falso não abriu'));
+    assert.deepEqual(await app.api.arquivos.naoSalvos(1), { ok: true, dados: null });
+    assert.deepEqual(await app.api.atualizacao.instalar(true, 0), { ok: true, dados: { instalando: true } });
+    assert.deepEqual([perguntas, u.instalacoes.length], [2, 2]);
+  } finally {
     parar();
     await app.api.arquivos.naoSalvos(0);
     await app.api.arquivos.podeSair();

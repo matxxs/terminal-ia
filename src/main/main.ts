@@ -28,7 +28,7 @@ import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/ser
 import { raizProjetosClaude } from './subagentes/transcript.ts';
 import { acharGit, criarExecutorGit, type ExecutorGit } from './arquivos/git-status.ts';
 import { registrarIpcArquivos } from './arquivos/ipc.ts';
-import { CANAL_ANTES_DE_SAIR, aoFimDaSessao, criarGuardaNaoSalvos } from './arquivos/nao-salvos.ts';
+import { CANAL_ANTES_DE_SAIR, aoFimDaSessao, aoPaginaImpedir, criarGuardaNaoSalvos } from './arquivos/nao-salvos.ts';
 import { registrarIpcAdm } from './terminal-adm.ts';
 import { criarServicoArquivos, type ServicoArquivos } from './arquivos/servico.ts';
 import { criarAtualizador, criarLogEmArquivo, registrarIpcAtualizacao } from './atualizacao.ts';
@@ -95,6 +95,13 @@ function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
     } catch {
       /* notificação é opcional */
     }
+  });
+  // a janela ia fechar, mas a página ainda tem arquivo não salvo e o aviso dela não chegou aqui: o app não está saindo, e pergunta
+  w.webContents.on('will-prevent-unload', () => {
+    const sair = saindo;
+    saindo = false;
+    gerenciador.marcarSaidaDoApp(false);
+    aoPaginaImpedir(naoSalvos, () => { if (sair) { saindo = true; app.quit(); } else if (!w.isDestroyed()) w.close(); });
   });
   // o Windows vai desligar ou sair da conta: com arquivo não salvo, o fim da sessão espera a pergunta (o Windows diz que o app
   // está impedindo); resolvido, o app sai
@@ -223,7 +230,7 @@ if (!app.requestSingleInstanceLock()) {
     // em…?"), e só depois de liberar o instalador abre (ele fecha o app à força). O 6º, depois das guardas e antes do
     // instalador: marca a saída do app (o fim dos terminais é do instalador, e a conversa de cada aba fica guardada) e encerra
     // o Chat (com o limite de tempo dele), para o taskkill não o cortar.
-    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar) => naoSalvos.segurar(continuar), () => { g.marcarSaidaDoApp(true); return c.encerrar(); });
+    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar, quantos) => { naoSalvos.definir(quantos); return naoSalvos.segurar(continuar); }, () => { g.marcarSaidaDoApp(true); return c.encerrar(); });
     bandeja = criarBandeja(marca.nome, abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
     atualizador.iniciar();

@@ -2,6 +2,7 @@
 // "Atualização pronta" com "Mais tarde" e "Reiniciar agora". "Mais tarde" só fecha o cartão: a versão baixada continua
 // em Configurações > Sobre. Reiniciar com terminais rodando pergunta antes.
 import { ERRO_INSTALAR, perguntaReiniciar, textoProgresso, type SituacaoAtualizacao } from '../../shared/atualizacao.ts';
+import { quantosPendentes } from '../arquivos/edicoes.ts';
 import type { LojaAtualizacao } from '../atualizacao-estado.ts';
 import { avisar } from './avisos.ts';
 import { confirmar } from './confirmar.ts';
@@ -15,7 +16,7 @@ export async function reiniciarAgora(): Promise<void> {
   instalando = true;
   try {
     const pedir = async (confirmado: boolean) => {
-      try { return await window.api.atualizacao.instalar(confirmado); } catch { return { ok: false as const, erro: ERRO_INSTALAR }; }
+      try { return await window.api.atualizacao.instalar(confirmado, quantosPendentes()); } catch { return { ok: false as const, erro: ERRO_INSTALAR }; }
     };
     let r = await pedir(false);
     if (r.ok && 'terminaisVivos' in r.dados) {

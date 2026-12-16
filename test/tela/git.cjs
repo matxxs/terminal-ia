@@ -1098,6 +1098,29 @@ const cenarios = {
     assert.equal(await j.js(`document.querySelector('.gc-erro').hidden`), true, 'o erro de antes some');
   },
 
+  async 'git: junção que para com o painel Commit aberto: o arquivo à vista fica marcado na lista de conflitos, e não na árvore escondida nem no de fora da pasta'(abre) {
+    const conflitos = [{ caminho: 'README.md', pronto: false, fora: true }, { caminho: 'src/Vendas/uPedido.pas', pronto: false }, { caminho: 'README.md', pronto: false }];
+    const j = await abre([term(1, 'claude')], base());
+    await j.ate(`!document.querySelector('${BOTAO}').hidden`, 'botão Commit');
+    await abrirPainel(j); // a árvore das mudanças, com os mesmos arquivos, é desenhada
+    await j.js(`window.falso.git.mudar(1, { juncao: ${JSON.stringify({ chega: 'feature/desconto', conflitos })} })`);
+    await j.ate(`!!document.querySelector('.gc-parou')?.checkVisibility()`, 'junção parada');
+    /** As linhas marcadas do painel Commit, com as escondidas, e o arquivo da vista. */
+    const marcadas = () => j.js(`[document.querySelector('${VISTA} .aq-caminho strong')?.textContent, ...[...document.querySelectorAll('${PAINEL} [aria-current="true"]')]
+      .map((e) => [e.dataset.caminho, e.matches('.gc-conflito'), e.matches('.gc-fora'), e.checkVisibility()].join())]`);
+    for (const [caminho, nome] of [['src/Vendas/uPedido.pas', 'uPedido.pas'], ['README.md', 'README.md']]) {
+      await j.clicar(`.gc-conflito:not(.gc-fora)[data-caminho="${caminho}"]`);
+      await j.ate(`document.querySelector('${VISTA} .aq-caminho strong')?.textContent === '${nome}'`, nome);
+      assert.deepEqual(await marcadas(), [nome, `${caminho},true,false,true`]);
+    }
+    // a junção acabou: a marca volta para a árvore
+    await j.js(`window.falso.git.mudar(1, { juncao: null })`);
+    await j.ate(`document.querySelector('${LINHA('README.md')}').checkVisibility()`, 'a árvore de volta');
+    await j.clicar(`${LINHA('src/Vendas/uPedido.pas')} .aq-nome`);
+    await j.ate(`document.querySelector('${VISTA} .aq-caminho strong')?.textContent === 'uPedido.pas'`, 'uPedido.pas pela árvore');
+    assert.deepEqual(await marcadas(), ['uPedido.pas', 'src/Vendas/uPedido.pas,false,false,true']);
+  },
+
   async 'git: a lista de conflitos não perde o foco do teclado a cada releitura: o mesmo item, o vizinho se ele saiu, e "Escolher…" também com a janela aberta'(abre) {
     const c = (caminho, o = {}) => ({ caminho, pronto: false, ...o });
     const [A, B, D] = [c('src/a.pas'), c('src/b.pas'), c('src/d.pas')];

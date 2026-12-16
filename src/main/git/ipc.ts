@@ -15,7 +15,7 @@ export interface DepsIpcGit {
   /** O comando do agente de conflito (Configurações → Parâmetros), já conferido; '': o pedido padrão. */
   comandoAgente: () => string;
   /** Abre um terminal da IA no projeto, já com o primeiro pedido (como o "+" da barra de abas, com o pedido a mais). */
-  abrirTerminal: (projetoId: number, tipo: IaChat, pedido: string) => Resp<TerminalReg>;
+  abrirTerminal: (projetoId: number, tipo: IaChat, pedido: string) => Promise<Resp<TerminalReg>>;
 }
 
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });

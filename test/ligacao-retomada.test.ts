@@ -247,6 +247,29 @@ test('sair do app: segurada pelos arquivos não salvos, a IA que termina ainda a
   assert.equal(conversaNoBanco(app, segue), guardada, 'depois do before-quit o fim dos terminais é do app');
 });
 
+test('sair do app com arquivo não salvo que o main não soube: a página segura, o main pergunta, o app não está saindo; liberado, sai', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { env: SESSAO });
+  const p = ouvir(app.api);
+  const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
+  assert.ok(projeto.ok, JSON.stringify(projeto));
+  const id = await abrirClaude(app, projeto.dados.id);
+  let perguntas = 0;
+  const parar = app.api.arquivos.aoPedirParaSair(() => { perguntas++; });
+  assert.equal(app.emitirNoApp('before-quit'), false, 'para o main, nada a segurar');
+  app.paginaImpediu();
+  assert.deepEqual([perguntas, app.saiu], [1, false]);
+  await digitarAteOFim(app, p, id, '/exit');
+  assert.equal(conversaNoBanco(app, id), null, 'a saída que a página segurou não é saída');
+  // o aviso continua falhando: a página libera, o main pergunta mais uma vez e, liberado de novo, o app sai
+  assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([perguntas, app.saiu], [2, false]);
+  assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
+  await ate('o app sair', () => app.saiu, contexto(app));
+  assert.equal(perguntas, 2);
+  parar();
+});
+
 test('Windows desligando ou saindo da conta (session-end): a IA que termina guarda a conversa', NO_WINDOWS, async (t) => {
   const app = await abrirApp(t, construido, { env: SESSAO });
   const p = ouvir(app.api);
@@ -296,7 +319,7 @@ test('"Reiniciar agora": a conversa só fica guardada depois que a guarda libera
   try {
     // Arquivo não salvo: a instalação espera a página. Até lá o app não está saindo.
     assert.deepEqual(await app.api.arquivos.naoSalvos(1), { ok: true, dados: null });
-    assert.deepEqual(await app.api.atualizacao.instalar(true), { ok: true, dados: { segurado: true } });
+    assert.deepEqual(await app.api.atualizacao.instalar(true, 1), { ok: true, dados: { segurado: true } });
     await digitarAteOFim(app, p, segurada, '/exit');
     assert.equal(conversaNoBanco(app, segurada), null, 'a instalação segurada não é saída');
     // A página libera e o instalador falha: o app continua aberto, e a IA que termina apaga a conversa de novo.
@@ -312,7 +335,7 @@ test('"Reiniciar agora": a conversa só fica guardada depois que a guarda libera
   await digitarAteOFim(app, p, falhou, '/exit');
   assert.equal(conversaNoBanco(app, falhou), null, 'a instalação que falhou volta atrás');
   // A instalação segue: daqui em diante o fim dos terminais é do instalador, e a conversa fica.
-  assert.deepEqual(await app.api.atualizacao.instalar(true), { ok: true, dados: { instalando: true } });
+  assert.deepEqual(await app.api.atualizacao.instalar(true, 0), { ok: true, dados: { instalando: true } });
   assert.equal(u.instalacoes, 1);
   await digitarAteOFim(app, p, instalou, '/exit');
   assert.equal(conversaNoBanco(app, instalou), guardada, 'instalando, o fim dos terminais é do app');
