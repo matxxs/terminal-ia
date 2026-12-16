@@ -1,6 +1,6 @@
 ---
 slug: bash-spike-heredoc-exit-1
-vezes: 30
+vezes: 31
 ultima: 2026-12-16
 ---
 ## O que aconteceu
@@ -21,6 +21,7 @@ Em 2026-12-16 10:20 e 10:24, três chamadas com `Exit code 1` e saída aparentem
 Em 2026-12-16 10:45, `cat > $R/rodada1.md <<'EOF'` (em `scratchpad/lote-a/r1`) com `R=` e outros comandos na mesma chamada saiu com `Exit code 1`; a saída trazia linhas de roteiros E2E, causa não registrada.
 Em 2026-12-16 11:07, `ls -d $S && cat > ...` (heredoc, em `scratchpad/loteb` e `worktrees/v2-correcoes-b`) com a execução na mesma chamada saiu com `Exit code 2`; a saída trazia medições de CPU, causa não registrada.
 Em 2026-12-16 12:00, `cat > nsis-sim.cjs <<'EOF'` (em `scratchpad/e2e`) com a execução na mesma chamada saiu com `Exit code 1`; a saída trazia contagens de quedas de um laço, causa não registrada.
+Em 2026-12-16 12:22, `cd` e `rm -rf wer/b?` seguidos de `node - <<'EOF'` (em `scratchpad/e2e`) na mesma chamada saíram com `Exit code 1`; a saída mostrou rodadas com ícones e `quit em 3.7s`, causa não registrada.
 
 ## Causa
 Causa não registrada nos casos de 09:07, 09:08, 10:45, 10:55, 11:15 e 11:45: o diário guarda o comando sem quebras de linha e não mostra o erro completo.
