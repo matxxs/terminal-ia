@@ -82,9 +82,28 @@ fsp.open = (async (caminho: string, ...resto: unknown[]) => {
     },
   });
 }) as typeof fsp.open;
+
+/** Com ele, apagar na pasta das cópias só dá certo se ele deixar (rejeitar: o Windows recusou); null: apaga de verdade. */
+let aoApagar: ((nome: string) => Promise<void>) | null = null;
+/** Quantas vezes a pasta das cópias foi listada: cada limpeza começa assim. */
+let limpezas = 0;
+const deVerdade = { rm: fsp.rm, unlink: fsp.unlink, readdir: fsp.readdir };
+const nasCopias = (x: unknown): boolean => path.dirname(String(x)) === copias;
+fsp.unlink = async (x) => { if (aoApagar && nasCopias(x)) await aoApagar(path.basename(String(x))); await deVerdade.unlink(x); };
+fsp.rm = async (x, o) => {
+  // as repetições são do rm: aqui, cada uma passa por aoApagar
+  if (aoApagar && nasCopias(x)) for (let i = 1; ; i++) {
+    try { await aoApagar(path.basename(String(x))); break; } catch (e) {
+      if (i > (o?.maxRetries ?? 0)) throw e;
+      await passar(i * (o?.retryDelay ?? 100));
+    }
+  }
+  await deVerdade.rm(x, o);
+};
+fsp.readdir = ((...a: Parameters<typeof fsp.readdir>) => { if (String(a[0]) === copias) limpezas++; return deVerdade.readdir(...a); }) as typeof fsp.readdir;
 syncBuiltinESMExports();
-after(() => { fsp.open = abrirDeVerdade; syncBuiltinESMExports(); });
-afterEach(() => { interferir = null; aoAbrir = null; outroDisco = null; passos = []; rmSync(copias, { recursive: true, force: true }); rmSync(path.dirname(copias), { recursive: true, force: true }); });
+after(() => { fsp.open = abrirDeVerdade; Object.assign(fsp, deVerdade); syncBuiltinESMExports(); });
+afterEach(() => { interferir = null; aoAbrir = null; aoApagar = null; limpezas = 0; outroDisco = null; passos = []; rmSync(copias, { recursive: true, force: true }); rmSync(path.dirname(copias), { recursive: true, force: true }); });
 
 /** Escreve só `n` bytes do pedido, como o Windows faz ao chegar ao fim do disco. */
 const soUmaParte = (c: Chamada, n: number): Promise<unknown> => c.real(c.args[0], c.args[1], Math.min(n, c.args[2] as number), c.args[3]);
@@ -398,6 +417,60 @@ test('o disco encheu e a cópia que tomou o lugar está presa: espera um instant
     } finally { soltar(); }
     await ate(() => guardadas().length === 0, String(solta));
   }
+});
+
+// ---------- uma limpeza por vez ----------
+/** Grava `vezes` vezes seguidas, e todas têm de dar certo. */
+const gravarVezes = async (vezes: number, antesDeCada: (i: number) => void = () => {}): Promise<void> => {
+  const [a, b] = [bytes('a', 3000), bytes('b', 3000)];
+  writeFileSync(ALVO, a);
+  for (let i = 0; i < vezes; i++) { antesDeCada(i); assert.ok((await (i % 2 ? gravar(b, a) : gravar(a, b))).ok, `gravação ${i + 1}`); }
+};
+const porCopia = (nome: string): string[] => [nome, `pode-apagar ${nome}`];
+
+test('uma limpeza das cópias por vez: com uma em andamento, gravar e abrir o app não começam outra nem esperam por ela, e a cópia marcada no meio não é esquecida', async () => {
+  const velha = '1700000000000-0a1b2c3d velha.pas';
+  mkdirSync(copias, { recursive: true });
+  for (const x of porCopia(velha)) writeFileSync(path.join(copias, x), '');
+  let soltar = (): void => {};
+  const aLimpeza = new Promise<void>((r) => { soltar = r; });
+  let segurar = false; // outro programa está com as cópias novas
+  aoApagar = async (nome) => { if (nome === velha) await aLimpeza; else if (segurar && nome.endsWith('uPedido.pas')) throw erroDe('EBUSY'); };
+  await gravarVezes(5, (i) => { segurar = i >= 3; if (i === 2) servico(); });
+  assert.equal(limpezas, 1, 'limpezas ao mesmo tempo');
+  const marcadas = guardadas().filter((g) => g.startsWith('pode-apagar ') && !g.endsWith('velha.pas'));
+  assert.equal(marcadas.length, 2, JSON.stringify(guardadas()));
+  soltar();
+  await ate(() => !guardadas().includes(velha), 'a limpeza que estava parada termina');
+  await passar(2500); // quem gravou já desistiu de insistir nas duas
+  assert.deepEqual(guardadas().filter((g) => g.startsWith('pode-apagar ')), marcadas);
+  segurar = false;
+  await gravarVezes(1);
+  await ate(() => guardadas().length === 0, 'saem na gravação seguinte');
+});
+
+test('numa pasta que deixa criar e não deixa apagar, o trabalho acaba quando as gravações param; quando ela volta a deixar, saem todas as marcadas, e só elas', async () => {
+  const semMarca = '1700000000000-0a1b2c3d de uma que falhou.pas';
+  mkdirSync(copias, { recursive: true });
+  writeFileSync(path.join(copias, semMarca), '');
+  let tentativas = 0;
+  aoApagar = async () => { tentativas++; throw erroDe('EPERM'); };
+  // muitas gravações seguidas; e uma só, com todas aquelas cópias já presas
+  for (const [vezes, presas] of [[40, 40], [1, 41]] as const) {
+    await gravarVezes(vezes);
+    assert.equal(guardadas().length, 1 + 2 * presas);
+    // parado: em 1 s inteiro ninguém tenta apagar nada. Limpezas somadas, ou insistindo em cada cópia, levariam perto de 1 s por cópia
+    for (const fim = Date.now() + 15_000; ;) {
+      const antes = tentativas;
+      await passar(1000);
+      if (tentativas === antes) break;
+      assert.ok(Date.now() < fim, `${vezes} gravações: ainda tentando apagar, ${tentativas} tentativas`);
+    }
+  }
+  aoApagar = null;
+  await gravarVezes(1);
+  await ate(() => guardadas().length <= 1, 'as marcadas');
+  assert.deepEqual(guardadas(), [semMarca]);
 });
 
 // ---------- o que não pode mudar ----------
