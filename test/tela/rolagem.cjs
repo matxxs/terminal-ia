@@ -106,6 +106,31 @@ async function comSaida(abre, n, { terminais = [term(1, 'codex')], ...extra } = 
 const linhasDaSaida = (de, ate) => Array.from({ length: ate - de + 1 }, (_v, i) => `linha ${de + i} da saída`);
 
 module.exports = {
+  // Antes, cada linha que rolava desenhava a tela toda duas vezes, e quem lia o histórico a via ser refeita sem nada ter mudado.
+  async 'rolagem do terminal: sem nada marcado, a linha que chega e a volta da roda desenham a tela uma vez, e o histórico que a pessoa lê não é desenhado de novo'(abre) {
+    const { j, t } = await comSaida(abre, 200);
+    const altura = (await t.linhas()).length;
+    const aoChegar = (n) => j.js(`t1.desenhos(() => t1.escrever('linha ${n} da saída\\r\\n'))`);
+    const aoRolar = (n) => j.js(`t1.desenhos(() => t1.x.scrollLines(${n}))`); // a roda chama o mesmo
+    assert.deepEqual(await aoChegar(201), [altura], 'no fim da saída');
+    // Um clique no terminal deixa no xterm um ponto de partida sem texto: não é seleção.
+    await t.cliques(1, 4, 5);
+    assert.deepEqual(await aoChegar(202), [altura], 'depois de um clique');
+    await t.cliques(2, 2, 5); await t.cliques(1, 4, 5);
+    assert.deepEqual(await aoChegar(203), [altura], 'depois de marcar e desmarcar');
+    assert.deepEqual(await aoRolar(-3), [altura], 'a roda, saindo do fim');
+    assert.deepEqual(await aoRolar(-3), [altura], 'a roda, um pouco acima do fim');
+    assert.deepEqual(await aoChegar(204), [altura], 'um pouco acima do fim');
+    await t.roda(20);
+    assert.ok((await t.lugar())[0] > altura, 'lendo o histórico');
+    assert.deepEqual(await aoRolar(-3), [altura], 'a roda, no histórico');
+    const lendo = await t.linhas();
+    assert.deepEqual(await aoChegar(205), [], 'quem lê o histórico');
+    assert.deepEqual(await t.linhas(), lendo);
+    await t.roda(-60);
+    assert.deepEqual((await t.linhas()).slice(-3), ['linha 204 da saída', 'linha 205 da saída', '']);
+  },
+
   async 'rolagem do terminal: uma volta da roda anda 3 linhas, com a saída parada ou chegando'(abre) {
     const { j, t } = await comSaida(abre, 300);
     const primeira = async () => Number((await t.linhas())[0].split(' ')[1]);
