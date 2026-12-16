@@ -124,6 +124,20 @@ test('PowerShell e lote do Windows: variáveis, operadores, comentários e rótu
     ['@k(echo) k(off)', 'c(REM comentário)', 'k(:inicio)', 'k(set) PASTA=t(%~dp0)', 'k(if) k(exist) s("%PASTA%x") k(goto) inicio', 'c(:: outro)']);
 });
 
+test('o que continua na linha seguinte: até o fecho de verdade, com a aspa protegida ou dobrada; e só o que pode continuar', () => {
+  assert.deepEqual(cores('a.ts', '/* a\nb\nc */ let x'), ['c(/* a)', 'c(b)', 'c(c */) k(let) x']);
+  assert.deepEqual(cores('a.py', 's = """a\nb \\""" c\nd""" + 1'), ['s = s("""a)', 's(b \\""" c)', 's(d""") + n(1)']);
+  assert.deepEqual(cores('a.sql', "x = 'a\nIt''s b' + 1"), ["x = s('a)", "s(It''s b') + n(1)"]);
+  assert.deepEqual(cores('a.ts', "'abc\nlet x"), ["s('abc)", 'k(let) x'], 'aspa que não fecha vale só até o fim da linha');
+  assert.deepEqual(cores('a.ts', '/*/ x */ y'), ['c(/*/ x */) y'], 'a barra do /* não é a do */');
+  assert.deepEqual(cores('a.c', '/* a\nb */ #include <x>'), ['c(/* a)', 'c(b */) #include <x>'], 'depois do comentário, não é mais o começo da linha');
+});
+
+test('o que é especial na linguagem vale antes das aspas, e o número colado numa palavra não é número', () => {
+  assert.deepEqual(cores('a.ini', '"nome" = 1'), ['t("nome") = n(1)']);
+  assert.deepEqual(cores('a.ts', '$1 + 1'), ['$1 + n(1)']);
+});
+
 test('nenhum texto se perde: os pedaços somam a linha, em todas as linguagens, mesmo com o que não fecha', () => {
   const amostra = ['{ (* "\'', "'It''s", '/* `"""', '<!-- <a b="', '#13 $x %y% @z', '-- \\" \\', "'a ''' [s] k=v", '    ', ''];
   const arquivos = ['a.pas', 'a.dfm', 'a.sql', 'a.java', 'a.ts', 'a.js', 'a.py', 'a.cs', 'a.go', 'a.c', 'a.cpp', 'a.kt', 'a.rs', 'a.php',
