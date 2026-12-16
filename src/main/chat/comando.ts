@@ -1,6 +1,6 @@
 // Como o Chat chama o Claude Code: qual programa, com quais opções (fixas) e em que ambiente.
 import { acharNoPath } from '../clis.ts';
-import { doSistema, rodarCurto, variavel } from './filho.ts';
+import { doSistema, rodarCurto, variavel, type FimCurto } from './filho.ts';
 import type { Ambiente } from './filho.ts';
 
 export type { Ambiente };
@@ -96,6 +96,6 @@ export function ambienteDoChat(env: Ambiente = process.env): Ambiente {
 
 /** Versão ("2.1.341") ou null se o programa não responde em `limite` ms ou não diz. */
 export async function lerVersao(c: Comando, pasta: string, limite: number = 10_000, desistir?: AbortSignal): Promise<string | null> {
-  const { saida } = await rodarCurto(c, pasta, { limite, desistir, teto: 4096 });
-  return /\b\d+\.\d+\.\d+\b/.exec(saida)?.[0] ?? null;
+  return versaoEm(await rodarCurto(c, pasta, { limite, desistir, teto: 4096 }));
 }
+export const versaoEm = (r: FimCurto): string | null => /\b\d+\.\d+\.\d+\b/.exec(r.saida)?.[0] ?? null;

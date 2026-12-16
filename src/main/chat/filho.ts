@@ -31,13 +31,22 @@ export interface OpcoesCurto {
   desistir?: AbortSignal;
   /** De cada saída, em bytes: o que vem depois é jogado fora. */
   teto?: number;
+  /** O comando acabou sozinho e deixou um programa segurando a saída dele. */
+  aoDeixarFilho?: () => void;
 }
 
-/** Um comando que responde e acaba (versão, situação da conta), sem nada na entrada. Nunca lança nem passa do limite. */
-export function rodarCurto(c: Comando, pasta: string, { limite = 10_000, desistir, teto = 4_000_000 }: OpcoesCurto = {}): Promise<FimCurto> {
+/** Depois da saída ou da morte, quanto esperar o resto da saída (um neto pode ter ficado com ela aberta). */
+export const PRAZO_RESTO = 1_000;
+
+/**
+ * Um comando que responde e acaba (versão, situação da conta), sem nada na entrada. Nunca lança nem passa do limite. Quem acaba e deixa um
+ * programa com a saída aberta já respondeu: vale o que ele disse.
+ */
+export function rodarCurto(c: Comando, pasta: string, { limite = 10_000, desistir, teto = 4_000_000, aoDeixarFilho }: OpcoesCurto = {}): Promise<FimCurto> {
   return new Promise((pronto) => {
     const lido = { saida: [] as Buffer[], erro: [] as Buffer[] };
     let cortado = false;
+    let sozinho = false;
     const acabar = (codigo: number | null): void => {
       // Quem foi encerrado também sai com um código (1, do taskkill), que não é resposta dele.
       pronto({ codigo: cortado ? null : codigo, saida: Buffer.concat(lido.saida).toString('utf8'), erro: Buffer.concat(lido.erro).toString('utf8'), cortado });
@@ -46,10 +55,22 @@ export function rodarCurto(c: Comando, pasta: string, { limite = 10_000, desisti
     try {
       const f = abrirFilho(c, pasta);
       const fim = (codigo: number | null): void => { clearTimeout(relogio); desistir?.removeEventListener('abort', cortar); acabar(codigo); };
-      const cortar = (): void => { cortado = true; void matarArvore(f).then(() => { f.stdout.destroy(); f.stderr.destroy(); fim(null); }); };
-      const relogio = setTimeout(cortar, limite);
+      const largar = (codigo: number | null): void => {
+        f.stdout.destroy();
+        f.stderr.destroy();
+        if (sozinho) aoDeixarFilho?.();
+        fim(codigo);
+      };
+      const cortar = (): void => { cortado = true; void matarArvore(f).then(() => { largar(null); }); };
+      let relogio = setTimeout(cortar, limite);
       desistir?.addEventListener('abort', cortar, { once: true });
       f.once('error', () => { fim(null); });
+      f.once('exit', (codigo) => {
+        if (cortado) return;
+        sozinho = true;
+        clearTimeout(relogio);
+        relogio = setTimeout(() => { largar(codigo); }, PRAZO_RESTO);
+      });
       f.once('close', fim);
       for (const [fluxo, partes] of [[f.stdout, lido.saida], [f.stderr, lido.erro]] as const) {
         let bytes = 0;

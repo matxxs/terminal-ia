@@ -2,7 +2,7 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { Comando } from './comando.ts';
-import { abrirFilho, matarArvore } from './filho.ts';
+import { PRAZO_RESTO, abrirFilho, matarArvore } from './filho.ts';
 import { LeitorLinhas } from './linhas.ts';
 import { interpretarLinha, linhaInterromper, linhaPergunta } from './protocolo.ts';
 import type { ItemClaude } from './protocolo.ts';
@@ -33,8 +33,6 @@ export interface ProcessoDoChat {
 
 /** Medido: com a entrada fechada, o Claude 2.1.341 sai em uns 0,3 s e apaga os próprios temporários. */
 const PRAZO_FECHAR = 2_000;
-/** Depois da saída ou da morte, quanto esperar o resto da saída (um neto pode ter ficado com ela aberta). */
-const PRAZO_RESTO = 1_000;
 
 export class ProcessoClaude implements ProcessoDoChat {
   readonly terminou: Promise<void>;

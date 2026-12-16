@@ -256,6 +256,18 @@ test('rodarCurto: o código e as duas saídas em UTF-8, inteiras até o teto; o 
   assert.equal((await rodarCurto(NODE("process.stdout.write('x'.repeat(300000))"), tmpdir())).saida.length, 300_000);
 });
 
+test('rodarCurto: quem acaba e deixa um programa com a saída aberta já respondeu: não espera por ele', async () => {
+  // O programa que fica sai sozinho em 12 s: aqui ninguém o encerra.
+  const deixa = NODE("require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 12000)'], { stdio: 'inherit', detached: true }).unref(); process.stdout.write('oi'); process.exitCode = 3");
+  let deixou = 0;
+  const t0 = Date.now();
+  assert.deepEqual(await rodarCurto(deixa, tmpdir(), { limite: 120_000, aoDeixarFilho: () => { deixou++; } }), { codigo: 3, saida: 'oi', erro: '', cortado: false });
+  assert.ok(Date.now() - t0 < 11_000, 'não espera o programa que ficou');
+  assert.equal(deixou, 1);
+  await rodarCurto(NODE("process.stdout.write('oi')"), tmpdir(), { aoDeixarFilho: () => { deixou++; } });
+  assert.equal(deixou, 1, 'quem não deixa ninguém');
+});
+
 test('rodarCurto: passou do limite ou desistiram, cortado, sem código e com o que já tinha lido; programa que não abre também não lança', async () => {
   const preso = NODE("process.stdout.write('oi'); setInterval(() => {}, 1000)");
   assert.deepEqual(await rodarCurto(preso, tmpdir(), { limite: 4000 }), { codigo: null, saida: 'oi', erro: '', cortado: true });

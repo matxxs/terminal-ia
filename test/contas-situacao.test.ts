@@ -84,7 +84,8 @@ for (const jeito of JEITOS) {
     assert.ok(!JSON.stringify(lidas).includes('org-'));
     const chamadas = ias.chamadas();
     assert.deepEqual(chamadas.map((c) => `${c.ia} ${c.pedido}`).sort(), ['claude auth status', 'claude auth status', 'codex login status', 'codex login status']);
-    for (const c of chamadas) assert.equal(path.dirname(c.cwd).toLowerCase(), ias.raiz.toLowerCase(), 'pasta de trabalho neutra, do app');
+    const neutra = path.join(ias.raiz, 'leitura-contas').toLowerCase();
+    assert.deepEqual(chamadas.map((c) => c.cwd.toLowerCase()).sort(), [1, 2, 3, 4].map((n) => path.join(neutra, String(n))), 'neutra, do app, e uma para cada');
     const daPrincipal = chamadas.filter((c) => c.pasta === ias.principal);
     assert.equal(daPrincipal.length, 2);
     for (const c of daPrincipal) assert.ok(!c.env.some((k) => /^(CLAUDE_CONFIG_DIR|CODEX_HOME|ANTHROPIC_CONFIG_DIR)$/i.test(k)), 'na Principal, nada é apontado');
@@ -110,6 +111,17 @@ for (const jeito of JEITOS) {
     assert.ok(Date.now() - t0 < 10_000);
     assert.equal(ias.abertos(), 2, 'o programa e o que ele abriu');
     await ate(() => ias.vivos() === 0, 'nada fica vivo', 5000);
+  });
+
+  test(`${jeito}: a IA que responde e deixa um programa segurando a saída: a resposta vale logo, e ele é encerrado`, { skip: process.platform !== 'win32' }, async (t) => {
+    const ias = montarIas(t, jeito);
+    const { leitor } = montar(t, ias, { limite: 60_000 });
+    ias.responder('claude', { 'auth status': { ...conectada('ana@exemplo.com', 'o'), neto: true } });
+    const t0 = Date.now();
+    assert.equal((await leitor.situacao('claude'))?.email, 'ana@exemplo.com');
+    assert.ok(Date.now() - t0 < 20_000, 'não espera o limite');
+    await ate(() => ias.abertos() === 1, 'ele ficou rodando');
+    await ate(() => ias.vivos() === 0, 'e é encerrado', 30_000);
   });
 
   test(`${jeito}: versão, modelos e saída da conta`, async (t) => {

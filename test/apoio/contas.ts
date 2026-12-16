@@ -12,7 +12,7 @@ import { espera, type Jeito } from './chat.ts';
 
 const FALSA = fileURLToPath(new URL('./ia-falsa.mjs', import.meta.url));
 
-export interface Resposta { saida?: string; erro?: string; codigo?: number; preso?: boolean; demora?: number }
+export interface Resposta { saida?: string; erro?: string; codigo?: number; preso?: boolean; demora?: number; neto?: boolean }
 export interface Chamada { ia: string; pedido: string; cwd: string; pasta: string; env: string[] }
 export interface Ias {
   base: string;
