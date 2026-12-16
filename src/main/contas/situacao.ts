@@ -35,6 +35,16 @@ export interface LeitorDeIas {
   parar(): void;
 }
 
+/** Quem pede no meio recebe a mesma resposta. */
+function juntar<T>(andando: Map<string, Promise<T>>, chave: string, fazer: () => Promise<T>): Promise<T> {
+  let p = andando.get(chave);
+  if (!p) {
+    p = fazer().finally(() => { andando.delete(chave); });
+    andando.set(chave, p);
+  }
+  return p;
+}
+
 export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, o: OpcoesLeitor): LeitorDeIas {
   const limite = o.limite ?? 10_000;
   const base = (): Ambiente => ({ ...(o.ambiente?.() ?? process.env), NoDefaultCurrentDirectoryInExePath: '1' }); // como no terminal
@@ -46,6 +56,11 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   /** A última leitura pedida de cada conta, e quem ela disse que está conectado (só aqui, na memória). */
   const lendo = new Map<string, { leitura: Promise<Lida>; corte: AbortController }>();
   const quem = new Map<string, Lida>();
+  const versoes = new Map<string, Promise<string | null>>();
+  const listas = new Map<string, Promise<string[]>>();
+  const saindo = new Map<string, Promise<boolean>>();
+  /** A última saída pedida em cada conta, em andamento ou já terminada. */
+  const saidas = new Map<string, Promise<boolean>>();
 
   /** null: a IA não está instalada. `conta` null: a Principal. */
   async function rodar<T>(ia: IaDaTela, args: readonly string[], pasta: string | null, como: (c: Comando) => Promise<T>): Promise<T | null> {
@@ -70,7 +85,14 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
     return garantirPasta(o.raiz, conta); // um arquivo no lugar da pasta: lança
   }
 
+  /** Depois da saída da conta que estiver em andamento. Se uma começou no meio, o que foi lido pode ser de antes dela: lê de novo. */
   async function ler(conta: Conta, ia: IaComConta, desistir: AbortSignal): Promise<Lida> {
+    const saida = saidas.get(conta.id);
+    await saida;
+    const lida = await perguntar(conta, ia, desistir);
+    return desistir.aborted || saidas.get(conta.id) === saida ? lida : ler(conta, ia, desistir);
+  }
+  async function perguntar(conta: Conta, ia: IaComConta, desistir: AbortSignal): Promise<Lida> {
     try {
       const pasta = await pastaPronta(conta);
       if (pasta === undefined) return FALTA_ENTRAR;
@@ -93,18 +115,38 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
     return null;
   }
 
+  async function lerAVersao(ia: IaDaTela): Promise<string | null> {
+    try {
+      return await rodar(ia, ['--version'], null, (c) => lerVersao(c, neutra, limite, fim.signal));
+    } catch {
+      return null;
+    }
+  }
+  async function lerOsModelos(ia: 'codex'): Promise<string[]> {
+    try {
+      const r = await rodar(ia, ['debug', 'models'], null, (c) => rodarCurto(c, neutra, { limite, desistir: fim.signal }));
+      return r ? lerModelosDoCodex(r) : [];
+    } catch {
+      return [];
+    }
+  }
+  async function sairDaConta(conta: Conta, ia: IaComConta): Promise<boolean> {
+    try {
+      const pasta = await pastaPronta(conta);
+      if (pasta === undefined) return true; // sem a pasta, o login dela já não existe
+      const r = await rodar(ia, COMANDOS_DE_LOGIN[ia].sair, pasta, (c) => rodarCurto(c, neutra, { limite: limite * 3, desistir: fim.signal }));
+      return r?.codigo === 0;
+    } catch {
+      return false;
+    }
+  }
+
   return {
     cartoes() {
       const todas = contas.listar();
       return IAS_DA_TELA.map((ia) => ({ ia, instalada: achar(ia) !== null, contas: todas.filter((c) => c.ia === ia) }));
     },
-    async versao(ia) {
-      try {
-        return await rodar(ia, ['--version'], null, (c) => lerVersao(c, neutra, limite, fim.signal));
-      } catch {
-        return null;
-      }
-    },
+    versao: (ia) => juntar(versoes, ia, () => lerAVersao(ia)),
     async situacao(contaId) {
       const conta = contas.obter(contaId);
       if (!conta || !temContas(conta.ia)) return null;
@@ -121,25 +163,15 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
     },
     async modelos(ia) {
       if (ia === 'claude') return [...MODELOS_DO_CLAUDE];
-      if (ia !== 'codex') return [];
-      try {
-        const r = await rodar(ia, ['debug', 'models'], null, (c) => rodarCurto(c, neutra, { limite, desistir: fim.signal }));
-        return r ? lerModelosDoCodex(r) : [];
-      } catch {
-        return [];
-      }
+      return ia === 'codex' ? juntar(listas, ia, () => lerOsModelos(ia)) : [];
     },
     async sair(contaId) {
       const conta = contas.obter(contaId);
-      if (!conta || !temContas(conta.ia) || !achar(conta.ia)) return false;
-      try {
-        const pasta = await pastaPronta(conta);
-        if (pasta === undefined) return true; // sem a pasta, o login dela já não existe
-        const r = await rodar(conta.ia, COMANDOS_DE_LOGIN[conta.ia].sair, pasta, (c) => rodarCurto(c, neutra, { limite: limite * 3, desistir: fim.signal }));
-        return r?.codigo === 0;
-      } catch {
-        return false;
-      }
+      const ia = conta?.ia;
+      if (!conta || !ia || !temContas(ia) || !achar(ia)) return false;
+      const saida = juntar(saindo, contaId, () => sairDaConta(conta, ia));
+      saidas.set(contaId, saida);
+      return saida;
     },
     parar() { fim.abort(); },
   };

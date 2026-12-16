@@ -211,6 +211,43 @@ test('pedir de novo encerra a leitura antiga da mesma conta, e ela não apaga o 
   await ate(() => ias.vivos() === 0, 'nada fica vivo ao sair do app', 5000);
 });
 
+test('a versão e os modelos pedidos no meio de uma leitura recebem a resposta dela, sem abrir a IA de novo; depois, outra leitura', async (t) => {
+  const ias = montarIas(t, 'exe');
+  const { leitor } = montar(t, ias);
+  const modelos = { saida: JSON.stringify([{ slug: 'gpt-a', visibility: 'list' }]), demora: 800 };
+  ias.responder('codex', { '--version': { saida: 'codex-cli 1.2.3', demora: 800 }, 'debug models': modelos });
+  const vezes = (pedido: string): number => ias.chamadas().filter((c) => c.ia === 'codex' && c.pedido === pedido).length;
+  const juntas = Promise.all([leitor.versao('codex'), leitor.modelos('codex'), leitor.versao('codex'), leitor.modelos('codex'), leitor.versao('claude')]);
+  await ate(() => vezes('--version') > 0 && vezes('debug models') > 0, 'as duas abriram');
+  const noMeio = Promise.all([leitor.versao('codex'), leitor.modelos('codex')]);
+  assert.deepEqual([await juntas, await noMeio], [['1.2.3', ['gpt-a'], '1.2.3', ['gpt-a'], '2.1.348'], ['1.2.3', ['gpt-a']]]);
+  assert.deepEqual([vezes('--version'), vezes('debug models')], [1, 1]);
+  ias.responder('codex', { '--version': { saida: 'codex-cli 1.2.4' }, 'debug models': { codigo: 1 } });
+  assert.deepEqual([await leitor.versao('codex'), await leitor.modelos('codex')], ['1.2.4', []]);
+});
+
+test('a situação de uma conta espera a saída dela que está em andamento, e a leitura que já ia é refeita depois da saída', async (t) => {
+  const ias = montarIas(t, 'exe');
+  const { leitor, nova } = montar(t, ias);
+  const [a, b] = [nova('claude', 'A'), nova('claude', 'B')];
+  const sim = conectada('ana@exemplo.com', 'o');
+  const chamou = (pasta: string, pedido: string) => ate(() => ias.chamadas().some((c) => c.pasta === pasta && c.pedido === pedido), pedido);
+  ias.responder('claude', { 'auth status': sim, 'auth logout': { demora: 1000 } }, a.pasta);
+  const saindo = leitor.sair(a.id);
+  await chamou(a.pasta, 'auth logout');
+  assert.deepEqual([(await leitor.situacao(a.id))?.conexao, await saindo], ['falta-entrar', true]);
+
+  ias.responder('claude', { 'auth status': { ...sim, demora: 1000 } }, b.pasta);
+  const lendo = leitor.situacao(b.id);
+  await chamou(b.pasta, 'auth status');
+  assert.equal(await leitor.sair(b.id), true);
+  assert.equal((await lendo)?.conexao, 'falta-entrar', 'o que ela leu antes da saída não vale');
+
+  ias.responder('claude', { 'auth status': sim, 'auth logout': { demora: 500, codigo: 1 } }, b.pasta);
+  const falhou = leitor.sair(b.id);
+  assert.deepEqual([(await leitor.situacao(b.id))?.conexao, await falhou], ['conectada', false], 'a saída que falhou não tira a conta');
+});
+
 test('a leitura não grava nem registra quem está conectado', async (t) => {
   const ias = montarIas(t, 'exe');
   const arquivo = path.join(ias.raiz, 'x.db');
