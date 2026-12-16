@@ -27,6 +27,7 @@ import { avisoImportacao } from '../shared/atualizacao.ts';
 import { montarBoasVindas } from './telas/boas-vindas.ts';
 import { salvarConfig } from './telas/aparencia.ts';
 import { montarChat, novaConversa } from './telas/chat.ts';
+import { montarClis } from './telas/clis.ts';
 import { montarConfiguracoes } from './telas/configuracoes.ts';
 import { carregarTemas, temaAtivo } from './telas/temas-estado.ts';
 import { esquecerProjeto, montarSemProjeto, type ContextoTerminais } from './telas/terminais.ts';
@@ -45,7 +46,7 @@ const TITULOS: Record<Tela, string> = {
 type Boas = Parameters<typeof montarBoasVindas>[2];
 interface Montadores {
   boasVindas: () => Boas; aoConcluir: () => void; terminais: (raiz: HTMLElement) => () => void;
-  configuracoes: (raiz: HTMLElement) => () => void; pastas: (raiz: HTMLElement) => () => void;
+  configuracoes: (raiz: HTMLElement) => () => void; pastas: (raiz: HTMLElement) => () => void; clis: (raiz: HTMLElement) => () => void;
 }
 
 // Limpeza da tela atual (a de terminais solta xterm e assinaturas; os PTYs seguem vivos no main).
@@ -60,6 +61,7 @@ function desenharTela(tela: Tela, m: Montadores): void {
   if (tela === 'terminais') { limparTela = m.terminais(principal); return; }
   if (tela === 'configuracoes') { limparTela = m.configuracoes(principal); return; } // Tema e Atalhos são seções dela
   if (tela === 'pastas') { limparTela = m.pastas(principal); return; }
+  if (tela === 'clis') { limparTela = m.clis(principal); return; }
   const h = document.createElement('h1');
   h.textContent = TITULOS[tela];
   trocarConteudo(principal, h);
@@ -381,6 +383,15 @@ async function iniciar(): Promise<void> {
     telaPastas = t;
     return () => { telaPastas = null; t.limpar(); };
   };
+  const clis = (raiz: HTMLElement): (() => void) => montarClis(raiz, {
+    projetoAtivo: () => projetos.find((p) => p.id === ativo())?.id ?? null,
+    projetos: () => projetos,
+    // Se a pessoa já foi para outro lugar enquanto a aba abria, ela fica onde está, e a aba entra no projeto dela.
+    aoAbrirTerminal: (reg) => {
+      if (tela === 'clis' && ativo() === reg.projetoId) irPara('terminais');
+      if (!telas?.receber(reg)) void recontar().then(redesenhar);
+    },
+  });
   const terminais = (raiz: HTMLElement): (() => void) => {
     const projeto = projetos.find((p) => p.id === ativo());
     if (!projeto) return montarSemProjeto(raiz, () => { void adicionar(); });
@@ -399,7 +410,7 @@ async function iniciar(): Promise<void> {
     naTelaAntes = naTela().join();
     return () => { terminaisAberta = false; terminaisAbertos = null; telas?.guardar(); };
   };
-  const montadores: Montadores = { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, configuracoes, pastas: organizar };
+  const montadores: Montadores = { boasVindas: contexto, aoConcluir: () => irPara('terminais'), terminais, configuracoes, pastas: organizar, clis };
   redesenharInicio = () => { if (tela === 'inicio') desenharTela('inicio', montadores); }; // os recentes sem a pasta removida
   aoMudarTela((t) => { tela = t; });
   aoMudarTela((t) => {

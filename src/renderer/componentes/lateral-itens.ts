@@ -186,7 +186,7 @@ export function criarNav(estado: EstadoLateral, atual: Tela | null): HTMLElement
     item({ tela: 'memoria', rotulo: 'Memória e conhecimento', breve: true }),
     item({ tela: 'permissoes', rotulo: 'Permissões', breve: true }),
     secao('MINHA CONTA'),
-    item({ tela: 'clis', rotulo: 'CLIs e modelos', breve: true }),
+    item({ tela: 'clis', rotulo: 'CLIs e modelos' }),
     // Aparência e temas e Atalhos são seções de Configurações; "Uso e custos" saiu.
     item({ tela: 'configuracoes', rotulo: 'Configurações', acao: 'app.configuracoes' }),
   );

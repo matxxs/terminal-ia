@@ -619,6 +619,32 @@ body:has(:where(#principal > :not(.tt-guardada)) .ed) #avisos { bottom: 104px; }
 .cf-ias + .cf-opcao-d { margin-left: 0; }
 .cf-ia-estado { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
 .cf-ia-estado:empty { display: none; }
+
+/* Tela "CLIs e modelos": um bloco de Configurações por IA e, nele, uma linha por conta. Tudo o que chega depois (versão, situação, quem
+   está conectado, Entrar ou Sair) já tem o lugar dele: a linha não muda de tamanho. */
+.cl-linha { display: flex; align-items: center; gap: 8px 10px; min-width: 0; }
+.cl-textos { flex: 1; min-width: 0; }
+.cl-alto .bv-logo { margin-top: 0; }
+.cl-versao, .cl-quem { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+.cl-corpo { display: grid; gap: 12px; }
+.cl-corpo[hidden] { display: none; }
+.cl-contas { list-style: none; margin: 0; padding: 0; }
+.cl-conta { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--borda); }
+.cl-conta:last-child { border-bottom: 1px solid var(--borda); }
+.cl-nome { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.cl-situacao { flex: none; color: var(--suave); font-size: var(--fs-sm); font-weight: 500; }
+.cl-situacao[data-conexao="conectada"] { color: var(--verde); }
+.cl-situacao[data-conexao="falta-entrar"], .cl-mesma { color: var(--amarelo); }
+.cl-linha-quem { min-height: 1.4em; font-size: var(--fs-sm); }
+.cl-linha-quem .cl-quem { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-mesma { flex: none; max-width: calc(100% - 90px); overflow-wrap: anywhere; }
+.cl-mesma:empty, .cl-abaixo:empty { display: none; }
+.cl-acoes { flex-wrap: wrap; }
+.cl-modelo { flex: 1; font-size: var(--fs-sm); }
+.cl-modelo select { flex: 0 1 190px; min-width: 110px; text-overflow: ellipsis; }
+.cl-login { min-width: 84px; }
+.cl-espera { visibility: hidden; }
+.cl-falha { margin-bottom: 12px; }
 /* Sobre: versão, "Procurar atualização" e a linha da situação (o erro tem o texto dele, não só a cor). */
 .sb-versao { margin: -6px 0 0; color: var(--suave); }
 .sb-acoes { display: flex; flex-wrap: wrap; gap: 8px; }

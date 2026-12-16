@@ -21,8 +21,8 @@ import { construirRenderer } from '../../scripts/build.mjs';
 // Arquivos e na pasta que não responde (+120 s: os 9 levam uns 60 s) e da gravação que não responde, do clique duplo na pergunta
 // do texto não salvo e do commit por fora com o foco no desfazer (+90 s: os 4 levam uns 50 s, quase tudo nos 5 s de espera) e das
 // correções da 0.2.5 no painel Commit, com o cancelar de puxar e enviar (+100 s: os 6 levam uns 50 s) e da seleção e da rolagem do
-// terminal (+220 s: os 16 levam uns 110 s).
-const LIMITE_MS = 2_890_000;
+// terminal (+220 s: os 16 levam uns 110 s) e da tela "CLIs e modelos" (+240 s: os 14 levam uns 100 s, e 230 s com a máquina ocupada).
+const LIMITE_MS = 3_130_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 
 // Sem require('electron'): ele baixaria o binário que falta.
