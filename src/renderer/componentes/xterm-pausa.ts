@@ -9,6 +9,7 @@
 // À vista, esse desenho da seleção vinha além do desenho da saída: a cada linha que rolava, a tela toda duas vezes, ou à toa para quem
 // lia o histórico. Sem nada marcado, ele não sai mais. Só que ele também escondia um erro do xterm ao contar as linhas que a saída
 // mudou: aqui, quando essa conta não vale, a tela toda entra no desenho do quadro.
+// Fora do desenho, há mais uma peça interna: corrigirAlternativa, a altura da tela dos programas em tela cheia.
 import type { Terminal } from '@xterm/xterm';
 
 type Ponto = [number, number] | undefined;
@@ -33,6 +34,26 @@ export const PECAS = {
 /** Quem lê a saída: common/InputHandler.ts. Cada remessa passa inteira por `parse`, que no fim pede o desenho das linhas que mudaram. */
 interface Leitor { parse(dados: string | Uint8Array, resposta?: boolean): void | Promise<boolean> }
 
+/** As duas telas do terminal: common/buffer/BufferSet.ts. Reiniciado o terminal, `alt` é outro objeto. */
+interface Telas { alt: { lines: { length: number; maxLength: number } }; resize(cols: number, rows: number): void }
+
+/**
+ * Chame logo depois de criar o terminal. A tela alternativa, a dos programas em tela cheia, só tem as linhas à vista, sem histórico.
+ * Fora de uso ela fica vazia, e aí o xterm 6.0.0 não baixa o limite de linhas dela quando o terminal perde altura
+ * (common/buffer/Buffer.ts, resize): o programa seguinte ganhava um histórico. Se o terminal crescia com ele aberto, a região que
+ * rolasse perto do fim saía da lista de linhas, o xterm falhava no meio da leitura ("start argument out of range") e aquele terminal
+ * não lia mais nada. Aqui o limite segue a altura também com ela vazia. O xterm sem tela do processo principal (status-terminal.ts)
+ * tem o mesmo defeito. Numa versão do xterm sem alguma das peças, nada muda.
+ */
+export function corrigirAlternativa(term: { readonly rows: number }): void {
+  const telas = (term as { _core?: { _bufferService?: { buffers?: Telas | null } } })._core?._bufferService?.buffers;
+  if (typeof telas?.resize !== 'function' || typeof telas.alt?.lines?.length !== 'number' || typeof telas.alt.lines.maxLength !== 'number') return;
+  const acertar = (linhas: number): void => { if (telas.alt.lines.length === 0) telas.alt.lines.maxLength = linhas; };
+  const redimensionar = telas.resize.bind(telas);
+  telas.resize = (cols, rows) => { redimensionar(cols, rows); acertar(rows); };
+  acertar(term.rows);
+}
+
 /** Os xterms abertos, pelo elemento de cada um. */
 const abertos = new WeakMap<Element, Desenho>();
 
@@ -41,6 +62,7 @@ const abertos = new WeakMap<Element, Desenho>();
  * peças, nada muda e não há classe: fora da vista, ele continua desenhando, como sem este módulo.
  */
 export function prepararPausa(term: Terminal): void {
+  corrigirAlternativa(term);
   const { _renderService: d, _inputHandler: leitor } = (term as unknown as { _core?: { _renderService?: Desenho; _inputHandler?: Leitor } })._core ?? {};
   if (!d || !term.element || !Object.entries(PECAS).every(([peca, tipo]) => typeof d[peca as keyof Desenho] === tipo)
     || typeof d._pausedResizeTask?.flush !== 'function' || typeof leitor?.parse !== 'function') return;

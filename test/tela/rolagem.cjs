@@ -210,6 +210,48 @@ module.exports = {
     await t.semVelhas('texto que saiu do histórico');
   },
 
+  // O terminal encolhe com a conversa à vista, um programa abre em tela cheia e a janela cresce. O xterm falhava ao ler a região que rola
+  // perto do fim, e daí em diante aquele terminal não mostrava mais nada: corrigirAlternativa, em componentes/xterm-pausa.ts.
+  async 'rolagem do terminal: com um programa em tela cheia, a janela que cresce não cala o terminal, e a tela é a de um aberto já no tamanho'(abre) {
+    const { j, t } = await comSaida(abre, 100);
+    const janela = async (alto, chegou) => { j.janela.setContentSize(1280, alto); await j.ate(chegou, `janela com ${alto} de altura`); await j.js('t1.quadros(3)'); };
+    const antes = await t.linhas();
+    const altura = antes.length;
+    await janela(500, `t1.x.rows < ${altura - 5}`);
+    const baixa = await j.js('t1.x.rows');
+    await t.escrever('\x1b[?1049h' + Array.from({ length: altura }, (_v, i) => `linha ${i}`).join('\r\n'));
+    assert.deepEqual(await t.lugar(), [0, 0]);
+    assert.equal(await j.js('t1.x.buffer.active.length'), baixa, 'a tela cheia não guarda histórico');
+    await janela(700, `t1.x.rows > ${baixa + 5}`);
+    const alta = await j.js('t1.x.rows');
+    // Sem a resposta do xterm, a espera não acaba: 2 s bastam para saber que ele parou de ler.
+    const leu = (texto) => j.js(`Promise.race([t1.escrever(${JSON.stringify(texto)}).then(() => true), new Promise((f) => { setTimeout(() => f(false), 2000); })])`);
+    const regiao = `\x1b[${alta - 3};${alta - 1}r\x1b[${alta - 1};1H\r\numa\r\nduas\x1b[r`;
+    assert.ok(await leu(regiao), 'a região que rola perto do fim');
+    assert.deepEqual((await t.linhas()).slice(-4), ['', 'uma', 'duas', '']);
+    await t.semVelhas('região que rola');
+    // O programa redesenha no tamanho novo: o mesmo que num terminal que nunca mudou de tamanho.
+    const redesenho = `\x1b[H\x1b[2J${Array.from({ length: alta + 4 }, (_v, i) => `conversa ${i}`).join('\r\n')}${regiao}`;
+    assert.ok(await leu(redesenho), 'o redesenho');
+    const novo = await j.js(`(async () => {
+      const n = new t1.x.constructor({ cols: t1.x.cols, rows: t1.x.rows, windowsPty: t1.x.options.windowsPty });
+      await new Promise((f) => { n.write(${JSON.stringify('\x1b[?1049h' + redesenho)}, f); });
+      const b = n.buffer.active;
+      const linhas = Array.from({ length: b.length }, (_v, i) => b.getLine(i).translateToString(true));
+      n.dispose();
+      return linhas;
+    })()`);
+    assert.deepEqual(await t.linhas(), novo);
+    await t.semVelhas('redesenhada');
+    // De volta à conversa: ela não mudou, e a saída continua aparecendo.
+    assert.ok(await leu('\x1b[?1049l'), 'de volta');
+    await janela(800, `t1.x.rows === ${altura}`);
+    await t.escrever('\r\ndepois');
+    const fim = (await t.linhas()).filter(Boolean);
+    assert.deepEqual(fim.slice(-3), ['linha 99 da saída', 'linha 100 da saída', 'depois']);
+    await t.semVelhas('de volta');
+  },
+
   // O lugar da vista também muda sem ninguém rolar nem sair nada: a quebra das linhas é refeita, o histórico diminui… A saída seguinte, numa
   // remessa só, a leva de novo para longe do fim.
   async 'rolagem do terminal: quem lê o histórico vê a saída que chega depois de mudar a largura, a altura, as linhas guardadas ou a fonte, de apagar o histórico e de voltar à vista'(abre) {
