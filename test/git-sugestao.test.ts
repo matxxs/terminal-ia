@@ -8,7 +8,7 @@ import { Banco } from '../src/main/db.ts';
 import { ARGUMENTOS_AVULSOS, montarComando } from '../src/main/chat/comando.ts';
 import { ARGUMENTOS_AVULSOS_CODEX, montarComandoCodex } from '../src/main/chat/comando-codex.ts';
 import { ServicoChat } from '../src/main/chat/servico.ts';
-import { criarServicoGit, montarPedidoDeMensagem } from '../src/main/git/servico.ts';
+import { criarServicoGit, limparSugestao, montarPedidoDeMensagem } from '../src/main/git/servico.ts';
 import type { Resp } from '../src/shared/api.ts';
 import { LIMITE_SUGESTAO } from '../src/shared/git.ts';
 import type { IaChat } from '../src/shared/chat.ts';
@@ -67,6 +67,28 @@ for (const programa of ['claude', 'codex'] as const) {
     assert.match(c.git(c.pasta, 'status', '--porcelain'), /src\/a\.ts/);
   });
 }
+
+test('limparSugestao: tira as aspas só quando são um par em volta da mensagem inteira', () => {
+  const casos: [string, string][] = [
+    // um par em volta de tudo
+    ['"Corrige o total"', 'Corrige o total'], ["'Corrige o total'", 'Corrige o total'], ['`Corrige o total`', 'Corrige o total'], ['“Corrige o total”', 'Corrige o total'],
+    ['  " Corrige o total "  ', 'Corrige o total'], ['"Corrige o total\n\nO desconto entrava duas vezes."', 'Corrige o total\n\nO desconto entrava duas vezes.'],
+    ['```text\n"Corrige o total"\n```', 'Corrige o total'],
+    // a primeira fecha no meio: são de partes da mensagem, e ficam
+    ...['"Salvar" vira "Gravar"', "'Salvar' vira 'Gravar'", '`Salvar` vira `Gravar`', '“Salvar” vira “Gravar”', '"Salvar", "Abrir" e "Fechar"', '"Salvar" e "Fechar" (o "X")',
+      '"a" -> "b"', '"Salvar:" vira "Gravar:"', '"Salvar"\n\nO botão agora diz "Gravar"', "'d'água' vira 'de água'"].map((t): [string, string] => [t, t]),
+    // aspas dentro das que abraçam
+    ['"Corrige o "Salvar" do painel"', 'Corrige o "Salvar" do painel'], ['"Troca "Salvar" por "Gravar""', 'Troca "Salvar" por "Gravar"'],
+    ['""Salvar" vira "Gravar""', '"Salvar" vira "Gravar"'], ['"Troca ("a") por ("b")"', 'Troca ("a") por ("b")'],
+    ['“Corrige o “Salvar” do painel”', 'Corrige o “Salvar” do painel'], ['`Usa `git add` antes`', 'Usa `git add` antes'], ["'Corrige o copo d'água'", "Corrige o copo d'água"],
+    ['"Usa `git add` e \'x\'"', "Usa `git add` e 'x'"],
+    // sem par: ficam como a IA escreveu
+    ...['"Salvar" agora grava', 'Agora grava "Salvar"', 'Troca "Salvar" por "Gravar"', '"Corrige o total', 'Corrige o total"', '“Corrige o total"', '"Corrige o total\'', 'Corrige o "Salvar', '"Corrige o "Salvar"', '"']
+      .map((t): [string, string] => [t, t]),
+    ['""', ''], ['', ''],
+  ];
+  for (const [veio, fica] of casos) assert.equal(limparSugestao(veio), fica, veio);
+});
 
 test('sugestão: sem nada marcado, nem pergunta', SEM_GIT, async (t) => {
   const c = montar(t, 'claude');

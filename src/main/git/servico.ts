@@ -236,12 +236,31 @@ export function commitsParaTras(aviso: string): { quantos: number; commit: strin
   return { quantos: Number(m[1]), commit: /^\s+([0-9a-f]{7,64}) /m.exec(aviso.slice(m.index))?.[1] ?? null };
 }
 
+const FECHA_ASPA: Readonly<Record<string, string>> = { '"': '"', "'": "'", '`': '`', '“': '”' };
+/**
+ * A primeira e a última aspa são um par em volta do texto inteiro? Em `"Salvar" vira "Gravar"` não: a primeira fecha no meio. A
+ * que abre e fecha com o mesmo sinal abre quando vem depois de um espaço ou sinal e colada na palavra; o apóstrofo dentro de
+ * uma palavra (d'água) não conta.
+ */
+function aspasEmVolta(t: string): boolean {
+  const fecha = FECHA_ASPA[t[0] ?? ''];
+  if (t.length < 2 || t.at(-1) !== fecha) return false;
+  let abertas = 1;
+  for (let i = 1; i < t.length - 1 && abertas > 0; i++) {
+    const [antes, c, depois] = [t[i - 1]!, t[i]!, t[i + 1]!];
+    if ((c !== t[0] && c !== fecha) || (c === "'" && /^[\p{L}\p{N}]{2}$/u.test(antes + depois))) continue;
+    const abre = t[0] === fecha ? /[\s([{<=/:"'`—–-]/.test(antes) && !/[\s.,;:!?)\]}]/.test(depois) : c !== fecha;
+    abertas += abre ? 1 : -1;
+  }
+  return abertas === 1;
+}
+
 /** O que a IA devolveu, sem cercas de código nem aspas em volta. */
 export function limparSugestao(texto: string): string {
   let t = texto.trim();
   const cerca = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(t);
   if (cerca) t = cerca[1]!.trim();
-  if (t.length > 1 && /^["'“`]/.test(t) && /["'”`]$/.test(t)) t = t.slice(1, -1).trim();
+  if (aspasEmVolta(t)) t = t.slice(1, -1).trim();
   return t.slice(0, MAX_MENSAGEM);
 }
 
