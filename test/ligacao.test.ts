@@ -10,6 +10,7 @@ import type { Api, MedidaCpu } from '../src/shared/api.ts';
 import type { DadosSubagente, Evento } from '../src/shared/eventos.ts';
 import { CHAVE_PAINEIS } from '../src/shared/opcao-paineis.ts';
 import { parteNova } from '../src/shared/texto-subagente.ts';
+import { GIT, montarRepos } from './apoio/git-real.ts';
 import { abrirApp, construirApp, type AppFalso, type Construido, type Pastas } from './ligacao/app-falso.ts';
 
 // A ligação entre main.ts, ipc.ts e preload.ts, que os outros testes não carregam por importarem o electron: canais,
@@ -185,9 +186,12 @@ test('sair fechando a janela, com mais pedidos enquanto o Chat encerra: só depo
   app.api.aoEvento((e) => { if (e.tipo === 'subagente.encerrado') encerrados.push(e.motivo); });
   app.fecharJanela();
   app.fecharJanela();
-  assert.deepEqual([app.saiu, encerrados, readdirSync(app.pastas.fila).length], [false, [], 1], 'nada fecha antes do Chat');
+  assert.deepEqual([app.saiu, encerrados, readdirSync(app.pastas.fila).length, app.encerrou], [false, [], 1, []], 'nada fecha antes do Chat');
   await app.sair(); // mais um pedido, segurado como os outros
   assert.deepEqual([encerrados, readdirSync(app.pastas.fila), app.reaberto], [['terminal'], [], 0]);
+  // O processo não passa pela desmontagem do Node, que com terminais pode não acabar. Era ela que soltava a trava de instância única:
+  // sem soltar antes, o app aberto logo em seguida desiste calado enquanto o Windows não termina de encerrar este.
+  assert.deepEqual(app.encerrou, ['trava solta', 'SIGKILL']);
   app.fecharJanela();
   await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(encerrados, ['terminal'], 'depois de sair, nada roda de novo');
@@ -299,11 +303,11 @@ test('Arquivos: com arquivo não salvo, sair espera a página perguntar e, liber
   // liberou, mas a página ainda diz que há um não salvo (digitou no meio): pergunta de novo, e nada sai
   assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
   await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual([perguntas, app.saiu], [3, false]);
+  assert.deepEqual([perguntas, app.saiu, app.encerrou], [3, false, []]);
   assert.deepEqual(await app.api.arquivos.naoSalvos(0), { ok: true, dados: null }); // a pessoa salvou ou descartou tudo
   assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
   await saindo;
-  assert.equal(app.saiu, true);
+  assert.deepEqual([app.saiu, app.encerrou], [true, ['trava solta', 'SIGKILL']]);
   parar();
 });
 
@@ -319,4 +323,24 @@ test('Git: a página chega ao git pelo main de verdade; sem git no PATH, nada de
   assert.equal((await app.api.git.resolverComIa(id)).ok, false);
   assert.deepEqual(await app.pedir('git:commit', id, 'x', ['../fora.txt']), { ok: false, erro: 'Pedido inválido.' });
   assert.deepEqual(await app.pedir('git:trocar', id, '--force'), { ok: false, erro: 'Pedido inválido.' });
+});
+
+test('Git: sair no meio de um commit não encerra o processo à força, que cortaria o git', { ...NO_WINDOWS, skip: NO_WINDOWS.skip || !GIT }, async (t) => {
+  const r = montarRepos(t);
+  for (const campo of ['user.name', 'user.email']) r.git(r.pasta, 'config', campo, 'teste');
+  r.escrever(r.pasta, 'leia-me.txt', 'mudou\n');
+  r.escrever(r.pasta, '.git/hooks/pre-commit', '#!/bin/sh\n: > .git/rodou\nfor i in $(seq 300); do [ -f .git/solta ] && exit 0; sleep 0.1; done\nexit 1\n');
+  const app = await abrirApp(t, construido, { env: { PATH: [path.dirname(GIT!), path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')].join(';') } });
+  const projeto = await app.api.projetos.adicionar(r.pasta);
+  assert.ok(projeto.ok, JSON.stringify(projeto));
+  const commit = app.api.git.commit(projeto.dados.id, 'um', ['leia-me.txt']);
+  try {
+    await ate('o commit chegar ao gancho', () => existsSync(path.join(r.pasta, '.git', 'rodou')), () => JSON.stringify(app.avisos));
+    await app.sair();
+    assert.deepEqual([app.saiu, app.encerrou], [true, []]);
+  } finally {
+    r.escrever(r.pasta, '.git/solta', '');
+  }
+  const feito = await commit;
+  assert.ok(feito.ok, JSON.stringify(feito));
 });

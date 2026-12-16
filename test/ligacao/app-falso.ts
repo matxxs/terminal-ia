@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import childProcess, { type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import Module, { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -90,6 +90,7 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
   let marcarSaida = (): void => {};
   const saida = new Promise<void>((r) => { marcarSaida = r; });
   let reaberto = 0;
+  const encerrou: string[] = [];
   let api: Api | null = null;
   // Como no Electron, tudo o que passa entre main e página é copiado.
   const copiar = <T>(v: T): T => structuredClone(v);
@@ -115,6 +116,8 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     },
     getPath(nome: string) { const p = caminhos[nome]; assert.ok(p, `app.getPath('${nome}') não existe no electron falso`); return p; },
     requestSingleInstanceLock: () => !o.segundaInstancia,
+    // O -wal some quando o banco fecha.
+    releaseSingleInstanceLock() { encerrou.push(existsSync(path.join(dados, 'terminal-ia.db-wal')) ? 'trava solta com o banco aberto' : 'trava solta'); },
     whenReady: () => Promise.resolve(),
     // Como no Electron: quem ouve o before-quit ou o will-quit pode adiar a saída; ela vem no próximo quit() que ninguém adiar.
     // O quit() que chega antes de ele acabar de adiar o will-quit (as promessas andam antes) é ignorado.
@@ -128,6 +131,10 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
       }
       saiu = true;
       aberto = false;
+      // No quit o main encerra o próprio processo, que aqui é o dos testes: fica só anotado.
+      const matar = process.kill;
+      process.kill = (pid, sinal) => { if (pid !== process.pid) return matar.call(process, pid, sinal); encerrou.push(String(sinal)); return true; };
+      try { app.emit('quit', {}, 0); } finally { process.kill = matar; }
       marcarSaida();
     },
     relaunch() { reaberto++; },
@@ -250,6 +257,8 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     paginaImpediu: (): void => { assert.ok(janela, 'sem janela'); janela.webContents.emit('will-prevent-unload', { preventDefault() {} }); },
     /** Quantas vezes o main pediu para abrir o app de novo depois de sair. */
     get reaberto(): number { return reaberto; },
+    /** O fim do processo: soltar a trava de instância única e o sinal com que o main encerrou o próprio processo, na ordem. */
+    encerrou,
     get saiu(): boolean { return saiu; },
   };
 }

@@ -18,9 +18,9 @@ import { criarLeitorDeIas, type LeitorDeIas } from './contas/situacao.ts';
 import { criarCallbacks, criarTerminal, registrarIpc } from './ipc.ts';
 import { criarRodarGit, type RodarGit } from './git/executor.ts';
 import { registrarIpcGit } from './git/ipc.ts';
-import { criarServicoGit } from './git/servico.ts';
+import { criarServicoGit, type ServicoGit } from './git/servico.ts';
 import { criarBandeja } from './bandeja.ts';
-import { criarEncerramento, criarSaida } from './saida.ts';
+import { acabarNoQuit, criarEncerramento, criarSaida } from './saida.ts';
 import { registrarIpcChat, registrarIpcIasChat } from './chat/ipc.ts';
 import { CHAVE_IA_CHAT, iaDoChat } from '../shared/chat.ts';
 import { CHAVE_COMANDO_AGENTE, comandoDoAgente } from '../shared/git.ts';
@@ -134,6 +134,7 @@ if (!app.requestSingleInstanceLock()) {
   let subagentes: ServicoSubagentes | null = null; // só na instância única: ao iniciar ele apaga todas as filas
   let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
   let arquivos: ServicoArquivos | null = null; // as vigias das pastas dos projetos
+  let painelGit: ServicoGit | null = null;
   let ias: LeitorDeIas | null = null; // as perguntas às IAs sobre as contas
   /** O Chat e as leituras das contas. */
   const encerramento = criarEncerramento(() => [chat?.encerrar(), ias?.parar()]);
@@ -141,7 +142,16 @@ if (!app.requestSingleInstanceLock()) {
   // para o banco e apaga as filas.
   const saida = criarSaida({
     chat: () => chat && encerramento,
-    depois: [() => arquivos?.parar(), () => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; }],
+    depois: [() => arquivos?.parar(), () => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; },
+      () => acabarNoQuit({
+        app, plataforma: process.platform, gravando: () => arquivos?.gravando() === true || painelGit?.gravando() === true,
+        tirarIcone: () => bandeja?.destroy(),
+        matar: () => {
+          // Senão, quem abrisse o app logo depois não veria nada até o Windows terminar de encerrar este processo.
+          try { app.releaseSingleInstanceLock(); } catch { /* acaba do mesmo jeito */ }
+          process.kill(process.pid, 'SIGKILL');
+        },
+      })],
     sair: () => app.quit(), reabrir: () => app.relaunch(),
   });
   const abrir = (): void => { if (!saida.reabrir() && gerenciador) mostrar(gerenciador); };
@@ -215,6 +225,7 @@ if (!app.requestSingleInstanceLock()) {
       perguntarIa: (texto) => (chat ? chat.perguntarAvulso(texto) : Promise.resolve({ ok: false, erro: 'O Chat ainda não está pronto.' })),
       cancelarIa: () => { chat?.cancelarAvulso(); },
     });
+    painelGit = servicoGit;
     registrarIpcGit(ipcMain, servicoGit, () => win, {
       iaDoChat: () => iaDoChat(b.obterConfig<unknown>(CHAVE_IA_CHAT, 'claude')),
       comandoAgente: () => comandoDoAgente(b.obterConfig<unknown>(CHAVE_COMANDO_AGENTE, '')),

@@ -54,6 +54,8 @@ export interface ServicoGit {
   escolher(id: number, caminho: unknown, escolha: unknown): Promise<Resp<Feito>>;
   /** O pedido para a IA resolver os conflitos (vai como argumento da CLI: sem aspas, %, ! ou quebra de linha). */
   pedidoDeResolucao(id: number): Promise<Resp<string>>;
+  /** Um comando que grava no repositório está rodando: o fim do app não o corta no meio. */
+  gravando(): boolean;
 }
 
 /** Falha de uma operação: o resumo e o texto do git. */
@@ -238,7 +240,17 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     return esta;
   }
 
-  const git = (args: string[], c: Contexto, o: OpcoesRodar = {}, pasta = c.pasta): Promise<RespostaGit> => c.rodar(args, pasta, o);
+  /**
+   * Comandos que mudam o repositório e ainda rodam: os do tempo limite de escrita. Buscar do servidor não conta: roda sozinho quando o
+   * painel abre e pode esperar minutos por um servidor que não responde. Cortado, não mexe nos arquivos nem nos commits da pessoa, mas, no
+   * instante em que grava os ramos do servidor, pode deixar travas (.lock) que fazem a busca seguinte falhar.
+   */
+  let gravacoes = 0;
+  const git = async (args: string[], c: Contexto, o: OpcoesRodar = {}, pasta = c.pasta): Promise<RespostaGit> => {
+    const grava = o.tempoMs === TEMPO_ESCRITA_MS;
+    if (grava) gravacoes++;
+    try { return await c.rodar(args, pasta, o); } finally { if (grava) gravacoes--; }
+  };
 
   /** null: a pasta não é de um repositório git. */
   async function abrir(id: number): Promise<Contexto | null> {
@@ -830,6 +842,6 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
 
   return {
     estado, buscar, puxar, enviar, publicar, cancelar, commit, sugerir, cancelarSugestao, ramos, trocar, criarRamo, juntar, desfazerJuncao, concluirJuncao,
-    escolher, pedidoDeResolucao,
+    escolher, pedidoDeResolucao, gravando: () => gravacoes > 0,
   };
 }

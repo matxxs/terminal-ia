@@ -245,6 +245,19 @@ test('gravar: o arquivo mudou no disco depois de aberto (uma IA editou): não gr
   assert.deepEqual(disco('src/uPedido.pas'), Buffer.from('minha versão\r\n', 'latin1'));
 });
 
+test('gravando: só enquanto uma gravação não termina, dê certo ou não (o fim do app não a corta no meio)', async () => {
+  const s = servico();
+  escrever('docs/lf.txt', 'a\nb\n');
+  const r = await lerTexto(s, 'docs/lf.txt');
+  assert.equal(s.gravando(), false);
+  for (const ok of [true, false]) { // a segunda vez é recusada: o disco já não tem a versão lida
+    const g = s.gravar(1, 'docs/lf.txt', 'a\nc\n', r.versao!, F('ASCII'));
+    assert.equal(s.gravando(), true);
+    assert.equal((await g).ok, ok);
+    assert.equal(s.gravando(), false);
+  }
+});
+
 test('não grava: somente leitura no Windows, arquivo grande, caractere fora do formato, arquivo não aberto, fora do projeto', async () => {
   const s = servico();
   const so = escrever('docs/so-leitura.txt', 'fixo\r\n');

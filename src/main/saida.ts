@@ -35,6 +35,32 @@ export interface Saida {
   reabrir(): boolean;
 }
 
+export interface PartesDoFim {
+  app: { once(evento: 'quit', f: () => void): unknown };
+  plataforma: NodeJS.Platform;
+  /** Um arquivo ou o repositório git da pessoa ainda está sendo gravado. */
+  gravando: () => boolean;
+  /** O processo encerrado à força deixaria o ícone na bandeja. */
+  tirarIcone: () => void;
+  matar: () => void;
+}
+
+/**
+ * No Windows, o processo acaba aqui, no quit, sem desmontar o Node: na desmontagem ele espera o node-pty, que espera alguém ler o que o
+ * terminal ainda escrevia, e o app podia ficar vivo para sempre, sem janela, ou cair (0xC0000409). É o último passo da saída que segue,
+ * com tudo gravado; por ouvir só agora, quem já ouvia o quit (o electron-updater, se instalar ao sair) vem antes. Com algo ainda
+ * sendo gravado ("Fechar assim mesmo" num disco lento, um commit), desmonta como antes: encerrado à força, o processo cortaria a escrita
+ * no meio e levaria o git com ele, que deixaria a trava no repositório; a desmontagem dá mais tempo aos dois.
+ */
+export function acabarNoQuit(o: PartesDoFim): void {
+  if (o.plataforma !== 'win32') return;
+  o.app.once('quit', () => {
+    if (o.gravando()) return;
+    try { o.tirarIcone(); } catch { /* acaba do mesmo jeito */ }
+    o.matar();
+  });
+}
+
 export function criarSaida(o: PartesDaSaida): Saida {
   let fase: 'aberto' | 'esperando' | 'pronto' | 'encerrado' = 'aberto';
   /** A pessoa quer o app aberto de novo. */

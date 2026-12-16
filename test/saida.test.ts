@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { criarEncerramento, criarSaida } from '../src/main/saida.ts';
+import { acabarNoQuit, criarEncerramento, criarSaida } from '../src/main/saida.ts';
 
 /** O app.quit() do fim só vem depois que o Electron acabou de segurar o pedido. */
 const depoisDoPedido = async (): Promise<void> => { for (let i = 0; i < 3; i++) await new Promise((r) => { setImmediate(r); }); };
@@ -118,12 +119,74 @@ test('"Reiniciar agora" e a saída que vem depois esperam as IAs uma vez só; se
   terminar();
 });
 
+/** O app do Electron de mentira: cada pedido passa pelo will-quit e, se ninguém o segurou, pelo quit, na mesma hora. */
+function montarFim(o: { plataforma?: NodeJS.Platform; gravando?: boolean; semIcone?: boolean } = {}) {
+  const feito: string[] = [];
+  const app = new EventEmitter();
+  let terminar: () => void = () => {};
+  const saida = criarSaida({
+    chat: () => ({ encerrar: () => new Promise((r) => { terminar = r; }) }),
+    depois: [() => { feito.push('banco'); }, () => acabarNoQuit({
+      app, plataforma: o.plataforma ?? 'win32', gravando: () => o.gravando === true,
+      tirarIcone: () => { if (o.semIcone) throw new Error('x'); feito.push('ícone'); }, matar: () => { feito.push('fim'); },
+    })],
+    sair: () => { pedir(); }, reabrir: () => { feito.push('reabrir'); },
+  });
+  const pedir = (): void => {
+    let segurou = false;
+    saida.aoSair({ preventDefault: () => { segurou = true; } });
+    if (!segurou) app.emit('quit', {}, 0);
+  };
+  return { feito, app, saida, pedir, terminar: async () => { terminar(); await depoisDoPedido(); } };
+}
+
+test('no Windows, o processo acaba no quit: com tudo gravado, depois de o electron-updater abrir o instalador e do pedido de abrir de novo', async () => {
+  const s = montarFim();
+  // como o electron-updater quando instala ao sair: passa a ouvir no fim do download, que pode vir com a saída já pedida
+  s.pedir();
+  s.app.once('quit', () => { s.feito.push('instalador'); });
+  s.saida.reabrir();
+  assert.deepEqual(s.feito, [], 'esperando o Chat, nada acaba');
+  await s.terminar();
+  assert.deepEqual(s.feito, ['reabrir', 'banco', 'instalador', 'ícone', 'fim']);
+});
+
+test('o processo só acaba à força na saída que segue: nunca na segurada, na falha ao abrir, na segunda instância nem fora do Windows', async () => {
+  const s = montarFim();
+  s.app.emit('quit', {}, 1); // o app.exit(1) de quem não abriu, e a segunda instância, que não tem os passos da saída
+  s.pedir();
+  s.pedir();
+  await depoisDoPedido();
+  assert.deepEqual([s.feito, s.app.listenerCount('quit')], [[], 0], 'segurada pelo Chat');
+  for (const plataforma of ['linux', 'darwin'] as const) {
+    const outro = montarFim({ plataforma });
+    outro.pedir();
+    await outro.terminar();
+    assert.deepEqual(outro.feito, ['banco'], plataforma);
+  }
+});
+
+test('com algo ainda sendo gravado ("Fechar assim mesmo", um commit), o processo não acaba à força, que cortaria a escrita no meio', async () => {
+  const s = montarFim({ gravando: true });
+  s.pedir();
+  await s.terminar();
+  assert.deepEqual(s.feito, ['banco']);
+});
+
+test('o ícone que não sai da bandeja não impede o fim do processo', async () => {
+  const s = montarFim({ semIcone: true });
+  s.pedir();
+  await s.terminar();
+  assert.deepEqual(s.feito, ['banco', 'fim']);
+});
+
 test('o main usa a regra: will-quit passa por ela, e quem abre a janela pergunta antes', () => {
   const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
   assert.match(main, /app\.on\('will-quit', \(ev\) => saida\.aoSair\(ev\)\);/);
   // Fechar os terminais encerra os subagentes deles, o que ainda vai para o banco.
   // As vigias do painel Arquivos param primeiro: não leem nada do banco nem dos terminais.
-  assert.match(main, /depois: \[\(\) => arquivos\?\.parar\(\), \(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => subagentes\?\.parar\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \}\]/);
+  assert.match(main, /depois: \[\(\) => arquivos\?\.parar\(\), \(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => subagentes\?\.parar\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \},\s+\(\) => acabarNoQuit\(/);
+  assert.match(main, /gravando: \(\) => arquivos\?\.gravando\(\) === true \|\| painelGit\?\.gravando\(\) === true,/);
   // As leituras das contas são esperadas junto com o Chat, antes de tudo: sem isso, a IA aberta por um atalho .cmd ficaria viva sem o app.
   assert.match(main, /const encerramento = criarEncerramento\(\(\) => \[chat\?\.encerrar\(\), ias\?\.parar\(\)\]\);/);
   assert.match(main, /chat: \(\) => chat && encerramento,/);
