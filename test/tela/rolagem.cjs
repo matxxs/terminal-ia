@@ -47,6 +47,17 @@ const NA_PAGINA = `(() => {
       o.disconnect();
       return pintadas;
     },
+    /** Quantos quadros a tela leva para mudar depois de \`acao\`: o xterm desiste da saída sincronizada em 1 s, uns 60. */
+    async espera(acao) {
+      const tela = () => window.t1.linhas().join('\\n');
+      const antes = tela();
+      await acao();
+      let n = 0;
+      while (n < 90 && tela() === antes) { await quadros(1); n++; }
+      return n;
+    },
+    /** Os textos sublinhados por causa do mouse, com a linha da tela em que estão. */
+    sublinhados: () => [...linhas.children].flatMap((d, i) => [...d.querySelectorAll('span')].filter((s) => s.style.textDecoration.includes('underline')).map((s) => [i, limpo(s.textContent)])),
   };
   return 0;
 })()`;
@@ -121,6 +132,9 @@ module.exports = {
     assert.deepEqual(await aoRolar(-3), [altura], 'a roda, saindo do fim');
     assert.deepEqual(await aoRolar(-3), [altura], 'a roda, um pouco acima do fim');
     assert.deepEqual(await aoChegar(204), [altura], 'um pouco acima do fim');
+    await t.escrever('\x1b[5;1H');
+    assert.deepEqual(await j.js(`t1.desenhos(() => t1.escrever('\\r\\x1b[2Ktrabalhando'))`), [1], 'a CLI refaz uma linha, sem rolar');
+    await t.escrever(`\x1b[${altura};1H`);
     await t.roda(20);
     assert.ok((await t.lugar())[0] > altura, 'lendo o histórico');
     assert.deepEqual(await aoRolar(-3), [altura], 'a roda, no histórico');
@@ -194,6 +208,102 @@ module.exports = {
     await t.saida(406, 410);
     assert.equal(Number((await t.linhas())[0].split(' ')[1]), Number(lendo[0].split(' ')[1]) + 5);
     await t.semVelhas('texto que saiu do histórico');
+  },
+
+  // O lugar da vista também muda sem ninguém rolar nem sair nada: a quebra das linhas é refeita, o histórico diminui… A saída seguinte, numa
+  // remessa só, a leva de novo para longe do fim.
+  async 'rolagem do terminal: quem lê o histórico vê a saída que chega depois de mudar a largura, a altura, as linhas guardadas ou a fonte, de apagar o histórico e de voltar à vista'(abre) {
+    const { j, t } = await comSaida(abre, 0, { largura: 760, terminais: [term(1, 'codex'), term(2, 'claude')] });
+    const [colunas, altura] = await j.js('[t1.x.cols, t1.x.rows]');
+    const janela = async (largura, alto, chegou) => { j.janela.setContentSize(largura, alto); await j.ate(chegou, `janela de ${largura} x ${alto}`); await j.js('t1.quadros(3)'); };
+    const alargar = () => janela(1500, 800, `t1.x.cols > ${colunas + 20}`);
+    const casos = [
+      ['mais larga', 16, alargar],
+      ['mais estreita', 5, () => t.xterm(`resize(${colunas - 25}, ${altura})`)],
+      ['mais alta', 16, () => janela(760, 1000, `t1.x.rows > ${altura}`)],
+      ['mais baixa', 16, () => janela(760, 600, `t1.x.rows < ${altura}`)],
+      ['menos linhas guardadas', 16, () => t.xterm('options.scrollback = 30')],
+      ['mais linhas guardadas', 16, () => t.xterm('options.scrollback = 5000')],
+      // A fonte menor cabe mais vezes na mesma largura.
+      ['outra fonte', 16, async () => { await t.xterm('options.fontSize = 9'); await t.xterm(`resize(${colunas + 40}, ${altura})`); }],
+      ['histórico apagado', 16, () => t.escrever('\x1b[3J')],
+      ['mais larga, fora da vista', 16, async () => { await j.clicar(aba('t2')); await j.assentar(); j.janela.setContentSize(1500, 800); await j.assentar(); await j.clicar(aba('t1')); await j.ate(`t1.x.cols > ${colunas + 20}`, 'alargou'); await j.assentar(); }],
+    ];
+    const errados = [];
+    for (const [nome, voltas, mudar] of casos) {
+      await janela(760, 800, 'true');
+      await j.js(`(() => { const { x } = t1; x.options.fontSize = 13; x.options.scrollback = 1000; x.reset(); x.resize(${colunas}, ${altura}); })()`);
+      await t.escrever(Array.from({ length: 150 }, (_v, i) => `conversa ${i + 1} ${'x'.repeat(colunas)}\r\n`).join(''));
+      await t.roda(voltas);
+      await mudar();
+      const linhas = await j.js('t1.x.rows');
+      // A CLI reescreve a conversa na tela nova.
+      await t.escrever('\x1b[H\x1b[J' + Array.from({ length: 2 * linhas + 10 }, (_v, i) => `reescrita ${i + 1}`).join('\r\n'));
+      const velhas = await t.velhas();
+      if (velhas.length > 0) errados.push(`${nome}: ${velhas.length} de ${linhas}`);
+    }
+    assert.deepEqual(errados, [], 'linhas velhas na tela');
+  },
+
+  // Entre abrir e fechar a saída sincronizada (modo 2026), o xterm segura o desenho das linhas por até 1 s. Só a seleção, que ele refaz a cada
+  // rolagem, desenha nesse tempo.
+  async 'rolagem do terminal: com a saída sincronizada aberta, a roda e a saída aparecem logo, mesmo com um bloco emendado no outro'(abre) {
+    const { j, t } = await comSaida(abre, 300);
+    const espera = async (acao, oQue) => { const n = await j.js(`t1.espera(() => ${acao})`); assert.ok(n <= 4, `${oQue}: ${n} quadros`); };
+    await j.js(`new Promise((f) => { t1.x.write('\\x1b[?2026h\\x1b[H', f); })`);
+    await espera('t1.x.scrollLines(-60)', 'a roda');
+    await espera('t1.x.scrollLines(-3)', 'a roda, de novo');
+    await t.escrever('\x1b[?2026l'); await t.xterm('scrollToBottom()');
+    await espera(`new Promise((f) => { t1.x.write('\\x1b[?2026h\\x1b[' + t1.x.rows + ';1Huma\\r\\nduas\\r\\n', f); })`, 'a saída, no fim dela');
+    // Cada remessa fecha um bloco e abre o seguinte: no quadro, há sempre um aberto.
+    const mudou = (aCadaQuadro) => j.js(`(async () => {
+      const tela = () => t1.linhas().join('\\n');
+      let vezes = 0;
+      for (let i = 0; i < 30; i++) {
+        const antes = tela();
+        await new Promise((f) => { t1.x.write('emendada ' + i + '\\r\\n\\x1b[?2026l\\x1b[?2026h', f); });
+        ${aCadaQuadro}
+        await t1.quadros(1);
+        if (tela() !== antes) vezes++;
+      }
+      return vezes;
+    })()`);
+    const noFim = await mudou('');
+    assert.ok(noFim >= 25, `blocos emendados, no fim da saída: a tela mudou em ${noFim} de 30 quadros`);
+    await t.xterm('scrollLines(-100)');
+    const lendo = await mudou('t1.x.scrollLines(-1);');
+    assert.ok(lendo >= 25, `blocos emendados, com a roda: a tela mudou em ${lendo} de 30 quadros`);
+    await t.escrever('\x1b[?2026l');
+    await t.semVelhas('depois de fechar');
+  },
+
+  async 'rolagem do terminal: o sublinhado do link sob o mouse não fica preso quando a saída tira o link do lugar'(abre) {
+    const { j, t } = await comSaida(abre, 0);
+    const mouse = async (coluna, linha) => { j.pagina.sendInputEvent({ type: 'mouseMove', ...await t.ponto(coluna, linha) }); await esperar(100); await j.js('t1.quadros(2)'); };
+    const sublinhados = () => j.js('t1.sublinhados()');
+    const link = (n) => `\x1b]8;;https://exemplo.com/${n}\x1b\\link ${n}\x1b]8;;\x1b\\ fim`;
+    // Histórico cheio: cada linha nova apaga a mais antiga, e o texto à vista muda de número no histórico sem sair do lugar na tela.
+    await t.xterm('options.scrollback = 200');
+    const altura = await j.js('t1.x.rows');
+    await t.escrever(Array.from({ length: 400 }, (_v, i) => `${link(i + 1)}\r\n`).join(''));
+    await t.xterm('scrollLines(-100)');
+    const alvo = [10, (await t.linhas())[10].replace(' fim', '')];
+    await mouse(2, 10);
+    assert.deepEqual(await sublinhados(), [alvo]);
+    await t.saida(1, 7);
+    for (const s of await sublinhados()) assert.deepEqual(s, alvo, 'com a saída, só o que está sob o mouse');
+    await mouse(60, 30);
+    assert.deepEqual(await sublinhados(), [], 'no histórico, o mouse saiu');
+    // No fim da saída: o link na parte fixa da CLI, e a região de cima rola.
+    await t.xterm('scrollToBottom()');
+    const regiao = (texto) => `\x1b[1;${altura - 6}r\x1b[${altura - 6};1H${texto}\x1b[r\x1b[${altura};1H`;
+    await t.escrever(`\x1b[${altura - 2};1H\x1b[2K${link('fixo')}\x1b[${altura};1H`);
+    await mouse(2, altura - 3);
+    assert.deepEqual(await sublinhados(), [[altura - 3, 'link fixo']]);
+    await t.escrever(regiao('\r\numa\r\nduas\r\ntrês'));
+    await mouse(60, 5);
+    assert.deepEqual(await sublinhados(), [], 'na parte fixa, o mouse saiu');
+    await t.semVelhas('depois dos links');
   },
 
   async 'rolagem do terminal: em sequências sorteadas de saída, rolagem e tela alternativa, a tela é sempre a de um desenho completo'(abre) {
