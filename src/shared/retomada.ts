@@ -16,8 +16,11 @@ export const TIPOS_COM_CONVERSA: readonly TipoCli[] = ['claude'];
 /** Teto da última linha que a CLI escreveu, mostrada quando a conversa não volta. */
 export const MAX_ULTIMA_LINHA = 300;
 
-/** Terceiro argumento de terminal:criar: retomar a aba pausada ou começar uma conversa nova no lugar da que não voltou. */
-export type OpcaoCriar = { retomar: string } | { substituir: string };
+/**
+ * Terceiro argumento de terminal:criar: retomar a aba pausada, começar uma conversa nova no lugar da que não voltou (as duas na conta
+ * da aba) ou abrir um terminal novo nesta conta (o id de shared/contas.ts).
+ */
+export type OpcaoCriar = { retomar: string } | { substituir: string } | { conta: string };
 /**
  * Aba listada pelo main. `temConversa`: aba de IA com conversa guardada; `pausada`: e sem processo nesta execução do app. O código
  * da conversa não vem.

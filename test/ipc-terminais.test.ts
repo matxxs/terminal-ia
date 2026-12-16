@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { Banco } from '../src/main/db.ts';
+import { criarServicoContas } from '../src/main/contas/servico.ts';
 import type { OpcoesCriar } from '../src/main/pty-manager.ts';
 
 type Tratador = (e: { sender: unknown }, ...a: unknown[]) => unknown;
@@ -34,7 +35,7 @@ const g = {
 };
 const pagina = {};
 let janela: unknown = { isDestroyed: () => false, webContents: pagina };
-registrarIpc(banco, g as never, { atualizado: (t: unknown) => t } as never, () => janela as never, null);
+registrarIpc(banco, g as never, criarServicoContas(banco, 'C:\\sem-conta-extra'), { atualizado: (t: unknown) => t } as never, () => janela as never, null);
 const pedir = (canal: string, sender: unknown, ...a: unknown[]): unknown => canais.get(canal)!({ sender }, ...a);
 
 test('terminal:criar, terminal:listar e config:salvar recusam outra página', async () => {

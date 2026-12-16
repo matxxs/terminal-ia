@@ -12,6 +12,7 @@ import { mensagemFalhaInicio, tituloFalhaInicio } from './falha-inicio.ts';
 import { identidade } from './identidade.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
+import { criarServicoContas } from './contas/servico.ts';
 import { criarCallbacks, criarTerminal, registrarIpc } from './ipc.ts';
 import { criarRodarGit, type RodarGit } from './git/executor.ts';
 import { registrarIpcGit } from './git/ipc.ts';
@@ -57,10 +58,13 @@ const naoSalvos = criarGuardaNaoSalvos(() => {
   return true;
 });
 
-/** Vazia se o sistema não diz qual é a pasta da pessoa (homedir() lança): só os painéis de subagente ficam indisponíveis. */
-function raizDoClaude(): string {
+/**
+ * As conversas do Claude na conta extra desta pasta, ou na Principal (null). Vazia se o sistema não diz qual é a pasta da pessoa
+ * (homedir() lança): só os painéis de subagente ficam indisponíveis.
+ */
+function raizDoClaude(pastaConta: string | null): string {
   try {
-    return raizProjetosClaude(process.env, homedir());
+    return raizProjetosClaude(process.env, homedir(), pastaConta);
   } catch {
     return '';
   }
@@ -152,11 +156,12 @@ if (!app.requestSingleInstanceLock()) {
     let importadas = importarPastas01(b, path.join(app.getPath('appData'), 'terminal-ia', 'terminal-ia.db'), Date.now(),
       (m) => console.warn(`[importacao] ${m}`))?.importadas ?? 0;
     const cb = criarCallbacks(b, () => win);
+    const contas = criarServicoContas(b, app.getPath('userData'));
     const nomes = new NomesDoClaude({ gravar: (id, nome) => { b.renomearTerminal(id, nome); }, avisar: cb.aoEvento });
     // Painéis de subagente do Claude: se algo faltar (ex.: node fora do PATH), o app segue sem eles.
     const sub = criarServicoSubagentes({
       pastaUserData: app.getPath('userData'), fonteHook: path.join(__dirname, 'hook.cjs'),
-      raizProjetos: raizDoClaude(),
+      raizProjetos: raizDoClaude(null), raizDoTerminal: (id) => raizDoClaude(contas.pastaDoTerminal(id)),
       nodeDisponivel: acharNoPath('node', process.env, process.platform) !== null,
       ligado: () => paineisLigados(b.obterConfig<unknown>(CHAVE_PAINEIS, true)),
       aoEvento: cb.aoEvento, aoDados: cb.aoDadosSubagente, log: (m) => console.warn(`[subagentes] ${m}`),
@@ -186,7 +191,7 @@ if (!app.requestSingleInstanceLock()) {
       pastaCopias: path.join(app.getPath('userData'), 'copias-ao-salvar'),
     });
     arquivos = arq;
-    registrarIpc(b, g, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
+    registrarIpc(b, g, contas, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
     registrarIpcArquivos(ipcMain, arq, () => win, naoSalvos);
     registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
     // Painel Commit e menu do ramo: o mesmo git do PATH, com o login da pessoa; a sugestão e o "Resolver" usam a IA do Chat.
@@ -205,7 +210,7 @@ if (!app.requestSingleInstanceLock()) {
     registrarIpcGit(ipcMain, servicoGit, () => win, {
       iaDoChat: () => iaDoChat(b.obterConfig<unknown>(CHAVE_IA_CHAT, 'claude')),
       comandoAgente: () => comandoDoAgente(b.obterConfig<unknown>(CHAVE_COMANDO_AGENTE, '')),
-      abrirTerminal: (id, tipo, pedido) => criarTerminal(b, g, id, tipo, pedido),
+      abrirTerminal: (id, tipo, pedido) => criarTerminal(b, g, contas, id, tipo, { pedido }),
     });
     cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null,
       projetoDe: (id) => b.obterTerminal(id)?.projetoId ?? null });

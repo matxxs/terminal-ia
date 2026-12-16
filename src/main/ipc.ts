@@ -3,6 +3,7 @@ import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 import type { Banco, Projeto, TerminalReg } from './db.ts';
 import type { GerenciadorPty } from './pty-manager.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
+import type { ServicoContas } from './contas/servico.ts';
 import type { CliInfo, Reproducao, Resp } from '../shared/api.ts';
 import { dadosSubagenteValidos } from '../shared/eventos.ts';
 import type { DadosSubagente, EstadoTerminal, Evento } from '../shared/eventos.ts';
@@ -97,11 +98,11 @@ function registrarProjetos(banco: Banco, gerenciador: GerenciadorPty, janela: Ja
 }
 
 /** A aba: criar, listar, fechar, renomear e colar. */
-function registrarAbas(banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: Janela): void {
+function registrarAbas(banco: Banco, gerenciador: GerenciadorPty, contas: ServicoContas, nomes: NomesDoClaude, janela: Janela): void {
   // Terminal novo, retomar a conversa de uma aba pausada ou começar uma nova no lugar da que não voltou (terminais-ipc.ts).
   ipcMain.handle('terminal:criar', async (e, ...args: unknown[]): Promise<Resp<TerminalReg>> => {
     try {
-      return await tratarCriarTerminal(banco, gerenciador, janela(), e.sender, args);
+      return await tratarCriarTerminal(banco, gerenciador, contas, janela(), e.sender, args);
     } catch {
       return falha('Não foi possível criar o terminal.');
     }
@@ -152,7 +153,7 @@ function registrarProcesso(gerenciador: GerenciadorPty, janela: Janela): void {
 }
 
 export function registrarIpc(
-  banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: Janela,
+  banco: Banco, gerenciador: GerenciadorPty, contas: ServicoContas, nomes: NomesDoClaude, janela: Janela,
   subagentes: (FonteEstado & FonteDispensar) | null,
   /** Depois que um projeto saiu do app (ex.: as vigias do painel Arquivos param). */
   aoRemoverProjeto: (id: number) => void = () => {},
@@ -166,7 +167,7 @@ export function registrarIpc(
       return [];
     }
   });
-  registrarAbas(banco, gerenciador, nomes, janela);
+  registrarAbas(banco, gerenciador, contas, nomes, janela);
   registrarProcesso(gerenciador, janela);
   ipcMain.handle('subagentes:estado', (_e, ...args: unknown[]) => responderEstadoSubagentes(subagentes, args));
   ipcMain.handle('subagentes:dispensar', (_e, ...args: unknown[]) => dispensarSubagente(subagentes, args));

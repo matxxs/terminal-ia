@@ -52,7 +52,7 @@ export interface Api {
               ramo(id: number): Promise<Resp<string | null>> };
   clis: { detectar(): Promise<CliInfo[]> };
   terminais: { /**
-                * Sem opção: terminal novo. `retomar`: a conversa guardada da aba pausada (o main lê o código no banco; a tela nunca o
+                * Sem opção: terminal novo, na conta padrão do projeto. `conta`: terminal novo nesta conta. `retomar`: a conversa guardada da aba pausada (o main lê o código no banco; a tela nunca o
                 * tem). `substituir`: "Começar uma nova" no lugar da aba cuja conversa não voltou; devolve a aba nova (outro id, mesmo
                 * título e lugar).
                 */

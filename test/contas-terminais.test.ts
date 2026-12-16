@@ -1,0 +1,138 @@
+// terminal:criar com contas: terminal novo na conta pedida ou na do projeto; retomar e "Começar uma nova", sempre na da aba. Banco e
+// pastas de verdade (temporárias) e um gerenciador que anota.
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Banco } from '../src/main/db.ts';
+import type { OpcoesCriar } from '../src/main/pty-manager.ts';
+import { criarServicoContas } from '../src/main/contas/servico.ts';
+import { criarTerminal, lerOpcao, tratarCriarTerminal } from '../src/main/terminais-ipc.ts';
+
+const K1 = '11111111-1111-4111-8111-111111111111';
+const SUMIU = { ok: false, erro: 'Esta conta não existe mais.' };
+const pagina = {};
+const janela = { isDestroyed: () => false, webContents: pagina };
+
+function montar(t: TestContext) {
+  const pasta = mkdtempSync(path.join(tmpdir(), 'contas terminais '));
+  const raiz = mkdtempSync(path.join(tmpdir(), 'contas dados '));
+  const b = new Banco(':memory:');
+  t.after(() => { b.fechar(); for (const d of [pasta, raiz]) rmSync(d, { recursive: true, force: true }); });
+  const p = b.adicionarProjeto(pasta, 1).id;
+  const criados: OpcoesCriar[] = [];
+  const fechados: string[] = [];
+  const g = { criar: (o: OpcoesCriar) => { criados.push(o); }, fechar: (id: string) => { fechados.push(id); }, existe: () => false, estaVivo: () => false };
+  const contas = criarServicoContas(b, raiz);
+  const nova = (ia: 'claude' | 'codex', nome: string): string => b.contas.criar({ id: randomUUID(), ia, nome }).id;
+  const daConta = (ia: string, id: string): string => path.join(raiz, 'contas', `${ia}-${id}`);
+  const criar = (...args: unknown[]) => tratarCriarTerminal(b, g as never, contas, janela, pagina, args);
+  /** Como o último terminal abriu, e a conta gravada nele. */
+  const ultimo = () => { const c = criados.at(-1)!; return { pasta: c.pastaConta, modelo: c.modelo, conta: b.obterTerminal(c.id)?.conta }; };
+  const aba = (id: string, conta: string | null): void => {
+    b.criarTerminal({ id, projetoId: p, tipo: 'claude', titulo: '1 · Claude Code', conta }, 1);
+    b.gravarConversa(id, K1);
+  };
+  return { b, g, contas, p, pasta, raiz, criados, fechados, nova, daConta, criar, ultimo, aba };
+}
+
+test('lerOpcao: conta é um id de conta extra ou o da Principal; qualquer outro é pedido inválido', () => {
+  const id = randomUUID();
+  assert.deepEqual(lerOpcao({ conta: id }), { conta: id });
+  assert.deepEqual(lerOpcao({ conta: 'claude' }), { conta: 'claude' });
+  for (const ruim of ['', '..', '../x', 'a/b', 'a\\b', 'comum', 't1', id.toUpperCase(), `${id}/..`, 7, null]) assert.equal(lerOpcao({ conta: ruim }), null, JSON.stringify(ruim));
+  assert.equal(lerOpcao({ conta: id, retomar: 't1' }), null);
+});
+
+test('terminal novo: sem escolha, na Principal; com a do projeto, nela; a conta pedida vale mais, até a Principal', async (t) => {
+  const m = montar(t);
+  const [a, d, x] = [m.nova('claude', 'Trabalho'), m.nova('claude', 'Pessoal'), m.nova('codex', 'Trabalho')];
+  const principal = { pasta: null, modelo: null, conta: null };
+  for (const tipo of ['claude', 'codex', 'gemini', 'comum']) {
+    assert.ok((await m.criar(m.p, tipo)).ok);
+    assert.deepEqual(m.ultimo(), principal, tipo);
+  }
+  m.b.contas.definirModelo(a, 'opus');
+  m.b.contas.definirDoProjeto(m.p, 'claude', a);
+  const r = await m.criar(m.p, 'claude');
+  assert.equal(r.ok && r.dados.conta, a, 'a tela recebe a conta');
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', a), modelo: 'opus', conta: a });
+  await m.criar(m.p, 'claude', { conta: d });
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', d), modelo: null, conta: d });
+  await m.criar(m.p, 'claude', { conta: 'claude' });
+  assert.deepEqual(m.ultimo(), principal);
+  await m.criar(m.p, 'codex');
+  assert.deepEqual(m.ultimo(), principal, 'a escolha do Claude não vale para o Codex');
+  await m.criar(m.p, 'codex', { conta: x });
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('codex', x), modelo: null, conta: x });
+});
+
+test('"Corrigir com agente" abre na conta do projeto, com o modelo dela', async (t) => {
+  const m = montar(t);
+  const a = m.nova('claude', 'Trabalho');
+  m.b.contas.definirModelo(a, 'haiku');
+  m.b.contas.definirDoProjeto(m.p, 'claude', a);
+  const r = await criarTerminal(m.b, m.g as never, m.contas, m.p, 'claude', { pedido: 'corrija o conflito' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(m.criados, [{ id: r.dados.id, tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, pedido: 'corrija o conflito', pastaConta: m.daConta('claude', a), modelo: 'haiku' }]);
+});
+
+test('retomar: com o padrão do projeto já trocado, abre na conta da aba, sem modelo', async (t) => {
+  const m = montar(t);
+  const [a, d] = [m.nova('claude', 'Trabalho'), m.nova('claude', 'Pessoal')];
+  m.b.contas.definirModelo(a, 'opus');
+  m.aba('da-extra', a);
+  m.aba('da-principal', null);
+  m.b.contas.definirDoProjeto(m.p, 'claude', d);
+  assert.deepEqual(await m.criar(m.p, 'claude', { retomar: 'da-extra' }), { ok: true, dados: m.b.obterTerminal('da-extra') });
+  assert.deepEqual(m.criados.at(-1), { id: 'da-extra', tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, retomar: K1, pastaConta: m.daConta('claude', a) });
+  assert.ok((await m.criar(m.p, 'claude', { retomar: 'da-principal' })).ok);
+  assert.deepEqual(m.criados.at(-1), { id: 'da-principal', tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, retomar: K1, pastaConta: null });
+});
+
+test('"Começar uma nova": na conta da aba, com o modelo dela, e a aba nova continua na mesma conta', async (t) => {
+  const m = montar(t);
+  const [a, d] = [m.nova('claude', 'Trabalho'), m.nova('claude', 'Pessoal')];
+  m.b.contas.definirModelo(a, 'opus');
+  m.b.contas.definirDoProjeto(m.p, 'claude', d);
+  m.aba('t1', a);
+  const r = await m.criar(m.p, 'claude', { substituir: 't1' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', a), modelo: 'opus', conta: a });
+  assert.deepEqual([r.dados.conta, m.fechados], [a, ['t1']]);
+});
+
+test('conta apagada: abrir, retomar e começar uma nova falham com mensagem; a aba e a conversa guardada continuam, e nada fecha', async (t) => {
+  const m = montar(t);
+  const a = m.nova('claude', 'Trabalho');
+  m.aba('t1', a);
+  m.b.contas.remover(a);
+  const antes = m.b.listarTerminais(m.p);
+  for (const opcao of [{ conta: a }, { retomar: 't1' }, { substituir: 't1' }]) assert.deepEqual(await m.criar(m.p, 'claude', opcao), SUMIU, JSON.stringify(opcao));
+  assert.deepEqual([m.criados, m.fechados, m.b.listarTerminais(m.p), m.b.obterConversa('t1')], [[], [], antes, K1]);
+  assert.deepEqual(readdirSync(m.raiz), []);
+});
+
+test('conta de outra IA, ou conta num terminal comum: recusada, sem aba e sem pasta', async (t) => {
+  const m = montar(t);
+  const a = m.nova('claude', 'Trabalho');
+  for (const [tipo, conta] of [['codex', a], ['gemini', a], ['comum', a], ['comum', 'claude'], ['claude', 'codex']]) assert.deepEqual(await m.criar(m.p, tipo, { conta }), SUMIU, `${tipo} ${conta}`);
+  assert.deepEqual([m.criados, m.b.listarTerminais(m.p), readdirSync(m.raiz)], [[], [], []]);
+});
+
+test('pasta da conta que não dá para preparar: mensagem, sem aba nova e sem fechar a que está lá; com o disco de volta, abre', async (t) => {
+  const m = montar(t);
+  const a = m.nova('claude', 'Trabalho');
+  m.aba('t1', a);
+  writeFileSync(path.join(m.raiz, 'contas'), ''); // um arquivo no lugar da pasta
+  const antes = m.b.listarTerminais(m.p);
+  for (const opcao of [{ conta: a }, { retomar: 't1' }, { substituir: 't1' }]) {
+    assert.deepEqual(await m.criar(m.p, 'claude', opcao), { ok: false, erro: 'Não foi possível preparar a pasta desta conta.' }, JSON.stringify(opcao));
+  }
+  assert.deepEqual([m.criados, m.fechados, m.b.listarTerminais(m.p), m.b.obterConversa('t1')], [[], [], antes, K1]);
+  rmSync(path.join(m.raiz, 'contas'));
+  assert.ok((await m.criar(m.p, 'claude', { retomar: 't1' })).ok);
+  assert.ok(existsSync(m.daConta('claude', a)));
+});
