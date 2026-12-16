@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { partesDoCaminho } from '../src/shared/arquivos.ts';
-import { nomesInvalidos } from '../src/main/git/servico.ts';
+import { nomesInvalidos } from '../src/main/git/saidas.ts';
 import { GIT, montarRepos } from './apoio/git-real.ts';
 
 const SEM_GIT = { skip: GIT ? false : 'sem git no PATH', timeout: 120_000 };
