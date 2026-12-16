@@ -1,6 +1,6 @@
 ---
 slug: bash-spike-heredoc-exit-1
-vezes: 18
+vezes: 19
 ultima: 2026-12-15
 ---
 ## O que aconteceu
@@ -12,6 +12,7 @@ Em 2026-12-15 21:04, `sed -n 55,121p mapa/medir.py && python - <<'EOF' ...` (lei
 Em 2026-12-15 21:25, comando com `git config`, `cat .gitattributes` e um `for f in ...` em `.superpowers/worktrees/v2-mapa` saiu com `Exit code 1` e `eval: line 1: unexpected EOF while looking for matching ')'` (parêntese sem par no comando).
 Em 2026-12-15 22:40, `cat > .../mapa-b/novo-sintaxe.txt <<'EOF'` seguido de `cp`, `node --test` e `grep -E "^(...` em `.superpowers/worktrees/v2-mapa` saiu com `Exit code 2` e `eval: line 27: syntax error near unexpected token '('`; o heredoc e os comandos seguintes iam na mesma chamada.
 Em 2026-12-15 22:45, `python - <<'EOF'` editando `.superpowers/ferramentas/mapa-b/fria.mts` (`s.replace` de `AREAS.sintaxe!`) saiu com `Exit code 1` e só a saída de um grep de `fria.mts`; causa não registrada. Edite esse arquivo com Edit.
+Em 2026-12-15 22:52, `cp` seguido de `node -e '...'` multilinha (editando `test/sintaxe.test.ts` em `.superpowers/worktrees/v2-mapa`) saiu com `Exit code 2` e `syntax error near unexpected token '('`; o script entre aspas simples com `(` e aspas internas quebrou o `eval` do Bash.
 
 ## Causa
 Causa não registrada nos casos de 09:07, 09:08, 10:45, 10:55, 11:15 e 11:45: o diário guarda o comando sem quebras de linha e não mostra o erro completo.
