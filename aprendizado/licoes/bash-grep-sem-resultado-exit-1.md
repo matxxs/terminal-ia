@@ -1,6 +1,6 @@
 ---
 slug: bash-grep-sem-resultado-exit-1
-vezes: 12
+vezes: 13
 ultima: 2026-12-16
 ---
 ## O que aconteceu
@@ -14,6 +14,7 @@ Em 2026-12-15 19:21 um `cd ...; sed -n 1,200p scripts/build.mjs | grep -n "expor
 Em 2026-12-15 22:53 `bash ../../ferramentas/mapa-b/linhas.sh renderer/componentes/markdown-trechos.ts renderer/componentes` (em `.superpowers/worktrees/v2-mapa`) terminou com `Exit code 2` depois de imprimir as linhas por arquivo (causa não registrada).
 Em 2026-12-16 01:23 e 01:29, `sed -i '...'` (em `.superpowers/worktrees/v2-mapa-telas` e `.superpowers/ferramentas/mapa-a`) terminou com `Exit code 1` e a saída já mostrava as linhas pedidas (causa não registrada).
 Em 2026-12-16 03:11 um `cd ...v2-redesenho && S=... echo "-- anterior:"; grep ...` terminou com `Exit code 1` e a saída já trazia os resultados de testes de desempenho comparados (causa não registrada).
+Em 2026-12-16 04:38, um `cd ...v2-mapa && git add src/renderer/arquivos/...` terminou com `Exit code 1` e a saída já trazia o resumo das mudanças (causa não registrada).
 
 ## Causa
 Causa não registrada no diário. O exit code de uma cadeia é o do último comando executado; `grep` sem correspondência e `diff` com diferenças também devolvem 1, mesmo com a saída útil impressa.
