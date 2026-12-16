@@ -31,6 +31,8 @@ let podeSairChamadas = 0;
 let aoPodeSair = (): void => {};
 /** As contagens de não salvos mandadas ao main. */
 const contagens: number[] = [];
+/** O aviso dos não salvos não chega: a ponte recusa a promessa, ou o main responde com erro. */
+let avisoFalha: 'lança' | 'recusa' | null = null;
 /** O relógio de verdade, também com o do teste parado (relogioParado). */
 const esperarDeVerdade = globalThis.setTimeout;
 type Resposta = { erro: string; codigo?: string } | null;
@@ -79,7 +81,13 @@ async function responder(titulo: string, rotulo: string): Promise<void> {
 }
 
 g.window = { api: { config: { salvar: async () => ({ ok: true, dados: null }) }, arquivos: {
-  naoSalvos: async (q: number) => { contagens.push(q); guarda?.definir(q); return { ok: true, dados: null }; },
+  naoSalvos: async (q: number) => {
+    contagens.push(q);
+    if (avisoFalha === 'lança') throw new Error('sem resposta');
+    if (avisoFalha === 'recusa') return { ok: false, erro: 'Janela inválida.' };
+    guarda?.definir(q);
+    return { ok: true, dados: null };
+  },
   gravar: async (_p: number, c: string, texto: string, versao: string, formato: unknown) => {
     tentativas++;
     let r1: Resposta;
@@ -746,6 +754,38 @@ function mudados(projetoId: number, ...nomes: string[]) {
   });
 }
 const limpar = (): void => { discos.clear(); m.esquecerEdicoesDoProjeto(1); m.esquecerEdicoesDoProjeto(2); };
+
+test('o aviso dos não salvos que falha é mandado de novo na próxima mudança, e sair volta a perguntar; o que deu certo não se repete', async () => {
+  for (const falha of ['lança', 'recusa'] as const) {
+    const e = nova('a\n');
+    await assentar();
+    guarda = criarGuardaNaoSalvos(() => true);
+    contagens.length = 0;
+    try {
+      avisoFalha = falha;
+      digitar(e, 'a\nb');
+      await assentar();
+      assert.deepEqual([contagens, guarda.segurar(() => {})], [[1], false], falha);
+      digitar(e, 'a\nbc'); // ainda falhando
+      await assentar();
+      avisoFalha = null;
+      digitar(e, 'a\nbcd');
+      await assentar();
+      assert.deepEqual([contagens, guarda.segurar(() => {})], [[1, 1, 1], true], `${falha}: sair pergunta`);
+      digitar(e, 'a\nbcde');
+      await assentar();
+      assert.equal(contagens.length, 3, 'já avisado: a mesma contagem não vai de novo');
+      // o aviso de que não há mais nada também: senão sair perguntaria à toa
+      avisoFalha = falha;
+      digitar(e, 'a\n');
+      await assentar();
+      avisoFalha = null;
+      m.notificar();
+      await assentar();
+      assert.deepEqual([contagens, guarda.segurar(() => {})], [[1, 1, 1, 0, 0], false], falha);
+    } finally { avisoFalha = null; guarda = null; }
+  }
+});
 
 test('antes do commit: sem nada por salvar neste projeto, segue sem pergunta; o não salvo de outro projeto não conta', async () => {
   limpar();

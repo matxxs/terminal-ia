@@ -88,13 +88,15 @@ export function naoSalvosDoProjeto(projetoId: number): string[] {
 /** O problema do "Salvar sozinho" vale enquanto o texto é o mesmo. */
 export const problemaDe = (e: Edicao): ProblemaSalvar | null => (e.problema && e.problema.texto === e.texto ? e.problema : null);
 
-let avisados = 0;
-/** O main segura o fechar do app enquanto houver algum arquivo pendente. */
+/** O que o main sabe, ou está a caminho dele; null: o último aviso falhou. */
+let avisados: number | null = 0;
+/** O main segura o fechar do app enquanto houver algum arquivo pendente. Só sabe por aqui: o aviso que falha vai de novo na próxima mudança. */
 function contarAoMain(): void {
   const n = [...edicoes.values()].filter(pendente).length;
   if (n === avisados) return;
   avisados = n;
-  void window.api.arquivos.naoSalvos(n).catch(() => {});
+  const falhou = (): void => { if (avisados === n) avisados = null; };
+  window.api.arquivos.naoSalvos(n).then((r) => { if (!r.ok) falhou(); }, falhou);
 }
 /** Algo mudou (texto, salvo, começou ou acabou a edição): a aba, o rodapé e o main ficam sabendo. */
 export function notificar(): void {
