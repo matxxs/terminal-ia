@@ -20,7 +20,7 @@ import { conectada, montarIas, type Ias } from './apoio/contas.ts';
 const fim = (o: Partial<FimCurto>): FimCurto => ({ codigo: 0, saida: '', erro: '', cortado: false, ...o });
 const NADA = { email: null, plano: null, org: null };
 
-test('Claude: loggedIn decide, mesmo com texto antes do JSON e qualquer código; o resto é "não deu para conferir"', () => {
+test('Claude: loggedIn decide, mesmo com texto antes ou depois do JSON e qualquer código; o resto é "não deu para conferir"', () => {
   const sim = '{"loggedIn":true,"email":"ana@exemplo.com","orgId":"o1","subscriptionType":"max"}';
   const ana = { conexao: 'conectada', email: 'ana@exemplo.com', plano: 'max', org: 'o1' };
   assert.deepEqual(situacaoDoClaude(fim({ saida: sim })), ana);
@@ -29,10 +29,14 @@ test('Claude: loggedIn decide, mesmo com texto antes do JSON e qualquer código;
   for (const saida of [marca + sim, cor + sim + semCor, `${marca}${cor}${sim}\n${semCor}\n`, `${cor}Aviso${semCor}\n${semCor}${sim}${semCor}`, `\x1b]0;claude\x07${sim}`]) {
     assert.deepEqual(situacaoDoClaude(fim({ saida })), ana, JSON.stringify(saida));
   }
+  const bonito = JSON.stringify({ ...JSON.parse(sim), orgName: 'A "B" ]} \\' }, null, 2);
+  for (const saida of [`${sim}\nHá uma versão nova.\n`, `${sim}Há uma versão nova.`, `${bonito}\n\n[aviso] {importante}: "nova versão\n`, `[aviso] antes\n${bonito}\ne depois`]) {
+    assert.deepEqual(situacaoDoClaude(fim({ saida })), ana, saida);
+  }
   assert.deepEqual(situacaoDoClaude(fim({ saida: '{"loggedIn":true,"planTier":"max_20x","subscriptionType":"max"}' })), { conexao: 'conectada', ...NADA, plano: 'max_20x' });
   assert.deepEqual(situacaoDoClaude(fim({ saida: '{"loggedIn":true,"planTier":null,"subscriptionType":"pro","email":7,"orgId":""}' })), { conexao: 'conectada', ...NADA, plano: 'pro' });
   assert.deepEqual(situacaoDoClaude(fim({ saida: '{"loggedIn":false,"authMethod":"none","email":"a@b.c"}', codigo: 1 })), { conexao: 'falta-entrar', ...NADA });
-  const ruins: Partial<FimCurto>[] = [{}, { saida: sim.slice(0, -3) }, { saida: '{"loggedIn":"true"}' }, { saida: '[]' }, { saida: 'null' }, { erro: sim },
+  const ruins: Partial<FimCurto>[] = [{}, { saida: sim.slice(0, -3) }, { saida: `${sim.slice(0, -1)}\nHá uma versão nova.` }, { saida: '{"loggedIn":true,}\nHá uma versão nova.' }, { saida: '{"loggedIn":"true"}' }, { saida: '[]' }, { saida: 'null' }, { erro: sim },
     { erro: "unknown command 'auth'", codigo: 1 }, { saida: sim, cortado: true, codigo: null }];
   for (const r of ruins) assert.deepEqual(situacaoDoClaude(fim(r)), { conexao: 'desconhecida', ...NADA }, JSON.stringify(r));
 });
@@ -50,7 +54,8 @@ test('Codex: 0 é conectada; 1 com "Not logged in", em qualquer das saídas, fal
 test('modelos do Codex: só os visíveis e que podem ir para a CLI, em lista ou dentro de um objeto; o que não se entende é lista vazia', () => {
   const lista = [{ slug: 'gpt-a', visibility: 'list' }, { slug: 'gpt-b', visibility: 'hide' }, { slug: '--yolo', visibility: 'list' },
     { slug: 'gpt-c', visibility: 'list' }, { slug: 'gpt-a', visibility: 'list' }, null, 7, { visibility: 'list' }];
-  for (const saida of [JSON.stringify(lista), JSON.stringify({ models: lista }), `WARNING: [algo]\n${JSON.stringify({ models: lista }, null, 2)}\n`]) {
+  for (const saida of [JSON.stringify(lista), JSON.stringify({ models: lista }), `WARNING: [algo]\n${JSON.stringify({ models: lista }, null, 2)}\n`,
+    `[1] aviso\n${JSON.stringify({ models: lista })}\nHá uma versão nova.`]) {
     assert.deepEqual(lerModelosDoCodex(fim({ saida })), ['gpt-a', 'gpt-c'], saida.slice(0, 20));
   }
   const ruins: Partial<FimCurto>[] = [{}, { saida: '{"models":7}' }, { saida: 'x' }, { saida: JSON.stringify(lista), codigo: 1 }, { saida: JSON.stringify(lista), cortado: true, codigo: null }];

@@ -13,17 +13,35 @@ export const FALTA_ENTRAR: Lida = so('falta-entrar');
 const ehObjeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const texto = (v: unknown): string | null => (typeof v === 'string' ? limparNome(v)?.slice(0, 200) ?? null : null);
 
+/** Onde acaba o que abre em `inicio`, contando chaves e colchetes fora dos textos; null: não fecha. */
+function ondeFecha(saida: string, inicio: number): number | null {
+  let abertos = 0;
+  let emTexto = false;
+  for (let i = inicio; i < saida.length; i++) {
+    const c = saida[i];
+    if (emTexto) {
+      if (c === '\\') i++;
+      else if (c === '"') emTexto = false;
+    } else if (c === '"') emTexto = true;
+    else if (c === '{' || c === '[') abertos++;
+    else if ((c === '}' || c === ']') && --abertos === 0) return i + 1;
+  }
+  return null;
+}
+
 const TENTATIVAS = 20;
 /**
- * O primeiro JSON que serve e vai até o fim do texto: a IA pode escrever avisos antes dele, e códigos de cor ou a marca BOM em volta.
- * Só no começo de uma linha: numa resposta quebrada e enorme, tentar em cada chave prenderia o app.
+ * O primeiro JSON que serve: a IA pode escrever avisos antes e depois dele, e códigos de cor ou a marca BOM em volta. Só no começo de uma
+ * linha: numa resposta quebrada e enorme, tentar em cada chave prenderia o app.
  */
 function acharJson<T>(bruta: string, ler: (v: unknown) => T | null): T | null {
   const saida = stripVTControlCharacters(bruta).replaceAll('\uFEFF', '');
   const inicios = /^[[{]/gm;
   for (let n = 0, m = inicios.exec(saida); m && n < TENTATIVAS; n++, m = inicios.exec(saida)) {
+    const onde = ondeFecha(saida, m.index);
+    if (onde === null) continue;
     try {
-      const lido = ler(JSON.parse(saida.slice(m.index)));
+      const lido = ler(JSON.parse(saida.slice(m.index, onde)));
       if (lido !== null) return lido;
     } catch { /* ainda não é ele */ }
   }
@@ -48,6 +66,9 @@ export function situacaoDoCodex(r: FimCurto): Lida {
 /** `codex debug models`: os que o Codex mostra na lista dele. Vazio: não deu para ler. */
 export function lerModelosDoCodex(r: FimCurto): string[] {
   if (r.codigo !== 0) return [];
-  const lista = acharJson(r.saida, (v) => (Array.isArray(v) ? v as unknown[] : ehObjeto(v) && Array.isArray(v.models) ? v.models as unknown[] : null)) ?? [];
-  return [...new Set(lista.flatMap((m) => (ehObjeto(m) && m.visibility === 'list' && modeloValido(m.slug) ? [m.slug] : [])))];
+  return acharJson(r.saida, (v) => {
+    const lista: unknown[] = Array.isArray(v) ? v : ehObjeto(v) && Array.isArray(v.models) ? v.models : [];
+    const nomes = new Set(lista.flatMap((m) => (ehObjeto(m) && m.visibility === 'list' && modeloValido(m.slug) ? [m.slug] : [])));
+    return nomes.size ? [...nomes] : null; // um aviso como "[1] …" também é uma lista
+  }) ?? [];
 }
