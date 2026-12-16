@@ -487,7 +487,7 @@ const cenarios = {
     assert.deepEqual([await e.disco(CLIENTE), await e.valor(), await e.abas()], ['da IA\r\n', 'ab' + original, ['uCliente.pas, não salvo *']]);
   },
 
-  async 'edição: o disco encheu ao salvar: o texto continua no editor, não salvo, e o aviso que diz onde ficou a cópia do arquivo dá tempo de ler'(abre) {
+  async 'edição: o disco encheu ao salvar: o texto continua no editor, não salvo, e os avisos de que o arquivo pode ter ficado incompleto dão tempo de ler'(abre) {
     const j = await abre([term(1, 'claude')], base());
     const e = ed(j);
     const original = (await e.disco(CLIENTE)).replace(/\r\n/g, '\n');
@@ -499,8 +499,9 @@ const cenarios = {
     const VOLTOU = 'Não foi possível gravar: o disco está cheio. O arquivo continua como estava.';
     const COPIA = 'Não foi possível gravar: o disco está cheio. O arquivo pode ter ficado incompleto. O que ele tinha antes está guardado em '
       + 'C:\\Users\\Maria Aparecida\\AppData\\Roaming\\terminal-ia-v2\\copias-ao-salvar\\1766000000000-0a1b2c3d uCliente.pas';
+    const SEM_COPIA = 'Não foi possível gravar: o disco está cheio. O arquivo pode ter ficado incompleto, e não deu para guardar o que ele tinha antes.';
     await j.falhar('gravar');
-    for (const texto of [VOLTOU, COPIA]) {
+    for (const texto of [VOLTOU, SEM_COPIA, COPIA]) {
       await j.js(`window.falso.erroAoGravar(${JSON.stringify(texto)})`);
       await j.tecla('s', ['control']);
       await j.ate(`document.querySelector('#avisos .aviso-erro:last-child')?.textContent === ${JSON.stringify(texto)}`, 'o erro');
@@ -509,7 +510,7 @@ const cenarios = {
     const caixa = await j.caixa('#avisos .aviso-erro:last-child');
     assert.ok(caixa.x >= 0 && caixa.y >= 0 && caixa.direita <= 1280 && caixa.y + caixa.altura <= 800, JSON.stringify(caixa));
     await esperar(8500);
-    assert.deepEqual(await avisos(), [COPIA], 'o comum sai em 8 s; o que diz onde está a cópia, não');
+    assert.deepEqual(await avisos(), [SEM_COPIA, COPIA], 'o comum sai em 8 s; os outros dois, não');
     await naoSalvo('depois');
     await j.falhar('gravar', false);
     await j.tecla('s', ['control']);

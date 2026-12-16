@@ -8,7 +8,7 @@ import { constants } from 'node:fs';
 import { mkdir, open, readFile, readdir, rm, stat, unlink, writeFile, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type { Codificacao, EscolhaAscii, PedacoDesfazer, Trecho } from '../../shared/arquivos.ts';
-import { LIMITE_BYTES, unidadesDoTrecho } from '../../shared/arquivos.ts';
+import { INCOMPLETO, LIMITE_BYTES, unidadesDoTrecho } from '../../shared/arquivos.ts';
 import { FIM_DA_QUEBRA, codificar, invalidoPara, mensagemDoInvalido, quebraDoTexto, type Formato } from '../../shared/codificar.ts';
 import { trechosDaDiferenca } from '../../shared/diff-linhas.ts';
 import { decodificar, ehBinario, separarLinhas, soAscii } from './texto.ts';
@@ -296,7 +296,7 @@ async function mesmoDisco(f: FileHandle, outro: string): Promise<boolean> {
 async function gravarComCopia(f: FileHandle, caminho: string, antes: Uint8Array, novos: Uint8Array, pasta: string | null,
   mudou: () => Promise<boolean>): Promise<Feito<null>> {
   let copia = pasta === null ? null : await guardarCopia(pasta, caminho, antes);
-  const incompleto = (porque: string): Feito<null> => falha(`${porque} O arquivo pode ter ficado incompleto${copia === null
+  const incompleto = (porque: string): Feito<null> => falha(`${porque} ${INCOMPLETO}${copia === null
     ? ', e não deu para guardar o que ele tinha antes.' : `. O que ele tinha antes está guardado em ${copia}`}`);
   // a última conferência, depois da cópia: entre ela e a primeira escrita não há mais nada
   const conferido = await mudou().catch(() => null);
