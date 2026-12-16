@@ -29,7 +29,7 @@ test('Claude: loggedIn decide, mesmo com texto antes ou depois do JSON e qualque
   for (const saida of [marca + sim, cor + sim + semCor, `${marca}${cor}${sim}\n${semCor}\n`, `${cor}Aviso${semCor}\n${semCor}${sim}${semCor}`, `\x1b]0;claude\x07${sim}`]) {
     assert.deepEqual(situacaoDoClaude(fim({ saida })), ana, JSON.stringify(saida));
   }
-  const bonito = JSON.stringify({ ...JSON.parse(sim), orgName: 'A "B" ]} \\' }, null, 2);
+  const bonito = JSON.stringify({ ...JSON.parse(sim), orgName: 'A "B ]} \\' }, null, 2);
   for (const saida of [`${sim}\nHá uma versão nova.\n`, `${sim}Há uma versão nova.`, `${bonito}\n\n[aviso] {importante}: "nova versão\n`, `[aviso] antes\n${bonito}\ne depois`]) {
     assert.deepEqual(situacaoDoClaude(fim({ saida })), ana, saida);
   }

@@ -104,8 +104,9 @@ test('durante a espera vale o último pedido da pessoa: sair ou abrir', async ()
 
 test('"Reiniciar agora" e a saída que vem depois esperam as IAs uma vez só; se o app não saiu, a próxima saída espera de novo', async () => {
   let vezes = 0;
-  let terminar: () => void = () => {};
-  const e = criarEncerramento(() => { vezes++; return [Promise.reject(new Error('x')), new Promise<void>((r) => { terminar = r; }), undefined]; });
+  const esperando: (() => void)[] = [];
+  const terminar = (): void => { for (const r of esperando) r(); };
+  const e = criarEncerramento(() => { vezes++; return [Promise.reject(new Error('x')), new Promise<void>((r) => { esperando.push(r); }), undefined]; });
   const acabou = async (p: Promise<void>): Promise<boolean> => { let sim = false; void p.then(() => { sim = true; }); await depoisDoPedido(); return sim; };
   const primeira = e.encerrar();
   assert.deepEqual([await acabou(primeira), await acabou(e.encerrar())], [false, false], 'no meio: espera o mesmo fim');
