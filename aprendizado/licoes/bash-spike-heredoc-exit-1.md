@@ -1,13 +1,14 @@
 ---
 slug: bash-spike-heredoc-exit-1
-vezes: 14
-ultima: 2026-12-10
+vezes: 15
+ultima: 2026-12-15
 ---
 ## O que aconteceu
 Em 2026-12-10, comandos Bash com `Exit code 1` misturavam `cd`, variáveis, `node` e heredoc `cat > arquivo <<'EOF'` numa mesma chamada: 09:07 e 09:08 (`scratchpad/spike-hooks`), 10:10 (`scratchpad/plano/t11.md`) e 10:13 (`scratchpad/rv`); em 12:52 (`terminal_ia_v2_titulo`) o harness recusou um heredoc longo com a mesma mensagem de 10:10; em 14:15 (`terminal_ia_v2_subagentes`, script Python em heredoc) e em 15:15 (`terminal_ia_v2_atalhos`, arquivo TypeScript em heredoc) a recusa se repetiu; em 15:56 (`scratchpad/chat`, arquivo `parte8.mts` em heredoc) a chamada saiu com `Exit code 2`, causa não registrada.
 Em 10:45 e 10:55, chamadas encadeadas com `cd`, `grep`/`ls`, `;` e `| head` também saíram com `Exit code 1`; em 10:55 a primeira listagem apareceu e a segunda não, então a saída parcial enganava.
 Em 11:15, dois comandos encadeados com `&&` e `;` (`ls`, `wc`, `sed -n`, `cat` em `scratchpad/grupos` e em `terminal_ia_v2_cpu`) saíram com `Exit code 2`; em 11:45, `wc -l` com `cat` e `tail` via `&&` e `;` (`scratchpad/atalhos`) saiu com `Exit code 1`.
 Em 12:24, um comando Bash encadeado com `;` (`cd`, `rm -rf` com curinga em `Temp`, `cd`, `echo`) saiu com `Exit code 2`; a saída mostrou testes em falha e `EPERM` no PTY real, e a causa do `EPERM` não foi registrada.
+Em 2026-12-15 21:04, `sed -n 55,121p mapa/medir.py && python - <<'EOF' ...` (leitura de `mapa/dados.js` em heredoc) saiu com `Exit code 1`, causa não registrada.
 
 ## Causa
 Causa não registrada nos casos de 09:07, 09:08, 10:45, 10:55, 11:15 e 11:45: o diário guarda o comando sem quebras de linha e não mostra o erro completo.
