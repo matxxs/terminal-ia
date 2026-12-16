@@ -25,7 +25,23 @@ contextBridge.executeInMainWorld({
   },
 });
 
-const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {}, atualizacao = {}, importadas = 0, git: gits = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
+const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {}, atualizacao = {}, importadas = 0, git: gits = {}, guardarXterms = false } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
+// guardarXterms: os xterms da página ficam em window.xterms, para o teste usar o que o app não oferece (selecionar tudo, selecionar
+// por programa, limpar) e ler o que o xterm guarda. O Terminal dele põe o miolo em this._core ao nascer: é ali que ele se apresenta.
+if (guardarXterms) {
+  contextBridge.executeInMainWorld({
+    func: () => {
+      window.xterms = [];
+      Object.defineProperty(Object.prototype, '_core', {
+        configurable: true,
+        set(miolo) {
+          Object.defineProperty(this, '_core', { configurable: true, enumerable: true, writable: true, value: miolo });
+          if (typeof this.open === 'function') window.xterms.push(this);
+        },
+      });
+    },
+  });
+}
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
 const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], abrirNoExplorador: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [], atualizacao: [], git: [], alterados: [], reproduzir: [], estadoTerminal: [] };
 const esperas = { adm: 0, detectar: 0, escolher: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, procurar: 0, ...demoras };
