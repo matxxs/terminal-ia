@@ -1,0 +1,102 @@
+// Contas de ponta a ponta: main, ipc e preload construídos; banco, PTY, atalho .cmd e ganchos de verdade; o Claude falso no PATH.
+// Nenhuma CLI de verdade roda, e as pastas da pessoa são temporárias (test/ligacao/app-falso.ts).
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Banco } from '../src/main/db.ts';
+import type { DadosSubagente, Evento } from '../src/shared/eventos.ts';
+import { CONVERSA_VALIDA, type OpcaoCriar } from '../src/shared/retomada.ts';
+import { abrirApp, construirApp, type AppFalso, type Construido, type Pastas } from './ligacao/app-falso.ts';
+
+const NO_WINDOWS = { skip: process.platform !== 'win32', timeout: 90_000 };
+const PRAZO_MS = 30_000;
+const K1 = '11111111-1111-4111-8111-111111111111';
+const K2 = '22222222-2222-4222-8222-222222222222';
+const TRABALHO = '3f2b8c1a-5d4e-4f6a-9b7c-0123456789ab';
+const PESSOAL = '4a3c9d2b-6e5f-4a7b-8c8d-123456789abc';
+
+let construido: Construido;
+before(async () => { if (!NO_WINDOWS.skip) construido = await construirApp(); });
+after(() => construido?.apagar());
+
+async function ate(oQue: string, cond: () => boolean, contexto: () => string): Promise<void> {
+  const fim = Date.now() + PRAZO_MS;
+  while (!cond()) {
+    assert.ok(Date.now() < fim, `não aconteceu: ${oQue}. ${contexto()}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+const linhas = (arquivo: string): string[] => { try { return readFileSync(arquivo, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
+const contexto = (app: AppFalso) => (): string => `passos=${JSON.stringify(linhas(app.pastas.passos))} log=${JSON.stringify(app.avisos)}`;
+const pastaDa = (p: Pastas, id: string): string => path.join(p.dados, 'contas', `claude-${id}`);
+
+/** Em que conta o Claude falso deste terminal abriu: a pasta e a chave que ele recebeu. */
+function abertura(app: AppFalso, terminal: string): { pasta: string | null; chave: string | null } | undefined {
+  for (const l of linhas(app.pastas.passos)) {
+    const m = /^\d+ conta (.*)$/.exec(l);
+    if (!m) continue;
+    const { terminal: id, ...resto } = JSON.parse(m[1]!) as { terminal: string; pasta: string | null; chave: string | null };
+    if (id === terminal) return resto;
+  }
+  return undefined;
+}
+function conversaNoBanco(app: AppFalso, id: string): string | null | undefined {
+  const db = new DatabaseSync(app.caminhoBanco);
+  try { return (db.prepare('SELECT conversa FROM terminais WHERE id = ?').get(id) as { conversa: string | null } | undefined)?.conversa; } finally { db.close(); }
+}
+
+/** Duas contas extras, o projeto com a Pessoal, e uma aba guardada na Trabalho e outra na Principal. */
+function semear(p: Pastas): void {
+  mkdirSync(p.dados, { recursive: true });
+  const b = new Banco(path.join(p.dados, 'terminal-ia.db'));
+  try {
+    const projeto = b.adicionarProjeto(p.projeto).id;
+    b.contas.criar({ id: TRABALHO, ia: 'claude', nome: 'Trabalho' });
+    b.contas.criar({ id: PESSOAL, ia: 'claude', nome: 'Pessoal' });
+    b.contas.definirDoProjeto(projeto, 'claude', PESSOAL);
+    for (const [id, conta, conversa] of [['t-trabalho', TRABALHO, K1], ['t-principal', null, K2]] as const) {
+      b.criarTerminal({ id, projetoId: projeto, tipo: 'claude', titulo: '1 · Claude Code', conta });
+      b.gravarConversa(id, conversa);
+    }
+  } finally { b.fechar(); }
+  writeFileSync(p.conversas, `${K1}\n${K2}\n`);
+}
+
+test('app aberto de novo: cada aba retoma na conta dela, o terminal novo abre na do projeto, e só a Principal recebe a chave da pessoa', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { env: { FAKE_MODO: 'sessao', anthropic_api_key: 'da-pessoa' }, antes: semear });
+  const [projeto] = await app.api.projetos.listar();
+  assert.ok(projeto);
+  assert.deepEqual((await app.api.terminais.listar(projeto.id)).map((x) => [x.id, x.conta, x.pausada]), [['t-trabalho', TRABALHO, true], ['t-principal', null, true]]);
+  const abrir = async (opcao?: OpcaoCriar): Promise<string> => {
+    const r = await app.api.terminais.criar(projeto.id, 'claude', opcao);
+    assert.ok(r.ok, JSON.stringify(r));
+    await ate('o Claude abrir', () => abertura(app, r.dados.id) !== undefined, contexto(app));
+    return r.dados.id;
+  };
+  const daPrincipal = { pasta: null, chave: 'da-pessoa' };
+  assert.deepEqual(abertura(app, await abrir({ retomar: 't-trabalho' })), { pasta: pastaDa(app.pastas, TRABALHO), chave: null });
+  assert.deepEqual(abertura(app, await abrir({ retomar: 't-principal' })), daPrincipal);
+  const nova = await abrir();
+  assert.deepEqual(abertura(app, nova), { pasta: pastaDa(app.pastas, PESSOAL), chave: null });
+  assert.deepEqual(abertura(app, await abrir({ conta: 'claude' })), daPrincipal);
+  await ate('a conversa da conta extra no banco', () => CONVERSA_VALIDA.test(conversaNoBanco(app, nova) ?? ''), contexto(app));
+  assert.deepEqual([conversaNoBanco(app, 't-trabalho'), conversaNoBanco(app, 't-principal')], [K1, K2]);
+});
+
+test('o painel mostra o subagente de um Claude da conta extra, lido da pasta dela', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { env: { FAKE_RAIZ_DA_CONTA: '1' }, antes: semear });
+  const [projeto] = await app.api.projetos.listar();
+  assert.ok(projeto);
+  const eventos: Evento[] = [];
+  const dados: DadosSubagente[] = [];
+  app.api.aoEvento((e) => { eventos.push(e); });
+  app.api.aoDadosSubagente((d) => { dados.push(d); });
+  const r = await app.api.terminais.criar(projeto.id, 'claude', { conta: TRABALHO });
+  assert.ok(r.ok, JSON.stringify(r));
+  await ate('o texto do subagente', () => dados.length > 0, contexto(app));
+  const iniciado = eventos.find((e) => e.tipo === 'subagente.iniciado');
+  assert.ok(iniciado?.tipo === 'subagente.iniciado' && iniciado.terminalId === r.dados.id);
+  assert.ok(iniciado.transcriptPath.startsWith(path.join(pastaDa(app.pastas, TRABALHO), 'projects') + path.sep), iniciado.transcriptPath);
+});
