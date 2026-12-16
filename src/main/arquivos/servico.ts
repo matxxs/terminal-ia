@@ -18,7 +18,7 @@ import { raizReal, resolverNoProjeto } from './confinar.ts';
 import type { ExecutorGit, InfoGit, StatusGit } from './git-status.ts';
 import { lerStatus, versaoNoCommit } from './git-status.ts';
 import { bytesNovos, ehDeUtf8, formatoParaAscii, interpretar, semPerda, textoDesfeito, versaoDe } from './gravar.ts';
-import { MUDOU, NAO_EDITAVEL, SUMIU, gravarNoLugar, type Feito } from './gravar-no-lugar.ts';
+import { MUDOU, NAO_EDITAVEL, SUMIU, apagarCopiasMarcadas, gravarNoLugar, type Feito } from './gravar-no-lugar.ts';
 import { filtrarArvore, listarPasta, type FsLeitura, type LimitesFiltro } from './listar.ts';
 import { decodificar, ehBinario, lerComeco, separarLinhas, textoDeBytes, type Bruto } from './texto.ts';
 
@@ -34,6 +34,8 @@ export interface DepsArquivos {
   mostrarNaPasta(caminho: string): void;
   /** Abre a pasta no Explorador (shell.openPath): devolve '' se abriu, ou o texto do erro. Nunca recebe um arquivo. */
   abrirPasta(caminho: string): Promise<string>;
+  /** Onde fica, durante cada gravação, a cópia do que o arquivo tinha (gravar-no-lugar.ts): na pasta de dados do app. Sem ela, grava sem cópia. */
+  pastaCopias?: string;
   observar?: Observar;
   /** Espera depois da última mudança antes de avisar a tela, e o máximo desde a primeira. */
   esperaMs?: number;
@@ -138,6 +140,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
   const status = new Map<number, StatusGuardado>();
   const vigias = new Map<number, Vigia>();
   const abertos = new ArquivosAbertos();
+  if (d.pastaCopias) void apagarCopiasMarcadas(d.pastaCopias); // as que outro programa segurou até o app fechar
 
   async function raizDe(id: number): Promise<string | null> {
     const c = d.caminhoDoProjeto(id);
@@ -407,7 +410,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
         if (nao) return nao;
         if (abertos.lidaDe(id, caminho, atuais) !== formato.lida) return { ok: false, erro: MUDOU, codigo: 'mudou' };
         return feitoDe(relativo, bytesNovos(atuais, texto, { lida: formato.lida, alvoAscii }), (f) => { ficou = f; });
-      });
+      }, d.pastaCopias);
       return respostaDe(id, caminho, r, ficou);
     });
   }
@@ -436,7 +439,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
         if (!trechos || !pedacos.every((p) => trechos.some((t) => mesmoTrecho(t, p.trecho)))) return { ok: false, erro: MARCAS_MUDARAM, codigo: 'mudou' };
         const alvoAscii = lida === 'ASCII' ? formatoParaAscii(relativo, head, null) : null; // o acento que volta: o formato do commit
         return feitoDe(relativo, bytesNovos(atuais, textoDesfeito(texto, doHead, pedacos), { lida, alvoAscii }), (f) => { ficou = f; });
-      });
+      }, d.pastaCopias);
       return respostaDe(id, caminho, r, ficou, lida);
     });
   }
@@ -446,7 +449,7 @@ export function criarServicoArquivos(d: DepsArquivos) {
     return comAberto(id, relativo, async (_raiz, caminho) => {
       const s = abertos.desfeito(id, caminho);
       if (!s || s.depois !== versao) return falha('Não há o que trazer de volta.');
-      return respostaDe(id, caminho, await gravarNoLugar(caminho, versao, () => ({ ok: true, dados: s.antes })), formatoGravado(s.antes, s.codificacao));
+      return respostaDe(id, caminho, await gravarNoLugar(caminho, versao, () => ({ ok: true, dados: s.antes }), d.pastaCopias), formatoGravado(s.antes, s.codificacao));
     });
   }
 

@@ -5,6 +5,7 @@
 // outro programa gravou o arquivo no meio da edição.
 import type { Gravado, Resp } from '../../shared/api.ts';
 import type { Codificacao, EscolhaAscii, FormatoGravar, LeituraArquivo } from '../../shared/arquivos.ts';
+import { INCOMPLETO } from '../../shared/arquivos.ts';
 import type { Quebra } from '../../shared/codificar.ts';
 import { invalidoPara, mensagemDoInvalido } from '../../shared/codificar.ts';
 import { trechosDaDiferenca } from '../../shared/diff-linhas.ts';
@@ -228,7 +229,7 @@ export async function perguntarCodificacao(nome: string): Promise<EscolhaAscii |
 export interface OpcoesSalvar {
   /** Grava por cima desta versão do disco ("Gravar a minha por cima"); sem ela, a base de quando for a vez deste salvar. */
   versao?: string;
-  /** "Salvar sozinho": sem aviso nem pergunta; o que impediu fica em `problema` até o texto mudar. */
+  /** "Salvar sozinho": sem pergunta, e sem aviso se o arquivo está inteiro; o que impediu fica em `problema` até o texto mudar. */
   calado?: boolean;
 }
 
@@ -257,7 +258,12 @@ export async function salvar(e: Edicao, o: OpcoesSalvar = {}): Promise<Resultado
   const visto = problemaDe(e);
   if (calado && visto) return visto.escolher ? 'escolher' : 'erro'; // o mesmo texto: o mesmo problema, já à vista
   const falhou = (erro: string, escolher = false): ResultadoSalvar => {
-    if (calado) { e.problema = { texto: e.texto, erro, escolher }; notificar(); } else avisar(erro, 'erro');
+    if (calado) { e.problema = { texto: e.texto, erro, escolher }; notificar(); }
+    // a nota do `problema` sai quando o arquivo é relido: se ele pode ter ficado incompleto, onde está a cópia vai também num aviso.
+    // Tentar de novo troca o aviso, mas só pelo de uma cópia do mesmo conteúdo (`versao`), e nunca por um sem cópia
+    const incompleto = erro.includes(INCOMPLETO);
+    const qual = incompleto ? [chave(e.projetoId, e.caminho), versao, erro.includes(`${INCOMPLETO}.`)].join('\0') : undefined;
+    if (!calado || incompleto) avisar(calado ? `${e.nome} não foi salvo. ${erro}` : erro, 'erro', qual);
     return escolher ? 'escolher' : 'erro';
   };
   if (e.semSalvar) return falhou(e.semSalvar);
