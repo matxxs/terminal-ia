@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ARGUMENTOS, acharClaude, ambienteDoChat, lerVersao, montarComando, versaoServe } from '../src/main/chat/comando.ts';
 import type { Comando } from '../src/main/chat/comando.ts';
-import { rodarCurto } from '../src/main/chat/filho.ts';
+import { rodarCurto, type FimCurto } from '../src/main/chat/filho.ts';
 import { ProcessoClaude } from '../src/main/chat/processo.ts';
 import type { FimProcesso } from '../src/main/chat/processo.ts';
 import { Montador } from '../src/main/chat/montador.ts';
@@ -256,20 +256,32 @@ test('rodarCurto: o código e as duas saídas em UTF-8, inteiras até o teto; o 
   assert.equal((await rodarCurto(NODE("process.stdout.write('x'.repeat(300000))"), tmpdir())).saida.length, 300_000);
 });
 
-test('rodarCurto: quem acaba e deixa um programa com a saída aberta já respondeu: não espera por ele', async () => {
-  // O programa que fica sai sozinho em 12 s: aqui ninguém o encerra.
-  const deixa = NODE("require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 12000)'], { stdio: 'inherit', detached: true }).unref(); process.stdout.write('oi'); process.exitCode = 3");
+test('rodarCurto: quem acaba e deixa um programa com a saída aberta já respondeu: não espera por ele', async (t) => {
+  // A resposta é o número do programa que fica: o teste o encerra.
+  const solto = "const f = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 100000)'], { stdio: 'inherit', detached: true }); f.unref(); process.stdout.write(String(f.pid)); process.exitCode = 3";
   let deixou = 0;
+  const rodar = async (c: Comando, desistir?: AbortSignal): Promise<FimCurto> => {
+    const r = await rodarCurto(c, tmpdir(), { limite: 120_000, desistir, aoDeixarFilho: () => { deixou++; } });
+    assert.match(r.saida, /^\d+$/);
+    process.kill(Number(r.saida)); // vivo: senão, lança
+    return { ...r, saida: '' };
+  };
   const t0 = Date.now();
-  assert.deepEqual(await rodarCurto(deixa, tmpdir(), { limite: 120_000, aoDeixarFilho: () => { deixou++; } }), { codigo: 3, saida: 'oi', erro: '', cortado: false });
-  assert.ok(Date.now() - t0 < 11_000, 'não espera o programa que ficou');
+  assert.deepEqual(await rodar(NODE(solto)), { codigo: 3, saida: '', erro: '', cortado: false });
+  assert.ok(Date.now() - t0 < 80_000, 'não espera o programa que ficou');
   assert.equal(deixou, 1);
   await rodarCurto(NODE("process.stdout.write('oi')"), tmpdir(), { aoDeixarFilho: () => { deixou++; } });
   assert.equal(deixou, 1, 'quem não deixa ninguém');
-  // Encerrado no limite, com um programa que a árvore não alcança: quem o abriu já tinha acabado.
-  const solto = "require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 12000)'], { stdio: 'inherit', detached: true }).unref()";
-  const preso = NODE(`require('node:child_process').spawnSync(process.execPath, ['-e', ${JSON.stringify(solto)}], { stdio: 'inherit' }); process.stdout.write('oi'); setInterval(() => {}, 1000)`);
-  assert.deepEqual(await rodarCurto(preso, tmpdir(), { limite: 4000, aoDeixarFilho: () => { deixou++; } }), { codigo: null, saida: 'oi', erro: '', cortado: true });
+  // Encerrado no meio, com um programa que a árvore não alcança: quem o abriu já tinha acabado.
+  const pasta = mkdtempSync(path.join(tmpdir(), 'tia-solto-'));
+  t.after(() => { rmSync(pasta, { recursive: true, force: true }); });
+  const marca = path.join(pasta, 'abriu');
+  const preso = NODE(`require('node:child_process').spawnSync(process.execPath, ['-e', ${JSON.stringify(solto)}], { stdio: 'inherit' }); require('node:fs').writeFileSync(${JSON.stringify(marca)}, ''); setInterval(() => {}, 1000)`);
+  const corte = new AbortController();
+  const cortado = rodar(preso, corte.signal);
+  await ate(() => existsSync(marca), 'quem o abriu acabou', 60_000);
+  corte.abort();
+  assert.deepEqual(await cortado, { codigo: null, saida: '', erro: '', cortado: true });
   assert.equal(deixou, 2);
 });
 

@@ -60,7 +60,7 @@ test('modelos do Codex: só os visíveis e que podem ir para a CLI, em lista ou 
 
 function montar(t: TestContext, ias: Ias, o: Partial<OpcoesLeitor> = {}) {
   const banco = new Banco(':memory:');
-  const leitor = criarLeitorDeIas(banco.contas, { raiz: ias.raiz, ambiente: () => ias.env, montar: ias.montar, ...o });
+  const leitor = criarLeitorDeIas(banco.contas, { raiz: ias.raiz, ambiente: () => ias.env, montar: ias.montar, limite: 60_000, ...o }); // só corta quem demora quando o teste é disso
   t.after(async () => { await leitor.parar(); banco.fechar(); });
   const nova = (ia: 'claude' | 'codex', nome: string): { id: string; pasta: string } => {
     const c = banco.contas.criar({ id: randomUUID(), ia, nome });
