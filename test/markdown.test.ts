@@ -97,6 +97,32 @@ test('tabela: a barra dentro de código não separa células, e o que sobra fica
   assert.deepEqual(linha('| `a | b` |'), ['`a', 'b`'], 'com o número certo de células, vale a regra do Markdown');
 });
 
+test('onde cada bloco acaba: o que vem colado entra nele ou começa outro', () => {
+  assert.deepEqual(ler('> a\n>\nfora'), [{ cit: ['a'] }, 'fora'], 'depois de uma linha vazia da citação, o texto é de fora');
+  assert.deepEqual(ler('> a\n# b'), [{ cit: ['a'] }, { h1: 'b' }]);
+  assert.deepEqual(ler('a | b\n--|--\n1 | 2\n# t'), [{ tab: [['a', 'b'], ['1', '2']], col: 'esquerda,esquerda' }, { h1: 't' }], 'tabela sem barra nas pontas');
+  assert.deepEqual(ler('- a\n* * *\n- b'), [{ ul: [['a']] }, '———', { ul: [['b']] }]);
+  assert.deepEqual(ler('  ```\n    a\n  b\n ```'), [{ cod: '', texto: '  a\nb', fechado: true }], 'sai só o recuo da cerca');
+  const item = { cod: '', texto: 'sem recuo', fechado: true };
+  assert.deepEqual(ler('- a\n  ```\nsem recuo\n  ```\n- b'), [{ ul: [['a', item], ['b']] }], 'o código do item vai até a cerca fechar');
+  assert.deepEqual(ler('- ```\nsem recuo\n  ```\n- b'), [{ ul: [[item], ['b']] }]);
+});
+
+test('citação e item vazios: aparecem no texto pronto e esperam no que ainda chega', () => {
+  assert.deepEqual(ler('>'), [{ cit: [] }]);
+  assert.deepEqual(ler('-\n- b'), [{ ul: [[], ['b']] }]);
+  assert.deepEqual(chegando('> -'), []);
+  assert.deepEqual(chegando('- > -'), []);
+  assert.deepEqual(chegando('- a\n- > -'), [{ ul: [['a']] }]);
+  assert.deepEqual(chegando('# a **b'), [{ h1: 'a **b**' }], 'a marca aberta do título também já aparece como vai ficar');
+});
+
+test('listas e citações umas dentro das outras: do oitavo nível em diante, as marcas são texto', () => {
+  const dentro = (t: unknown, n: number): unknown => (n === 0 ? t : dentro((t as [{ ul?: [unknown[]]; cit?: unknown[] }])[0].ul?.[0] ?? (t as [{ cit: unknown[] }])[0].cit, n - 1));
+  assert.deepEqual(dentro(ler(`${'- '.repeat(10)}a`), 8), ['- - a']);
+  assert.deepEqual(dentro(ler(`${'>'.repeat(10)} a`), 8), ['>> a']);
+});
+
 test('links: só http e https, com o destino à vista quando o texto não o mostra', () => {
   assert.deepEqual(ler('[Git](https://git-scm.com/docs "Docs") e <https://a.com/x> e https://b.com/y_(z).'),
     ['[Git|https://git-scm.com/docs|git-scm.com] e [https://a.com/x|https://a.com/x|] e [https://b.com/y_(z)|https://b.com/y_(z)|].']);
