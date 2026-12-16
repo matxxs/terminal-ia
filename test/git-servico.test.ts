@@ -48,6 +48,13 @@ test('estado: ramo, servidor, contas e as mudanças M, A e D a partir da pasta d
   assert.deepEqual(marcas(dados(await c.s.estado(2))), ['A novo/[x].ts', 'D b.ts', 'M a.ts']);
 });
 
+test('estado: sem git no computador, nenhuma pasta é repositório (o botão Commit não aparece), e as ações dizem o que falta', async () => {
+  const s = criarServicoGit({ rodar: () => null, pastaDoProjeto: () => process.cwd() });
+  assert.deepEqual(await s.estado(1), { ok: true, dados: { repositorio: false } });
+  const b = await s.buscar(1);
+  assert.ok(!b.ok && /^O git não foi encontrado neste computador/.test(b.erro));
+});
+
 test('estado: pasta que não é repositório', SEM_GIT, async (t) => {
   const c = montar(t);
   const fora = path.join(c.base, 'sem-git');
