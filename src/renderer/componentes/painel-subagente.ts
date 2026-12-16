@@ -35,6 +35,29 @@ export interface PainelSubagente {
 
 const ATRASO_AJUSTE_MS = 100;
 
+/** O alto do painel: o nome do subagente, "somente leitura" e o X. */
+function criarCabeca(aoFechar: () => void): { cabeca: HTMLElement; titulo: HTMLElement; x: HTMLButtonElement } {
+  const cabeca = el('div', 'sa-cab');
+  const titulo = el('h2', 'sa-titulo');
+  titulo.dir = 'auto';
+  const estado = el('p', 'sa-estado');
+  estado.append(el('span', 'sa-trabalhando', 'Trabalhando · '), 'somente leitura');
+  const x = botao('btn-icone', '', ICONES.fechar);
+  // O segundo clique de um clique duplo cairia no X do painel que subiu para o lugar deste.
+  x.addEventListener('click', (e) => { if (e.detail < 2) aoFechar(); });
+  cabeca.append(titulo, estado, x);
+  return { cabeca, titulo, x };
+}
+
+/** O xterm do painel, ainda fora da página: só mostra, sem teclado nem cursor. */
+function criarTerminal(Xterm: typeof Terminal): Terminal {
+  return new Xterm({
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--fonte-mono').trim() || 'monospace',
+    fontSize: 13, scrollback: 5000, cursorBlink: false, cursorInactiveStyle: 'none', disableStdin: true, theme: temaAtual(),
+    allowProposedApi: true, // unicode
+  });
+}
+
 export function montarPainelSubagente(id: string, aoFechar: () => void): PainelSubagente {
   let destruido = false;
   let falhou = false;
@@ -52,15 +75,7 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
   raiz.id = id;
   raiz.hidden = true; // até a coluna dizer quem está à vista
   raiz.setAttribute('role', 'group');
-  const cabeca = el('div', 'sa-cab');
-  const titulo = el('h2', 'sa-titulo');
-  titulo.dir = 'auto';
-  const estado = el('p', 'sa-estado');
-  estado.append(el('span', 'sa-trabalhando', 'Trabalhando · '), 'somente leitura');
-  const x = botao('btn-icone', '', ICONES.fechar);
-  // O segundo clique de um clique duplo cairia no X do painel que subiu para o lugar deste.
-  x.addEventListener('click', (e) => { if (e.detail < 2) aoFechar(); });
-  cabeca.append(titulo, estado, x);
+  const { cabeca, titulo, x } = criarCabeca(aoFechar);
   const caixa = el('div', 'ct-xterm-caixa');
   const dica = el('span', 'so-leitor');
   dica.id = `${id}:dica`;
@@ -74,13 +89,14 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
   const marcado = (): string => (term ? textoMarcado(term) : '');
   const copiar = (): void => { if (copiarTexto(marcado())) term?.clearSelection(); };
   // O copiar do navegador (Ctrl+Insert) não passa pelos atalhos, e o xterm copiaria as quebras da tela ou uma seleção em branco.
-  caixa.addEventListener('copy', (e) => {
+  const aoCopiar = (e: ClipboardEvent): void => {
     e.stopPropagation();
     const texto = marcado();
     if (texto.trim() === '') return;
     e.clipboardData?.setData('text/plain', texto);
     e.preventDefault();
-  }, true);
+  };
+  caixa.addEventListener('copy', aoCopiar, true);
 
   const encaixar = (): void => { try { fit?.fit(); } catch { /* ainda sem medida: o próximo ajuste resolve */ } };
   const ajustar = (): void => {
@@ -128,16 +144,19 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
     if (saida && saida !== document.activeElement) saida.setAttribute('aria-label', `Saída: ${falado}`);
   };
 
+  /** Para o xterm: true deixa a tecla com ele, que só serve para rolar. */
+  const aoTeclarNoTexto = (ev: KeyboardEvent): boolean => {
+    if (!atalhos.filtroXterm(ev)) return false;
+    const tecla = teclaDoPainel(ev);
+    if (tecla === 'copiar') { ev.preventDefault(); if (ev.type === 'keydown') copiar(); }
+    return tecla === 'rolar';
+  };
+
   async function abrir(): Promise<void> {
     try {
       const [xterm, addonFit] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]);
       if (destruido) return;
-      const css = getComputedStyle(document.documentElement);
-      const novo = new xterm.Terminal({
-        fontFamily: css.getPropertyValue('--fonte-mono').trim() || 'monospace',
-        fontSize: 13, scrollback: 5000, cursorBlink: false, cursorInactiveStyle: 'none', disableStdin: true, theme: temaAtual(),
-        allowProposedApi: true, // unicode
-      });
+      const novo = criarTerminal(xterm.Terminal);
       term = novo;
       fit = new addonFit.FitAddon();
       novo.loadAddon(fit);
@@ -145,12 +164,7 @@ export function montarPainelSubagente(id: string, aoFechar: () => void): PainelS
       novo.unicode.activeVersion = LARGURAS.version;
       novo.open(area);
       prepararPausa(novo);
-      novo.attachCustomKeyEventHandler((ev) => {
-        if (!atalhos.filtroXterm(ev)) return false;
-        const tecla = teclaDoPainel(ev);
-        if (tecla === 'copiar') { ev.preventDefault(); if (ev.type === 'keydown') copiar(); }
-        return tecla === 'rolar';
-      });
+      novo.attachCustomKeyEventHandler(aoTeclarNoTexto);
       novo.textarea?.setAttribute('aria-describedby', dica.id);
       novo.textarea?.addEventListener('blur', pintarSaida);
       pintarSaida();
