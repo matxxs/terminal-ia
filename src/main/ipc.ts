@@ -22,28 +22,25 @@ export { criarTerminal } from './terminais-ipc.ts';
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 
-export function registrarIpc(
-  banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: () => BrowserWindow | null,
-  subagentes: (FonteEstado & FonteDispensar) | null,
-  /** Depois que um projeto saiu do app (ex.: as vigias do painel Arquivos param). */
-  aoRemoverProjeto: (id: number) => void = () => {},
-): void {
-  const proteger = <A extends unknown[], R>(msg: string, fn: (...a: A) => Resp<R>) => (...a: A): Resp<R> => {
-    try {
-      return fn(...a);
-    } catch {
-      return falha(msg);
-    }
-  };
-  // Listar: a falha chega à tela como promessa rejeitada. Uma lista vazia diria "não há nada", e a tela apagaria sem perguntar.
-  const lista = <A extends unknown[], R>(msg: string, fn: (...a: A) => R[]) => (...a: A): R[] => {
-    try {
-      return fn(...a);
-    } catch (e) {
-      throw new Error(msg, { cause: e });
-    }
-  };
+const proteger = <A extends unknown[], R>(msg: string, fn: (...a: A) => Resp<R>) => (...a: A): Resp<R> => {
+  try {
+    return fn(...a);
+  } catch {
+    return falha(msg);
+  }
+};
+// Listar: a falha chega à tela como promessa rejeitada. Uma lista vazia diria "não há nada", e a tela apagaria sem perguntar.
+const lista = <A extends unknown[], R>(msg: string, fn: (...a: A) => R[]) => (...a: A): R[] => {
+  try {
+    return fn(...a);
+  } catch (e) {
+    throw new Error(msg, { cause: e });
+  }
+};
 
+type Janela = () => BrowserWindow | null;
+
+function registrarConfig(banco: Banco, janela: Janela): void {
   ipcMain.handle('config:obter', (_e, chave: unknown, padrao: unknown) => {
     try {
       return typeof chave === 'string' ? banco.obterConfig(chave, padrao) : padrao;
@@ -59,7 +56,9 @@ export function registrarIpc(
     banco.salvarConfig(chave, valor);
     return ok(null);
   }));
+}
 
+function registrarProjetos(banco: Banco, gerenciador: GerenciadorPty, janela: Janela, aoRemoverProjeto: (id: number) => void): void {
   // Abrir pela caixa de diálogo, soltar uma pasta ou reabrir um recente: pasta que sumiu volta com codigo.
   const adicionar = (bruto: unknown): Resp<Projeto> => {
     const v = verificarPastaProjeto(bruto);
@@ -95,14 +94,10 @@ export function registrarIpc(
       return falha('Não foi possível ler o ramo git.');
     }
   });
-  ipcMain.handle('cli:detectar', (): CliInfo[] => {
-    try {
-      return detectarClis();
-    } catch {
-      return [];
-    }
-  });
+}
 
+/** A aba: criar, listar, fechar, renomear e colar. */
+function registrarAbas(banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: Janela): void {
   // Terminal novo, retomar a conversa de uma aba pausada ou começar uma nova no lugar da que não voltou (terminais-ipc.ts).
   ipcMain.handle('terminal:criar', proteger('Não foi possível criar o terminal.',
     (e: IpcMainInvokeEvent, ...args: unknown[]) => tratarCriarTerminal(banco, gerenciador, janela(), e.sender, args)));
@@ -121,6 +116,10 @@ export function registrarIpc(
   }));
   ipcMain.handle('terminal:colar', proteger('Não foi possível colar no terminal.',
     (e: IpcMainInvokeEvent, ...argumentos: unknown[]) => tratarColar(janela(), e.sender, argumentos)));
+}
+
+/** O processo da aba: a saída guardada, o estado, o que se digita e o tamanho. */
+function registrarProcesso(gerenciador: GerenciadorPty, janela: Janela): void {
   ipcMain.handle('terminal:reproduzir', (_e, id: unknown): Reproducao => {
     try {
       return typeof id === 'string' ? gerenciador.reproduzir(id) : { dados: '', estado: 'encerrado' };
@@ -145,12 +144,30 @@ export function registrarIpc(
     const t = limitarTamanho(cols, rows);
     if (typeof id === 'string' && t) gerenciador.redimensionar(id, t.cols, t.rows);
   });
+}
 
+export function registrarIpc(
+  banco: Banco, gerenciador: GerenciadorPty, nomes: NomesDoClaude, janela: Janela,
+  subagentes: (FonteEstado & FonteDispensar) | null,
+  /** Depois que um projeto saiu do app (ex.: as vigias do painel Arquivos param). */
+  aoRemoverProjeto: (id: number) => void = () => {},
+): void {
+  registrarConfig(banco, janela);
+  registrarProjetos(banco, gerenciador, janela, aoRemoverProjeto);
+  ipcMain.handle('cli:detectar', (): CliInfo[] => {
+    try {
+      return detectarClis();
+    } catch {
+      return [];
+    }
+  });
+  registrarAbas(banco, gerenciador, nomes, janela);
+  registrarProcesso(gerenciador, janela);
   ipcMain.handle('subagentes:estado', (_e, ...args: unknown[]) => responderEstadoSubagentes(subagentes, args));
   ipcMain.handle('subagentes:dispensar', (_e, ...args: unknown[]) => dispensarSubagente(subagentes, args));
 }
 
-export function criarCallbacks(banco: Banco, janela: () => BrowserWindow | null) {
+export function criarCallbacks(banco: Banco, janela: Janela) {
   const enviar = (canal: string, ...args: unknown[]) => {
     try {
       const j = janela();

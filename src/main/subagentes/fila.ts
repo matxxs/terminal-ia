@@ -18,6 +18,16 @@ const MAX_POR_VARREDURA = 8 * 1024 * 1024; // por fila; o resto fica para o pró
 const MAX_CAMINHO = 4096;
 const invalido = (motivo: string): ResultadoFila => ({ tipo: 'invalido', motivo });
 
+/** SubagentStart e SubagentStop: os dois trazem o id do subagente; o primeiro traz também o tipo e onde fica o registro. */
+function interpretarSubagente(r: Record<string, unknown>, terminalId: string, sessionId: string, ts: number): ResultadoFila {
+  const { agent_id: agentId, agent_type: agentType, transcript_path: transcriptPath } = r;
+  if (typeof agentId !== 'string' || !ID_AGENTE.test(agentId)) return invalido('agent_id');
+  if (r.evento === 'SubagentStop') return { tipo: 'sinal', sinal: { tipo: 'fim', terminalId, sessionId, agentId, ts } };
+  if (!tipoDeAgenteValido(agentType)) return invalido('agent_type');
+  if (typeof transcriptPath !== 'string' || !transcriptPath || transcriptPath.length > MAX_CAMINHO) return invalido('transcript_path');
+  return { tipo: 'sinal', sinal: { tipo: 'inicio', terminalId, sessionId, agentId, agentType, transcriptPath, ts } };
+}
+
 export function interpretarLinhaFila(linha: string, idArquivo: string): ResultadoFila {
   let o: unknown;
   try { o = JSON.parse(linha); } catch { return invalido('json'); }
@@ -33,24 +43,8 @@ export function interpretarLinhaFila(linha: string, idArquivo: string): Resultad
   if (r.evento !== 'SessionEnd' && r.evento !== 'SubagentStart' && r.evento !== 'SubagentStop') return invalido('evento');
   if (typeof r.session_id !== 'string' || !ID_SESSAO.test(r.session_id)) return invalido('session_id');
   const sessionId = r.session_id;
-  switch (r.evento) {
-    case 'SessionEnd':
-      return { tipo: 'sinal', sinal: { tipo: 'sessao-fim', terminalId: idArquivo, sessionId, ts } };
-    case 'SubagentStart': {
-      if (typeof r.agent_id !== 'string' || !ID_AGENTE.test(r.agent_id)) return invalido('agent_id');
-      if (!tipoDeAgenteValido(r.agent_type)) return invalido('agent_type');
-      if (typeof r.transcript_path !== 'string' || !r.transcript_path || r.transcript_path.length > MAX_CAMINHO) return invalido('transcript_path');
-      return { tipo: 'sinal', sinal: {
-        tipo: 'inicio', terminalId: idArquivo, sessionId, agentId: r.agent_id, agentType: r.agent_type,
-        transcriptPath: r.transcript_path, ts,
-      } };
-    }
-    case 'SubagentStop':
-      if (typeof r.agent_id !== 'string' || !ID_AGENTE.test(r.agent_id)) return invalido('agent_id');
-      return { tipo: 'sinal', sinal: { tipo: 'fim', terminalId: idArquivo, sessionId, agentId: r.agent_id, ts } };
-    default:
-      return invalido('evento');
-  }
+  if (r.evento === 'SessionEnd') return { tipo: 'sinal', sinal: { tipo: 'sessao-fim', terminalId: idArquivo, sessionId, ts } };
+  return interpretarSubagente(r, idArquivo, sessionId, ts);
 }
 
 export interface OpcoesFila {

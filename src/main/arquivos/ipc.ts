@@ -17,56 +17,39 @@ const ehId = (v: unknown): v is number => typeof v === 'number' && Number.isSafe
 const ehCaminho = (v: unknown): v is string => typeof v === 'string' && partesDoCaminho(v) !== null;
 const ehArquivo = (v: unknown): v is string => ehCaminho(v) && v !== '';
 
-export function registrarIpcArquivos(ipc: ReceptorIpc, servico: ServicoArquivos, janela: () => JanelaArquivos | null,
-  guarda?: GuardaNaoSalvos): void {
-  const ouvidas = new WeakSet<object>();
-  /** A página que some leva as vigias e os arquivos não salvos dela. */
-  const ouvir = (pagina: Pagina): void => {
-    if (ouvidas.has(pagina)) return;
-    ouvidas.add(pagina);
-    const soltar = (): void => { servico.soltarDono(pagina); guarda?.esquecer(); };
-    // did-navigate: só a navegação concluída da página principal, como recarregar (a bloqueada não chega aqui).
-    for (const evento of ['destroyed', 'render-process-gone', 'did-navigate']) pagina.on(evento, soltar);
-  };
-  const canal = (nome: string, erro: string, fn: (pagina: Pagina, ...args: unknown[]) => Promise<Resp<unknown>>): void => {
-    ipc.handle(`arquivos:${nome}`, async (e, ...args) => {
-      try {
-        const j = janela();
-        if (!j || j.isDestroyed() || j.webContents !== e.sender) return falha('Janela inválida.');
-        return await fn(e.sender as Pagina, ...args);
-      } catch {
-        return falha(erro);
-      }
-    });
-  };
-  /** Canal com o projeto e um caminho dentro dele; `comEsperar`: aceita um terceiro argumento, esperar pelo git (true/false). */
-  const comCaminho = (nome: string, erro: string, fn: (id: number, caminho: string, esperar: boolean) => Promise<Resp<unknown>>, comEsperar = false): void => {
-    canal(nome, erro, (_p, id, caminho, ...resto) => {
-      const extra = comEsperar && resto.length === 1 && typeof resto[0] === 'boolean' ? 1 : 0;
-      if (resto.length > extra) return Promise.resolve(falha('Pedido inválido.'));
-      if (!ehId(id)) return Promise.resolve(falha('Projeto inválido.'));
-      if (!ehCaminho(caminho)) return Promise.resolve(falha('Caminho inválido.'));
-      return fn(id, caminho, resto[0] === true);
-    });
-  };
-  /** Canal que grava o arquivo aberto: projeto, arquivo (não a pasta do projeto), a versão lida e `n` argumentos a mais. */
-  const gravando = (nome: string, n: number, fn: (id: number, caminho: string, versao: string, args: unknown[]) => Promise<Resp<unknown>>): void => {
-    canal(nome, 'Não foi possível gravar o arquivo.', async (_p, id, caminho, ...resto) => {
-      if (resto.length !== n + 1) return falha('Pedido inválido.');
-      if (!ehId(id)) return falha('Projeto inválido.');
-      if (!ehArquivo(caminho)) return falha('Caminho inválido.');
-      const versao = nome === 'gravar' ? resto[1] : resto[0];
-      if (!ehVersao(versao)) return falha('Versão inválida.');
-      return fn(id, caminho, versao, resto);
-    });
-  };
+type Canal = (nome: string, erro: string, fn: (pagina: Pagina, ...args: unknown[]) => Promise<Resp<unknown>>) => void;
+type Ouvir = (pagina: Pagina) => void;
 
-  comCaminho('listar', 'Não foi possível ler a pasta.', (id, c, esperar) => servico.listar(id, c, esperar), true);
-  comCaminho('ler', 'Não foi possível ler o arquivo.',
+/** Canal com o projeto e um caminho dentro dele; `comEsperar`: aceita um terceiro argumento, esperar pelo git (true/false). */
+function comCaminho(canal: Canal, nome: string, erro: string, fn: (id: number, caminho: string, esperar: boolean) => Promise<Resp<unknown>>, comEsperar = false): void {
+  canal(nome, erro, (_p, id, caminho, ...resto) => {
+    const extra = comEsperar && resto.length === 1 && typeof resto[0] === 'boolean' ? 1 : 0;
+    if (resto.length > extra) return Promise.resolve(falha('Pedido inválido.'));
+    if (!ehId(id)) return Promise.resolve(falha('Projeto inválido.'));
+    if (!ehCaminho(caminho)) return Promise.resolve(falha('Caminho inválido.'));
+    return fn(id, caminho, resto[0] === true);
+  });
+}
+/** Canal que grava o arquivo aberto: projeto, arquivo (não a pasta do projeto), a versão lida e `n` argumentos a mais. */
+function gravando(canal: Canal, nome: string, n: number, fn: (id: number, caminho: string, versao: string, args: unknown[]) => Promise<Resp<unknown>>): void {
+  canal(nome, 'Não foi possível gravar o arquivo.', async (_p, id, caminho, ...resto) => {
+    if (resto.length !== n + 1) return falha('Pedido inválido.');
+    if (!ehId(id)) return falha('Projeto inválido.');
+    if (!ehArquivo(caminho)) return falha('Caminho inválido.');
+    const versao = nome === 'gravar' ? resto[1] : resto[0];
+    if (!ehVersao(versao)) return falha('Versão inválida.');
+    return fn(id, caminho, versao, resto);
+  });
+}
+
+/** O painel Arquivos e a leitura da aba: nada aqui muda um arquivo. */
+function registrarPainel(canal: Canal, servico: ServicoArquivos, ouvir: Ouvir): void {
+  comCaminho(canal, 'listar', 'Não foi possível ler a pasta.', (id, c, esperar) => servico.listar(id, c, esperar), true);
+  comCaminho(canal, 'ler', 'Não foi possível ler o arquivo.',
     (id, c, esperar) => (c === '' ? Promise.resolve(falha('Caminho inválido.')) : servico.ler(id, c, esperar)), true);
-  comCaminho('mostrarNaPasta', 'Não foi possível mostrar o arquivo na pasta.',
+  comCaminho(canal, 'mostrarNaPasta', 'Não foi possível mostrar o arquivo na pasta.',
     (id, c) => (c === '' ? Promise.resolve(falha('Caminho inválido.')) : servico.mostrarNaPasta(id, c)));
-  comCaminho('abrirNoExplorador', 'Não foi possível abrir no Explorador.', (id, c) => servico.abrirNoExplorador(id, c));
+  comCaminho(canal, 'abrirNoExplorador', 'Não foi possível abrir no Explorador.', (id, c) => servico.abrirNoExplorador(id, c));
   canal('filtrar', 'Não foi possível procurar os arquivos.', async (_p, id, texto, ...resto) => {
     if (resto.length > 0) return falha('Pedido inválido.');
     if (!ehId(id)) return falha('Projeto inválido.');
@@ -86,17 +69,21 @@ export function registrarIpcArquivos(ipc: ReceptorIpc, servico: ServicoArquivos,
     ouvir(pagina);
     return servico.vigiar(pagina, id, ligar);
   });
+}
+
+/** Gravar o arquivo da aba, desfazer trechos dele, trazê-los de volta e esquecê-lo ao fechar a aba. */
+function registrarGravacao(canal: Canal, servico: ServicoArquivos): void {
   // gravar(id, caminho, texto, versao, formato)
-  gravando('gravar', 2, (id, c, versao, [texto, , formato]) => {
+  gravando(canal, 'gravar', 2, (id, c, versao, [texto, , formato]) => {
     if (typeof texto !== 'string' || texto.length > MAX_TEXTO) return Promise.resolve(falha('Texto inválido.'));
     if (!formatoGravarValido(formato)) return Promise.resolve(falha('Pedido inválido.'));
     return servico.gravar(id, c, texto, versao, formato);
   });
   // desfazer(id, caminho, versao, pedacos)
-  gravando('desfazer', 1, (id, c, versao, [, pedacos]) =>
+  gravando(canal, 'desfazer', 1, (id, c, versao, [, pedacos]) =>
     (pedacosValidos(pedacos) ? servico.desfazer(id, c, versao, pedacos) : Promise.resolve(falha('Trechos inválidos.'))));
   // trazerDeVolta(id, caminho, versao)
-  gravando('trazerDeVolta', 0, (id, c, versao) => servico.trazerDeVolta(id, c, versao));
+  gravando(canal, 'trazerDeVolta', 0, (id, c, versao) => servico.trazerDeVolta(id, c, versao));
   // esquecer(id, caminho): a última aba do arquivo fechou
   canal('esquecer', 'Não foi possível fechar o arquivo.', async (_p, id, caminho, ...resto) => {
     if (resto.length > 0) return falha('Pedido inválido.');
@@ -105,7 +92,10 @@ export function registrarIpcArquivos(ipc: ReceptorIpc, servico: ServicoArquivos,
     servico.esquecerArquivo(id, caminho);
     return { ok: true, dados: null };
   });
-  if (!guarda) return;
+}
+
+/** Sair do app com arquivos sem salvar. */
+function registrarSaida(canal: Canal, guarda: GuardaNaoSalvos, ouvir: Ouvir): void {
   canal('naoSalvos', 'Não foi possível guardar os arquivos não salvos.', async (pagina, quantos, ...resto) => {
     if (resto.length > 0) return falha('Pedido inválido.');
     if (typeof quantos !== 'number' || !Number.isSafeInteger(quantos) || quantos < 0 || quantos > MAX_NAO_SALVOS) return falha('Valor inválido.');
@@ -119,4 +109,31 @@ export function registrarIpcArquivos(ipc: ReceptorIpc, servico: ServicoArquivos,
     setImmediate(() => { guarda.liberar(); });
     return { ok: true, dados: null };
   });
+}
+
+export function registrarIpcArquivos(ipc: ReceptorIpc, servico: ServicoArquivos, janela: () => JanelaArquivos | null,
+  guarda?: GuardaNaoSalvos): void {
+  const ouvidas = new WeakSet<object>();
+  /** A página que some leva as vigias e os arquivos não salvos dela. */
+  const ouvir: Ouvir = (pagina) => {
+    if (ouvidas.has(pagina)) return;
+    ouvidas.add(pagina);
+    const soltar = (): void => { servico.soltarDono(pagina); guarda?.esquecer(); };
+    // did-navigate: só a navegação concluída da página principal, como recarregar (a bloqueada não chega aqui).
+    for (const evento of ['destroyed', 'render-process-gone', 'did-navigate']) pagina.on(evento, soltar);
+  };
+  const canal: Canal = (nome, erro, fn) => {
+    ipc.handle(`arquivos:${nome}`, async (e, ...args) => {
+      try {
+        const j = janela();
+        if (!j || j.isDestroyed() || j.webContents !== e.sender) return falha('Janela inválida.');
+        return await fn(e.sender as Pagina, ...args);
+      } catch {
+        return falha(erro);
+      }
+    });
+  };
+  registrarPainel(canal, servico, ouvir);
+  registrarGravacao(canal, servico);
+  if (guarda) registrarSaida(canal, guarda, ouvir);
 }

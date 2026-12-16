@@ -43,7 +43,7 @@ export class Montador {
   fim: FimResposta | null = null;
   /** Quando a API deu o último sinal de vida (no começo, quando a pergunta foi feita). */
   ultimoSinal = Date.now();
-  /** O Claude Code espera a resposta inteira num pedido sem stream, que não dá sinal de vida: veja `sinal` em receber(). */
+  /** O Claude Code espera a resposta inteira num pedido sem stream, que não dá sinal de vida: veja esperarSemStream(). */
   semStream = false;
   private trechos: Trecho[] = [];
   private pesquisas = new Map<number, { json: string; termo: string | null }>();
@@ -68,26 +68,8 @@ export class Montador {
       this.semStream = false;
     }
     switch (i.tipo) {
-      case 'resposta':
-        this.aberta = true;
-        this.falha = null;
-        this.buscas = 0;
-        this.resposta = i.id;
-        if (i.id !== null) this.transmitidas.add(i.id);
-        this.abandonar(null); // também quando o id se repete: é outra tentativa
-        this.pesquisas.clear();
-        this.separar = !this.cortada;
-        this.cortada = false;
-        return this.refazerTexto();
-      case 'bloco':
-        if (i.bloco.tipo === 'texto') {
-          this.abrir(i.indice, i.bloco.texto);
-          return this.refazerTexto();
-        }
-        this.separar = true;
-        if (i.bloco.tipo !== 'pesquisa') return this.mudar({ tipo: 'pensando' });
-        this.pesquisas.set(i.indice, { json: '', termo: i.bloco.termo });
-        return this.mudar({ tipo: 'pesquisando', termo: null });
+      case 'resposta': return this.comecar(i.id);
+      case 'bloco': return this.abrirBloco(i);
       case 'texto': return this.acrescentar(i.indice, i.texto);
       case 'entrada': {
         const p = this.pesquisas.get(i.indice);
@@ -95,18 +77,8 @@ export class Montador {
         return [];
       }
       case 'fim-bloco': return this.fecharPesquisa(i.indice);
-      case 'fim-resposta':
-        this.aberta = false;
-        this.cortada ||= i.cortada;
-        this.falava = Date.now() - this.ultimoSinal < SINAL_RECENTE;
-        // Texto que a mensagem completa não confirmou: a resposta foi interrompida, e o Claude Code vai refazer.
-        return this.trechos.some((t) => !t.confirmado && t.texto !== '') ? this.mudar({ tipo: 'pensando' }) : [];
-      case 'sinal':
-        // Fora de uma resposta, o ping é do próprio Claude Code, a cada 30 s de um pedido sem stream. Depois de uma sobrecarga, a
-        // resposta inteira pode levar minutos. Se o servidor já estava mudo, não há por que esperar mais.
-        if (this.aberta || !this.falava || this.buscas > 0) return [];
-        this.semStream = true;
-        return this.mudar({ tipo: 'pensando' });
+      case 'fim-resposta': return this.fechar(i.cortada);
+      case 'sinal': return this.esperarSemStream();
       case 'tentativa':
         this.falava = i.status !== null || Date.now() - this.ultimoSinal < SINAL_RECENTE;
         this.semStream = false;
@@ -134,6 +106,48 @@ export class Montador {
   private ehSinal(i: ItemClaude): boolean {
     if (i.tipo === 'sinal') return this.aberta;
     return ['resposta', 'bloco', 'texto', 'entrada', 'completa', 'resultado-pesquisa'].includes(i.tipo);
+  }
+
+  private comecar(id: string | null): Mudanca[] {
+    this.aberta = true;
+    this.falha = null;
+    this.buscas = 0;
+    this.resposta = id;
+    if (id !== null) this.transmitidas.add(id);
+    this.abandonar(null); // também quando o id se repete: é outra tentativa
+    this.pesquisas.clear();
+    this.separar = !this.cortada;
+    this.cortada = false;
+    return this.refazerTexto();
+  }
+
+  private abrirBloco({ indice, bloco }: Extract<ItemClaude, { tipo: 'bloco' }>): Mudanca[] {
+    if (bloco.tipo === 'texto') {
+      this.abrir(indice, bloco.texto);
+      return this.refazerTexto();
+    }
+    this.separar = true;
+    if (bloco.tipo !== 'pesquisa') return this.mudar({ tipo: 'pensando' });
+    this.pesquisas.set(indice, { json: '', termo: bloco.termo });
+    return this.mudar({ tipo: 'pesquisando', termo: null });
+  }
+
+  private fechar(cortada: boolean): Mudanca[] {
+    this.aberta = false;
+    this.cortada ||= cortada;
+    this.falava = Date.now() - this.ultimoSinal < SINAL_RECENTE;
+    // Texto que a mensagem completa não confirmou: a resposta foi interrompida, e o Claude Code vai refazer.
+    return this.trechos.some((t) => !t.confirmado && t.texto !== '') ? this.mudar({ tipo: 'pensando' }) : [];
+  }
+
+  /**
+   * Fora de uma resposta, o ping é do próprio Claude Code, a cada 30 s de um pedido sem stream. Depois de uma sobrecarga, a
+   * resposta inteira pode levar minutos. Se o servidor já estava mudo, não há por que esperar mais.
+   */
+  private esperarSemStream(): Mudanca[] {
+    if (this.aberta || !this.falava || this.buscas > 0) return [];
+    this.semStream = true;
+    return this.mudar({ tipo: 'pensando' });
   }
 
   /** Como a resposta termina quando o Chat desiste de esperar: com o motivo da última tentativa, se houve. */

@@ -149,63 +149,55 @@ function formatarAnexo(a: unknown): string {
   return texto ? `${titulo('Mensagem do Claude principal')}${textoSeguro(texto)}\r\n\r\n` : '';
 }
 
+const TAREFA = 'Tarefa';
+/** O título que os textos desta linha do usuário levam; null: ela não aparece. */
+function tituloDoUsuario(o: ObjetoLinha, estado: EstadoFormato | null): string | null {
+  // Mensagens internas do Claude (isMeta) não são do usuário: só as do Claude principal aparecem, com título próprio.
+  if (o.isMeta === true) return (o.origin as { kind?: unknown } | null | undefined)?.kind === 'coordinator' ? 'Mensagem do Claude principal' : null;
+  return estado && estado.tarefaVista ? 'Mensagem' : TAREFA;
+}
+
+/** Ferramenta que o subagente chamou, ou o resultado de uma. thinking e outros tipos de bloco não aparecem. */
+function formatarFerramenta(bloco: Record<string, unknown>, doUsuario: boolean): string {
+  if (bloco.type === 'tool_use' && !doUsuario) {
+    const nome = umaLinha(typeof bloco.name === 'string' ? bloco.name : '?', 100);
+    const resumo = resumoArgumentos(bloco.input);
+    return `${SGR.ciano}Ferramenta ${nome}${SGR.fimCor}${resumo ? `: ${resumo}` : ''}\r\n`;
+  }
+  if (bloco.type !== 'tool_result') return '';
+  const texto = umaLinha(semLembretes(prefixo(textoDoResultado(bloco.content), MAX_BRUTO_RESULTADO)), MAX_RESULTADO) || '(vazio)';
+  return bloco.is_error === true
+    ? `${SGR.vermelho}  Erro: ${texto}${SGR.fimCor}\r\n`
+    : `${SGR.cinza}  Resultado: ${texto}${SGR.fimCor}\r\n`;
+}
+
 function formatar(o: ObjetoLinha | null, estado: EstadoFormato | null): string {
   if (!o) return '';
   if (linhaDeInterrupcao(o)) return `${SGR.vermelho}Interrompido${SGR.fimCor}\r\n`;
-  const r = o as { type?: unknown; isMeta?: unknown; origin?: { kind?: unknown } | null; message?: { content?: unknown } | null };
-  if (r.type === 'attachment') return formatarAnexo(o.attachment);
-  if (r.type !== 'user' && r.type !== 'assistant') return '';
-  // Mensagens internas do Claude (isMeta) não são do usuário: só as do Claude principal aparecem, com título próprio.
-  let tituloUsuario: string | null = null;
-  let consomeTarefa = false;
-  if (r.type === 'user') {
-    if (r.isMeta === true) {
-      if (r.origin?.kind !== 'coordinator') return '';
-      tituloUsuario = 'Mensagem do Claude principal';
-    } else if (estado && estado.tarefaVista) tituloUsuario = 'Mensagem';
-    else { tituloUsuario = 'Tarefa'; consomeTarefa = true; }
-  }
-  const conteudo = r.message?.content;
+  if (o.type === 'attachment') return formatarAnexo(o.attachment);
+  if (o.type !== 'user' && o.type !== 'assistant') return '';
+  const doUsuario = o.type === 'user';
+  const tituloUsuario = doUsuario ? tituloDoUsuario(o, estado) : '';
+  if (tituloUsuario === null) return '';
+  const conteudo = (o.message as { content?: unknown } | null | undefined)?.content;
   if (linhaDeErro(o)) {
     const texto = umaLinha(textoDoResultado(conteudo), MAX_RESULTADO);
     return `${SGR.vermelho}Terminou com erro${texto ? `: ${texto}` : ''}${SGR.fimCor}\r\n`;
   }
+  const blocos: unknown = typeof conteudo === 'string' ? [{ type: 'text', text: conteudo }] : conteudo;
+  if (!Array.isArray(blocos)) return '';
   let saida = '';
   let tituloDado = false;
-  const textoDoUsuario = (texto: string) => {
-    if (!tituloDado) { saida += titulo(tituloUsuario as string); tituloDado = true; } // a Tarefa só é gasta se a linha inteira sair
-    saida += `${textoSeguro(texto)}\r\n\r\n`;
-  };
-  if (typeof conteudo === 'string') {
-    const texto = semLembretes(conteudo).trim();
-    if (!texto) return '';
-    if (r.type === 'user') textoDoUsuario(texto);
-    else saida += `${textoSeguro(texto)}\r\n`;
-    if (consomeTarefa && estado && tituloDado) estado.tarefaVista = true;
-    return saida;
-  }
-  if (!Array.isArray(conteudo)) return '';
-  for (const b of conteudo) {
+  for (const b of blocos) {
     if (!b || typeof b !== 'object') continue;
     const bloco = b as Record<string, unknown>;
-    if (bloco.type === 'text' && typeof bloco.text === 'string') {
-      const texto = semLembretes(bloco.text).trim();
-      if (!texto) continue;
-      if (r.type === 'user') textoDoUsuario(texto);
-      else saida += `${textoSeguro(texto)}\r\n`;
-    } else if (bloco.type === 'tool_use' && r.type === 'assistant') {
-      const nome = umaLinha(typeof bloco.name === 'string' ? bloco.name : '?', 100);
-      const resumo = resumoArgumentos(bloco.input);
-      saida += `${SGR.ciano}Ferramenta ${nome}${SGR.fimCor}${resumo ? `: ${resumo}` : ''}\r\n`;
-    } else if (bloco.type === 'tool_result') {
-      const texto = umaLinha(semLembretes(prefixo(textoDoResultado(bloco.content), MAX_BRUTO_RESULTADO)), MAX_RESULTADO) || '(vazio)';
-      saida += bloco.is_error === true
-        ? `${SGR.vermelho}  Erro: ${texto}${SGR.fimCor}\r\n`
-        : `${SGR.cinza}  Resultado: ${texto}${SGR.fimCor}\r\n`;
-    }
-    // thinking e outros tipos de bloco não aparecem
+    if (bloco.type !== 'text' || typeof bloco.text !== 'string') { saida += formatarFerramenta(bloco, doUsuario); continue; }
+    const texto = semLembretes(bloco.text).trim();
+    if (!texto) continue;
+    if (doUsuario && !tituloDado) { saida += titulo(tituloUsuario); tituloDado = true; }
+    saida += `${textoSeguro(texto)}\r\n${doUsuario ? '\r\n' : ''}`;
   }
-  if (consomeTarefa && estado && tituloDado) estado.tarefaVista = true;
+  if (tituloDado && tituloUsuario === TAREFA && estado) estado.tarefaVista = true; // a Tarefa só é gasta se a linha inteira sair
   return saida;
 }
 

@@ -200,6 +200,50 @@ export class GerenciadorPty {
     } catch { /* callback nunca derruba o main */ }
   }
 
+  /** As opções do painel de subagentes para este Claude, com as variáveis dele já em `env`; vazio: ele abre normalmente. */
+  private extrasDoClaude(ctx: ContextoLancamento, env: { [k: string]: string }): string[] {
+    const { comando } = ctx;
+    try {
+      const extras = this.extrasClaude?.(ctx);
+      if (!extras || !extrasValidos(extras) || prepararArgumentos(comando, [...extras.args]) === null) return [];
+      const lista = [...extras.args];
+      const protegida = env.NoDefaultCurrentDirectoryInExePath;
+      Object.assign(env, extras.env);
+      if (protegida !== undefined) env.NoDefaultCurrentDirectoryInExePath = protegida;
+      return lista;
+    } catch {
+      return []; // painéis de subagente são opcionais: o Claude abre normalmente
+    }
+  }
+
+  private opcoesDoCodex(): string[] {
+    let valor: unknown;
+    try { valor = this.codexTelaCheia?.(); } catch { valor = undefined; }
+    return argumentosDoCodex(telaCheiaDe(valor));
+  }
+
+  /** Lança o processo do terminal. Lança um erro se não há como abrir (CLI, pasta ou conversa a retomar). */
+  private abrirProcesso(o: OpcoesCriar, t: { cols: number; rows: number }): IPty {
+    const comando = this.resolver(o.tipo);
+    if (!comando) throw new Error('CLI não encontrada');
+    if (!statSync(o.cwd).isDirectory()) throw new Error('Pasta inexistente');
+    // Nunca abre uma conversa nova no lugar da guardada: sem os argumentos de retomada, o terminal não abre.
+    const retomada = o.retomar === undefined ? [] : argumentosDeRetomada(o.tipo, o.retomar);
+    if (retomada === null) throw new Error('Conversa inválida');
+    const env = { ...process.env } as { [k: string]: string };
+    // Só para as CLIs (não procurar o executável na pasta do projeto); o terminal comum fica como o do usuário.
+    if (process.platform === 'win32' && o.tipo !== 'comum') env.NoDefaultCurrentDirectoryInExePath = '1';
+    const extras = o.tipo === 'claude' ? this.extrasDoClaude({ terminalId: o.id, comando, cwd: o.cwd }, env) : [];
+    const doCodex = o.tipo === 'codex' ? this.opcoesDoCodex() : [];
+    const base = [...doCodex, ...retomada, ...extras];
+    // O pedido só vai se chegar intacto; se não, a IA abre sem ele (e com os extras).
+    const comPedido = o.pedido !== undefined && (o.tipo === 'claude' || o.tipo === 'codex') ? prepararArgumentos(comando, [...base, o.pedido]) : null;
+    const preparados = prepararArgumentos(comando, base);
+    if (preparados === null && retomada.length > 0) throw new Error('Argumentos da retomada');
+    const args: string[] | string = comPedido ?? preparados ?? [];
+    return this.spawn(comando, args, { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env });
+  }
+
   criar(o: OpcoesCriar): void {
     const t = limitarTamanho(o.cols, o.rows) ?? { cols: 80, rows: 24 };
     const status = new StatusTerminal(t.cols, t.rows);
@@ -211,84 +255,16 @@ export class GerenciadorPty {
     const retomando = o.retomar !== undefined;
     let pty: IPty;
     try {
-      const comando = this.resolver(o.tipo);
-      if (!comando) throw new Error('CLI não encontrada');
-      if (!statSync(o.cwd).isDirectory()) throw new Error('Pasta inexistente');
-      // Nunca abre uma conversa nova no lugar da guardada: sem os argumentos de retomada, o terminal não abre.
-      const retomada = o.retomar === undefined ? [] : argumentosDeRetomada(o.tipo, o.retomar);
-      if (retomada === null) throw new Error('Conversa inválida');
-      const env = { ...process.env } as { [k: string]: string };
-      // Só para as CLIs (não procurar o executável na pasta do projeto); o terminal comum fica como o do usuário.
-      if (process.platform === 'win32' && o.tipo !== 'comum') env.NoDefaultCurrentDirectoryInExePath = '1';
-      let lista: string[] = [];
-      if (o.tipo === 'claude' && this.extrasClaude) {
-        try {
-          const extras = this.extrasClaude({ terminalId: o.id, comando, cwd: o.cwd });
-          if (extras && extrasValidos(extras) && prepararArgumentos(comando, [...extras.args]) !== null) {
-            lista = [...extras.args];
-            const protegida = env.NoDefaultCurrentDirectoryInExePath;
-            Object.assign(env, extras.env);
-            if (protegida !== undefined) env.NoDefaultCurrentDirectoryInExePath = protegida;
-          }
-        } catch {
-          lista = []; // painéis de subagente são opcionais: o Claude abre normalmente
-        }
-      }
-      let doCodex: string[] = [];
-      if (o.tipo === 'codex') {
-        let valor: unknown;
-        try { valor = this.codexTelaCheia?.(); } catch { valor = undefined; }
-        doCodex = argumentosDoCodex(telaCheiaDe(valor));
-      }
-      const base = [...doCodex, ...retomada, ...lista];
-      // O pedido só vai se chegar intacto; se não, a IA abre sem ele (e com os extras).
-      const comPedido = o.pedido !== undefined && (o.tipo === 'claude' || o.tipo === 'codex') ? prepararArgumentos(comando, [...base, o.pedido]) : null;
-      const preparados = prepararArgumentos(comando, base);
-      if (preparados === null && retomada.length > 0) throw new Error('Argumentos da retomada');
-      const args: string[] | string = comPedido ?? preparados ?? [];
-      pty = this.spawn(comando, args, { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env });
+      pty = this.abrirProcesso(o, t);
     } catch {
       this.falhar(o.id, e, retomando);
       return;
     }
     e.pty = pty;
     e.vivo = true;
-    if (retomando) {
-      e.sinal = new SinalPronto({
-        relogio: this.relogio,
-        // O pid de agora: no Windows o node-pty devolve pid 0 no spawn e só o preenche quando o ConPTY conecta.
-        processoVivo: () => this.pidVivo(pty.pid),
-        aoPronto: () => { if (!e.fechado) this.aoPronto?.(o.id); },
-        aoFalhou: () => { if (!e.fechado) this.aoRetomadaFalhou?.(o.id, ultimaLinha(e.buffer, e.conversa)); },
-      });
-    }
+    if (retomando) e.sinal = this.sinalDaRetomada(o.id, e, pty);
     if (nomeAutomatico(o.tipo)) this.nomes?.abrir(o.id);
-    pty.onData((dados) => {
-      try {
-        e.recebeu = true;
-        e.buffer = aparar(e.buffer + dados);
-        e.sinal?.saida(dados);
-        void e.status.escrever(dados);
-        this.aoDados(o.id, dados);
-        this.nomes?.receber(o.id, dados);
-      } catch {
-        /* ignora */
-      }
-    });
-    pty.onExit((fim) => {
-      // Uma saída só: a que o kill() (o da liberação abaixo ou o do fechar) ainda gerar não decide nem avisa nada de novo.
-      if (e.liberado) return;
-      e.liberado = true;
-      try {
-        this.aoFimDoProcesso(o.id, e, fim?.exitCode);
-      } finally {
-        // Como o VS Code: no Windows o PTY cujo processo terminou segura o ConPTY (um conhost, um Worker e os pipes) até alguém
-        // chamar kill(). Aqui, logo depois da saída: o kill() procura os processos do console pelo pid que o processo acabou
-        // de largar, sem achar nenhum. Esperar a aba fechar deixaria esse pid velho ser reaproveitado por outro processo. A aba
-        // continua "encerrado" na tela; só o console é liberado, sem aviso nenhum.
-        try { pty.kill(); } catch { /* já liberado */ }
-      }
-    });
+    this.ouvir(o.id, e, pty);
     e.timer = setInterval(() => {
       try {
         if (e.vivo) this.emitirEstado(o.id, e, e.status.estado());
@@ -304,6 +280,46 @@ export class GerenciadorPty {
         e.observador = null; // terminal segue vivo, só sem leitura de sessão
       }
     }
+  }
+
+  private sinalDaRetomada(id: string, e: Entrada, pty: IPty): SinalPronto {
+    return new SinalPronto({
+      relogio: this.relogio,
+      // O pid de agora: no Windows o node-pty devolve pid 0 no spawn e só o preenche quando o ConPTY conecta.
+      processoVivo: () => this.pidVivo(pty.pid),
+      aoPronto: () => { if (!e.fechado) this.aoPronto?.(id); },
+      aoFalhou: () => { if (!e.fechado) this.aoRetomadaFalhou?.(id, ultimaLinha(e.buffer, e.conversa)); },
+    });
+  }
+
+  /** A saída e o fim do processo. */
+  private ouvir(id: string, e: Entrada, pty: IPty): void {
+    pty.onData((dados) => {
+      try {
+        e.recebeu = true;
+        e.buffer = aparar(e.buffer + dados);
+        e.sinal?.saida(dados);
+        void e.status.escrever(dados);
+        this.aoDados(id, dados);
+        this.nomes?.receber(id, dados);
+      } catch {
+        /* ignora */
+      }
+    });
+    pty.onExit((fim) => {
+      // Uma saída só: a que o kill() (o da liberação abaixo ou o do fechar) ainda gerar não decide nem avisa nada de novo.
+      if (e.liberado) return;
+      e.liberado = true;
+      try {
+        this.aoFimDoProcesso(id, e, fim?.exitCode);
+      } finally {
+        // Como o VS Code: no Windows o PTY cujo processo terminou segura o ConPTY (um conhost, um Worker e os pipes) até alguém
+        // chamar kill(). Aqui, logo depois da saída: o kill() procura os processos do console pelo pid que o processo acabou
+        // de largar, sem achar nenhum. Esperar a aba fechar deixaria esse pid velho ser reaproveitado por outro processo. A aba
+        // continua "encerrado" na tela; só o console é liberado, sem aviso nenhum.
+        try { pty.kill(); } catch { /* já liberado */ }
+      }
+    });
   }
 
   /** O processo terminou (o 'exit' do node-pty, uma vez por terminal): decide o que vale e avisa. */

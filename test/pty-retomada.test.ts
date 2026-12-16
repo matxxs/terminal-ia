@@ -138,6 +138,14 @@ test('conversa sumida: o processo sai em até 10 s sem o sinal; a falha com a ú
   assert.equal(m.fatos.length, 2, 'nada depois da falha');
 });
 
+test('conversa sumida com o código partido em duas linhas: o pedaço dele na última linha também não vai para a tela', (t) => {
+  const m = montar(t);
+  m.abrir('t1', 'claude', K1);
+  m.falsos[0]!.dados(`Sessão ${K1.slice(0, 16)}\r\n${K1.slice(16)} não achada\r\n`);
+  m.falsos[0]!.sair(1);
+  assert.deepEqual(m.fatos, ['falhou t1 … não achada', 'estado t1 encerrado']);
+});
+
 test('falha passageira (rede, login): sai em 3 s sem escrever nada; falha sem linha e sem "saiu"', (t) => {
   const m = montar(t);
   m.abrir('t1', 'claude', K1);
