@@ -1,0 +1,140 @@
+// Se cada IA está instalada, em que versão, e se cada conta está conectada: pergunta à própria IA, com o comando oficial, no mesmo
+// ambiente em que o terminal abre nela. Nunca lê arquivo de login. E-mail e plano só passam: não vão para o banco nem para registro.
+import { mkdir, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { IAS_DA_TELA, MODELOS_DO_CLAUDE, temContas, type CartaoIa, type Conta, type IaComConta, type IaDaTela, type SituacaoConta } from '../../shared/contas.ts';
+import { lerVersao, montarComando, type Ambiente, type Comando } from '../chat/comando.ts';
+import { rodarCurto, type FimCurto } from '../chat/filho.ts';
+import { acharNoPath } from '../clis.ts';
+import type { BancoContas } from './banco-contas.ts';
+import { ambienteDaConta, garantirPasta, pastaDaConta } from './pasta.ts';
+import { DESCONHECIDA, FALTA_ENTRAR, lerModelosDoCodex, situacaoDoClaude, situacaoDoCodex, type Lida } from './respostas.ts';
+
+const COMANDOS: Readonly<Record<IaComConta, { situacao: string[]; sair: string[]; ler: (r: FimCurto) => Lida }>> = {
+  claude: { situacao: ['auth', 'status'], sair: ['auth', 'logout'], ler: situacaoDoClaude },
+  codex: { situacao: ['login', 'status'], sair: ['logout'], ler: situacaoDoCodex },
+};
+
+export interface OpcoesLeitor {
+  /** A pasta de dados do app. */
+  raiz: string;
+  ambiente?: () => Ambiente;
+  montar?: (caminho: string, args: readonly string[], env: Ambiente) => Comando;
+  /** Por comando, em ms. */
+  limite?: number;
+}
+export interface LeitorDeIas {
+  /** Na hora, sem abrir a IA. */
+  cartoes(): CartaoIa[];
+  versao(ia: IaDaTela): Promise<string | null>;
+  /** null: a conta não existe, ou a IA não tem contas. */
+  situacao(contaId: string): Promise<SituacaoConta | null>;
+  /** Os que a pessoa pode escolher sem digitar; vazio: não deu para saber. */
+  modelos(ia: IaDaTela): Promise<string[]>;
+  /** O comando oficial de sair; false: ele falhou. */
+  sair(contaId: string): Promise<boolean>;
+  /** Na saída do app: encerra o que ainda está rodando. */
+  parar(): void;
+}
+
+export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, o: OpcoesLeitor): LeitorDeIas {
+  const limite = o.limite ?? 10_000;
+  const base = (): Ambiente => ({ ...(o.ambiente?.() ?? process.env), NoDefaultCurrentDirectoryInExePath: '1' }); // como no terminal
+  const montar = o.montar ?? ((caminho, args, env) => montarComando(caminho, args, env, 'TERMINAL_IA_CLI'));
+  const achar = (ia: IaDaTela): string | null => acharNoPath(ia, o.ambiente?.() ?? process.env, process.platform);
+  /** Nunca a do projeto: as IAs leem configurações da pasta em que abrem. */
+  const neutra = path.join(o.raiz, 'leitura-contas');
+  const fim = new AbortController();
+  /** A última leitura pedida de cada conta, e quem ela disse que está conectado (só aqui, na memória). */
+  const lendo = new Map<string, { leitura: Promise<Lida>; corte: AbortController }>();
+  const quem = new Map<string, Lida>();
+
+  /** null: a IA não está instalada. `conta` null: a Principal. */
+  async function rodar<T>(ia: IaDaTela, args: string[], pasta: string | null, como: (c: Comando) => Promise<T>): Promise<T | null> {
+    const caminho = achar(ia);
+    if (!caminho) return null;
+    await mkdir(neutra, { recursive: true });
+    return como(montar(caminho, args, ambienteDaConta(base() as NodeJS.ProcessEnv, ia, pasta)));
+  }
+  /** A pasta desta conta, preparada como no terminal; undefined: foi apagada por fora, e só volta quando a pessoa entrar. */
+  async function pastaPronta(conta: Conta): Promise<string | null | undefined> {
+    const pasta = pastaDaConta(o.raiz, conta);
+    if (pasta === null) return null;
+    return (await stat(pasta).then((s) => s.isDirectory(), () => false)) ? garantirPasta(o.raiz, conta) : undefined;
+  }
+
+  async function ler(conta: Conta, ia: IaComConta, desistir: AbortSignal): Promise<Lida> {
+    try {
+      const pasta = await pastaPronta(conta);
+      if (pasta === undefined) return FALTA_ENTRAR;
+      const { situacao, ler: lerResposta } = COMANDOS[ia];
+      const r = await rodar(ia, situacao, pasta, (c) => rodarCurto(c, neutra, { limite, desistir, teto: 65_536 }));
+      return r ? lerResposta(r) : DESCONHECIDA;
+    } catch {
+      return DESCONHECIDA;
+    }
+  }
+
+  /** A conta acima desta que é a mesma; espera a leitura delas, que pode ter começado junto. */
+  async function repetida(conta: Conta, lida: Lida): Promise<string | null> {
+    if (conta.ia !== 'claude' || lida.email === null || lida.org === null) return null;
+    const daIa = contas.listar().filter((c) => c.ia === conta.ia);
+    for (const acima of daIa.slice(0, daIa.findIndex((c) => c.id === conta.id))) {
+      await lendo.get(acima.id)?.leitura;
+      const outra = quem.get(acima.id);
+      if (outra?.email?.toLowerCase() === lida.email.toLowerCase() && outra.org === lida.org) return contas.obter(acima.id)?.nome ?? null;
+    }
+    return null;
+  }
+
+  return {
+    cartoes() {
+      const todas = contas.listar();
+      return IAS_DA_TELA.map((ia) => ({ ia, instalada: achar(ia) !== null, contas: todas.filter((c) => c.ia === ia) }));
+    },
+    async versao(ia) {
+      try {
+        return await rodar(ia, ['--version'], null, (c) => lerVersao(c, neutra, limite, fim.signal));
+      } catch {
+        return null;
+      }
+    },
+    async situacao(contaId) {
+      const conta = contas.obter(contaId);
+      if (!conta || !temContas(conta.ia)) return null;
+      lendo.get(contaId)?.corte.abort(); // a antiga já não interessa
+      const corte = new AbortController();
+      const leitura = ler(conta, conta.ia, AbortSignal.any([corte.signal, fim.signal])).then((lida) => {
+        if (lendo.get(contaId)?.corte === corte) quem.set(contaId, lida);
+        return lida;
+      });
+      lendo.set(contaId, { leitura, corte });
+      const lida = await leitura;
+      const mesmaQue = await repetida(conta, lida);
+      return { contaId, conexao: lida.conexao, email: lida.email, plano: lida.plano, mesmaQue };
+    },
+    async modelos(ia) {
+      if (ia === 'claude') return [...MODELOS_DO_CLAUDE];
+      if (ia !== 'codex') return [];
+      try {
+        const r = await rodar(ia, ['debug', 'models'], null, (c) => rodarCurto(c, neutra, { limite, desistir: fim.signal }));
+        return r ? lerModelosDoCodex(r) : [];
+      } catch {
+        return [];
+      }
+    },
+    async sair(contaId) {
+      const conta = contas.obter(contaId);
+      if (!conta || !temContas(conta.ia) || !achar(conta.ia)) return false;
+      try {
+        const pasta = await pastaPronta(conta);
+        if (pasta === undefined) return true; // sem a pasta, o login dela já não existe
+        const r = await rodar(conta.ia, COMANDOS[conta.ia].sair, pasta, (c) => rodarCurto(c, neutra, { limite: limite * 3, desistir: fim.signal }));
+        return r?.codigo === 0;
+      } catch {
+        return false;
+      }
+    },
+    parar() { fim.abort(); },
+  };
+}

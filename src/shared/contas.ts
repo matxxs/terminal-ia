@@ -1,4 +1,5 @@
-// Contas das IAs (mais de um login do Claude e do Codex): o que o main e a tela usam. Nada de login, e-mail ou plano passa por aqui.
+// Contas das IAs (mais de um login do Claude e do Codex): o que o main e a tela usam. Nada de login passa por aqui; o e-mail e o plano
+// (SituacaoConta) só vão do main para a tela, e nenhum dos dois os guarda.
 import type { TipoCli } from './eventos.ts';
 import { limparNome } from './nome-terminal.ts';
 
@@ -14,6 +15,18 @@ const MODELO = /^[A-Za-z0-9._:/[\]][A-Za-z0-9._:/[\]-]{0,99}$/;
 
 /** O id da Principal é o nome da IA ('claude'). */
 export interface Conta { id: string; ia: IaDaTela; nome: string; modelo: string | null }
+
+/** 'desconhecida': não deu para conferir (demorou, a versão da IA não tem o comando, resposta que o app não entende). */
+export type Conexao = 'conectada' | 'falta-entrar' | 'desconhecida';
+/**
+ * `email` e `plano`: só no Claude, se ele disser. `mesmaQue`: o nome de outra conta do Claude, acima desta na lista, com o mesmo e-mail e
+ * a mesma organização.
+ */
+export interface SituacaoConta { contaId: string; conexao: Conexao; email: string | null; plano: string | null; mesmaQue: string | null }
+/** Uma IA na tela "CLIs e modelos", com a Principal primeiro. */
+export interface CartaoIa { ia: IaDaTela; instalada: boolean; contas: Conta[] }
+/** Os nomes curtos que o Claude Code aceita em --model: cada um é sempre o modelo mais novo da família. */
+export const MODELOS_DO_CLAUDE: readonly string[] = ['opus', 'sonnet', 'haiku', 'fable'];
 
 export const temContas = (ia: string): ia is IaComConta => ia === 'claude' || ia === 'codex';
 /**
