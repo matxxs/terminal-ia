@@ -72,6 +72,30 @@ test('leitor de sessões: na mesma pasta de projeto, a Principal e duas contas e
   assert.deepEqual(vistos(), ['t-pessoal t-pessoal.ts', 't-principal t-principal.ts', 't-trabalho t-trabalho.ts']);
 });
 
+test('aba do login: não acompanha as conversas da conta, que são das outras abas', async (t) => {
+  const m = montar(t);
+  const eventos: Evento[] = [];
+  const g = new GerenciadorPty((e) => { eventos.push(e); }, () => {}, {
+    resolverComando: () => 'claude.exe',
+    spawn: (() => ({ pid: 0, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), write() {}, resize() {}, kill() {} }) as unknown as IPty) as never,
+  });
+  t.after(() => g.encerrarTodos());
+  const trabalho = m.nova('Trabalho');
+  const pastas = (['t-login', 't-conversa'] as const).map((id) => m.aba(id, trabalho));
+  const pasta = pastaProjetoClaude(raizDe(pastas[0]!), m.projeto);
+  mkdirSync(pasta, { recursive: true });
+  const arquivo = path.join(pasta, 's.jsonl');
+  writeFileSync(arquivo, edicao('velho.ts'));
+  g.criar({ id: 't-login', tipo: 'claude', cwd: m.projeto, cols: 80, rows: 24, pastaConta: pastas[0]!, entrar: true });
+  g.criar({ id: 't-conversa', tipo: 'claude', cwd: m.projeto, cols: 80, rows: 24, pastaConta: pastas[1]! });
+  const vistos = (): string[] => eventos.flatMap((e) => (e.tipo === 'arquivo.alterado' ? [`${e.terminalId} ${e.caminho}`] : []));
+  await pausa(500); // a vigia das pastas começa
+  appendFileSync(arquivo, edicao('novo.ts'));
+  await ate(() => vistos().length > 0, () => JSON.stringify(vistos()));
+  await pausa(300);
+  assert.deepEqual(vistos(), ['t-conversa novo.ts']);
+});
+
 function comPainel(t: TestContext) {
   const m = montar(t);
   const eventos: Evento[] = [];
