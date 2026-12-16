@@ -131,12 +131,7 @@ export function comandoPadrao(tipo: TipoCli, plataforma: string, env: Env): stri
 
 const CLIS: TipoCli[] = ['claude', 'codex', 'gemini', 'opencode'];
 
-/** Falha se não deu para saber de alguma: na lista, ela apareceria como "não encontrada". */
 export async function detectarClis(env: Env = process.env, disco?: Disco, prazo?: number): Promise<CliInfo[]> {
   const achados = await acharSemTravar(CLIS, env, process.platform, disco, prazo);
-  return CLIS.map((tipo) => {
-    const caminho = achados.get(tipo);
-    if (caminho === undefined) throw new Error('Uma unidade do PATH não respondeu.');
-    return { tipo, nome: ROTULO_CLI[tipo], caminho };
-  });
+  return CLIS.map((tipo) => ({ tipo, nome: ROTULO_CLI[tipo], caminho: achados.get(tipo) ?? null, emDuvida: !achados.has(tipo) }));
 }

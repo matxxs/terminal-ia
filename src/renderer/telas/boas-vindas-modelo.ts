@@ -6,13 +6,16 @@ import { ROTULO_CLI } from '../../shared/nome-terminal.ts';
 export type TipoIa = Exclude<TipoCli, 'comum'>;
 export interface CliVisao {
   tipo: TipoIa; nome: string; logo: string; mono: boolean;
-  encontrada: boolean; situacao: 'encontrada' | 'não encontrada'; instrucao: string | null;
+  encontrada: boolean; situacao: 'encontrada' | 'não encontrada' | typeof EM_DUVIDA; instrucao: string | null;
 }
 
 const ORDEM: TipoIa[] = ['claude', 'codex', 'gemini', 'opencode'];
 // Logos de uma cor só: seguem a cor do tema via máscara CSS.
 export const MARCA_MONO: ReadonlySet<TipoIa> = new Set<TipoIa>(['codex', 'opencode']);
 export const INSTRUCAO_INSTALAR = 'Instale a CLI e reabra o app';
+/** A procura ficou incompleta, e a IA pode estar na pasta que não respondeu: nunca "não encontrada". */
+export const EM_DUVIDA = 'não deu para conferir';
+export const SEM_RESPOSTA = 'Uma pasta do PATH não respondeu';
 
 export function modeloClis(detectadas: CliInfo[]): CliVisao[] {
   return ORDEM.map((tipo) => {
@@ -20,8 +23,8 @@ export function modeloClis(detectadas: CliInfo[]): CliVisao[] {
     const encontrada = !!achada && achada.caminho !== null;
     return {
       tipo, nome: ROTULO_CLI[tipo], logo: `assets/ias/${tipo}.svg`, mono: MARCA_MONO.has(tipo), encontrada,
-      situacao: encontrada ? 'encontrada' : 'não encontrada',
-      instrucao: encontrada ? null : INSTRUCAO_INSTALAR,
+      ...(encontrada ? { situacao: 'encontrada', instrucao: null }
+        : achada?.emDuvida ? { situacao: EM_DUVIDA, instrucao: SEM_RESPOSTA } : { situacao: 'não encontrada', instrucao: INSTRUCAO_INSTALAR }),
     };
   });
 }

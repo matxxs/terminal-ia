@@ -42,7 +42,7 @@ function usaTransferencia(keyCode, modifiers) {
 }
 
 async function abrir(terminais, {
-  projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], tema = 'grafite', demoras = {}, largura = 1280,
+  projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], emDuvida = [], tema = 'grafite', demoras = {}, largura = 1280,
   altura = 800, config = {}, xterms = null, lembrar = false, chat = {}, desenhar = false, arquivos = {}, atualizacao = {}, importadas = 0, git = {},
   guardarXterms = false, contas = {},
 } = {}) {
@@ -51,7 +51,7 @@ async function abrir(terminais, {
     width: largura, height: altura, useContentSize: true, show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, offscreen: desenhar,
-      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, lembrar, chat, arquivos, atualizacao, importadas, git, guardarXterms, contas, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
+      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, emDuvida, demoras, lembrar, chat, arquivos, atualizacao, importadas, git, guardarXterms, contas, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
     },
   });
   const pagina = w.webContents;

@@ -12,9 +12,9 @@ test('título do Início: boas-vindas sem nome; com nome salvo, a saudação pel
 
 test('modeloClis cobre as quatro CLIs na ordem fixa, ignorando comum', () => {
   const m = modeloClis([
-    { tipo: 'comum', nome: 'Terminal', caminho: 'C:/x' },
-    { tipo: 'gemini', nome: 'Gemini', caminho: null },
-    { tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c' },
+    { tipo: 'comum', nome: 'Terminal', caminho: 'C:/x', emDuvida: false },
+    { tipo: 'gemini', nome: 'Gemini', caminho: null, emDuvida: false },
+    { tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c', emDuvida: false },
   ]);
   assert.deepEqual(m.map((c) => c.tipo), ['claude', 'codex', 'gemini', 'opencode']);
   assert.equal(m[0]!.encontrada, true);
@@ -25,10 +25,11 @@ test('modeloClis cobre as quatro CLIs na ordem fixa, ignorando comum', () => {
   assert.equal(m[3]!.nome, 'OpenCode');
 });
 
-test('CLI ausente traz a instrução; presente não', () => {
-  const m = modeloClis([{ tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c' }]);
+test('CLI ausente traz a instrução; presente não; em dúvida, diz o que houve, e não manda instalar', () => {
+  const m = modeloClis([{ tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c', emDuvida: false }, { tipo: 'gemini', nome: 'Gemini', caminho: null, emDuvida: true }]);
   assert.equal(m[0]!.instrucao, null);
   assert.equal(m[1]!.instrucao, 'Instale a CLI e reabra o app');
+  assert.deepEqual([m[2]!.encontrada, m[2]!.situacao, m[2]!.instrucao], [false, 'não deu para conferir', 'Uma pasta do PATH não respondeu']);
 });
 
 test('logos monocromáticos: codex e opencode', () => {

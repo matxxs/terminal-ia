@@ -25,7 +25,7 @@ contextBridge.executeInMainWorld({
   },
 });
 
-const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {}, atualizacao = {}, importadas = 0, git: gits = {}, guardarXterms = false, contas = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
+const { projetos, terminais, instaladas, emDuvida = [], demoras, chat, config, lembrar, arquivos = {}, atualizacao = {}, importadas = 0, git: gits = {}, guardarXterms = false, contas = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 // guardarXterms: os xterms da página ficam em window.xterms, para o teste usar o que o app não oferece (selecionar tudo, selecionar
 // por programa, limpar) e ler o que o xterm guarda. O Terminal dele põe o miolo em this._core ao nascer: é ali que ele se apresenta.
 if (guardarXterms) {
@@ -670,7 +670,7 @@ contextBridge.exposeInMainWorld('api', {
   clis: {
     detectar: async () => {
       await demora('detectar');
-      return Object.keys(NOMES).filter((t) => t !== 'comum').map((t) => ({ tipo: t, nome: NOMES[t], caminho: instaladas.includes(t) ? `C:\\${t}.cmd` : null }));
+      return Object.keys(NOMES).filter((t) => t !== 'comum').map((t) => ({ tipo: t, nome: NOMES[t], caminho: instaladas.includes(t) ? `C:\\${t}.cmd` : null, emDuvida: emDuvida.includes(t) }));
     },
   },
   caminhoDoArquivo: () => '',

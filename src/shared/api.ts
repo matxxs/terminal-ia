@@ -18,7 +18,8 @@ export type CodigoErro = 'inexistente' | 'cancelado' | 'mudou' | 'codificacao';
 export interface Gravado { versao: string; codificacao: Codificacao; quebra: Quebra | null }
 /** `detalhe`: o texto original de quem falhou (o git), para mostrar abaixo do resumo em `erro`. */
 export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro; detalhe?: string };
-export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
+/** `emDuvida`: não foi achada, mas uma pasta do PATH não respondeu, e ela pode estar lá. */
+export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null; emDuvida: boolean }
 /**
  * Texto recente e estado do terminal, lidos no mesmo instante no main. `estado`: último emitido
  * (null se ainda não houve nenhum); terminal sem PTY (ex.: app reaberto) vem como 'encerrado'.

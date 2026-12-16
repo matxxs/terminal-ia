@@ -1,7 +1,7 @@
 // O que a tela de Início mostra: a saudação e os três cartões numerados (nome, CLIs, pasta). O que cada clique faz é de boas-vindas.ts.
 import type { Projeto } from '../../main/db.ts';
 import { botao, el } from '../componentes/dom.ts';
-import { modeloClis, rotuloBotaoNome, type CliVisao } from './boas-vindas-modelo.ts';
+import { EM_DUVIDA, modeloClis, rotuloBotaoNome, type CliVisao } from './boas-vindas-modelo.ts';
 
 const NS = 'http://www.w3.org/2000/svg';
 function svg(d: string, classe: string): SVGElement {
@@ -102,7 +102,7 @@ function itemCli(c: CliVisao): HTMLElement {
   const texto = el('span', 'bv-cli-texto');
   texto.append(el('span', 'bv-cli-nome', c.nome));
   const sit = el('span', c.encontrada ? 'bv-situacao bv-ok' : 'bv-situacao bv-ausente');
-  const marca = el('span', undefined, c.encontrada ? '✓' : '✕');
+  const marca = el('span', undefined, c.encontrada ? '✓' : c.situacao === EM_DUVIDA ? '?' : '✕');
   marca.setAttribute('aria-hidden', 'true');
   sit.append(marca, document.createTextNode(' ' + c.situacao));
   texto.append(sit);

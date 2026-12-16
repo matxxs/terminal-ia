@@ -98,15 +98,18 @@ test('a resposta que já chegou e ainda não foi lida vale, mesmo com o prazo ve
   setImmediate(responder);
   assert.deepEqual(await uma(disco, 'v:\\um', 30), new Map([['claude', 'v:\\um\\claude.exe']]));
 });
-test('detectarClis falha quando não deu para saber de uma delas, em vez de dar a lista sem ela', { skip: process.platform !== 'win32' }, async (t) => {
+test('detectarClis com uma unidade que não responde: as achadas valem, e das outras diz que está em dúvida', { skip: process.platform !== 'win32' }, async (t) => {
   const d = mkdtempSync(path.join(tmpdir(), 'cli-'));
   t.after(() => { rmSync(d, { recursive: true, force: true }); });
   const unidades = `w:\\rede;${d}`;
   const real: Disco = { stat: (p) => (p.startsWith('w:') ? sempre() : stat(p)), readdir };
   writeFileSync(path.join(d, 'claude.exe'), '');
-  await assert.rejects(detectarClis({ PATH: unidades, PATHEXT: '.EXE' }, real, 60), /não respondeu/);
+  const detectar = async (PATH: string) => (await detectarClis({ PATH, PATHEXT: '.EXE' }, real, 60)).map((c) => [c.tipo, c.caminho, c.emDuvida]);
+  const claude = ['claude', path.join(d, 'claude.exe'), false];
+  assert.deepEqual(await detectar(unidades), [claude, ['codex', null, true], ['gemini', null, true], ['opencode', null, true]]);
+  assert.deepEqual(await detectar(d), [claude, ['codex', null, false], ['gemini', null, false], ['opencode', null, false]], 'todas responderam: não há');
   for (const n of ['codex', 'gemini', 'opencode']) writeFileSync(path.join(d, `${n}.exe`), '');
-  assert.deepEqual((await detectarClis({ PATH: unidades, PATHEXT: '.EXE' }, real, 60)).map((c) => c.caminho !== null), [true, true, true, true]);
+  assert.deepEqual((await detectar(unidades)).map(([, caminho, emDuvida]) => [caminho !== null, emDuvida]), Array(4).fill([true, false]));
 });
 test('a unidade que não respondeu só é perguntada de novo quando responder', async () => {
   const perguntas: string[] = [];

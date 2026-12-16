@@ -7,6 +7,7 @@ import { registerHooks, syncBuiltinESMExports } from 'node:module';
 import { Banco } from '../src/main/db.ts';
 import { criarServicoContas } from '../src/main/contas/servico.ts';
 import type { OpcoesCriar } from '../src/main/pty-manager.ts';
+import type { CliInfo } from '../src/shared/api.ts';
 
 type Tratador = (e: { sender: unknown }, ...a: unknown[]) => unknown;
 const canais = new Map<string, Tratador>();
@@ -46,11 +47,12 @@ test('terminal:criar, terminal:listar e config:salvar recusam outra página', as
   assert.deepEqual(criados, []);
 });
 
-test('cli:detectar falha quando o disco não responde: as telas dizem que não deu para verificar, em vez de "não encontrada"', async (t) => {
+test('cli:detectar com o disco sem responder: as quatro voltam em dúvida, e as telas não dizem "não encontrada"', async (t) => {
   t.mock.method(fsp, 'stat', () => new Promise(() => {}));
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  await assert.rejects(async () => pedir('cli:detectar', pagina));
+  const clis = await pedir('cli:detectar', pagina) as CliInfo[];
+  assert.deepEqual(clis.map((c) => [c.tipo, c.caminho, c.emDuvida]), ['claude', 'codex', 'gemini', 'opencode'].map((ia) => [ia, null, true]));
 });
 
 test('terminal:fechar, renomear, escrever e redimensionar recusam outra página e a janela que não existe, sem tocar em nada', () => {
