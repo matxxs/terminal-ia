@@ -11,6 +11,9 @@ export const ICONE_DESFAZER = 'M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3';
 const ALTURA = 21;
 const MARGEM = 10;
 
+/** O que está à vista, para desfazer. */
+interface Dados { vista: Vista; trechos: readonly Trecho[] }
+
 export interface OpcoesDesfazer {
   /** A área que rola (.aq-texto) e onde as linhas estão (.aq-linhas). */
   rolagem: HTMLElement;
@@ -18,7 +21,7 @@ export interface OpcoesDesfazer {
   /** Onde pôr os botões (por cima da área, fora da rolagem); recebe o foco do botão que some ao reler. */
   sobre: HTMLElement;
   /** O que está à vista; null: não dá para desfazer (sem git, sem mudanças, arquivo que não edita, editando). */
-  dados(): { vista: Vista; trechos: readonly Trecho[] } | null;
+  dados(): Dados | null;
   /** A linha (em vista.linhas) do elemento da linha. */
   linhaDoElemento(linha: Element): number | null;
   desfazer(pedacos: PedacoDesfazer[], quantas: number): void;
@@ -30,6 +33,30 @@ export interface DesfazerNaVista {
   /** O trecho visitado pelo teclado (F7): o botão fica nele. */
   marcarTrecho(k: number | null): void;
   destruir(): void;
+}
+
+/** As linhas mudadas que a seleção pega e a última linha dela, mudada ou não. null: a seleção está vazia ou fora do texto. */
+function linhasMarcadas(o: OpcoesDesfazer, d: Dados): { pedacos: PedacoDesfazer[]; ultima: number } | null {
+  const s = document.getSelection();
+  if (!s || s.isCollapsed || s.rangeCount === 0) return null;
+  const r = s.getRangeAt(0);
+  if (!o.folha.contains(r.commonAncestorContainer)) return null;
+  const linhaDe = (n: Node | null): number | null => {
+    const e = n instanceof Element ? n : n?.parentElement ?? null;
+    const l = e?.closest('.aq-l');
+    return l ? o.linhaDoElemento(l) : null;
+  };
+  // a ponta que caiu fora de uma linha (no espaço entre blocos): a seleção vai até a ponta da folha
+  const a = linhaDe(r.startContainer) ?? 0;
+  let b = linhaDe(r.endContainer) ?? d.vista.linhas.length - 1;
+  // terminar no começo de uma linha (seleção de linhas inteiras) não leva essa linha
+  if (b > a && r.endOffset === 0 && r.endContainer.nodeType === Node.ELEMENT_NODE) b--;
+  const marcadas: { trecho: number; unidade: number }[] = [];
+  for (let i = a; i <= b; i++) {
+    const u = unidadeDaLinha(d.vista.inicios, d.trechos, i);
+    if (u) marcadas.push(u);
+  }
+  return { pedacos: pedacosDasUnidades(d.trechos, marcadas), ultima: b };
 }
 
 export function montarDesfazer(o: OpcoesDesfazer): DesfazerNaVista {
@@ -80,7 +107,7 @@ export function montarDesfazer(o: OpcoesDesfazer): DesfazerNaVista {
   }
 
   // ---------- o trecho sob o mouse ----------
-  o.folha.addEventListener('mousemove', (e) => {
+  function aoMoverMouse(e: MouseEvent): void {
     const d = o.dados();
     const linha = e.target instanceof Element ? e.target.closest('.aq-l') : null;
     const i = linha ? o.linhaDoElemento(linha) : null;
@@ -88,50 +115,30 @@ export function montarDesfazer(o: OpcoesDesfazer): DesfazerNaVista {
     clearTimeout(timerSair);
     if (u === null) { timerSair = setTimeout(() => { trechoSob = null; pintarTrecho(); }, 400); return; }
     if (trechoSob !== u.trecho) { trechoSob = u.trecho; pintarTrecho(); }
-  });
+  }
+  o.folha.addEventListener('mousemove', aoMoverMouse);
   o.folha.addEventListener('mouseleave', () => {
     clearTimeout(timerSair);
     timerSair = setTimeout(() => { if (!btnTrecho.matches(':hover')) { trechoSob = null; pintarTrecho(); } }, 400);
   });
   btnTrecho.addEventListener('mouseleave', () => { trechoSob = null; pintarTrecho(); });
   btnTrecho.addEventListener('blur', () => { setTimeout(pintarTrecho, 0); });
-  btnTrecho.addEventListener('click', () => {
+  function desfazerTrecho(): void {
     const d = o.dados();
     const k = Number(btnTrecho.dataset.trecho);
     const t = d?.trechos[k];
     if (!t) return;
     o.desfazer([{ trecho: t, unidades: null }], Math.max(t.novas, t.antigas.length));
-  });
+  }
+  btnTrecho.addEventListener('click', desfazerTrecho);
 
   // ---------- as linhas marcadas ----------
   function lerSelecao(): void {
     const d = o.dados();
-    const s = document.getSelection();
-    pedacosDaSelecao = [];
-    quantasNaSelecao = 0;
-    if (d && s && !s.isCollapsed && s.rangeCount > 0 && o.folha.contains(s.getRangeAt(0).commonAncestorContainer)) {
-      const linhaDe = (n: Node | null): number | null => {
-        const e = n instanceof Element ? n : n?.parentElement ?? null;
-        const l = e?.closest('.aq-l');
-        return l ? o.linhaDoElemento(l) : null;
-      };
-      const r = s.getRangeAt(0);
-      let a = linhaDe(r.startContainer);
-      let b = linhaDe(r.endContainer);
-      // a ponta que caiu fora de uma linha (no espaço entre blocos): a seleção vai até a ponta da folha
-      a ??= 0;
-      b ??= d.vista.linhas.length - 1;
-      // terminar no começo de uma linha (seleção de linhas inteiras) não leva essa linha
-      if (b > a && r.endOffset === 0 && r.endContainer.nodeType === Node.ELEMENT_NODE) b--;
-      const marcadas: { trecho: number; unidade: number }[] = [];
-      for (let i = a; i <= b; i++) {
-        const u = unidadeDaLinha(d.vista.inicios, d.trechos, i);
-        if (u) marcadas.push(u);
-      }
-      pedacosDaSelecao = pedacosDasUnidades(d.trechos, marcadas);
-      quantasNaSelecao = pedacosDaSelecao.reduce((n, p) => n + (p.unidades?.length ?? 0), 0);
-      linhaDaSelecao = b;
-    }
+    const m = d && linhasMarcadas(o, d);
+    pedacosDaSelecao = m?.pedacos ?? [];
+    quantasNaSelecao = pedacosDaSelecao.reduce((n, p) => n + (p.unidades?.length ?? 0), 0);
+    if (m) linhaDaSelecao = m.ultima;
     pintarSelecao();
   }
   const aoSelecionar = (): void => {
@@ -141,14 +148,15 @@ export function montarDesfazer(o: OpcoesDesfazer): DesfazerNaVista {
   };
   document.addEventListener('selectionchange', aoSelecionar);
   btnLinhas.addEventListener('mousedown', (e) => { e.preventDefault(); }); // a seleção continua de pé
-  btnLinhas.addEventListener('click', () => {
+  function desfazerLinhas(): void {
     if (pedacosDaSelecao.length === 0) return;
     const p = pedacosDaSelecao;
     const n = quantasNaSelecao;
     document.getSelection()?.removeAllRanges();
     barra.hidden = true;
     o.desfazer(p, n);
-  });
+  }
+  btnLinhas.addEventListener('click', desfazerLinhas);
 
   const aoRolar = (): void => { if (!btnTrecho.hidden) pintarTrecho(); if (!barra.hidden) pintarSelecao(); };
   o.rolagem.addEventListener('scroll', aoRolar, { passive: true });
