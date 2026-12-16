@@ -14,6 +14,7 @@ import path from 'node:path';
 import { LIMITE_BYTES } from '../src/shared/arquivos.ts';
 import { MUDOU, gravarNoLugar } from '../src/main/arquivos/gravar.ts';
 import { criarServicoArquivos } from '../src/main/arquivos/servico.ts';
+import { ehBinario } from '../src/main/arquivos/texto.ts';
 
 const temp = realpathSync(mkdtempSync(path.join(tmpdir(), 'arquivos-disco ')));
 const proj = path.join(temp, 'projeto');
@@ -280,6 +281,30 @@ test('sem a cópia e sem conseguir pôr de volta: tenta guardá-la mais uma vez;
       assert.deepEqual(readFileSync(path.join(copias, copia)), antes);
       unlinkSync(path.join(copias, copia));
     } else assert.deepEqual([r, copia], [{ ok: false, erro: 'Não foi possível gravar: o disco está cheio. O arquivo pode ter ficado incompleto, e não deu para guardar o que ele tinha antes.' }, undefined]);
+  }
+});
+
+test('se a volta falha, o arquivo não fica com zeros no fim: continua sendo texto, e dá para salvar por cima', async () => {
+  const texto = (letra: string, n: number): Buffer => Buffer.from(`${letra.repeat(62)}\r\n`.repeat(Math.ceil(n / 64)).slice(0, n));
+  const daVolta = (c: Chamada): Promise<unknown> | null => (c.passo === 'write' && !c.novo ? (c.n % 2 ? soUmaParte(c, 700) : CHEIO()) : null);
+  const casos: [string, Buffer, Buffer, (c: Chamada) => Promise<unknown> | null][] = [
+    // o lugar para crescer já foi pedido: o fim do arquivo são zeros até o texto novo chegar lá
+    ['crescia, e escrever falha depois de uma parte', texto('a', 3000), texto('n', 9000), (c) => (c.passo === 'write' ? (c.n === 1 ? soUmaParte(c, 700) : CHEIO()) : null)],
+    ['crescia, e a volta também escreve uma parte', texto('a', 3000), texto('n', 9000), (c) => (c.passo === 'write' && c.novo ? CHEIO() : daVolta(c))],
+    // já cortado no tamanho novo: aqui o arquivo é menor que o de antes, e levá-lo ao tamanho de antes é que poria zeros
+    ['diminuía, e falha depois de cortar', texto('a', 9000), texto('n', 3000), (c) => (c.passo === 'sync' && c.novo ? CHEIO() : c.passo === 'write' && !c.novo ? CHEIO() : null)],
+  ];
+  for (const [oQue, antes, novos, falha] of casos) {
+    writeFileSync(ALVO, antes);
+    falharNoAlvo(falha);
+    const r = await gravar(antes, novos);
+    interferir = null;
+    assert.ok(!r.ok && r.erro.includes('O arquivo pode ter ficado incompleto'), `${oQue}: ${JSON.stringify(r)}`);
+    const ficou = readFileSync(ALVO);
+    assert.deepEqual([ficou.filter((b) => b === 0).length, ehBinario(ficou), ficou.length <= antes.length], [0, false, true], oQue);
+    assert.ok((await gravar(ficou, novos)).ok, oQue);
+    assert.deepEqual(readFileSync(ALVO), novos, oQue);
+    rmSync(copias, { recursive: true });
   }
 });
 

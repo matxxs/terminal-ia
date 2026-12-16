@@ -244,7 +244,12 @@ async function porDeVolta(f: FileHandle, antes: Uint8Array): Promise<boolean> {
     let lidos = 0;
     for (let n = 1; n > 0; lidos += n) n = (await f.read(agora, lidos, agora.length - lidos, lidos)).bytesRead;
     return lidos === antes.length && versaoDe(agora.subarray(0, lidos)) === versaoDe(antes);
-  } catch { return false; }
+  } catch {
+    // o que cresceu para o texto novo são zeros, e com zeros o app não abriria mais o arquivo como texto. Só corta: o que ficou
+    // menor que o de antes, levado ao tamanho dele, é que ganharia zeros
+    try { if ((await f.stat()).size > antes.length) await f.truncate(antes.length); } catch { /* fica como está */ }
+    return false;
+  }
 }
 
 async function mesmoDisco(f: FileHandle, outro: string): Promise<boolean> {
