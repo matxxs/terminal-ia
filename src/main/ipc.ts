@@ -160,13 +160,7 @@ export function registrarIpc(
 ): void {
   registrarConfig(banco, janela);
   registrarProjetos(banco, gerenciador, janela, aoRemoverProjeto);
-  ipcMain.handle('cli:detectar', async (): Promise<CliInfo[]> => {
-    try {
-      return await detectarClis();
-    } catch {
-      return [];
-    }
-  });
+  ipcMain.handle('cli:detectar', (): Promise<CliInfo[]> => detectarClis()); // a falha chega à tela, que a distingue de "não encontrada"
   registrarAbas(banco, gerenciador, contas, nomes, janela);
   registrarProcesso(gerenciador, janela);
   ipcMain.handle('subagentes:estado', (_e, ...args: unknown[]) => responderEstadoSubagentes(subagentes, args));

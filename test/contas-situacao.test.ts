@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FimCurto } from '../src/main/chat/filho.ts';
@@ -161,6 +163,18 @@ test('os cartões, sem abrir nada nem parar o app: o que está instalado e as co
   ]);
   assert.equal(cartoes[2]!.contas[0]!.modelo, 'gemini-x');
   assert.deepEqual(ias.chamadas(), []);
+});
+
+test('unidade do PATH que não responde: os cartões falham, em vez de dizer que a IA não está instalada, e a que foi achada continua valendo', { skip: process.platform !== 'win32' }, async (t) => {
+  const ias = montarIas(t, 'exe', ['claude']);
+  const { leitor } = montar(t, { ...ias, env: { ...ias.env, PATH: ['\\\\fora\\do-ar', ias.env.PATH].join(path.delimiter) } });
+  const deVerdade = fsp.stat;
+  t.mock.method(fsp, 'stat', (p: string, ...o: []) => (p.startsWith('\\\\fora') ? new Promise(() => {}) : deVerdade(p, ...o)));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  ias.responder('claude', { 'auth status': conectada('ana@exemplo.com', 'o') });
+  await assert.rejects(leitor.cartoes());
+  assert.deepEqual([await leitor.versao('claude'), (await leitor.situacao('claude'))?.conexao, await leitor.versao('codex')], ['2.1.348', 'conectada', null]);
 });
 
 test('pasta da conta apagada por fora: falta entrar, sem abrir a IA nem criar a pasta; sair também não tem o que fazer', async (t) => {

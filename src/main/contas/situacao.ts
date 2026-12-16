@@ -58,7 +58,7 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   const base = (): Ambiente => ({ ...(o.ambiente?.() ?? process.env), NoDefaultCurrentDirectoryInExePath: '1' }); // como no terminal
   const montar = o.montar ?? ((caminho, args, env) => montarComando(caminho, args, env, 'TERMINAL_IA_CLI'));
   const procuras = new Map<string, Promise<Map<IaDaTela, string | null>>>();
-  /** Onde está cada IA, agora. */
+  /** Onde está cada IA, agora. Sem a IA na resposta: não deu para saber. */
   const procurar = () => juntar(procuras, '', () => acharSemTravar(IAS_DA_TELA, o.ambiente?.() ?? process.env, process.platform));
   /**
    * Onde as IAs abrem. Nunca na pasta do projeto: elas leem configurações da pasta em que abrem. Uma para cada IA aberta, para achar o que ela
@@ -171,7 +171,11 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
     async cartoes() {
       const onde = await procurar();
       const todas = contas.listar();
-      return IAS_DA_TELA.map((ia) => ({ ia, instalada: !!onde.get(ia), contas: todas.filter((c) => c.ia === ia) }));
+      return IAS_DA_TELA.map((ia) => {
+        const caminho = onde.get(ia);
+        if (caminho === undefined) throw new Error('Uma unidade do PATH não respondeu.'); // "não instalada" seria um palpite
+        return { ia, instalada: caminho !== null, contas: todas.filter((c) => c.ia === ia) };
+      });
     },
     versao: (ia) => juntar(versoes, ia, () => lerAVersao(ia)),
     async situacao(contaId) {

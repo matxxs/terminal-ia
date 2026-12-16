@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { acharGit } from '../src/main/arquivos/git-status.ts';
 import { acharClaude } from '../src/main/chat/comando.ts';
-import { acharNoPath, acharSemTravar, comandoPadrao, pastasDoPath, type Disco } from '../src/main/clis.ts';
+import { acharNoPath, acharSemTravar, comandoPadrao, detectarClis, pastasDoPath, type Disco } from '../src/main/clis.ts';
 
 test('acharNoPath encontra executável pelo PATH e PATHEXT', () => {
   const d = mkdtempSync(path.join(tmpdir(), 'cli-'));
@@ -50,7 +51,64 @@ test('acharSemTravar acha o mesmo que acharNoPath, vários de uma vez e com o ap
   assert.deepEqual(achados, new Map(nomes.map((n) => [n, acharNoPath(n, env, 'win32')])));
   assert.equal(achados.get('claude'), path.join(b, 'claude.exe'));
 });
-test('unidade que não responde fica de fora: vale o que as outras têm, e ela só é perguntada de novo quando responder', async () => {
+const sempre = <T>(): Promise<T> => new Promise(() => {}); // o disco que não responde
+const ehArq = { isFile: () => true };
+const uma = (disco: Disco, PATH: string, prazo: number, ...nomes: string[]): Promise<Map<string, string | null>> =>
+  acharSemTravar(nomes.length ? nomes : ['claude'], { PATH, PATHEXT: '.EXE' }, 'win32', disco, prazo);
+/** Para o app por `ms`, sem deixar nada andar. */
+const parar = (ms: number): void => { for (const ate = performance.now() + ms; performance.now() < ate;); };
+
+test('unidade que não responde: o que foi achado nas outras vale, e do resto não se diz que não há', async () => {
+  const disco: Disco = {
+    stat: (p) => (/^q:/i.test(p) ? sempre() : Promise.resolve(ehArq)),
+    readdir: () => Promise.resolve(['claude.exe']),
+  };
+  assert.deepEqual(await uma(disco, 'q:\\rede;r:\\um', 60, 'claude', 'codex'), new Map([['claude', 'r:\\um\\claude.exe']]));
+  assert.deepEqual(await uma(disco, 'r:\\um', 60, 'claude', 'codex'), new Map([['claude', 'r:\\um\\claude.exe'], ['codex', null]]), 'todas responderam: não há');
+});
+test('o prazo vale para cada pergunta ao disco: a pasta ou o arquivo que trava não segura a lista, nem é perguntado outra vez', async () => {
+  for (const [onde, letra] of [['pasta', 's'], ['arquivo', 't']] as const) {
+    const presas: string[] = [];
+    const presa = <T>(p: string): Promise<T> => { presas.push(p); return sempre(); };
+    const disco: Disco = {
+      stat: (p) => (onde === 'arquivo' && p.endsWith('.exe') && p.startsWith(letra) ? presa(p) : Promise.resolve(ehArq)),
+      readdir: (p) => (onde === 'pasta' && p.startsWith(letra) ? presa(p) : Promise.resolve(p.startsWith(letra) ? ['claude.exe'] : ['codex.exe'])),
+    };
+    const t0 = Date.now();
+    for (let n = 0; n < 2; n++) {
+      const achados = await uma(disco, `${letra}:\\um;${letra}:\\dois;r:\\um`, n ? 60_000 : 60, 'claude', 'codex');
+      assert.deepEqual(achados, new Map([['codex', 'r:\\um\\codex.exe']]), onde);
+    }
+    assert.ok(Date.now() - t0 < 20_000);
+    assert.equal(presas.length, 1, 'cada pergunta presa ocupa uma das 4 que o Node faz ao mesmo tempo');
+  }
+});
+test('o tempo em que o app ficou parado não conta no prazo', async () => {
+  let responder = (): void => {};
+  const disco: Disco = { stat: (p) => (p === 'u:\\' ? new Promise((r) => { responder = () => { r(ehArq); }; }) : Promise.resolve(ehArq)), readdir: () => Promise.resolve(['claude.exe']) };
+  const achados = uma(disco, 'u:\\um', 1_000);
+  parar(1_100);
+  setTimeout(responder, 20);
+  assert.deepEqual(await achados, new Map([['claude', 'u:\\um\\claude.exe']]));
+});
+test('a resposta que já chegou e ainda não foi lida vale, mesmo com o prazo vencido', async () => {
+  let responder = (): void => {};
+  const disco: Disco = { stat: (p) => (p === 'v:\\' ? new Promise((r) => { responder = () => { r(ehArq); }; }) : Promise.resolve(ehArq)), readdir: () => Promise.resolve(['claude.exe']) };
+  assert.deepEqual(await uma(disco, 'v:\\um', 30), new Map());
+  setImmediate(responder);
+  assert.deepEqual(await uma(disco, 'v:\\um', 30), new Map([['claude', 'v:\\um\\claude.exe']]));
+});
+test('detectarClis falha quando não deu para saber de uma delas, em vez de dar a lista sem ela', { skip: process.platform !== 'win32' }, async (t) => {
+  const d = mkdtempSync(path.join(tmpdir(), 'cli-'));
+  t.after(() => { rmSync(d, { recursive: true, force: true }); });
+  const unidades = `w:\\rede;${d}`;
+  const real: Disco = { stat: (p) => (p.startsWith('w:') ? sempre() : stat(p)), readdir };
+  writeFileSync(path.join(d, 'claude.exe'), '');
+  await assert.rejects(detectarClis({ PATH: unidades, PATHEXT: '.EXE' }, real, 60), /não respondeu/);
+  for (const n of ['codex', 'gemini', 'opencode']) writeFileSync(path.join(d, `${n}.exe`), '');
+  assert.deepEqual((await detectarClis({ PATH: unidades, PATHEXT: '.EXE' }, real, 60)).map((c) => c.caminho !== null), [true, true, true, true]);
+});
+test('a unidade que não respondeu só é perguntada de novo quando responder', async () => {
   const perguntas: string[] = [];
   let voltar = (): void => {};
   const disco: Disco = {

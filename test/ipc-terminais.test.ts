@@ -2,7 +2,8 @@
 // pausada que retoma, a falha do banco e o que vai para a página.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
+import fsp from 'node:fs/promises';
+import { registerHooks, syncBuiltinESMExports } from 'node:module';
 import { Banco } from '../src/main/db.ts';
 import { criarServicoContas } from '../src/main/contas/servico.ts';
 import type { OpcoesCriar } from '../src/main/pty-manager.ts';
@@ -43,6 +44,13 @@ test('terminal:criar, terminal:listar e config:salvar recusam outra página', as
   assert.deepEqual(pedir('terminal:listar', {}, projeto.id), []);
   assert.deepEqual(pedir('config:salvar', {}, 'tema', 'x'), { ok: false, erro: 'Janela inválida.' });
   assert.deepEqual(criados, []);
+});
+
+test('cli:detectar falha quando o disco não responde: as telas dizem que não deu para verificar, em vez de "não encontrada"', async (t) => {
+  t.mock.method(fsp, 'stat', () => new Promise(() => {}));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  await assert.rejects(async () => pedir('cli:detectar', pagina));
 });
 
 test('terminal:fechar, renomear, escrever e redimensionar recusam outra página e a janela que não existe, sem tocar em nada', () => {
