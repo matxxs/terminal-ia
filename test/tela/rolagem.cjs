@@ -364,8 +364,8 @@ module.exports = {
 
   async 'seleção no terminal: limpar com texto marcado e entrar e sair da tela alternativa não deixam marca nem linha velha'(abre) {
     const { j, t } = await comSaida(abre, 100);
-    const altura = (await t.linhas()).length;
     const tela = await t.linhas();
+    const altura = tela.length;
     await t.cliques(2, 2, 6);
     await t.escrever('\x1b[?1049h\x1b[Htela alternativa');
     await t.conferirMarcado([], 'na tela alternativa');
@@ -377,19 +377,25 @@ module.exports = {
     await t.escrever('\x1b[?1049l');
     await t.conferirMarcado([], 'de volta');
     assert.deepEqual(await t.linhas(), tela);
-    await t.cliques(2, 2, 6);
-    await t.conferirMarcado(['linha'], 'marcado antes de limpar');
-    await t.xterm('clearSelection()'); await t.cliques(2, 2, 0);
-    await t.xterm('clear()');
-    // O xterm limpa as linhas e mantém a seleção no mesmo lugar: a primeira linha à vista, agora vazia, ou nenhuma.
-    assert.deepEqual((await t.linhas()).filter(Boolean), []);
-    await t.semVelhas('limpo');
-    await t.xterm('clearSelection()');
-    await t.saida(1, 60);
-    await t.conferirMarcado([], 'saída depois de limpar');
-    assert.deepEqual((await t.linhas()).at(-2), 'linha 60 da saída');
-    await t.semVelhas('saída depois de limpar');
-    assert.equal(await j.js('t1.x.hasSelection()'), false);
+    // Limpar não desmarca: o xterm guarda o lugar da marca, e o que se escreve nele depois aparece marcado. Com clear(), o lugar fica além do
+    // fim, porque ele conta desde o começo do histórico; com o que a CLI manda, continua o mesmo na tela.
+    const casos = [['pelo xterm', () => t.xterm('clear()'), []], ['pela CLI', () => t.escrever('\x1b[H\x1b[2J\x1b[3J'), ['nha 7 da saída', 'linha']]];
+    for (const [como, limpar, noLugar] of casos) {
+      await t.saida(1, 100);
+      await t.arrastar([2, 6], [5, 7]);
+      assert.equal((await t.marcado()).fundo.length, 2, `${como}: marcado antes de limpar`);
+      await limpar();
+      assert.deepEqual((await t.linhas()).filter(Boolean), [], `${como}: limpo`);
+      assert.deepEqual((await t.marcado()).letras.filter(Boolean), [], `${como}: nenhuma letra marcada`);
+      await t.semVelhas(`${como}: limpo`);
+      await t.saida(1, 10);
+      await t.conferirMarcado(noLugar, `${como}: com mais saída`);
+      await t.xterm('clearSelection()');
+      await t.saida(11, 60);
+      await t.conferirMarcado([], `${como}: desmarcado`);
+      assert.equal((await t.linhas()).at(-2), 'linha 60 da saída');
+      await t.semVelhas(`${como}: saída depois de limpar`);
+    }
   },
 
   async 'seleção no terminal: ao trocar de tema, as letras e a marca ganham as cores novas, e a marca fica no lugar'(abre) {
