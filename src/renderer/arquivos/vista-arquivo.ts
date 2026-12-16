@@ -25,7 +25,7 @@ import {
   textoDosTrechos, trechoVizinho, type LinhaVista, type Vista,
 } from './linhas-logica.ts';
 import { ESPERA_SALVAR_MS, opcaoSalvar } from './opcao-salvar.ts';
-import { TEXTO_SEM_VIGIA } from './painel.ts';
+import { TEXTO_SEM_VIGIA } from './painel-ui.ts';
 import { montarRegua } from './regua.ts';
 import { colorir, linguagemDoArquivo, SEM_LINGUAGEM, type Pedaco } from './sintaxe.ts';
 import { faixasDoConflito, marcarConflitos, textoDosConflitos, type Conflitos, type NomesConflito } from '../git/conflito-logica.ts';
