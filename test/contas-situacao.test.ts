@@ -158,7 +158,7 @@ test('os cartões, sem abrir nada nem parar o app: o que está instalado e as co
   const ias = montarIas(t, 'exe', ['claude']);
   const { leitor, nova, banco } = montar(t, ias);
   const extra = nova('claude', 'Trabalho');
-  banco.contas.definirModelo('gemini', 'gemini-x');
+  banco.contas.definirModelo('gemini', 'gemini-x', []);
   let andou = false;
   setImmediate(() => { andou = true; });
   const cartoes = await leitor.cartoes();

@@ -53,8 +53,8 @@ test('terminais abertos na conta: só os dela e com o processo vivo; a Principal
 });
 
 test('sair: na Principal, vale também fora do app; com terminal aberto, diz quantos; sem poder conferir, diz isso', () => {
-  const extra = { ia: 'claude', id: 'a', nome: 'Trabalho', modelo: null } as const;
-  const principal = { ia: 'codex', id: 'codex', nome: 'Principal', modelo: null } as const;
+  const extra = { ia: 'claude', id: 'a', nome: 'Trabalho', modelo: null, esforco: null } as const;
+  const principal = { ia: 'codex', id: 'codex', nome: 'Principal', modelo: null, esforco: null } as const;
   assert.deepEqual(perguntaSair(extra, 0), { titulo: 'Sair da conta "Trabalho"?', texto: ['Para usar esta conta de novo, será preciso entrar outra vez.'] });
   assert.deepEqual(perguntaSair(principal, 0).texto, ['Isso vale também fora do app: o Codex deste computador sai desta conta.', 'Para usar esta conta de novo, será preciso entrar outra vez.']);
   assert.equal(perguntaSair(extra, 1).texto.at(-1), 'Há 1 terminal aberto nesta conta, que pode parar de responder.');

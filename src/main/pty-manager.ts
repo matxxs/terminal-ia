@@ -15,8 +15,8 @@ import { argumentosDeRetomada } from '../shared/retomada.ts';
 import { pidVivo, RELOGIO_REAL, SinalPronto, ultimaLinha, type Relogio } from './sinal-pronto.ts';
 import { ehDigitacao } from '../shared/respostas-terminal.ts';
 import { argumentosDoCodex, telaCheiaDe } from '../shared/opcao-codex.ts';
-import { modeloValido, temContas } from '../shared/contas.ts';
-import { COMANDOS_DE_LOGIN } from './contas/comandos.ts';
+import { ehEsforco, modeloValido, temContas, type Esforco } from '../shared/contas.ts';
+import { COMANDOS_DE_LOGIN, OPCAO_DE_ESFORCO } from './contas/comandos.ts';
 import { ambienteDaConta } from './contas/pasta.ts';
 import { raizProjetosClaude } from './subagentes/transcript.ts';
 
@@ -46,14 +46,14 @@ interface Entrada {
 /**
  * `pedido`: o primeiro pedido à IA (Claude ou Codex), como último argumento (o "Corrigir com agente" do painel Commit).
  * `retomar`: o código da conversa guardada, para --resume. Só o main o tem: vem do banco, nunca da tela.
- * `pastaConta` e `modelo`: o que ServicoContas.lancamento devolve (contas/servico.ts). Sem pasta, é a conta Principal; o modelo só vale
- * em conversa nova.
+ * `pastaConta`, `modelo` e `esforco`: o que ServicoContas.lancamento devolve (contas/servico.ts). Sem pasta, é a conta Principal; o modelo e
+ * o esforço só valem em conversa nova.
  * `entrar`: a aba é só o login da IA naquela conta, sem nada do resto; não há conversa a acompanhar, e o nome da aba não segue o título
  * que o login escreve (poderia ter o e-mail).
  */
 export interface OpcoesCriar {
   id: string; tipo: TipoCli; cwd: string; cols: number; rows: number; pedido?: string; retomar?: string; pastaConta?: string | null; modelo?: string | null;
-  entrar?: true;
+  esforco?: Esforco | null; entrar?: true;
 }
 
 /** Argumentos e variáveis a mais para lançar o Claude (painéis de subagente; ver src/main/subagentes/servico.ts). */
@@ -260,8 +260,9 @@ export class GerenciadorPty {
   private argumentos(o: OpcoesCriar, comando: string, env: { [k: string]: string }, retomada: string[]): string[] | string {
     const extras = o.tipo === 'claude' ? this.extrasDoClaude({ terminalId: o.id, comando, cwd: o.cwd }, env) : [];
     const doCodex = o.tipo === 'codex' ? this.opcoesDoCodex() : [];
-    const doModelo = retomada.length === 0 && modeloValido(o.modelo) ? ['--model', o.modelo] : [];
-    const base = [...doCodex, ...doModelo, ...retomada, ...extras];
+    const doModelo = modeloValido(o.modelo) ? ['--model', o.modelo] : [];
+    const doEsforco = temContas(o.tipo) && ehEsforco(o.esforco) ? OPCAO_DE_ESFORCO[o.tipo](o.esforco) : [];
+    const base = [...doCodex, ...(retomada.length === 0 ? [...doModelo, ...doEsforco] : retomada), ...extras];
     // O pedido só vai se chegar intacto; se não, a IA abre sem ele (e com os extras).
     const comPedido = o.pedido !== undefined && (o.tipo === 'claude' || o.tipo === 'codex') ? prepararArgumentos(comando, [...base, o.pedido]) : null;
     const preparados = prepararArgumentos(comando, base);

@@ -10,6 +10,7 @@ import { Banco } from '../src/main/db.ts';
 import type { OpcoesCriar } from '../src/main/pty-manager.ts';
 import { criarServicoContas } from '../src/main/contas/servico.ts';
 import { criarTerminal, lerOpcao, tratarCriarTerminal } from '../src/main/terminais-ipc.ts';
+import { ESFORCOS } from '../src/shared/contas.ts';
 
 const K1 = '11111111-1111-4111-8111-111111111111';
 const SUMIU = { ok: false, erro: 'Esta conta não existe mais.' };
@@ -30,7 +31,7 @@ function montar(t: TestContext) {
   const daConta = (ia: string, id: string): string => path.join(raiz, 'contas', `${ia}-${id}`);
   const criar = (...args: unknown[]) => tratarCriarTerminal(b, g as never, contas, janela, pagina, args);
   /** Como o último terminal abriu, e a conta gravada nele. */
-  const ultimo = () => { const c = criados.at(-1)!; return { pasta: c.pastaConta, modelo: c.modelo, conta: b.obterTerminal(c.id)?.conta }; };
+  const ultimo = () => { const c = criados.at(-1)!; return { pasta: c.pastaConta, modelo: c.modelo, esforco: c.esforco, conta: b.obterTerminal(c.id)?.conta }; };
   const aba = (id: string, conta: string | null): void => {
     b.criarTerminal({ id, projetoId: p, tipo: 'claude', titulo: '1 · Claude Code', conta }, 1);
     b.gravarConversa(id, K1);
@@ -56,8 +57,7 @@ test('lerOpcao: entrar segue a mesma regra da conta', () => {
 test('entrar: uma aba no projeto só para o login daquela conta, com o nome dela, sem modelo', async (t) => {
   const m = montar(t);
   const [a, x] = [m.nova('claude', 'Trabalho'), m.nova('codex', 'Pessoal com um nome de trinta')];
-  m.b.contas.definirModelo(a, 'opus');
-  m.b.contas.definirModelo('claude', 'opus');
+  for (const id of [a, 'claude']) { m.b.contas.definirModelo(id, 'opus', ESFORCOS); m.b.contas.definirEsforco(id, 'high'); }
   m.b.contas.renomear('claude', 'Casa');
   for (const [tipo, id, conta, pasta, nome] of [
     ['claude', a, a, m.daConta('claude', a), 'Entrar · Trabalho'], ['claude', 'claude', null, null, 'Entrar · Casa'],
@@ -79,42 +79,45 @@ test('entrar em conta que não existe, de outra IA, ou numa IA sem contas: recus
   assert.deepEqual([m.criados, m.b.listarTerminais(m.p), readdirSync(m.raiz)], [[], [], []]);
 });
 
-test('terminal novo: sem conta pedida, na Principal, mesmo com outras contas; com uma pedida, nela, com o modelo dela', async (t) => {
+test('terminal novo: sem conta pedida, na Principal, mesmo com outras contas; com uma pedida, nela, com o modelo e o esforço dela', async (t) => {
   const m = montar(t);
   const [a, d, x] = [m.nova('claude', 'Trabalho'), m.nova('claude', 'Pessoal'), m.nova('codex', 'Trabalho')];
-  const principal = { pasta: null, modelo: null, conta: null };
+  const principal = { pasta: null, modelo: null, esforco: null, conta: null };
   for (const tipo of ['claude', 'codex', 'gemini', 'comum']) {
     assert.ok((await m.criar(m.p, tipo)).ok);
     assert.deepEqual(m.ultimo(), principal, tipo);
   }
-  m.b.contas.definirModelo(a, 'opus');
+  m.b.contas.definirModelo(a, 'opus', ESFORCOS);
+  m.b.contas.definirEsforco(a, 'xhigh');
   const r = await m.criar(m.p, 'claude', { conta: a });
   assert.equal(r.ok && r.dados.conta, a, 'a tela recebe a conta');
-  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', a), modelo: 'opus', conta: a });
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', a), modelo: 'opus', esforco: 'xhigh', conta: a });
   await m.criar(m.p, 'claude', { conta: d });
-  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', d), modelo: null, conta: d });
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', d), modelo: null, esforco: null, conta: d });
   await m.criar(m.p, 'claude', { conta: 'claude' });
   assert.deepEqual(m.ultimo(), principal);
   await m.criar(m.p, 'claude');
   assert.deepEqual(m.ultimo(), principal, 'a pedida num terminal não vale para o seguinte');
   await m.criar(m.p, 'codex', { conta: x });
-  assert.deepEqual(m.ultimo(), { pasta: m.daConta('codex', x), modelo: null, conta: x });
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('codex', x), modelo: null, esforco: null, conta: x });
 });
 
-test('"Corrigir com agente" abre na Principal, com o modelo dela, mesmo com outras contas', async (t) => {
+test('"Corrigir com agente" abre na Principal, com o modelo e o esforço dela, mesmo com outras contas', async (t) => {
   const m = montar(t);
-  m.b.contas.definirModelo(m.nova('claude', 'Trabalho'), 'opus');
-  m.b.contas.definirModelo('claude', 'haiku');
+  m.b.contas.definirModelo(m.nova('claude', 'Trabalho'), 'opus', ESFORCOS);
+  m.b.contas.definirModelo('claude', 'haiku', ESFORCOS);
+  m.b.contas.definirEsforco('claude', 'low');
   const r = await criarTerminal(m.b, m.g as never, m.contas, m.p, 'claude', { pedido: 'corrija o conflito' });
   assert.ok(r.ok, JSON.stringify(r));
-  assert.deepEqual(m.criados, [{ id: r.dados.id, tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, pedido: 'corrija o conflito', pastaConta: null, modelo: 'haiku' }]);
+  assert.deepEqual(m.criados, [{ id: r.dados.id, tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, pedido: 'corrija o conflito', pastaConta: null, modelo: 'haiku', esforco: 'low' }]);
 });
 
-test('retomar: abre na conta da aba, sem modelo', async (t) => {
+test('retomar: abre na conta da aba, sem modelo nem esforço', async (t) => {
   const m = montar(t);
   const a = m.nova('claude', 'Trabalho');
   m.nova('claude', 'Pessoal');
-  m.b.contas.definirModelo(a, 'opus');
+  m.b.contas.definirModelo(a, 'opus', ESFORCOS);
+  m.b.contas.definirEsforco(a, 'high');
   m.aba('da-extra', a);
   m.aba('da-principal', null);
   assert.deepEqual(await m.criar(m.p, 'claude', { retomar: 'da-extra' }), { ok: true, dados: m.b.obterTerminal('da-extra') });
@@ -123,14 +126,15 @@ test('retomar: abre na conta da aba, sem modelo', async (t) => {
   assert.deepEqual(m.criados.at(-1), { id: 'da-principal', tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, retomar: K1, pastaConta: null });
 });
 
-test('"Começar uma nova": na conta da aba, com o modelo dela, e a aba nova continua na mesma conta', async (t) => {
+test('"Começar uma nova": na conta da aba, com o modelo e o esforço dela, e a aba nova continua na mesma conta', async (t) => {
   const m = montar(t);
   const a = m.nova('claude', 'Trabalho');
-  m.b.contas.definirModelo(a, 'opus');
+  m.b.contas.definirModelo(a, 'opus', ESFORCOS);
+  m.b.contas.definirEsforco(a, 'medium');
   m.aba('t1', a);
   const r = await m.criar(m.p, 'claude', { substituir: 't1' });
   assert.ok(r.ok, JSON.stringify(r));
-  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', a), modelo: 'opus', conta: a });
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', a), modelo: 'opus', esforco: 'medium', conta: a });
   assert.deepEqual([r.dados.conta, m.fechados], [a, ['t1']]);
 });
 

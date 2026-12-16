@@ -27,7 +27,7 @@ const PASSOS = [
   "ALTER TABLE chat_mensagens ADD COLUMN ia TEXT; UPDATE chat_mensagens SET ia = 'codex';",
   `ALTER TABLE terminais ADD COLUMN conversa TEXT; UPDATE terminais SET conversa = '${K1}' WHERE id = 't1';`,
 ];
-const PRINCIPAIS = ['claude', 'codex', 'gemini', 'opencode'].map((ia) => ({ id: ia, ia, nome: 'Principal', modelo: null }));
+const PRINCIPAIS = ['claude', 'codex', 'gemini', 'opencode'].map((ia) => ({ id: ia, ia, nome: 'Principal', modelo: null, esforco: null }));
 
 function arquivo(t: TestContext, sql = ''): { arq: string; copia: string } {
   const dir = mkdtempSync(join(tmpdir(), 'contas banco '));
@@ -95,13 +95,13 @@ for (const versao of [0, 1, 2, 3, 4, 5]) {
 }
 
 // Cada ponto em que a versão 6 pode ter parado sem transação (ex.: um arquivo mexido por fora): as tabelas, só parte das Principais, a coluna.
-const CONTAS = 'CREATE TABLE contas(id TEXT PRIMARY KEY, ia TEXT NOT NULL, nome TEXT NOT NULL, modelo TEXT, ordem INTEGER NOT NULL);';
+const CONTAS = 'CREATE TABLE contas(id TEXT PRIMARY KEY, ia TEXT NOT NULL, nome TEXT NOT NULL, modelo TEXT, esforco TEXT, ordem INTEGER NOT NULL);';
 const EXTRA = '3f2b8c1a-5d4e-4f6a-9b7c-0123456789ab';
 const INTERROMPIDAS: [string, string][] = [
   ['só a tabela de contas', CONTAS],
-  ['parte das Principais', `${CONTAS} INSERT INTO contas VALUES('claude', 'claude', 'Pessoal', 'opus', 0);`],
+  ['parte das Principais', `${CONTAS} INSERT INTO contas VALUES('claude', 'claude', 'Pessoal', 'opus', 'high', 0);`],
   ['a coluna, sem as tabelas', 'ALTER TABLE terminais ADD COLUMN conta TEXT;'],
-  ['tudo menos o número da versão', `${CONTAS} INSERT INTO contas VALUES('claude', 'claude', 'Pessoal', 'opus', 0), ('${EXTRA}', 'claude', 'Trabalho', NULL, 1);
+  ['tudo menos o número da versão', `${CONTAS} INSERT INTO contas VALUES('claude', 'claude', 'Pessoal', 'opus', 'high', 0), ('${EXTRA}', 'claude', 'Trabalho', NULL, NULL, 1);
     ALTER TABLE terminais ADD COLUMN conta TEXT; UPDATE terminais SET conta = '${EXTRA}' WHERE id = 't1';`],
 ];
 for (const [parou, sql] of INTERROMPIDAS) {
@@ -113,7 +113,8 @@ for (const [parou, sql] of INTERROMPIDAS) {
     const inteira = parou.startsWith('tudo');
     assert.deepEqual(b.listarTerminais(1).map((x) => x.conta), [inteira ? EXTRA : null, null]);
     assert.equal(b.contas.obter(EXTRA)?.nome, inteira ? 'Trabalho' : undefined);
-    assert.equal(b.contas.obter('claude')?.nome, sql.includes('Pessoal') ? 'Pessoal' : 'Principal');
+    const daPessoa = sql.includes('Pessoal');
+    assert.deepEqual([b.contas.obter('claude')?.nome, b.contas.obter('claude')?.esforco], daPessoa ? ['Pessoal', 'high'] : ['Principal', null]);
     b.fechar();
     const depois = conteudo(arq);
     assert.equal(depois.versao, 6);

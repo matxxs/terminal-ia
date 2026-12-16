@@ -16,7 +16,7 @@ const K2 = '22222222-2222-4222-8222-222222222222';
 const pagina = {};
 const janela = { isDestroyed: () => false, webContents: pagina };
 /** Na conta Principal, sem modelo (as contas: contas-terminais.test.ts). */
-const PRINCIPAL = { pastaConta: null, modelo: null };
+const PRINCIPAL = { pastaConta: null, modelo: null, esforco: null };
 
 function montar(pasta = 'C:\\dev\\x') {
   const b = new Banco(':memory:');

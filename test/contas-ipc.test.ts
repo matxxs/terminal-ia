@@ -38,7 +38,7 @@ test('os canais da tela, e nenhum atende outra página', async (t) => {
 test('criar, renomear, escolher o modelo e listar; a recusa do banco chega com o texto dela', async (t) => {
   const { pedir } = montar(t);
   const nova = dados(await pedir<Conta>('criar', { ia: 'claude', nome: '  Trabalho ' }));
-  assert.deepEqual({ ...nova, id: '' }, { id: '', ia: 'claude', nome: 'Trabalho', modelo: null });
+  assert.deepEqual({ ...nova, id: '' }, { id: '', ia: 'claude', nome: 'Trabalho', modelo: null, esforco: null });
   assert.equal(dados(await pedir<Conta>('renomear', nova.id, 'Empresa')).nome, 'Empresa');
   assert.equal(dados(await pedir<Conta>('renomear', 'claude', 'Casa')).nome, 'Casa');
   assert.equal(dados(await pedir<Conta>('modelo', nova.id, 'opus')).modelo, 'opus');

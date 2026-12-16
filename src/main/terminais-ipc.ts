@@ -2,7 +2,7 @@
 // da que não voltou. O código da conversa nunca vem da tela nem vai para ela: o main o lê do banco.
 import { randomUUID } from 'node:crypto';
 import type { Banco, TerminalReg } from './db.ts';
-import type { GerenciadorPty } from './pty-manager.ts';
+import type { GerenciadorPty, OpcoesCriar } from './pty-manager.ts';
 import type { NomesDoClaude } from './nome-claude.ts';
 import type { Lancamento, ServicoContas } from './contas/servico.ts';
 import { verificarPastaProjeto, verificarPastaSemTravar } from './pasta-projeto.ts';
@@ -24,7 +24,7 @@ export const janelaInvalida = (janela: JanelaRemover | null, remetente: unknown)
   !janela || janela.isDestroyed() || janela.webContents !== remetente;
 
 /** Como uma conversa nova abre na conta. */
-const naConta = (l: Lancamento): { pastaConta: string | null; modelo: string | null } => ({ pastaConta: l.pasta, modelo: l.modelo });
+const naConta = ({ pasta, ...escolhas }: Lancamento): Pick<OpcoesCriar, 'pastaConta' | 'modelo' | 'esforco'> => ({ pastaConta: pasta, ...escolhas });
 
 /**
  * Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Corrigir com agente" do painel Commit).
@@ -91,7 +91,7 @@ export async function tratarCriarTerminal(
     if (gerenciador.existe(reg.id)) return falha('Este terminal já está aberto.');
     const conversa = banco.obterConversa(reg.id);
     if (conversa === null) return falha('Esta aba não tem conversa para retomar.');
-    // A conversa só existe na conta em que começou: sempre a da aba. O modelo também continua o dela.
+    // A conversa só existe na conta em que começou: sempre a da aba. O modelo e o esforço também continuam os dela.
     const l = contas.lancamento(reg.tipo, reg.conta);
     if (!l.ok) return l;
     gerenciador.criar({ id: reg.id, tipo: reg.tipo, cwd: projeto.caminho, cols: 80, rows: 24, retomar: conversa, pastaConta: l.dados.pasta });

@@ -56,7 +56,7 @@ test('Principal: ambiente e argumentos iguais aos de sempre, com e sem pedido, r
   const abrir = montar(t);
   const env = deSempre({ TERMINAL_IA_TERMINAL_ID: 't1' });
   const claude = { arquivo: 'C:\\bin\\claude.exe', cwd: dir, env };
-  for (const conta of [{}, { pastaConta: null, modelo: null }] as Partial<OpcoesCriar>[]) {
+  for (const conta of [{}, { pastaConta: null, modelo: null, esforco: null }] as Partial<OpcoesCriar>[]) {
     assert.deepEqual(abrir('claude', conta), { ...claude, args: ['--settings', SETTINGS] });
     assert.deepEqual(abrir('claude', { ...conta, pedido: 'corrija isto' }), { ...claude, args: ['--settings', SETTINGS, 'corrija isto'] });
     assert.deepEqual(abrir('claude', { ...conta, retomar: K1 }), { ...claude, args: ['--resume', K1, '--settings', SETTINGS] });
@@ -78,6 +78,18 @@ test('Principal com modelo: só o --model a mais, antes dos extras e do pedido; 
   assert.deepEqual(montar(t, { telaCheia: true })('codex', { modelo: 'gpt-5.1' })?.args, ['--model', 'gpt-5.1']);
   assert.deepEqual(abrir('opencode', { modelo: 'openai/gpt-5.1' })?.args, ['--model', 'openai/gpt-5.1']);
   assert.deepEqual(abrir('claude', { modelo: '--dangerously-skip-permissions' })?.args, ['--settings', SETTINGS], 'o que não é nome de modelo nunca vira opção');
+});
+
+test('esforço: depois do modelo, no jeito de cada IA; retomando, entrando e nas IAs que não têm, nada', (t) => {
+  const abrir = montar(t);
+  assert.deepEqual(abrir('claude', { esforco: 'xhigh' })?.args, ['--effort', 'xhigh', '--settings', SETTINGS]);
+  assert.deepEqual(abrir('claude', { modelo: 'opus', esforco: 'max', pedido: 'oi' })?.args, ['--model', 'opus', '--effort', 'max', '--settings', SETTINGS, 'oi']);
+  assert.deepEqual(abrir('codex', { modelo: 'gpt-5.1', esforco: 'high', pedido: 'oi' })?.args, ['--no-alt-screen', '--model', 'gpt-5.1', '-c', 'model_reasoning_effort=high', 'oi']);
+  assert.deepEqual(abrir('codex', { pastaConta: PASTA_CODEX, esforco: 'low' })?.args, ['--no-alt-screen', '-c', 'model_reasoning_effort=low']);
+  assert.deepEqual(abrir('claude', { esforco: 'high', retomar: K1 })?.args, ['--resume', K1, '--settings', SETTINGS]);
+  assert.deepEqual(abrir('codex', { esforco: 'high', entrar: true })?.args, ['login']);
+  for (const tipo of ['gemini', 'opencode', 'comum'] as const) assert.deepEqual(abrir(tipo, { esforco: 'high' })?.args, [], tipo);
+  for (const ruim of ['--yolo', 'ultra', '']) assert.deepEqual(abrir('claude', { esforco: ruim as never })?.args, ['--settings', SETTINGS], 'o que não é nível nunca vira opção');
 });
 
 test('entrar: só o comando de login da IA, sem extras, opções nem modelo, no ambiente da conta; o título que ele escreve não vira nome de aba', (t) => {
@@ -117,6 +129,12 @@ test('por um atalho .cmd: o mesmo ambiente e os argumentos, com aspas na linha s
   assert.equal(abrir('claude', { pastaConta: PASTA_CLAUDE, modelo: 'opus', pedido: 'junte a & b' })?.args, `--model opus --settings "${SETTINGS}" "junte a & b"`);
   assert.deepEqual(abrir('claude', { pastaConta: PASTA_CLAUDE, modelo: 'opus', retomar: K1 })?.args, ['--resume', K1, '--settings', SETTINGS]);
   assert.deepEqual(abrir('codex', { pastaConta: PASTA_CODEX, modelo: 'gpt-5.1', pedido: '100% "certo"' })?.args, ['--no-alt-screen', '--model', 'gpt-5.1'], 'o pedido que o cmd estragaria não vai; o modelo, sim');
+});
+
+test('esforço do Codex por um atalho .cmd: chega inteiro, com o "=" entre aspas para o cmd.exe não o partir', { skip: !WIN }, (t) => {
+  const abrir = montar(t, { ext: '.cmd' });
+  assert.equal(abrir('codex', { modelo: 'gpt-5.1', esforco: 'high' })?.args, '--no-alt-screen --model gpt-5.1 -c "model_reasoning_effort=high"');
+  assert.deepEqual(abrir('claude', { esforco: 'high' })?.args, ['--effort', 'high', '--settings', SETTINGS]);
 });
 
 test('os extras do painel de subagentes não desfazem a pasta da conta; na Principal valem como antes', (t) => {

@@ -14,8 +14,14 @@ export const TAM_NOME_CONTA = 30;
 export const ID_CONTA_EXTRA = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MODELO = /^[A-Za-z0-9._:/[\]][A-Za-z0-9._:/[\]-]{0,99}$/;
 
-/** O id da Principal é o nome da IA ('claude'). */
-export interface Conta { id: string; ia: IaDaTela; nome: string; modelo: string | null }
+/** Os níveis de esforço, do menor para o maior, escritos como as IAs escrevem. */
+export const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type Esforco = (typeof ESFORCOS)[number];
+/** O que dá para escolher no Codex quando não se sabe o que o modelo aceita. */
+export const ESFORCOS_DE_TODOS: readonly Esforco[] = ['low', 'medium', 'high'];
+
+/** O id da Principal é o nome da IA ('claude'). `modelo` e `esforco` null: o padrão da IA. */
+export interface Conta { id: string; ia: IaDaTela; nome: string; modelo: string | null; esforco: Esforco | null }
 
 /** 'desconhecida': não deu para conferir (demorou, a versão da IA não tem o comando, resposta que o app não entende). */
 export type Conexao = 'conectada' | 'falta-entrar' | 'desconhecida';
@@ -55,6 +61,8 @@ export const ehIaDaTela = (v: unknown): v is IaDaTela => (IAS_DA_TELA as readonl
 /** O formato de um id de conta, extra ou Principal; não diz se ela existe. */
 export const ehIdDeConta = (v: unknown): v is string => ehIaDaTela(v) || (typeof v === 'string' && ID_CONTA_EXTRA.test(v));
 export const ehPrincipal = (c: Pick<Conta, 'id' | 'ia'>): boolean => contaExtra(c.ia, c.id) === null;
+
+export const ehEsforco = (v: unknown): v is Esforco => (ESFORCOS as readonly unknown[]).includes(v);
 
 /** Sem espaços nas pontas e com espaços internos juntos; null: vazio, longo demais ou com caractere de controle. */
 export function lerNomeDeConta(bruto: unknown): string | null {

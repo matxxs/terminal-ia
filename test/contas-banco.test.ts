@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { Banco } from '../src/main/db.ts';
 import { ContaRecusada } from '../src/main/contas/banco-contas.ts';
+import { ESFORCOS } from '../src/shared/contas.ts';
 
 function montar(t: TestContext) {
   const b = new Banco(':memory:');
@@ -15,9 +16,9 @@ function montar(t: TestContext) {
 const recusada = (mensagem: string) => (e: unknown): boolean => { assert.ok(e instanceof ContaRecusada, String(e)); assert.equal(e.message, mensagem); return true; };
 const REPETIDO = 'Já existe uma conta com esse nome.';
 
-test('banco novo: as 4 Principais, na ordem da tela, sem modelo', (t) => {
+test('banco novo: as 4 Principais, na ordem da tela, sem modelo nem esforço', (t) => {
   const { c } = montar(t);
-  assert.deepEqual(c.listar(), ['claude', 'codex', 'gemini', 'opencode'].map((ia) => ({ id: ia, ia, nome: 'Principal', modelo: null })));
+  assert.deepEqual(c.listar(), ['claude', 'codex', 'gemini', 'opencode'].map((ia) => ({ id: ia, ia, nome: 'Principal', modelo: null, esforco: null })));
   assert.equal(c.obter('nao-existe'), null);
 });
 
@@ -25,7 +26,7 @@ test('criar e listar: a Principal primeiro, depois na ordem em que entraram; no 
   const { c, nova } = montar(t);
   const [x, t1, p] = [nova('codex', 'Trabalho'), nova('claude', 'Trabalho'), nova('claude', 'Pessoal')];
   assert.deepEqual(c.listar().map((k) => [k.ia, k.id]), [['claude', 'claude'], ['claude', t1], ['claude', p], ['codex', 'codex'], ['codex', x], ['gemini', 'gemini'], ['opencode', 'opencode']]);
-  assert.deepEqual(c.obter(t1), { id: t1, ia: 'claude', nome: 'Trabalho', modelo: null });
+  assert.deepEqual(c.obter(t1), { id: t1, ia: 'claude', nome: 'Trabalho', modelo: null, esforco: null });
 });
 
 test('até 4 contas por IA, contando a Principal; a recusada não fica', (t) => {
@@ -68,14 +69,39 @@ test('id que não é de conta extra, e IA sem contas extras, não entram no banc
 test('modelo: grava, volta ao padrão com null e recusa o que não pode ir para a CLI; gravado por fora, vale como nenhum', (t) => {
   const { c, nova, cru } = montar(t);
   const id = nova('claude', 'Trabalho');
-  assert.equal(c.definirModelo(id, 'claude-opus-4-1[1m]')?.modelo, 'claude-opus-4-1[1m]');
-  assert.equal(c.definirModelo('gemini', 'gemini-3-pro')?.modelo, 'gemini-3-pro');
-  assert.throws(() => c.definirModelo(id, '--yolo'), recusada('Modelo inválido.'));
+  assert.equal(c.definirModelo(id, 'claude-opus-4-1[1m]', ESFORCOS)?.modelo, 'claude-opus-4-1[1m]');
+  assert.equal(c.definirModelo('gemini', 'gemini-3-pro', [])?.modelo, 'gemini-3-pro');
+  assert.throws(() => c.definirModelo(id, '--yolo', ESFORCOS), recusada('Modelo inválido.'));
   assert.equal(c.obter(id)?.modelo, 'claude-opus-4-1[1m]');
-  assert.equal(c.definirModelo(id, null)?.modelo, null);
-  assert.equal(c.definirModelo(randomUUID(), 'opus'), null);
+  assert.equal(c.definirModelo(id, null, ESFORCOS)?.modelo, null);
+  assert.equal(c.definirModelo(randomUUID(), 'opus', ESFORCOS), null);
   cru.prepare('UPDATE contas SET modelo = ? WHERE id = ?').run('--yolo', id);
   assert.equal(c.obter(id)?.modelo, null);
+});
+
+test('esforço: grava, volta ao padrão com null e recusa o que não é um nível; gravado por fora, vale como nenhum', (t) => {
+  const { c, nova, cru } = montar(t);
+  const id = nova('claude', 'Trabalho');
+  assert.equal(c.definirEsforco(id, 'xhigh')?.esforco, 'xhigh');
+  assert.equal(c.obter('claude')?.esforco, null, 'só nesta conta');
+  assert.equal(c.renomear(id, 'Empresa')?.esforco, 'xhigh');
+  assert.throws(() => c.definirEsforco(id, 'ultra' as never), recusada('Nível de esforço inválido.'));
+  assert.equal(c.obter(id)?.esforco, 'xhigh');
+  assert.equal(c.definirEsforco(id, null)?.esforco, null);
+  assert.equal(c.definirEsforco(randomUUID(), 'low'), null);
+  cru.prepare('UPDATE contas SET esforco = ? WHERE id = ?').run('--yolo', id);
+  assert.equal(c.obter(id)?.esforco, null);
+});
+
+test('trocar o modelo mantém o esforço que o novo aceita e tira o que ele não aceita, na mesma gravação', (t) => {
+  const { c } = montar(t);
+  c.definirEsforco('codex', 'max');
+  assert.deepEqual(c.definirModelo('codex', 'gpt-a', ['high', 'max']), { id: 'codex', ia: 'codex', nome: 'Principal', modelo: 'gpt-a', esforco: 'max' });
+  assert.deepEqual(c.definirModelo('codex', 'gpt-b', ['low', 'high']), { id: 'codex', ia: 'codex', nome: 'Principal', modelo: 'gpt-b', esforco: null });
+  assert.equal(c.obter('codex')?.esforco, null, 'também no banco');
+  c.definirEsforco('codex', 'low');
+  assert.throws(() => c.definirModelo('codex', '--yolo', []), recusada('Modelo inválido.'));
+  assert.deepEqual([c.obter('codex')?.modelo, c.obter('codex')?.esforco], ['gpt-b', 'low'], 'o modelo recusado não mexe no esforço');
 });
 
 test('a Principal nunca é removida; a extra sai uma vez', (t) => {

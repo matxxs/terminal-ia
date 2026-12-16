@@ -1,7 +1,7 @@
 // As contas de cada IA, no banco local. Nada de login, e-mail ou plano entra aqui.
 import type { DatabaseSync } from 'node:sqlite';
-import { IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
-import type { Conta, IaComConta, IaDaTela } from '../../shared/contas.ts';
+import { ehEsforco, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
+import type { Conta, Esforco, IaComConta, IaDaTela } from '../../shared/contas.ts';
 import { emTransacao } from '../transacao.ts';
 
 /** Pode rodar de novo sobre uma migração interrompida. A coluna terminais.conta entra em migracao.ts. */
@@ -11,6 +11,7 @@ export const SCHEMA_CONTAS = `
     ia TEXT NOT NULL,
     nome TEXT NOT NULL,
     modelo TEXT,
+    esforco TEXT,
     ordem INTEGER NOT NULL);
   INSERT OR IGNORE INTO contas(id, ia, nome, modelo, ordem) VALUES
     ('claude', 'claude', 'Principal', NULL, 0), ('codex', 'codex', 'Principal', NULL, 0),
@@ -19,9 +20,10 @@ export const SCHEMA_CONTAS = `
 /** Pedido recusado: esta mensagem pode ir para a tela; a de um erro do banco, não. */
 export class ContaRecusada extends Error {}
 
-interface Linha { id: string; ia: IaDaTela; nome: string; modelo: unknown }
-/** Modelo gravado por fora do app e fora do formato vale como nenhum: ele vai como argumento da CLI. */
-const contaDaLinha = (l: Linha): Conta => ({ id: l.id, ia: l.ia, nome: l.nome, modelo: modeloValido(l.modelo) ? l.modelo : null });
+interface Linha { id: string; ia: IaDaTela; nome: string; modelo: unknown; esforco: unknown }
+/** Modelo ou esforço gravado por fora do app e fora do formato vale como nenhum: eles vão como argumentos da CLI. */
+const contaDaLinha = (l: Linha): Conta =>
+  ({ id: l.id, ia: l.ia, nome: l.nome, modelo: modeloValido(l.modelo) ? l.modelo : null, esforco: ehEsforco(l.esforco) ? l.esforco : null });
 const igualar = (nome: string): string => nome.toLocaleLowerCase('pt-BR');
 
 function nomeOuRecusa(bruto: unknown): string {
@@ -45,12 +47,12 @@ export class BancoContas {
 
   /** As IAs na ordem da tela; em cada uma, a Principal primeiro. */
   listar(): Conta[] {
-    const linhas = this.db.prepare('SELECT id, ia, nome, modelo FROM contas ORDER BY id <> ia, ordem, rowid').all() as unknown as Linha[];
+    const linhas = this.db.prepare('SELECT id, ia, nome, modelo, esforco FROM contas ORDER BY id <> ia, ordem, rowid').all() as unknown as Linha[];
     return IAS_DA_TELA.flatMap((ia) => linhas.filter((l) => l.ia === ia).map(contaDaLinha));
   }
 
   obter(id: string): Conta | null {
-    const l = this.db.prepare('SELECT id, ia, nome, modelo FROM contas WHERE id = ?').get(id) as unknown as Linha | undefined;
+    const l = this.db.prepare('SELECT id, ia, nome, modelo, esforco FROM contas WHERE id = ?').get(id) as unknown as Linha | undefined;
     return l ? contaDaLinha(l) : null;
   }
 
@@ -64,7 +66,7 @@ export class BancoContas {
       this.db
         .prepare('INSERT INTO contas(id, ia, nome, modelo, ordem) VALUES(?, ?, ?, NULL, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM contas WHERE ia = ?))')
         .run(r.id, r.ia, nome, r.ia);
-      return { id: r.id, ia: r.ia, nome, modelo: null };
+      return { id: r.id, ia: r.ia, nome, modelo: null, esforco: null };
     });
   }
 
@@ -80,10 +82,25 @@ export class BancoContas {
     });
   }
 
-  /** `modelo` null: o padrão da IA. Null: a conta não existe. Fora do formato: lança ContaRecusada. */
-  definirModelo(id: string, modelo: string | null): Conta | null {
+  /**
+   * `modelo` null: o padrão da IA. `aceitos`: os níveis de esforço dele; o da conta que não está entre eles volta ao padrão da IA.
+   * Null: a conta não existe. Fora do formato: lança ContaRecusada.
+   */
+  definirModelo(id: string, modelo: string | null, aceitos: readonly Esforco[]): Conta | null {
     if (modelo !== null && !modeloValido(modelo)) throw new ContaRecusada('Modelo inválido.');
-    this.db.prepare('UPDATE contas SET modelo = ? WHERE id = ?').run(modelo, id);
+    return emTransacao(this.db, () => {
+      const conta = this.obter(id);
+      if (!conta) return null;
+      const esforco = conta.esforco !== null && aceitos.includes(conta.esforco) ? conta.esforco : null;
+      this.db.prepare('UPDATE contas SET modelo = ?, esforco = ? WHERE id = ?').run(modelo, esforco, id);
+      return { ...conta, modelo, esforco };
+    });
+  }
+
+  /** `esforco` null: o padrão da IA. Null: a conta não existe. Não é um nível: lança ContaRecusada. */
+  definirEsforco(id: string, esforco: Esforco | null): Conta | null {
+    if (esforco !== null && !ehEsforco(esforco)) throw new ContaRecusada('Nível de esforço inválido.');
+    this.db.prepare('UPDATE contas SET esforco = ? WHERE id = ?').run(esforco, id);
     return this.obter(id);
   }
 

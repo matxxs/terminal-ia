@@ -1,7 +1,7 @@
 // Canais da tela "CLIs e modelos". O que vem da tela é conferido aqui, e nenhum erro leva o que a IA escreveu: pode ter o e-mail da pessoa.
 import { randomUUID } from 'node:crypto';
 import type { Resp } from '../../shared/api.ts';
-import { ehIaDaTela, ehIdDeConta, temContas } from '../../shared/contas.ts';
+import { ehIaDaTela, ehIdDeConta, ESFORCOS, temContas } from '../../shared/contas.ts';
 import { canais, type JanelaChat, type ReceptorIpc } from '../chat/ipc.ts';
 import { ContaRecusada, type BancoContas } from './banco-contas.ts';
 import type { LeitorDeIas } from './situacao.ts';
@@ -42,7 +42,7 @@ export function registrarIpcContas(
   });
   canal('renomear', 'Não deu para renomear a conta.', (id, nome) => (ehIdDeConta(id) && typeof nome === 'string' ? gravar(() => contas.renomear(id, nome)) : INVALIDO));
   canal('modelo', 'Não deu para gravar o modelo.', (id, modelo) =>
-    (ehIdDeConta(id) && (modelo === null || typeof modelo === 'string') ? gravar(() => contas.definirModelo(id, modelo)) : INVALIDO));
+    (ehIdDeConta(id) && (modelo === null || typeof modelo === 'string') ? gravar(() => contas.definirModelo(id, modelo, ESFORCOS)) : INVALIDO));
   canal('sair', 'Não deu para sair desta conta. Tente de novo.', async (id) => {
     if (!ehIdDeConta(id)) return INVALIDO;
     if (!contas.obter(id)) return SUMIU;

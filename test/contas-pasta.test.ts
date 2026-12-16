@@ -8,6 +8,7 @@ import path from 'node:path';
 import { Banco } from '../src/main/db.ts';
 import { ambienteDaConta, garantirPasta, pastaDaConta } from '../src/main/contas/pasta.ts';
 import { criarServicoContas } from '../src/main/contas/servico.ts';
+import { ESFORCOS } from '../src/shared/contas.ts';
 
 const ID = '3f2b8c1a-5d4e-4f6a-9b7c-0123456789ab';
 const PASTA = path.resolve('/dados/contas/claude-x');
@@ -109,21 +110,23 @@ function comServico(t: TestContext) {
 }
 const SUMIU = { ok: false, erro: 'Esta conta não existe mais.' };
 
-test('lançamento: a Principal sem pasta, com o modelo dela; a extra com a pasta criada; o terminal comum sem nada', (t) => {
+test('lançamento: a Principal sem pasta, com o modelo e o esforço dela; a extra com a pasta criada; o terminal comum sem nada', (t) => {
   const { raiz, b, nova, s } = comServico(t);
   const [a, x] = [nova('claude', 'Trabalho'), nova('codex', 'Trabalho')];
-  assert.deepEqual(s.lancamento('claude', null), { ok: true, dados: { pasta: null, modelo: null } });
-  b.contas.definirModelo('claude', 'opus');
-  b.contas.definirModelo('gemini', 'gemini-3-pro');
-  b.contas.definirModelo(a, 'haiku');
-  assert.deepEqual(s.lancamento('claude', null), { ok: true, dados: { pasta: null, modelo: 'opus' } });
-  assert.deepEqual(s.lancamento('claude', 'claude'), { ok: true, dados: { pasta: null, modelo: 'opus' } });
-  assert.deepEqual(s.lancamento('gemini', null), { ok: true, dados: { pasta: null, modelo: 'gemini-3-pro' } });
-  assert.deepEqual(s.lancamento('comum', null), { ok: true, dados: { pasta: null, modelo: null } });
+  assert.deepEqual(s.lancamento('claude', null), { ok: true, dados: { pasta: null, modelo: null, esforco: null } });
+  b.contas.definirModelo('claude', 'opus', ESFORCOS);
+  b.contas.definirEsforco('claude', 'max');
+  b.contas.definirModelo('gemini', 'gemini-3-pro', []);
+  b.contas.definirModelo(a, 'haiku', ESFORCOS);
+  b.contas.definirEsforco(x, 'low');
+  assert.deepEqual(s.lancamento('claude', null), { ok: true, dados: { pasta: null, modelo: 'opus', esforco: 'max' } });
+  assert.deepEqual(s.lancamento('claude', 'claude'), { ok: true, dados: { pasta: null, modelo: 'opus', esforco: 'max' } });
+  assert.deepEqual(s.lancamento('gemini', null), { ok: true, dados: { pasta: null, modelo: 'gemini-3-pro', esforco: null } });
+  assert.deepEqual(s.lancamento('comum', null), { ok: true, dados: { pasta: null, modelo: null, esforco: null } });
   assert.deepEqual(readdirSync(raiz), [], 'nada no disco sem conta extra');
   const pasta = path.join(raiz, 'contas', `claude-${a}`);
-  assert.deepEqual(s.lancamento('claude', a), { ok: true, dados: { pasta, modelo: 'haiku' } });
-  assert.deepEqual(s.lancamento('codex', x), { ok: true, dados: { pasta: path.join(raiz, 'contas', `codex-${x}`), modelo: null } });
+  assert.deepEqual(s.lancamento('claude', a), { ok: true, dados: { pasta, modelo: 'haiku', esforco: null } });
+  assert.deepEqual(s.lancamento('codex', x), { ok: true, dados: { pasta: path.join(raiz, 'contas', `codex-${x}`), modelo: null, esforco: 'low' } });
   assert.ok(existsSync(pasta));
 });
 

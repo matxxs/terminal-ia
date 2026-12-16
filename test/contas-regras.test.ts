@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { contaExtra, ehPrincipal, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, modeloValido, TAM_NOME_CONTA, temContas } from '../src/shared/contas.ts';
+import { contaExtra, ehEsforco, ehPrincipal, ESFORCOS, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, modeloValido, TAM_NOME_CONTA, temContas } from '../src/shared/contas.ts';
 
 test('id de conta extra: só UUID v4 minúsculo; nada que possa virar outro caminho', () => {
   for (let i = 0; i < 20; i++) assert.ok(ID_CONTA_EXTRA.test(randomUUID()));
@@ -36,6 +36,12 @@ test('nome da conta: espaços arrumados e o que não aparece na tela fora; vazio
   for (const ruim of ['', '   ', '​', 'x'.repeat(31), 'a\nb', 'a\tb', 'Trabalho\n', 'a\0', 'a\x1b[31m', null, undefined, 7, {}]) {
     assert.equal(lerNomeDeConta(ruim), null, JSON.stringify(ruim));
   }
+});
+
+test('esforço: só os cinco níveis, escritos como as IAs escrevem', () => {
+  assert.deepEqual(ESFORCOS, ['low', 'medium', 'high', 'xhigh', 'max']);
+  for (const bom of ESFORCOS) assert.equal(ehEsforco(bom), true, bom);
+  for (const ruim of ['', 'High', 'ultra', 'high ', 'high\n', '--yolo', null, undefined, 3, ['high']]) assert.equal(ehEsforco(ruim), false, JSON.stringify(ruim));
 });
 
 test('modelo: 1 a 100 letras, números e . _ : / [ ] -, sem começar por -, que viraria outra opção da CLI', () => {
