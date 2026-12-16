@@ -1,10 +1,12 @@
 // Gravar o arquivo aberto na aba, no lugar e no formato em que estava: o mesmo arquivo (nunca um temporário, nunca outro
 // nome), a mesma codificação (BOM e ordem dos bytes inclusive), a quebra de cada linha que não mudou e, no que não mudou,
 // os mesmos bytes. Antes de gravar, confere pelo hash que o disco ainda tem o que a aba leu. O arquivo só ASCII que ganha
-// um acento vai no formato do commit, da extensão ou da escolha da pessoa (formatoParaAscii).
-import { createHash } from 'node:crypto';
+// um acento vai no formato do commit, da extensão ou da escolha da pessoa (formatoParaAscii). Enquanto grava, o conteúdo de
+// antes fica guardado fora do projeto (gravarComCopia): se o disco enche no meio, o arquivo volta ao que era.
+import { createHash, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, stat, type FileHandle } from 'node:fs/promises';
+import { mkdir, open, readFile, stat, unlink, type FileHandle } from 'node:fs/promises';
+import path from 'node:path';
 import type { Codificacao, EscolhaAscii, PedacoDesfazer, Trecho } from '../../shared/arquivos.ts';
 import { LIMITE_BYTES, unidadesDoTrecho } from '../../shared/arquivos.ts';
 import { FIM_DA_QUEBRA, codificar, invalidoPara, mensagemDoInvalido, quebraDoTexto, type Formato } from '../../shared/codificar.ts';
@@ -202,11 +204,109 @@ async function abrirParaGravar(caminho: string): Promise<FileHandle> {
   return open(caminho, 'r+'); // r+: nunca cria o arquivo
 }
 
+/** O arquivo aberto passa a ter só `dados`: escreve por cima, corta o que sobrar e manda para o disco. */
+async function escreverTudo(f: FileHandle, dados: Uint8Array): Promise<void> {
+  let escritos = 0;
+  while (escritos < dados.length) {
+    const { bytesWritten } = await f.write(dados, escritos, dados.length - escritos, escritos);
+    if (bytesWritten === 0) throw new Error('O disco não aceitou nada.'); // sem isto, tentaria para sempre
+    escritos += bytesWritten;
+  }
+  await f.truncate(dados.length);
+  await f.sync();
+}
+
+/** Guarda `antes` num arquivo novo em `pasta`, já no disco: o caminho dele, ou null se não deu. */
+async function guardarCopia(pasta: string, caminho: string, antes: Uint8Array): Promise<string | null> {
+  // o fim do nome: com a extensão, a cópia abre no programa certo; inteiro, poderia passar do limite do Windows
+  const copia = path.join(pasta, `${Date.now()}-${randomBytes(4).toString('hex')} ${path.basename(caminho).slice(-100)}`);
+  let f: FileHandle;
+  try {
+    await mkdir(pasta, { recursive: true });
+    f = await open(copia, 'wx'); // nunca por cima de outra cópia
+  } catch { return null; }
+  try {
+    await escreverTudo(f, antes);
+    await f.close();
+    return copia;
+  } catch {
+    await f.close().catch(() => {});
+    await unlink(copia).catch(() => {}); // pela metade, não serve
+    return null;
+  }
+}
+
+/** Põe de volta o que o arquivo tinha e o relê: true só se tudo foi para o disco e ele está como antes, byte a byte. */
+async function porDeVolta(f: FileHandle, antes: Uint8Array): Promise<boolean> {
+  try {
+    await escreverTudo(f, antes);
+    const agora = new Uint8Array(antes.length + 1);
+    let lidos = 0;
+    for (let n = 1; n > 0; lidos += n) n = (await f.read(agora, lidos, agora.length - lidos, lidos)).bytesRead;
+    return lidos === antes.length && versaoDe(agora.subarray(0, lidos)) === versaoDe(antes);
+  } catch { return false; }
+}
+
+async function mesmoDisco(f: FileHandle, outro: string): Promise<boolean> {
+  try { return (await f.stat()).dev === (await stat(outro)).dev; } catch { return false; }
+}
+
+/**
+ * Escreve `novos` por cima de `antes`, o que o arquivo tem, e o fecha. O arquivo é sempre o mesmo (as permissões, os links e
+ * quem está com ele aberto não mudam), e por isso há um momento em que ele não tem nem um conteúdo nem o outro: nele, `antes`
+ * está guardado em `pasta`. A cópia sai quando a gravação termina ou o arquivo volta ao que era; se nada disso deu, ela fica,
+ * e o erro diz onde.
+ *
+ * O lugar para crescer é pedido antes de escrever por cima: no disco cheio, quase sempre é aí que falha, com o arquivo inteiro.
+ * Se falta lugar no disco em que está a cópia, pode ter sido ela que o tomou: ela sai, e o arquivo é gravado sem ela. Também é
+ * sem ela se não dá para guardá-la (`pasta` null, ou o disco do sistema cheio): `antes` continua na memória para voltar, e
+ * recusar deixaria a pessoa sem salvar num disco que pode estar bom.
+ */
+async function gravarComCopia(f: FileHandle, caminho: string, antes: Uint8Array, novos: Uint8Array, pasta: string | null,
+  mudou: () => Promise<boolean>): Promise<Feito<null>> {
+  let copia = pasta === null ? null : await guardarCopia(pasta, caminho, antes);
+  const largarCopia = async (): Promise<void> => { if (copia !== null) await unlink(copia).catch(() => {}); };
+  const incompleto = (porque: string): Feito<null> => falha(`${porque} O arquivo pode ter ficado incompleto${copia === null
+    ? ', e não deu para guardar o que ele tinha antes.' : `. O que ele tinha antes está guardado em ${copia}`}`);
+  // a última conferência, depois da cópia: entre ela e a primeira escrita não há mais nada
+  const conferido = await mudou().catch(() => null);
+  if (conferido !== false) {
+    await largarCopia();
+    return conferido ? falha(MUDOU, 'mudou') : falha('Não foi possível gravar o arquivo.');
+  }
+  for (;;) {
+    try {
+      if (novos.length > antes.length) await f.truncate(novos.length);
+      await escreverTudo(f, novos);
+      break;
+    } catch (e) {
+      const cheio = (e as NodeJS.ErrnoException)?.code === 'ENOSPC';
+      const porque = cheio ? 'Não foi possível gravar: o disco está cheio.' : 'Não foi possível gravar o arquivo.';
+      if (!(await porDeVolta(f, antes))) {
+        if (copia === null && pasta !== null) copia = await guardarCopia(pasta, caminho, antes); // o de antes só está na memória: mais uma tentativa
+        return incompleto(porque);
+      }
+      const deNovo = cheio && copia !== null && await mesmoDisco(f, copia);
+      await largarCopia();
+      if (!deNovo) return falha(`${porque} O arquivo continua como estava.`);
+      copia = null;
+    }
+  }
+  try { await f.close(); } catch {
+    // já tinha ido para o disco: vale o que está nele
+    const noDisco = await readFile(caminho).catch(() => null);
+    if (noDisco === null || versaoDe(noDisco) !== versaoDe(novos)) return incompleto('Não foi possível gravar o arquivo.');
+  }
+  await largarCopia();
+  return { ok: true, dados: null };
+}
+
 /**
  * Grava no lugar: abre o arquivo que existe (nunca cria), lê tudo, confere o hash com `versao` e só então escreve o que
- * `fazer` devolver, pela mesma alça. Devolve os bytes de antes (para trazer de volta) e o hash novo.
+ * `fazer` devolver, pela mesma alça. Devolve os bytes de antes (para trazer de volta) e o hash novo. `pastaCopias`: onde fica
+ * a cópia de segurança durante a gravação (gravarComCopia), fora de qualquer projeto; null: sem cópia.
  */
-export async function gravarNoLugar(caminho: string, versao: string, fazer: (atuais: Uint8Array) => Feito<Uint8Array>):
+export async function gravarNoLugar(caminho: string, versao: string, fazer: (atuais: Uint8Array) => Feito<Uint8Array>, pastaCopias: string | null = null):
 Promise<Feito<{ versao: string; antes: Uint8Array }>> {
   try {
     const st = await stat(caminho);
@@ -236,13 +336,9 @@ Promise<Feito<{ versao: string; antes: Uint8Array }>> {
     const r = fazer(atuais);
     if (!r.ok) return r;
     // com a alça comum, outro programa pode ter escrito depois da leitura: o tamanho ou a data mudaram, nada é gravado
-    const agora = await f.stat();
-    if (agora.size !== st.size || agora.mtimeMs !== st.mtimeMs) return falha(MUDOU, 'mudou');
-    let escritos = 0;
-    while (escritos < r.dados.length) escritos += (await f.write(r.dados, escritos, r.dados.length - escritos, escritos)).bytesWritten;
-    await f.truncate(r.dados.length);
-    await f.sync();
-    return { ok: true, dados: { versao: versaoDe(r.dados), antes: atuais } };
+    const mudou = async (): Promise<boolean> => { const agora = await f.stat(); return agora.size !== st.size || agora.mtimeMs !== st.mtimeMs; };
+    const g = await gravarComCopia(f, caminho, atuais, r.dados, pastaCopias, mudou);
+    return g.ok ? { ok: true, dados: { versao: versaoDe(r.dados), antes: atuais } } : g;
   } catch {
     return falha('Não foi possível gravar o arquivo.');
   } finally {

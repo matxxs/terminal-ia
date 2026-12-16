@@ -487,6 +487,36 @@ const cenarios = {
     assert.deepEqual([await e.disco(CLIENTE), await e.valor(), await e.abas()], ['da IA\r\n', 'ab' + original, ['uCliente.pas, não salvo *']]);
   },
 
+  async 'edição: o disco encheu ao salvar: o texto continua no editor, não salvo, e o aviso que diz onde ficou a cópia do arquivo dá tempo de ler'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    const original = (await e.disco(CLIENTE)).replace(/\r\n/g, '\n');
+    await e.abrir(CLIENTE);
+    await e.editar();
+    await e.digitar('a');
+    const avisos = () => j.js(`[...document.querySelectorAll('#avisos .aviso-erro')].map((a) => a.textContent)`);
+    const naoSalvo = async (oQue) => assert.deepEqual([await e.valor(), await e.abas(), (await e.disco(CLIENTE)).replace(/\r\n/g, '\n')], ['a' + original, ['uCliente.pas, não salvo *'], original], oQue);
+    const VOLTOU = 'Não foi possível gravar: o disco está cheio. O arquivo continua como estava.';
+    const COPIA = 'Não foi possível gravar: o disco está cheio. O arquivo pode ter ficado incompleto. O que ele tinha antes está guardado em '
+      + 'C:\\Users\\Maria Aparecida\\AppData\\Roaming\\terminal-ia-v2\\copias-ao-salvar\\1766000000000-0a1b2c3d uCliente.pas';
+    await j.falhar('gravar');
+    for (const texto of [VOLTOU, COPIA]) {
+      await j.js(`window.falso.erroAoGravar(${JSON.stringify(texto)})`);
+      await j.tecla('s', ['control']);
+      await j.ate(`document.querySelector('#avisos .aviso-erro:last-child')?.textContent === ${JSON.stringify(texto)}`, 'o erro');
+      await naoSalvo(texto);
+    }
+    const caixa = await j.caixa('#avisos .aviso-erro:last-child');
+    assert.ok(caixa.x >= 0 && caixa.y >= 0 && caixa.direita <= 1280 && caixa.y + caixa.altura <= 800, JSON.stringify(caixa));
+    await esperar(8500);
+    assert.deepEqual(await avisos(), [COPIA], 'o comum sai em 8 s; o que diz onde está a cópia, não');
+    await naoSalvo('depois');
+    await j.falhar('gravar', false);
+    await j.tecla('s', ['control']);
+    await j.ate(`document.querySelector('${ABA_ARQ}').getAttribute('aria-label') === 'uCliente.pas, editando'`, 'com lugar no disco, salva');
+    assert.equal(await e.disco(CLIENTE), ('a' + original).replace(/\n/g, '\r\n'));
+  },
+
   async 'edição: a gravação que não responde não prende nada: em 5 s pergunta, com o foco em "Voltar"; "Fechar assim mesmo" fecha a aba, o projeto, a pasta e o app, e o mouse só vale nele meio segundo depois; a resposta tardia não reabre a aba'(abre) {
     const TRAVADO = 'O arquivo ainda está sendo salvo';
     const SUMIU = `document.querySelectorAll('${ABA_ARQ}').length === 0`;

@@ -176,6 +176,7 @@ if (!app.requestSingleInstanceLock()) {
       },
       mostrarNaPasta: (c) => { shell.showItemInFolder(c); },
       abrirPasta: (c) => shell.openPath(c),
+      pastaCopias: path.join(app.getPath('userData'), 'copias-ao-salvar'),
     });
     arquivos = arq;
     registrarIpc(b, g, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });

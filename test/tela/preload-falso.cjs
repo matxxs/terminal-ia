@@ -395,9 +395,10 @@ function desfazerNasLinhas(linhas, pedacos) {
 const desfeitos = new Map();
 const pedidosDeSair = new Set();
 let antesDoUltimo = '';
+let erroAoGravar = null;
 /** Confere a versão e grava o que `fazer` devolver (null: recusa com `recusa`); a vigia avisa logo depois, como no main. */
 function gravarNoFalso(projetoId, caminho, versao, fazer, recusa) {
-  if (falhas.has('gravar')) return erro;
+  if (falhas.has('gravar')) return { ok: false, erro: erroAoGravar ?? erro.erro };
   const d = doProjeto(projetoId).arquivos[caminho];
   if (!d || d.binario) return { ok: false, erro: 'Esse arquivo não existe mais.' };
   if (d.bloqueio || d.cortado) return { ok: false, erro: d.bloqueio === 'so-leitura' ? 'O arquivo está marcado como somente leitura no Windows.' : 'Este arquivo não pode ser editado no app.' };
@@ -745,6 +746,8 @@ contextBridge.exposeInMainWorld('falso', {
     ia: (ia, situacao) => { situacoesIas[ia] = situacao; situacaoChat = disponivelPelaIa(); },
   },
   falhar: (qual, sim) => { if (sim) falhas.add(qual); else falhas.delete(qual); },
+  /** O erro de falhar('gravar'), como o main o escreve; null: "Falhou.". */
+  erroAoGravar: (texto) => { erroAoGravar = texto; },
   /** `extra`: o resto da medida (RAM, pasta de cada terminal, computador), como o main manda; sem ele, só a CPU. */
   medir: (porTerminal, extra) => { for (const cb of ouvintes.cpu) cb(porTerminal ? { disponivel: true, porTerminal, ...extra } : { disponivel: false }); },
   dados: (id, texto) => { for (const cb of ouvintes.dados) cb(id, texto); },
