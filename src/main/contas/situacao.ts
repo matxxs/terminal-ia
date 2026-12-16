@@ -7,13 +7,11 @@ import { lerVersao, montarComando, type Ambiente, type Comando } from '../chat/c
 import { rodarCurto, type FimCurto } from '../chat/filho.ts';
 import { acharNoPath } from '../clis.ts';
 import type { BancoContas } from './banco-contas.ts';
+import { COMANDOS_DE_LOGIN } from './comandos.ts';
 import { ambienteDaConta, garantirPasta, pastaDaConta } from './pasta.ts';
 import { DESCONHECIDA, FALTA_ENTRAR, lerModelosDoCodex, situacaoDoClaude, situacaoDoCodex, type Lida } from './respostas.ts';
 
-const COMANDOS: Readonly<Record<IaComConta, { situacao: string[]; sair: string[]; ler: (r: FimCurto) => Lida }>> = {
-  claude: { situacao: ['auth', 'status'], sair: ['auth', 'logout'], ler: situacaoDoClaude },
-  codex: { situacao: ['login', 'status'], sair: ['logout'], ler: situacaoDoCodex },
-};
+const LER: Readonly<Record<IaComConta, (r: FimCurto) => Lida>> = { claude: situacaoDoClaude, codex: situacaoDoCodex };
 
 export interface OpcoesLeitor {
   /** A pasta de dados do app. */
@@ -50,7 +48,7 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   const quem = new Map<string, Lida>();
 
   /** null: a IA não está instalada. `conta` null: a Principal. */
-  async function rodar<T>(ia: IaDaTela, args: string[], pasta: string | null, como: (c: Comando) => Promise<T>): Promise<T | null> {
+  async function rodar<T>(ia: IaDaTela, args: readonly string[], pasta: string | null, como: (c: Comando) => Promise<T>): Promise<T | null> {
     const caminho = achar(ia);
     if (!caminho) return null;
     await mkdir(neutra, { recursive: true });
@@ -67,9 +65,8 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
     try {
       const pasta = await pastaPronta(conta);
       if (pasta === undefined) return FALTA_ENTRAR;
-      const { situacao, ler: lerResposta } = COMANDOS[ia];
-      const r = await rodar(ia, situacao, pasta, (c) => rodarCurto(c, neutra, { limite, desistir, teto: 65_536 }));
-      return r ? lerResposta(r) : DESCONHECIDA;
+      const r = await rodar(ia, COMANDOS_DE_LOGIN[ia].situacao, pasta, (c) => rodarCurto(c, neutra, { limite, desistir, teto: 65_536 }));
+      return r ? LER[ia](r) : DESCONHECIDA;
     } catch {
       return DESCONHECIDA;
     }
@@ -129,7 +126,7 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
       try {
         const pasta = await pastaPronta(conta);
         if (pasta === undefined) return true; // sem a pasta, o login dela já não existe
-        const r = await rodar(conta.ia, COMANDOS[conta.ia].sair, pasta, (c) => rodarCurto(c, neutra, { limite: limite * 3, desistir: fim.signal }));
+        const r = await rodar(conta.ia, COMANDOS_DE_LOGIN[conta.ia].sair, pasta, (c) => rodarCurto(c, neutra, { limite: limite * 3, desistir: fim.signal }));
         return r?.codigo === 0;
       } catch {
         return false;

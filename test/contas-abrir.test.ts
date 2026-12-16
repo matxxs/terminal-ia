@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { IPty } from '@lydell/node-pty';
 import { GerenciadorPty, type ExtrasLancamento, type OpcoesCriar } from '../src/main/pty-manager.ts';
+import type { NomesDoClaude } from '../src/main/nome-claude.ts';
 import type { TipoCli } from '../src/shared/eventos.ts';
 
 const WIN = process.platform === 'win32';
@@ -31,7 +32,7 @@ const semChaves = (env: Env): Env => Object.fromEntries(Object.entries(env).filt
 /** O que o app define na conta extra do Claude. */
 const DA_CONTA = { CLAUDE_CONFIG_DIR: PASTA_CLAUDE, ANTHROPIC_CONFIG_DIR: path.join(PASTA_CLAUDE, 'anthropic') };
 
-function montar(t: TestContext, o: { ext?: string; extras?: (id: string) => ExtrasLancamento | null; telaCheia?: boolean } = {}) {
+function montar(t: TestContext, o: { ext?: string; extras?: (id: string) => ExtrasLancamento | null; telaCheia?: boolean; nomes?: NomesDoClaude } = {}) {
   const chamadas: { arquivo: string; args: string[] | string; env: Env; cwd: string }[] = [];
   const g = new GerenciadorPty(() => {}, () => {}, {
     resolverComando: (tipo: TipoCli) => (tipo === 'comum' ? 'cmd.exe' : `C:\\bin\\${tipo}${o.ext ?? '.exe'}`),
@@ -40,7 +41,7 @@ function montar(t: TestContext, o: { ext?: string; extras?: (id: string) => Extr
       return { pid: 0, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), write() {}, resize() {}, kill() {} } as unknown as IPty;
     }) as never,
     extrasClaude: (c) => (o.extras ? o.extras(c.terminalId) : { args: ['--settings', SETTINGS], env: { TERMINAL_IA_TERMINAL_ID: c.terminalId } }),
-    codexTelaCheia: () => o.telaCheia ?? false,
+    codexTelaCheia: () => o.telaCheia ?? false, nomes: o.nomes,
   });
   t.after(() => g.encerrarTodos());
   return (tipo: TipoCli, extra: Partial<OpcoesCriar> = {}) => {
@@ -77,6 +78,21 @@ test('Principal com modelo: só o --model a mais, antes dos extras e do pedido; 
   assert.deepEqual(montar(t, { telaCheia: true })('codex', { modelo: 'gpt-5.1' })?.args, ['--model', 'gpt-5.1']);
   assert.deepEqual(abrir('opencode', { modelo: 'openai/gpt-5.1' })?.args, ['--model', 'openai/gpt-5.1']);
   assert.deepEqual(abrir('claude', { modelo: '--dangerously-skip-permissions' })?.args, ['--settings', SETTINGS], 'o que não é nome de modelo nunca vira opção');
+});
+
+test('entrar: só o comando de login da IA, sem extras, opções nem modelo, no ambiente da conta; o título que ele escreve não vira nome de aba', (t) => {
+  const acompanhados: string[] = [];
+  const nomes = { abrir: (id: string) => { acompanhados.push(id); }, receber() {}, encerrar() {}, esquecer() {} } as unknown as NomesDoClaude;
+  const abrir = montar(t, { nomes, extras: () => { throw new Error('nem pede os extras'); } });
+  for (const resto of [{}, { modelo: 'opus', pedido: 'oi' }] as Partial<OpcoesCriar>[]) {
+    assert.deepEqual(abrir('claude', { ...resto, entrar: true }), { arquivo: 'C:\\bin\\claude.exe', cwd: dir, env: deSempre(), args: ['auth', 'login'] });
+    assert.deepEqual(abrir('codex', { ...resto, entrar: true }), { arquivo: 'C:\\bin\\codex.exe', cwd: dir, env: deSempre(), args: ['login'] });
+    assert.deepEqual(abrir('claude', { ...resto, entrar: true, pastaConta: PASTA_CLAUDE }), { arquivo: 'C:\\bin\\claude.exe', cwd: dir, env: semChaves(deSempre(DA_CONTA)), args: ['auth', 'login'] });
+  }
+  assert.deepEqual(acompanhados, []);
+  assert.equal(abrir('gemini', { entrar: true }), undefined, 'IA sem contas não abre');
+  abrir('claude');
+  assert.deepEqual(acompanhados, ['t1']);
 });
 
 test('conta extra: a pasta dela no ambiente, sem as chaves da pessoa em nenhuma caixa; os argumentos são os mesmos', (t) => {

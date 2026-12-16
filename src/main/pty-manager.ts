@@ -15,7 +15,8 @@ import { argumentosDeRetomada } from '../shared/retomada.ts';
 import { pidVivo, RELOGIO_REAL, SinalPronto, ultimaLinha, type Relogio } from './sinal-pronto.ts';
 import { ehDigitacao } from '../shared/respostas-terminal.ts';
 import { argumentosDoCodex, telaCheiaDe } from '../shared/opcao-codex.ts';
-import { modeloValido } from '../shared/contas.ts';
+import { modeloValido, temContas } from '../shared/contas.ts';
+import { COMANDOS_DE_LOGIN } from './contas/comandos.ts';
 import { ambienteDaConta } from './contas/pasta.ts';
 import { raizProjetosClaude } from './subagentes/transcript.ts';
 
@@ -47,9 +48,12 @@ interface Entrada {
  * `retomar`: o código da conversa guardada, para --resume. Só o main o tem: vem do banco, nunca da tela.
  * `pastaConta` e `modelo`: o que ServicoContas.lancamento devolve (contas/servico.ts). Sem pasta, é a conta Principal; o modelo só vale
  * em conversa nova.
+ * `entrar`: a aba é só o login da IA naquela conta, sem nada do resto; não há conversa a acompanhar, e o nome da aba não segue o título
+ * que o login escreve (poderia ter o e-mail).
  */
 export interface OpcoesCriar {
   id: string; tipo: TipoCli; cwd: string; cols: number; rows: number; pedido?: string; retomar?: string; pastaConta?: string | null; modelo?: string | null;
+  entrar?: true;
 }
 
 /** Argumentos e variáveis a mais para lançar o Claude (painéis de subagente; ver src/main/subagentes/servico.ts). */
@@ -241,6 +245,19 @@ export class GerenciadorPty {
     const env = { ...process.env } as { [k: string]: string };
     // Só para as CLIs (não procurar o executável na pasta do projeto); o terminal comum fica como o do usuário.
     if (process.platform === 'win32' && o.tipo !== 'comum') env.NoDefaultCurrentDirectoryInExePath = '1';
+    const args = o.entrar ? this.argumentosDeEntrar(o.tipo) : this.argumentos(o, comando, env, retomada);
+    // Por último: nem os extras do painel desfazem a pasta da conta.
+    const daConta = ambienteDaConta(env, o.tipo, o.pastaConta ?? null);
+    return this.spawn(comando, args, { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env: daConta });
+  }
+
+  private argumentosDeEntrar(tipo: TipoCli): string[] {
+    if (!temContas(tipo)) throw new Error('IA sem contas');
+    return [...COMANDOS_DE_LOGIN[tipo].entrar];
+  }
+
+  /** Os argumentos de uma conversa, nova ou retomada; as variáveis dos extras entram em `env`. */
+  private argumentos(o: OpcoesCriar, comando: string, env: { [k: string]: string }, retomada: string[]): string[] | string {
     const extras = o.tipo === 'claude' ? this.extrasDoClaude({ terminalId: o.id, comando, cwd: o.cwd }, env) : [];
     const doCodex = o.tipo === 'codex' ? this.opcoesDoCodex() : [];
     const doModelo = retomada.length === 0 && modeloValido(o.modelo) ? ['--model', o.modelo] : [];
@@ -249,10 +266,7 @@ export class GerenciadorPty {
     const comPedido = o.pedido !== undefined && (o.tipo === 'claude' || o.tipo === 'codex') ? prepararArgumentos(comando, [...base, o.pedido]) : null;
     const preparados = prepararArgumentos(comando, base);
     if (preparados === null && retomada.length > 0) throw new Error('Argumentos da retomada');
-    const args: string[] | string = comPedido ?? preparados ?? [];
-    // Por último: nem os extras do painel desfazem a pasta da conta.
-    const daConta = ambienteDaConta(env, o.tipo, o.pastaConta ?? null);
-    return this.spawn(comando, args, { name: 'xterm-256color', cwd: o.cwd, cols: t.cols, rows: t.rows, env: daConta });
+    return comPedido ?? preparados ?? [];
   }
 
   criar(o: OpcoesCriar): void {
@@ -274,7 +288,7 @@ export class GerenciadorPty {
     e.pty = pty;
     e.vivo = true;
     if (retomando) e.sinal = this.sinalDaRetomada(o.id, e, pty);
-    if (nomeAutomatico(o.tipo)) this.nomes?.abrir(o.id);
+    if (nomeAutomatico(o.tipo) && !o.entrar) this.nomes?.abrir(o.id);
     this.ouvir(o.id, e, pty);
     e.timer = setInterval(() => {
       try {
@@ -283,7 +297,7 @@ export class GerenciadorPty {
         /* ignora */
       }
     }, 500);
-    if (o.tipo === 'claude') {
+    if (o.tipo === 'claude' && !o.entrar) {
       try {
         const raiz = raizProjetosClaude(process.env, homedir(), o.pastaConta);
         e.observador = new ObservadorSessoes({ terminalId: o.id, cwd: o.cwd, raiz, aoEvento: (ev) => this.emitir(ev) });

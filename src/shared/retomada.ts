@@ -18,9 +18,9 @@ export const MAX_ULTIMA_LINHA = 300;
 
 /**
  * Terceiro argumento de terminal:criar: retomar a aba pausada, começar uma conversa nova no lugar da que não voltou (as duas na conta
- * da aba) ou abrir um terminal novo nesta conta (o id de shared/contas.ts).
+ * da aba), abrir um terminal novo nesta conta (o id de shared/contas.ts) ou uma aba só para entrar nela (o login da própria IA).
  */
-export type OpcaoCriar = { retomar: string } | { substituir: string } | { conta: string };
+export type OpcaoCriar = { retomar: string } | { substituir: string } | { conta: string } | { entrar: string };
 /**
  * Aba listada pelo main. `temConversa`: aba de IA com conversa guardada; `pausada`: e sem processo nesta execução do app. O código
  * da conversa não vem.

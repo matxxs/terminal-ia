@@ -55,9 +55,10 @@ export interface Api {
   /** A tela "CLIs e modelos": as contas de cada IA, a situação e o modelo delas. */
   contas: ApiContas;
   terminais: { /**
-                * Sem opção: terminal novo, na conta padrão do projeto. `conta`: terminal novo nesta conta. `retomar`: a conversa
-                * guardada da aba pausada (o main lê o código no banco; a tela nunca o tem). `substituir`: "Começar uma nova" no lugar da
-                * aba cuja conversa não voltou; devolve a aba nova (outro id, mesmo título e lugar).
+                * Sem opção: terminal novo, na conta padrão do projeto. `conta`: terminal novo nesta conta. `entrar`: uma aba só com o
+                * login desta conta, no comando da própria IA; ela encerra quando ele acaba. `retomar`: a conversa guardada da aba pausada (o
+                * main lê o código no banco; a tela nunca o tem). `substituir`: "Começar uma nova" no lugar da aba cuja conversa não
+                * voltou; devolve a aba nova (outro id, mesmo título e lugar).
                 */
                criar(projetoId: number, tipo: TipoCli, opcao?: OpcaoCriar): Promise<Resp<TerminalReg>>;
                /** `pausada`: aba de IA com conversa guardada e sem processo nesta execução do app; abrir a aba a retoma. Rejeita se o banco não responder. */

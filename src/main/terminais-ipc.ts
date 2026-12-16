@@ -9,7 +9,7 @@ import { verificarPastaProjeto, verificarPastaSemTravar } from './pasta-projeto.
 import type { JanelaRemover } from './remover-projeto.ts';
 import type { Resp } from '../shared/api.ts';
 import { ID_TERMINAL, TIPOS_CLI, type TipoCli } from '../shared/eventos.ts';
-import { contaExtra, ehIdDeConta } from '../shared/contas.ts';
+import { contaExtra, ehIdDeConta, temContas } from '../shared/contas.ts';
 import { ROTULO_CLI } from '../shared/nome-terminal.ts';
 import { CHAVE_TERMINAL_ATIVO, podeRetomar, type OpcaoCriar, type TerminalLista } from '../shared/retomada.ts';
 import { tituloNovoTerminal } from './titulo-terminal.ts';
@@ -28,11 +28,11 @@ const naConta = (l: Lancamento): { pastaConta: string | null; modelo: string | n
 
 /**
  * Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Corrigir com agente" do painel Commit).
- * `conta`: o id da conta; sem ele, a padrão do projeto. Com a pasta do projeto fora do ar ou a conta apagada, nada é criado, e quem
- * pediu fica sabendo.
+ * `conta`: o id da conta; sem ele, a padrão do projeto. `entrar`: a aba é só o login nessa conta. Com a pasta do projeto fora do ar ou a
+ * conta apagada, nada é criado, e quem pediu fica sabendo.
  */
 export async function criarTerminal(
-  banco: Banco, gerenciador: GerenciadorPty, contas: ServicoContas, projetoId: number, tipo: TipoCli, opcoes: { pedido?: string; conta?: string } = {},
+  banco: Banco, gerenciador: GerenciadorPty, contas: ServicoContas, projetoId: number, tipo: TipoCli, opcoes: { pedido?: string; conta?: string; entrar?: true } = {},
 ): Promise<Resp<TerminalReg>> {
   const achar = () => banco.listarProjetos().find((p) => p.id === projetoId);
   const pasta = await verificarPastaSemTravar(achar()?.caminho);
@@ -45,6 +45,11 @@ export async function criarTerminal(
   if (!l.ok) return l;
   const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[tipo]);
   const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo, titulo, conta });
+  if (opcoes.entrar) {
+    const comNome = banco.renomearTerminal(reg.id, `Entrar · ${banco.contas.obter(conta ?? tipo)?.nome ?? ''}`) ?? reg;
+    gerenciador.criar({ id: reg.id, tipo, cwd: projeto.caminho, cols: 80, rows: 24, entrar: true, pastaConta: l.dados.pasta });
+    return ok(comNome);
+  }
   gerenciador.criar({ id: reg.id, tipo, cwd: projeto.caminho, cols: 80, rows: 24, ...(pedido === undefined ? {} : { pedido }), ...naConta(l.dados) });
   return ok(reg);
 }
@@ -58,6 +63,7 @@ export function lerOpcao(bruto: unknown): OpcaoCriar | undefined | null {
   const chave = chaves[0]!;
   const valor = (bruto as Record<string, unknown>)[chave];
   if (chave === 'conta') return ehIdDeConta(valor) ? { conta: valor } : null;
+  if (chave === 'entrar') return ehIdDeConta(valor) ? { entrar: valor } : null;
   if ((chave !== 'retomar' && chave !== 'substituir') || typeof valor !== 'string' || !ID_TERMINAL.test(valor)) return null;
   return chave === 'retomar' ? { retomar: valor } : { substituir: valor };
 }
@@ -73,6 +79,7 @@ export async function tratarCriarTerminal(
   const opcao = lerOpcao(bruto);
   if (opcao === null) return falha('Pedido inválido.');
   if (opcao === undefined || 'conta' in opcao) return criarTerminal(banco, gerenciador, contas, projetoId, tipo as TipoCli, opcao);
+  if ('entrar' in opcao) return temContas(tipo) ? criarTerminal(banco, gerenciador, contas, projetoId, tipo, { conta: opcao.entrar, entrar: true }) : falha('Pedido inválido.');
   const projeto = banco.listarProjetos().find((p) => p.id === projetoId);
   if (!projeto) return falha('Projeto não encontrado.');
   const id = 'retomar' in opcao ? opcao.retomar : opcao.substituir;

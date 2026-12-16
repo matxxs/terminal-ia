@@ -46,6 +46,40 @@ test('lerOpcao: conta é um id de conta extra ou o da Principal; qualquer outro 
   assert.equal(lerOpcao({ conta: id, retomar: 't1' }), null);
 });
 
+test('lerOpcao: entrar segue a mesma regra da conta', () => {
+  const id = randomUUID();
+  assert.deepEqual([lerOpcao({ entrar: id }), lerOpcao({ entrar: 'codex' })], [{ entrar: id }, { entrar: 'codex' }]);
+  for (const ruim of ['', '../x', 'comum', 't1', 7, null, true]) assert.equal(lerOpcao({ entrar: ruim }), null, JSON.stringify(ruim));
+  assert.equal(lerOpcao({ entrar: id, conta: id }), null);
+});
+
+test('entrar: uma aba no projeto só para o login daquela conta, com o nome dela, sem modelo; a conta do projeto não importa', async (t) => {
+  const m = montar(t);
+  const [a, x] = [m.nova('claude', 'Trabalho'), m.nova('codex', 'Pessoal com um nome de trinta')];
+  m.b.contas.definirModelo(a, 'opus');
+  m.b.contas.definirModelo('claude', 'opus');
+  m.b.contas.renomear('claude', 'Casa');
+  m.b.contas.definirDoProjeto(m.p, 'claude', a);
+  for (const [tipo, id, conta, pasta, nome] of [
+    ['claude', a, a, m.daConta('claude', a), 'Entrar · Trabalho'], ['claude', 'claude', null, null, 'Entrar · Casa'],
+    ['codex', x, x, m.daConta('codex', x), 'Entrar · Pessoal com um nome de trinta'], ['codex', 'codex', null, null, 'Entrar · Principal'],
+  ] as const) {
+    const r = await m.criar(m.p, tipo, { entrar: id });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.deepEqual([r.dados.nome, r.dados.conta], [nome, conta]);
+    assert.deepEqual(m.b.obterTerminal(r.dados.id), r.dados, 'a aba guardada é a mesma que a tela recebe');
+    assert.deepEqual(m.criados.at(-1), { id: r.dados.id, tipo, cwd: m.pasta, cols: 80, rows: 24, entrar: true, pastaConta: pasta });
+  }
+});
+
+test('entrar em conta que não existe, de outra IA, ou numa IA sem contas: recusado, sem aba e sem pasta', async (t) => {
+  const m = montar(t);
+  const a = m.nova('claude', 'Trabalho');
+  for (const [tipo, id] of [['claude', randomUUID()], ['codex', a], ['claude', 'codex']]) assert.deepEqual(await m.criar(m.p, tipo, { entrar: id }), SUMIU, `${tipo} ${id}`);
+  for (const tipo of ['gemini', 'opencode', 'comum']) assert.deepEqual(await m.criar(m.p, tipo, { entrar: 'gemini' }), { ok: false, erro: 'Pedido inválido.' }, tipo);
+  assert.deepEqual([m.criados, m.b.listarTerminais(m.p), readdirSync(m.raiz)], [[], [], []]);
+});
+
 test('terminal novo: sem escolha, na Principal; com a do projeto, nela; a conta pedida vale mais, até a Principal', async (t) => {
   const m = montar(t);
   const [a, d, x] = [m.nova('claude', 'Trabalho'), m.nova('claude', 'Pessoal'), m.nova('codex', 'Trabalho')];
