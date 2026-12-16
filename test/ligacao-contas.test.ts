@@ -118,6 +118,16 @@ test('entrar, conferir e sair de uma conta; o e-mail só chega à tela: não fic
   assert.doesNotMatch(JSON.stringify([app.avisos, eventos]), /ana@exemplo|org-secreta/);
 });
 
+test('sair do app no meio da leitura de uma conta: ele espera a IA acabar antes de sair, e ela não fica viva', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { env: { FAKE_LEITURA_PRESA: '1' } });
+  void app.api.contas.situacao('claude');
+  const presa = (): number => Number(linhas(app.pastas.passos).flatMap((l) => / presa (\d+)$/.exec(l)?.[1] ?? [])[0]);
+  await ate('a leitura abrir a IA', () => presa() > 0, contexto(app));
+  process.kill(presa(), 0); // viva: não lança
+  await app.sair();
+  assert.throws(() => process.kill(presa(), 0), { code: 'ESRCH' });
+});
+
 test('o painel mostra o subagente de um Claude da conta extra, lido da pasta dela', NO_WINDOWS, async (t) => {
   const app = await abrirApp(t, construido, { env: { FAKE_RAIZ_DA_CONTA: '1' }, antes: semear });
   const [projeto] = await app.api.projetos.listar();

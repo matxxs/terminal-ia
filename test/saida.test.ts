@@ -106,8 +106,11 @@ test('o main usa a regra: will-quit passa por ela, e quem abre a janela pergunta
   const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
   assert.match(main, /app\.on\('will-quit', \(ev\) => saida\.aoSair\(ev\)\);/);
   // Fechar os terminais encerra os subagentes deles, o que ainda vai para o banco.
-  // As IAs abertas só para ler a situação das contas e as vigias do painel Arquivos param primeiro: não leem nada do banco nem dos terminais.
-  assert.match(main, /depois: \[\(\) => ias\?\.parar\(\), \(\) => arquivos\?\.parar\(\), \(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => subagentes\?\.parar\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \}\]/);
+  // As vigias do painel Arquivos param primeiro: não leem nada do banco nem dos terminais.
+  assert.match(main, /depois: \[\(\) => arquivos\?\.parar\(\), \(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => subagentes\?\.parar\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \}\]/);
+  // As leituras das contas são esperadas junto com o Chat, antes de tudo: sem isso, a IA aberta por um atalho .cmd ficaria viva sem o app.
+  assert.match(main, /const encerrarIas = async \(\): Promise<void> => \{ await Promise\.allSettled\(\[chat\?\.encerrar\(\), ias\?\.parar\(\)\]\); \};/);
+  assert.match(main, /chat: \(\) => chat && \{ encerrar: encerrarIas \},/);
   assert.match(main, /app\.on\('second-instance', abrir\);/);
   // Sair pela bandeja é só mais um pedido: nada é encerrado antes do Chat, nem duas vezes.
   assert.match(main, /criarBandeja\(marca\.nome, abrir, \(\) => \{ saindo = true; app\.quit\(\); \}\);/);

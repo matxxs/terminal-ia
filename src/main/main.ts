@@ -135,11 +135,13 @@ if (!app.requestSingleInstanceLock()) {
   let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
   let arquivos: ServicoArquivos | null = null; // as vigias das pastas dos projetos
   let ias: LeitorDeIas | null = null; // as perguntas às IAs sobre as contas
+  /** O que espera processos das IAs acabarem, cada um até o seu limite de tempo: o Chat e as leituras das contas. */
+  const encerrarIas = async (): Promise<void> => { await Promise.allSettled([chat?.encerrar(), ias?.parar()]); };
   // Todo pedido de saída passa por aqui. Nesta ordem: fechar os terminais encerra os subagentes deles, o que ainda vai
   // para o banco e apaga as filas.
   const saida = criarSaida({
-    chat: () => chat,
-    depois: [() => ias?.parar(), () => arquivos?.parar(), () => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; }],
+    chat: () => chat && { encerrar: encerrarIas },
+    depois: [() => arquivos?.parar(), () => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; }],
     sair: () => app.quit(), reabrir: () => app.relaunch(),
   });
   const abrir = (): void => { if (!saida.reabrir() && gerenciador) mostrar(gerenciador); };
@@ -234,15 +236,15 @@ if (!app.requestSingleInstanceLock()) {
       carregar: () => require('electron-updater').autoUpdater,
       enviar: (e) => { const w = win; if (w && !w.isDestroyed()) w.webContents.send('atualizacao:evento', e); },
       log: criarLogEmArquivo(path.join(app.getPath('userData'), 'logs', 'atualizacao.log')),
-      // O instalador que falhou depois de o Chat encerrar: ele volta sem reabrir o app, e o app não está mais saindo (a IA que
-      // termina sozinha volta a apagar a conversa).
-      aoFalharInstalacao: () => { c.retomar(); g.marcarSaidaDoApp(false); },
+      // O instalador que falhou depois de o Chat e as leituras das contas encerrarem: eles voltam sem reabrir o app, e o app não está
+      // mais saindo (a IA que termina sozinha volta a apagar a conversa).
+      aoFalharInstalacao: () => { c.retomar(); leitor.retomar(); g.marcarSaidaDoApp(false); },
     });
     // O 5º argumento são as guardas da saída: com arquivo editado e não salvo, a página pergunta antes ("Salvar as alterações
     // em…?"), e só depois de liberar o instalador abre (ele fecha o app à força). O 6º, depois das guardas e antes do
     // instalador: marca a saída do app (o fim dos terminais é do instalador, e a conversa de cada aba fica guardada) e encerra
-    // o Chat (com o limite de tempo dele), para o taskkill não o cortar.
-    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar, quantos) => { naoSalvos.definir(quantos); return naoSalvos.segurar(continuar); }, () => { g.marcarSaidaDoApp(true); return c.encerrar(); });
+    // o Chat (com o limite de tempo dele), para o taskkill não o cortar, e as leituras das contas.
+    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar, quantos) => { naoSalvos.definir(quantos); return naoSalvos.segurar(continuar); }, () => { g.marcarSaidaDoApp(true); return encerrarIas(); });
     bandeja = criarBandeja(marca.nome, abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
     atualizador.iniciar();

@@ -25,6 +25,7 @@ if (process.argv[2] === 'auth') {
     fs.writeFileSync(arquivo, JSON.stringify({ loggedIn: true, email: 'ana@exemplo.com', orgId: 'org-secreta', subscriptionType: 'max' }));
     process.stdout.write('\x1b]0;ana@exemplo.com\x07Login concluído\r\n');
   } else if (pedido === 'logout') fs.rmSync(arquivo, { force: true });
+  else if (process.env.FAKE_LEITURA_PRESA) { passo(`presa ${process.pid}`); setTimeout(() => {}, 30_000); } // uma leitura que não acaba
   else process.stdout.write(fs.existsSync(arquivo) ? fs.readFileSync(arquivo, 'utf8') : '{"loggedIn":false}');
   return;
 }

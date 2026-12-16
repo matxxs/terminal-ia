@@ -266,6 +266,11 @@ test('rodarCurto: quem acaba e deixa um programa com a saída aberta já respond
   assert.equal(deixou, 1);
   await rodarCurto(NODE("process.stdout.write('oi')"), tmpdir(), { aoDeixarFilho: () => { deixou++; } });
   assert.equal(deixou, 1, 'quem não deixa ninguém');
+  // Encerrado no limite, com um programa que a árvore não alcança: quem o abriu já tinha acabado.
+  const solto = "require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 12000)'], { stdio: 'inherit', detached: true }).unref()";
+  const preso = NODE(`require('node:child_process').spawnSync(process.execPath, ['-e', ${JSON.stringify(solto)}], { stdio: 'inherit' }); process.stdout.write('oi'); setInterval(() => {}, 1000)`);
+  assert.deepEqual(await rodarCurto(preso, tmpdir(), { limite: 4000, aoDeixarFilho: () => { deixou++; } }), { codigo: null, saida: 'oi', erro: '', cortado: true });
+  assert.equal(deixou, 2);
 });
 
 test('rodarCurto: passou do limite ou desistiram, cortado, sem código e com o que já tinha lido; programa que não abre também não lança', async () => {

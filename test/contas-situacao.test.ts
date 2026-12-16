@@ -1,9 +1,12 @@
 // A situação de cada conta, a versão, os modelos e a saída da conta, com IAs de mentira: nunca as de verdade, nem as pastas da pessoa.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { FimCurto } from '../src/main/chat/filho.ts';
 import { lerModelosDoCodex, situacaoDoClaude, situacaoDoCodex } from '../src/main/contas/respostas.ts';
 import { criarLeitorDeIas, type OpcoesLeitor } from '../src/main/contas/situacao.ts';
@@ -58,7 +61,7 @@ test('modelos do Codex: só os visíveis e que podem ir para a CLI, em lista ou 
 function montar(t: TestContext, ias: Ias, o: Partial<OpcoesLeitor> = {}) {
   const banco = new Banco(':memory:');
   const leitor = criarLeitorDeIas(banco.contas, { raiz: ias.raiz, ambiente: () => ias.env, montar: ias.montar, ...o });
-  t.after(() => { leitor.parar(); banco.fechar(); });
+  t.after(async () => { await leitor.parar(); banco.fechar(); });
   const nova = (ia: 'claude' | 'codex', nome: string): { id: string; pasta: string } => {
     const c = banco.contas.criar({ id: randomUUID(), ia, nome });
     return { id: c.id, pasta: pastaDaConta(ias.raiz, c)! };
@@ -221,9 +224,39 @@ test('pedir de novo encerra a leitura antiga da mesma conta, e ela não apaga o 
   ias.responder('claude', { 'auth status': { preso: true } });
   const ultima = leitor.situacao('claude');
   await ate(() => ias.abertos() === 4, 'presa outra vez');
-  leitor.parar();
+  await leitor.parar();
   assert.equal((await ultima)?.conexao, 'desconhecida');
-  await ate(() => ias.vivos() === 0, 'nada fica vivo ao sair do app', 5000);
+  await ate(() => ias.vivos() === 0, 'nada fica vivo ao sair do app', 1000);
+});
+
+// O atalho .cmd é o que interessa: aberta direto, a IA acaba com o app (o Node põe os filhos dele num grupo que morre junto).
+test('o app fecha no meio das leituras: nenhuma IA, nem o que ela abriu ou deixou, continua viva sem ele', { skip: process.platform !== 'win32' }, async (t) => {
+  const ias = montarIas(t, 'cmd');
+  ias.responder('claude', { 'auth status': { preso: true }, 'auth logout': { preso: true, codigo: 1 } });
+  ias.responder('codex', { 'debug models': { preso: true }, '--version': { saida: '1.2.3', neto: true } });
+  const app = spawn(process.execPath, [fileURLToPath(new URL('./apoio/app-que-fecha.ts', import.meta.url)), ias.raiz],
+    { env: ias.env as NodeJS.ProcessEnv, stdio: ['pipe', 'ignore', 'inherit'], windowsHide: true });
+  const acabou = once(app, 'exit');
+  t.after(() => { app.kill(); });
+  await ate(() => ias.abertos() === 7, 'três presas, com o que cada uma abriu, e o que a outra deixou', 30_000);
+  app.stdin.end();
+  assert.deepEqual(await acabou, [0, null]);
+  await ate(() => ias.vivos() === 0, 'nada fica vivo', 3000);
+});
+
+test('parar() não passa do prazo, e retomar() volta a ler sem reabrir o app', async (t) => {
+  const ias = montarIas(t, 'exe');
+  const { leitor } = montar(t, ias, { prazoSaida: 0 });
+  ias.responder('claude', { 'auth status': { preso: true } });
+  const leitura = leitor.situacao('claude');
+  await ate(() => ias.abertos() === 2, 'presa');
+  const ordem: string[] = [];
+  await Promise.all([leitor.parar().then(() => { ordem.push('parar'); }), leitura.then(() => { ordem.push('a IA'); })]);
+  assert.deepEqual(ordem, ['parar', 'a IA']);
+  ias.responder('claude', { 'auth status': conectada('ana@exemplo.com', 'o') });
+  assert.equal((await leitor.situacao('claude'))?.conexao, 'desconhecida', 'fechando, nada novo abre');
+  leitor.retomar();
+  assert.equal((await leitor.situacao('claude'))?.conexao, 'conectada');
 });
 
 test('a versão e os modelos pedidos no meio de uma leitura recebem a resposta dela, sem abrir a IA de novo; depois, outra leitura', async (t) => {
@@ -276,7 +309,7 @@ test('a leitura não grava nem registra quem está conectado', async (t) => {
     assert.equal((await leitor.situacao('claude'))?.email, 'ana@exemplo.com');
   } finally {
     Object.assign(console, antes);
-    leitor.parar();
+    await leitor.parar();
     banco.fechar();
   }
   assert.deepEqual(registros, []);

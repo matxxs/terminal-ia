@@ -21,6 +21,8 @@ export interface OpcoesLeitor {
   montar?: (caminho: string, args: readonly string[], env: Ambiente) => Comando;
   /** Por comando, em ms. */
   limite?: number;
+  /** Quanto parar() espera, em ms. */
+  prazoSaida?: number;
 }
 export interface LeitorDeIas {
   /** Sem abrir a IA. */
@@ -32,8 +34,13 @@ export interface LeitorDeIas {
   modelos(ia: IaDaTela): Promise<string[]>;
   /** O comando oficial de sair; false: ele falhou. */
   sair(contaId: string): Promise<boolean>;
-  /** Na saída do app: encerra o que ainda está rodando. */
-  parar(): void;
+  /**
+   * Na saída do app: encerra o que ainda está rodando e espera acabar, até o prazo. Sem esperar, o taskkill acabaria junto com o app, e a IA
+   * aberta por um atalho .cmd ficaria viva, sem ninguém para a encerrar.
+   */
+  parar(): Promise<void>;
+  /** Desfaz o parar() quando o app não saiu (a instalação da atualização falhou). */
+  retomar(): void;
 }
 
 /** Quem pede no meio recebe a mesma resposta. */
@@ -58,8 +65,9 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
    * deixar rodando (sobras.ts), e numerada: um nome novo a cada vez encheria a lista de projetos do Claude.
    */
   const trabalho = path.join(o.raiz, 'leitura-contas');
-  const ocupadas = new Set<number>();
-  const fim = new AbortController();
+  /** As em uso, até a IA e o que ela deixou acabarem. */
+  const ocupadas = new Map<number, Promise<void>>();
+  let fim = new AbortController();
   /** A última leitura pedida de cada conta, e quem ela disse que está conectado (só aqui, na memória). */
   const lendo = new Map<string, { leitura: Promise<Lida>; corte: AbortController }>();
   const quem = new Map<string, Lida>();
@@ -76,16 +84,14 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
     const comando = montar(caminho, args, ambienteDaConta(base() as NodeJS.ProcessEnv, ia, conta));
     let vaga = 1;
     while (ocupadas.has(vaga)) vaga++;
-    ocupadas.add(vaga);
     const pasta = path.join(trabalho, String(vaga));
-    let sobras: Promise<void> | null = null;
-    try {
-      await mkdir(pasta, { recursive: true });
+    let sobras: Promise<void> | undefined;
+    const resposta = mkdir(pasta, { recursive: true }).then(() => {
       const desde = Date.now();
-      return await rodarCurto(comando, pasta, { limite, desistir: fim.signal, ...opcoes, aoDeixarFilho: () => { sobras = encerrarSobras(pasta, desde); } });
-    } finally {
-      void Promise.resolve(sobras).then(() => { ocupadas.delete(vaga); });
-    }
+      return rodarCurto(comando, pasta, { limite, desistir: fim.signal, ...opcoes, aoDeixarFilho: () => { sobras = encerrarSobras(pasta, desde); } });
+    });
+    ocupadas.set(vaga, resposta.then(() => sobras, () => {}).then(() => { ocupadas.delete(vaga); }));
+    return resposta;
   }
   /**
    * A pasta desta conta, preparada como no terminal; undefined: foi apagada por fora, e só volta quando a pessoa entrar. Lança se ela
@@ -194,6 +200,13 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
       saidas.set(contaId, saida);
       return saida;
     },
-    parar() { fim.abort(); },
+    async parar() {
+      fim.abort();
+      let relogio: NodeJS.Timeout | undefined;
+      const prazo = new Promise((r) => { relogio = setTimeout(r, o.prazoSaida ?? 10_000); });
+      await Promise.race([Promise.all(ocupadas.values()), prazo]);
+      clearTimeout(relogio);
+    },
+    retomar() { if (fim.signal.aborted) fim = new AbortController(); },
   };
 }
