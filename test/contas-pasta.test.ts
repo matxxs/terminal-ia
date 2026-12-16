@@ -81,10 +81,17 @@ test('ambiente da conta extra: nada do que pode decidir a conta passa, em qualqu
     const fica = comValor(FICAM, caixa);
     const base = { ...comValor(DA_PESSOA, caixa), ...fica };
     const antes = { ...base };
-    assert.deepEqual(ambienteDaConta(base, 'claude', PASTA), { ...fica, CLAUDE_CONFIG_DIR: PASTA });
+    assert.deepEqual(ambienteDaConta(base, 'claude', PASTA), { ...fica, CLAUDE_CONFIG_DIR: PASTA, ANTHROPIC_CONFIG_DIR: path.join(PASTA, 'anthropic') });
     assert.deepEqual(ambienteDaConta(base, 'codex', PASTA), { ...fica, CODEX_HOME: PASTA });
     assert.deepEqual(base, antes, 'o ambiente de quem chama não muda');
   }
+});
+
+test('a pasta de perfis da Anthropic é outra em cada conta do Claude, também sem nada no ambiente da pessoa; o Codex não a recebe', () => {
+  const [a, b] = [path.resolve('/dados/contas/claude-a'), path.resolve('/dados/contas/claude-b')];
+  assert.deepEqual([a, b].map((p) => ambienteDaConta({}, 'claude', p).ANTHROPIC_CONFIG_DIR), [path.join(a, 'anthropic'), path.join(b, 'anthropic')]);
+  assert.deepEqual(ambienteDaConta({}, 'codex', a), { CODEX_HOME: a });
+  assert.deepEqual(ambienteDaConta({}, 'claude', null), {}, 'na Principal, a de sempre');
 });
 
 test('pasta vazia ou relativa, ou IA sem contas extras: erro, em vez de abrir a Principal', () => {

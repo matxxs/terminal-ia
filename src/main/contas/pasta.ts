@@ -4,7 +4,14 @@ import path from 'node:path';
 import { ehPrincipal, ID_CONTA_EXTRA, temContas, type Conta, type IaComConta } from '../../shared/contas.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
 
-const VARIAVEL_DA_PASTA: Readonly<Record<IaComConta, string>> = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME' };
+/**
+ * O que aponta a IA para a pasta da conta. O Claude guarda o login do Console sem chave fora de CLAUDE_CONFIG_DIR, numa pasta que seria
+ * uma só para todas as contas: a de perfis da Anthropic.
+ */
+const DA_PASTA: Readonly<Record<IaComConta, (pasta: string) => { [k: string]: string }>> = {
+  claude: (pasta) => ({ CLAUDE_CONFIG_DIR: pasta, ANTHROPIC_CONFIG_DIR: path.join(pasta, 'anthropic') }),
+  codex: (pasta) => ({ CODEX_HOME: pasta }),
+};
 /**
  * Numa conta extra, quem decide é o login dela. Estas famílias têm o que passa na frente dele (chaves, perfis), manda o uso para outro
  * lugar (provedores, endereços) ou junta as contas (pastas). Por família, e não por nome: as IAs criam nomes novos a cada versão.
@@ -54,6 +61,5 @@ export function ambienteDaConta(base: NodeJS.ProcessEnv, ia: TipoCli, pasta: str
   if (pasta === null) return env;
   if (!temContas(ia) || !path.isAbsolute(pasta)) throw new Error('Conta inválida'); // pasta vazia abriria a Principal
   for (const k of Object.keys(env)) if (decideAConta(k)) delete env[k];
-  env[VARIAVEL_DA_PASTA[ia]] = pasta;
-  return env;
+  return Object.assign(env, DA_PASTA[ia](pasta));
 }

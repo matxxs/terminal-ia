@@ -28,6 +28,8 @@ type Env = Record<string, string>;
 /** O que o app sempre passou: o ambiente dele e a proteção das CLIs no Windows. */
 const deSempre = (extra: Env = {}): Env => ({ ...process.env as Env, ...(WIN ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}), ...extra });
 const semChaves = (env: Env): Env => Object.fromEntries(Object.entries(env).filter(([k]) => !(k in CHAVES)));
+/** O que o app define na conta extra do Claude. */
+const DA_CONTA = { CLAUDE_CONFIG_DIR: PASTA_CLAUDE, ANTHROPIC_CONFIG_DIR: path.join(PASTA_CLAUDE, 'anthropic') };
 
 function montar(t: TestContext, o: { ext?: string; extras?: (id: string) => ExtrasLancamento | null; telaCheia?: boolean } = {}) {
   const chamadas: { arquivo: string; args: string[] | string; env: Env; cwd: string }[] = [];
@@ -79,7 +81,7 @@ test('Principal com modelo: só o --model a mais, antes dos extras e do pedido; 
 
 test('conta extra: a pasta dela no ambiente, sem as chaves da pessoa em nenhuma caixa; os argumentos são os mesmos', (t) => {
   const abrir = montar(t);
-  const claude = { arquivo: 'C:\\bin\\claude.exe', cwd: dir, env: semChaves(deSempre({ TERMINAL_IA_TERMINAL_ID: 't1', CLAUDE_CONFIG_DIR: PASTA_CLAUDE })) };
+  const claude = { arquivo: 'C:\\bin\\claude.exe', cwd: dir, env: semChaves(deSempre({ TERMINAL_IA_TERMINAL_ID: 't1', ...DA_CONTA })) };
   const codex = { arquivo: 'C:\\bin\\codex.exe', cwd: dir, env: semChaves(deSempre({ CODEX_HOME: PASTA_CODEX })) };
   assert.deepEqual(abrir('claude', { pastaConta: PASTA_CLAUDE }), { ...claude, args: ['--settings', SETTINGS] });
   assert.deepEqual(abrir('claude', { pastaConta: PASTA_CLAUDE, modelo: 'haiku', pedido: 'oi' }), { ...claude, args: ['--model', 'haiku', '--settings', SETTINGS, 'oi'] });
@@ -92,7 +94,7 @@ test('conta extra: a pasta dela no ambiente, sem as chaves da pessoa em nenhuma 
 
 test('por um atalho .cmd: o mesmo ambiente e os argumentos, com aspas na linha só quando o cmd.exe precisa delas', { skip: !WIN }, (t) => {
   const abrir = montar(t, { ext: '.cmd' });
-  const env = semChaves(deSempre({ TERMINAL_IA_TERMINAL_ID: 't1', CLAUDE_CONFIG_DIR: PASTA_CLAUDE }));
+  const env = semChaves(deSempre({ TERMINAL_IA_TERMINAL_ID: 't1', ...DA_CONTA }));
   assert.deepEqual(abrir('claude'), { arquivo: 'C:\\bin\\claude.cmd', cwd: dir, env: deSempre({ TERMINAL_IA_TERMINAL_ID: 't1' }), args: ['--settings', SETTINGS] });
   assert.deepEqual(abrir('claude', { pastaConta: PASTA_CLAUDE, modelo: 'claude-opus-4-1[1m]' }),
     { arquivo: 'C:\\bin\\claude.cmd', cwd: dir, env, args: ['--model', 'claude-opus-4-1[1m]', '--settings', SETTINGS] });
@@ -103,7 +105,7 @@ test('por um atalho .cmd: o mesmo ambiente e os argumentos, com aspas na linha s
 
 test('os extras do painel de subagentes não desfazem a pasta da conta; na Principal valem como antes', (t) => {
   const abrir = montar(t, { extras: () => ({ args: [], env: { CLAUDE_CONFIG_DIR: 'D:\\outra', claude_config_dir: 'D:\\mais-uma', ANTHROPIC_API_KEY: 'x', TERMINAL_IA_X: '1' } }) });
-  assert.deepEqual(abrir('claude', { pastaConta: PASTA_CLAUDE })?.env, semChaves(deSempre({ CLAUDE_CONFIG_DIR: PASTA_CLAUDE, TERMINAL_IA_X: '1' })));
+  assert.deepEqual(abrir('claude', { pastaConta: PASTA_CLAUDE })?.env, semChaves(deSempre({ ...DA_CONTA, TERMINAL_IA_X: '1' })));
   assert.equal(abrir('claude')?.env.CLAUDE_CONFIG_DIR, 'D:\\outra');
 });
 
