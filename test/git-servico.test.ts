@@ -196,7 +196,7 @@ test('puxar: se o ramo mudou durante a busca, nada é junto, e a tela é avisada
   c.git(deFora, 'push', '-q');
   c.git(c.pasta, 'branch', '-q', 'versao-1.0');
   naBusca = () => { c.git(c.pasta, 'switch', '-q', 'versao-1.0'); };
-  assert.deepEqual(await s.puxar(1, false), { ok: false, erro: 'O ramo mudou durante a busca. Nada foi juntado: confira o ramo e puxe de novo.' });
+  assert.deepEqual(await s.puxar(1, false), { ok: false, erro: 'O ramo ou o último commit mudou durante a busca. Nada foi juntado: puxe de novo.' });
   assert.deepEqual([avisados, c.git(c.pasta, 'log', '-1', '--format=%s', 'versao-1.0').trim(), c.ler(c.pasta, 'src/b.ts')], [[1], 'Primeiro', 'export const b = 2;\n']);
   // de volta ao ramo, puxa normalmente
   naBusca = () => {};

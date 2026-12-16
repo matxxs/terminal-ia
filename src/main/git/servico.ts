@@ -72,7 +72,7 @@ const EM_JUNCAO = 'Conclua ou desfaça a junção antes.';
 const FORA_DE_RAMO = 'Você não está em nenhum ramo. Crie um ramo antes (Criar ramo…).';
 const CANCELADA = { ok: false, erro: 'Sugestão cancelada.', codigo: 'cancelado' } as const;
 const REDE_CANCELADA: Record<OperacaoDeRede, string> = { puxar: 'Puxar cancelado.', enviar: 'Envio cancelado.' };
-const RAMO_MUDOU = 'O ramo mudou durante a busca. Nada foi juntado: confira o ramo e puxe de novo.';
+const RAMO_MUDOU = 'O ramo ou o último commit mudou durante a busca. Nada foi juntado: puxe de novo.';
 /** As opções pull.* da pessoa que o puxar dividido também segue: ele diz --no-rebase e --ff ou --ff-only, e a junção lê as outras. */
 const OPCOES_CONHECIDAS = ['pull.rebase', 'pull.ff', 'pull.twohead', 'pull.octopus'];
 /** As que só mudam a mensagem do commit de junção: sem ele, o puxar também se divide. */

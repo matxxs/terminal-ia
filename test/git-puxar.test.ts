@@ -93,7 +93,7 @@ const comOutrosRamos = (m: Mundo): void => {
   m.deLa('b.txt', 'de lá\n');
 };
 const experimento = (m: Mundo): void => { m.git(m.s, 'switch', '-q', '-c', 'experimento'); m.deLa('e.txt', 'e\n'); m.git(m.s, 'switch', '-q', 'main'); };
-const MUDOU = 'O ramo mudou durante a busca. Nada foi juntado: confira o ramo e puxe de novo.';
+const MUDOU = 'O ramo ou o último commit mudou durante a busca. Nada foi juntado: puxe de novo.';
 
 const CASOS: Caso[] = [
   { nome: 'dois remotos com fetch.all, e o do ramo não é o primeiro: avanço simples', preparar: (m) => { doisRemotos(m); m.deLa('b.txt', 'de lá\n'); } },
