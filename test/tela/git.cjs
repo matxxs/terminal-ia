@@ -357,13 +357,19 @@ const cenarios = {
     await j.foto('commit-nao-salvos');
     await j.tecla('Escape');
     assert.deepEqual([await j.js(semNada), await commits(j), await mensagem(j), await j.foco()], [true, 0, 'abc', 'Commit de 5 arquivos'], 'Cancelar');
+    // o Enter segurado que abriu a pergunta não a responde; solto e apertado de novo, sim
+    await j.segurar('Enter', 8);
+    assert.deepEqual([await j.js(PERGUNTOU), await commits(j), await disco(j)], [true, 0, original], 'Enter segurado');
+    await j.focar('#modal-acoes button');
+    await j.tecla('Enter');
+    assert.deepEqual([await j.js(semNada), await commits(j)], [true, 0]);
     // não grava: o commit não segue, o painel diz qual arquivo e a mensagem fica
     await j.falhar('gravar');
     await j.clicar('.gc-fazer');
     await j.ate(PERGUNTOU, 'a pergunta');
     await noModal(j, 'Salvar e continuar');
     await j.ate(`!document.querySelector('.gc-erro').hidden`, 'erro no painel');
-    assert.deepEqual([await texto(j, '.gc-erro-resumo'), await commits(j), await mensagem(j), await disco(j)], ['“uPedido.pas” não foi salvo. O commit não foi feito.', 0, 'abc', original]);
+    assert.deepEqual([await texto(j, '.gc-erro-resumo'), await commits(j), await mensagem(j), await disco(j)], ['“uPedido.pas” não foi salvo. O commit não foi feito: salve o arquivo ou feche a aba dele e tente de novo.', 0, 'abc', original]);
     await j.falhar('gravar', false);
     // salva e continua: o commit só é pedido com o texto já no disco
     await j.demorar('gravar', 500);

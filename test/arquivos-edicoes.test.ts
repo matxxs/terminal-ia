@@ -67,7 +67,7 @@ const pagina: Record<string, Elemento> = {};
 for (const id of ['modal-fundo', 'modal', 'modal-titulo', 'modal-corpo', 'modal-acoes', 'principal', 'avisos']) pagina[id] = new Elemento();
 pagina['modal-fundo']!.hidden = true;
 pagina['avisos']!.append = (x) => { avisados.push(x!.textContent); };
-g.document = { activeElement: null, addEventListener: (t: string, f: (e: unknown) => void) => { if (t === 'keydown') teclas.push(f); }, getElementById: (id: string) => pagina[id] ?? null, createElement: () => new Elemento() };
+g.document = { activeElement: null, addEventListener: (t: string, f: (e: unknown) => void) => { if (t === 'keydown') teclas.push(f); }, removeEventListener: (_t: string, f: (e: unknown) => void) => { if (teclas.includes(f)) teclas.splice(teclas.indexOf(f), 1); }, getElementById: (id: string) => pagina[id] ?? null, createElement: () => new Elemento() };
 /** O título da janela à vista; null: nenhuma. */
 const janela = (): string | null => (pagina['modal-fundo']!.hidden ? null : pagina['modal-titulo']!.textContent);
 /** Espera a janela com este título e clica no botão dela. */
@@ -775,6 +775,18 @@ test('antes do commit: pergunta com os nomes, e o foco em "Salvar e continuar"; 
   } finally { limpar(); }
 });
 
+test('antes do commit: dois arquivos com o mesmo nome aparecem na pergunta com o caminho; os outros, só com o nome', async () => {
+  limpar();
+  try {
+    mudados(1, 'src/a/index.ts', 'src/b/index.ts', 'src/um.txt');
+    const p = m.salvarAntesDoCommit(1, 'commit');
+    await ate(() => janela() === NAO_SALVOS);
+    assert.match(textosDaJanela()[0]!, /^src\/a\/index\.ts, src\/b\/index\.ts e um\.txt têm mudanças/);
+    await responder(NAO_SALVOS, 'Cancelar');
+    assert.equal((await p)?.codigo, 'cancelado');
+  } finally { limpar(); }
+});
+
 test('antes do commit: "Salvar e continuar" só segue com tudo no disco, também o que se digitou enquanto outro era gravado', async () => {
   limpar();
   try {
@@ -796,7 +808,14 @@ test('antes do commit, com "Salvar sozinho": salva sem perguntar', async () => {
     // e o que não salva segura o commit do mesmo jeito
     const [e] = mudados(1, 'tres.txt');
     recusa = { erro: 'Disco cheio.' };
-    assert.deepEqual([(await m.salvarAntesDoCommit(1, 'commit'))?.erro, janela(), e!.texto], ['“tres.txt” não foi salvo. O commit não foi feito.', null, 'a\nb\n']);
+    assert.deepEqual([(await m.salvarAntesDoCommit(1, 'commit'))?.erro, janela(), e!.texto], ['“tres.txt” não foi salvo. O commit não foi feito: salve o arquivo ou feche a aba dele e tente de novo.', null, 'a\nb\n']);
+    // o arquivo sumiu do disco: o app não o cria de novo, e a saída é fechar a aba
+    recusa = null;
+    limpar();
+    const [s] = mudados(1, 'quatro.txt');
+    m.definirSemSalvar(s!, 'O arquivo não existe mais.');
+    assert.deepEqual([(await m.salvarAntesDoCommit(1, 'commit'))?.erro, janela(), s!.texto],
+      ['“quatro.txt” não pode mais ser salvo. O commit não foi feito: copie o texto, se precisar dele, feche a aba e tente de novo.', null, 'a\nb\n']);
   } finally { recusa = null; await opcaoSalvar.definir(false); limpar(); }
 });
 
@@ -804,8 +823,8 @@ test('antes do commit: o que não salva segura, com o nome e o texto no editor: 
   limpar();
   try {
     const casos: [string, (e: ReturnType<typeof nova>) => void, RegExp, string[]][] = [
-      ['falhou', () => { recusa = { erro: 'Disco cheio.' }; }, /^“um\.txt” não foi salvo\. O commit não foi feito\.$/, ['Disco cheio.']],
-      ['sumiu', (e) => { m.definirSemSalvar(e, 'O arquivo não existe mais.'); }, /^“um\.txt” não foi salvo\. O commit não foi feito\.$/, ['O arquivo não existe mais.']],
+      ['falhou', () => { recusa = { erro: 'Disco cheio.' }; }, /^“um\.txt” não foi salvo\. O commit não foi feito: salve o arquivo ou feche a aba/, ['Disco cheio.']],
+      ['sumiu', (e) => { m.definirSemSalvar(e, 'O arquivo não existe mais.'); }, /^“um\.txt” não pode mais ser salvo\. O commit não foi feito: .*feche a aba/, ['O arquivo não existe mais.']],
       ['mudou no disco', () => { discos.set('um.txt', 'outro programa\n'); }, /^“um\.txt” mudou no disco depois que foi aberto\. O commit não foi feito: .*qual versão fica/, []],
     ];
     for (const [caso, antes, erro, avisos] of casos) {
@@ -825,14 +844,14 @@ test('antes do commit: o que não salva segura, com o nome e o texto no editor: 
     const p = m.salvarAntesDoCommit(1, 'commit');
     await responder(NAO_SALVOS, 'Salvar e continuar');
     await responder('Em que codificação salvar um.txt?', 'Voltar');
-    assert.deepEqual([(await p)?.erro, m.naoSalvo(e!)], ['“um.txt” não foi salvo. O commit não foi feito.', true]);
+    assert.deepEqual([(await p)?.erro, m.naoSalvo(e!)], ['“um.txt” não foi salvo. O commit não foi feito: salve o arquivo ou feche a aba dele e tente de novo.', true]);
     // o mesmo ao concluir a junção, com o texto dela
     const q = m.salvarAntesDoCommit(1, 'juncao');
     await ate(() => janela() === NAO_SALVOS);
     assert.match(textosDaJanela()[1]!, /junção/);
     await responder(NAO_SALVOS, 'Salvar e continuar');
     await responder('Em que codificação salvar um.txt?', 'Voltar');
-    assert.equal((await q)?.erro, '“um.txt” não foi salvo. A junção não foi concluída.');
+    assert.equal((await q)?.erro, '“um.txt” não foi salvo. A junção não foi concluída: salve o arquivo ou feche a aba dele e tente de novo.');
   } finally { recusa = null; limpar(); }
 });
 

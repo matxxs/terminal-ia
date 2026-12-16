@@ -80,9 +80,11 @@ const dispensada = (e: Edicao): boolean => e.semEsperar !== null && e.semEsperar
  * devolve o texto da base, mas o disco vai ficar com o que está sendo gravado.
  */
 const pendente = (e: Edicao): boolean => (naoSalvo(e) || e.salvando !== null) && !dispensada(e);
-/** Os nomes dos arquivos não salvos de um projeto. */
-export const naoSalvosDoProjeto = (projetoId: number): string[] =>
-  [...edicoes.values()].filter((e) => e.projetoId === projetoId && naoSalvo(e)).map((e) => e.nome);
+/** Os nomes dos arquivos não salvos de um projeto; dois com o mesmo nome, com o caminho. */
+export function naoSalvosDoProjeto(projetoId: number): string[] {
+  const es = [...edicoes.values()].filter((e) => e.projetoId === projetoId && naoSalvo(e));
+  return es.map((e) => (es.some((x) => x !== e && x.nome === e.nome) ? e.caminho : e.nome));
+}
 /** O problema do "Salvar sozinho" vale enquanto o texto é o mesmo. */
 export const problemaDe = (e: Edicao): ProblemaSalvar | null => (e.problema && e.problema.texto === e.texto ? e.problema : null);
 
@@ -529,6 +531,9 @@ async function perguntarAntesDoCommit(nomes: readonly string[], oQue: 'commit' |
       ? 'Salvar não muda o que você marcou: um arquivo que não estava na lista aparece nela depois, fora deste commit.'
       : 'Salvar só põe na junção os arquivos com conflito: outro arquivo fica como mudança, para um commit depois.'),
   );
+  // O Enter segurado no botão que abriu a pergunta não a responde: só depois de solto.
+  const segurado = (e: KeyboardEvent): void => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); };
+  document.addEventListener('keydown', segurado, true);
   await abrirModal({
     titulo: 'Há arquivos não salvos',
     corpo,
@@ -538,7 +543,7 @@ async function perguntarAntesDoCommit(nomes: readonly string[], oQue: 'commit' |
       { rotulo: 'Salvar e continuar', primaria: true, aoClicar: () => { r = 'salvar'; } },
     ],
     foco: 2,
-  });
+  }).finally(() => { document.removeEventListener('keydown', segurado, true); });
   return r;
 }
 
@@ -571,7 +576,9 @@ export async function salvarAntesDoCommit(projetoId: number, oQue: 'commit' | 'j
     const r = await ateTravar(e, salvar(e));
     if (r === TRAVOU) return preso(e);
     if (r === 'mudou') return { ok: false, erro: `“${e.nome}” mudou no disco depois que foi aberto. ${naoFoi}: abra o arquivo, escolha qual versão fica e tente de novo.` };
-    if (r !== 'salvo') return { ok: false, erro: `“${e.nome}” não foi salvo. ${naoFoi}.` };
+    // sumiu do disco ou não grava mais: o app não cria o arquivo de novo, e só fechar a aba solta o commit
+    if (r !== 'salvo' && e.semSalvar) return { ok: false, erro: `“${e.nome}” não pode mais ser salvo. ${naoFoi}: copie o texto, se precisar dele, feche a aba e tente de novo.` };
+    if (r !== 'salvo') return { ok: false, erro: `“${e.nome}” não foi salvo. ${naoFoi}: salve o arquivo ou feche a aba dele e tente de novo.` };
   }
 }
 
