@@ -391,7 +391,32 @@ const cenarios = {
     await e.clicarNoModal('Salvar');
     await j.ate(`window.falso.pedidos().podeSair === 1`, 'liberou a saída');
     assert.equal(await e.disco(), 'cb' + original);
-    assert.deepEqual((await j.pedidos()).naoSalvos, [1, 0, 1, 0, 1, 0]);
+    assert.deepEqual((await j.pedidos()).naoSalvos, [1, 0, 1, 0, 1, 0, 0], 'ao sair, a contagem vai de novo');
+  },
+
+  async 'edição: o aviso ao main de que há texto não salvo falha: a janela não fecha com ele; salvo, fecha'(abre) {
+    const j = await abre([term(1, 'claude')], base());
+    const e = ed(j);
+    let segurou = 0;
+    j.pagina.on('will-prevent-unload', () => { segurou++; });
+    const original = await e.disco();
+    await e.abrir();
+    await e.editar();
+    await j.falhar('naoSalvos');
+    await e.digitar('a');
+    j.janela.close();
+    await j.ate(`window.falso.pedidos().naoSalvos.length > 0`, 'a página continua aqui');
+    await esperar(300);
+    assert.deepEqual([segurou, j.janela.isDestroyed(), await e.abas()], [1, false, ['uPedido.pas, não salvo *']]);
+    // o main, avisado pela página que segurou, pede: ela pergunta, salva e libera, mesmo com o aviso ainda falhando
+    await j.js('window.falso.pedirParaSair()');
+    await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta ao sair');
+    await e.clicarNoModal('Salvar');
+    await j.ate(`window.falso.pedidos().podeSair === 1`, 'liberou a saída');
+    assert.equal(await e.disco(), 'a' + original);
+    const fechou = new Promise((r) => { j.janela.once('closed', () => r(true)); });
+    j.janela.close();
+    assert.deepEqual([await Promise.race([fechou, esperar(3000)]), segurou], [true, 1]);
   },
 
   async 'edição: "Salvar" ao fechar com o disco devagar: o que se digita durante a gravação também vai ao disco, na aba, no projeto e na pasta removida'(abre) {

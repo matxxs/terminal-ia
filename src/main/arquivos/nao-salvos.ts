@@ -17,7 +17,8 @@ export interface GuardaNaoSalvos {
   /** Vai fechar a janela ou sair. true: segurou, e a página vai perguntar; `refazer` roda quando ela liberar. */
   segurar(refazer: () => void): boolean;
   /** A página resolveu todos (salvou ou descartou): faz de novo o que foi segurado. Se a contagem ainda não é 0 (algo foi
-   * digitado no meio), pergunta de novo; sem página viva para perguntar, faz. */
+   * digitado no meio), pergunta de novo; sem página viva para perguntar, faz. Se ela libera outra vez e nenhuma contagem
+   * chegou depois dessa pergunta, a daqui é que está velha (o aviso da página falhou): faz, senão o app nunca sairia. */
   liberar(): void;
   /** A página sumiu (recarregou ou caiu): o que ela tinha sem salvar sumiu junto. */
   esquecer(): void;
@@ -28,16 +29,22 @@ export interface GuardaNaoSalvos {
 export function criarGuardaNaoSalvos(perguntar: () => boolean): GuardaNaoSalvos {
   let quantos = 0;
   let refazer: (() => void) | null = null;
+  /** Já perguntou de novo, e nenhuma contagem chegou desde então. */
+  let repetida = false;
   const pergunta = (): boolean => { try { return perguntar(); } catch { return false; } };
   return {
-    definir(n) { quantos = n; },
+    definir(n) { quantos = n; repetida = false; },
     segurar(f) {
       if (quantos === 0 || !pergunta()) return false; // sem página: não segura (senão o app nunca fecharia)
       refazer = f;
+      repetida = false;
       return true;
     },
     liberar() {
-      if (refazer && quantos > 0 && pergunta()) return; // ainda há o que salvar: a página pergunta de novo
+      if (refazer && quantos > 0 && !repetida) {
+        repetida = true;
+        if (pergunta()) return; // ainda há o que salvar: a página pergunta de novo
+      }
       quantos = 0;
       const f = refazer;
       refazer = null;
@@ -51,6 +58,13 @@ export function criarGuardaNaoSalvos(perguntar: () => boolean): GuardaNaoSalvos 
 /** Instalar uma atualização (o instalador fecha o app à força): com arquivo não salvo, a página pergunta antes. */
 export function instalarQuandoPuder(guarda: GuardaNaoSalvos, instalar: () => void): void {
   if (!guarda.segurar(instalar)) instalar();
+}
+
+/** A página não deixou a janela fechar ('will-prevent-unload'): ela tem arquivo não salvo, e o aviso dela não chegou aqui.
+ * Pergunta, como se tivesse chegado, e liberado, `refazer`. */
+export function aoPaginaImpedir(guarda: GuardaNaoSalvos, refazer: () => void): void {
+  if (guarda.quantos() === 0) guarda.definir(1);
+  guarda.segurar(refazer);
 }
 
 /** O Windows vai desligar ou sair da conta ('query-session-end' da janela): com arquivo não salvo, segura o fim da sessão

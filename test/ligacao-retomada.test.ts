@@ -247,6 +247,29 @@ test('sair do app: segurada pelos arquivos não salvos, a IA que termina ainda a
   assert.equal(conversaNoBanco(app, segue), guardada, 'depois do before-quit o fim dos terminais é do app');
 });
 
+test('sair do app com arquivo não salvo que o main não soube: a página segura, o main pergunta, o app não está saindo; liberado, sai', NO_WINDOWS, async (t) => {
+  const app = await abrirApp(t, construido, { env: SESSAO });
+  const p = ouvir(app.api);
+  const projeto = await app.api.projetos.adicionar(app.pastas.projeto);
+  assert.ok(projeto.ok, JSON.stringify(projeto));
+  const id = await abrirClaude(app, projeto.dados.id);
+  let perguntas = 0;
+  const parar = app.api.arquivos.aoPedirParaSair(() => { perguntas++; });
+  assert.equal(app.emitirNoApp('before-quit'), false, 'para o main, nada a segurar');
+  app.paginaImpediu();
+  assert.deepEqual([perguntas, app.saiu], [1, false]);
+  await digitarAteOFim(app, p, id, '/exit');
+  assert.equal(conversaNoBanco(app, id), null, 'a saída que a página segurou não é saída');
+  // o aviso continua falhando: a página libera, o main pergunta mais uma vez e, liberado de novo, o app sai
+  assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual([perguntas, app.saiu], [2, false]);
+  assert.deepEqual(await app.api.arquivos.podeSair(), { ok: true, dados: null });
+  await ate('o app sair', () => app.saiu, contexto(app));
+  assert.equal(perguntas, 2);
+  parar();
+});
+
 test('Windows desligando ou saindo da conta (session-end): a IA que termina guarda a conversa', NO_WINDOWS, async (t) => {
   const app = await abrirApp(t, construido, { env: SESSAO });
   const p = ouvir(app.api);

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { registrarIpcArquivos } from '../src/main/arquivos/ipc.ts';
-import { aoFimDaSessao, criarGuardaNaoSalvos, instalarQuandoPuder } from '../src/main/arquivos/nao-salvos.ts';
+import { aoFimDaSessao, aoPaginaImpedir, criarGuardaNaoSalvos, instalarQuandoPuder } from '../src/main/arquivos/nao-salvos.ts';
 import { criarServicoArquivos } from '../src/main/arquivos/servico.ts';
 
 test('guarda: sem arquivo não salvo, fechar e sair passam; com, segura e pergunta, e refaz o pedido quando a página libera', () => {
@@ -42,6 +42,39 @@ test('guarda: sem arquivo não salvo, fechar e sair passam; com, segura e pergun
   pagina = false;
   g.liberar();
   assert.deepEqual(feitos, ['sair', 'sem página']);
+});
+
+test('a página libera de novo sem contagem nova (o aviso dela falhou): pergunta uma vez só e sai; com contagem nova, pergunta de novo', () => {
+  let perguntas = 0;
+  let saiu = 0;
+  const g = criarGuardaNaoSalvos(() => { perguntas++; return true; });
+  const sair = (): void => { saiu++; };
+  g.definir(1);
+  assert.equal(g.segurar(sair), true);
+  g.liberar();
+  assert.deepEqual([perguntas, saiu], [2, 0]);
+  g.definir(1); // digitou no meio, e o aviso chegou
+  g.liberar();
+  assert.deepEqual([perguntas, saiu], [3, 0]);
+  assert.equal(g.segurar(sair), true, 'a pessoa pediu para sair de novo: vale uma pergunta nova');
+  g.liberar();
+  assert.deepEqual([perguntas, saiu], [5, 0]);
+  g.liberar();
+  assert.deepEqual([perguntas, saiu, g.quantos()], [5, 1, 0]);
+});
+
+test('a página não deixou a janela fechar (o aviso dela não tinha chegado): pergunta, e refaz o pedido quando ela libera', () => {
+  let perguntas = 0;
+  let saiu = 0;
+  const g = criarGuardaNaoSalvos(() => { perguntas++; return true; });
+  aoPaginaImpedir(g, () => { saiu++; });
+  assert.deepEqual([perguntas, saiu, g.quantos()], [1, 0, 1]);
+  g.definir(0);
+  g.liberar();
+  assert.equal(saiu, 1);
+  g.definir(3); // o aviso chegou junto: vale a contagem dele
+  aoPaginaImpedir(g, () => {});
+  assert.equal(g.quantos(), 3);
 });
 
 test('atualizar o app (o instalador fecha à força): com arquivo não salvo, pergunta antes e só instala quando liberado', () => {

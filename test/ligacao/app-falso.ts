@@ -243,6 +243,8 @@ export async function abrirApp(t: { after(f: () => void | Promise<void>): void }
     },
     /** Um evento da janela, como o session-end do Windows desligando ou saindo da conta. */
     emitirNaJanela: (evento: string): void => { assert.ok(janela, 'sem janela'); janela.emit(evento, { preventDefault() {} }); },
+    /** A página não deixou a janela fechar (o beforeunload dela). */
+    paginaImpediu: (): void => { assert.ok(janela, 'sem janela'); janela.webContents.emit('will-prevent-unload', { preventDefault() {} }); },
     /** Quantas vezes o main pediu para abrir o app de novo depois de sair. */
     get reaberto(): number { return reaberto; },
     get saiu(): boolean { return saiu; },

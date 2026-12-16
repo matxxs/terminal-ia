@@ -323,7 +323,7 @@ const apiArquivos = {
     desfeitos.delete(`${projetoId}\0${caminho}`);
     return gravarNoFalso(projetoId, caminho, versao, () => s.antes);
   },
-  naoSalvos: async (quantos) => { pedidos.naoSalvos.push(quantos); return ok(null); },
+  naoSalvos: async (quantos) => { pedidos.naoSalvos.push(quantos); return falhas.has('naoSalvos') ? erro : ok(null); },
   podeSair: async () => { pedidos.podeSair++; return ok(null); },
   aoPedirParaSair: (cb) => { pedidosDeSair.add(cb); return () => { pedidosDeSair.delete(cb); }; },
 };
