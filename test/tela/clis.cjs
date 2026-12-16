@@ -274,16 +274,22 @@ const testes = {
     await j.clicar(LOGIN('codex')); await j.clicar('#modal-acoes .btn-primario');
     await j.ate(`${TODOS('.ab-aba')}.length === 2`, 'abas');
     assert.deepEqual([await j.abas(), await j.vista()], [['Claude Code', 'Entrar · Principal'], 'p1n2']);
-    // A aba demora a abrir, e a pessoa vai para outro projeto: ela fica onde foi, e a aba espera no projeto dela.
+    // A aba demora a abrir, e a pessoa vai para outra tela ou outro projeto: ela fica onde foi, e a aba espera no projeto dela.
     await j.demorar('listar', 0);
-    await abrirTela(j); await lido(j);
-    await j.demorar('criar', 700);
-    await j.clicar(LOGIN('claude')); await j.clicar('#modal-acoes .btn-primario');
-    await j.clicar('[data-foco="projeto-2"]');
-    await esperar(900);
-    assert.deepEqual(await j.abas(), ['Codex']);
-    await j.clicar('[data-foco="projeto-1"]');
-    await j.ate(`${TODOS('.ab-aba')}.length === 3`, 'a aba no projeto dela');
+    for (const [destino, abas] of [['nav-inicio', 3], ['projeto-2', 4]]) {
+      await j.demorar('criar', 0);
+      await abrirTela(j); await lido(j);
+      await j.demorar('criar', 1200);
+      await j.clicar(LOGIN('claude')); await j.clicar('#modal-acoes .btn-primario');
+      await j.js(`document.querySelector('[data-foco="${destino}"]').click()`);
+      const antes = await j.js(`document.querySelector('#lateral [aria-current="page"]')?.dataset.foco`);
+      await esperar(1600);
+      assert.equal((await j.pedidos()).criar.length, abas - 1, destino);
+      assert.equal(await j.js(`document.querySelector('#lateral [aria-current="page"]')?.dataset.foco`), antes, `${destino}: ela fica onde foi`);
+      if (destino === 'projeto-2') assert.deepEqual(await j.abas(), ['Codex']);
+      await j.clicar('[data-foco="projeto-1"]');
+      await j.ate(`${TODOS('.ab-aba')}.length === ${abas}`, `${destino}: a aba no projeto dela`);
+    }
   },
 
   async 'CLIs: entrar sem projeto aberto avisa que é preciso abrir uma pasta antes, e não pergunta nem cria nada'(abre) {
