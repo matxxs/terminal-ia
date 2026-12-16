@@ -20,6 +20,49 @@ export function abrirFilho(c: Comando, pasta: string): ChildProcessWithoutNullSt
   return spawn(c.arquivo, c.args, { cwd: pasta, env: c.env, windowsHide: true, windowsVerbatimArguments: c.literal, stdio: 'pipe' });
 }
 
+/**
+ * O que um comando curto disse. `codigo` null: não abriu, ou foi encerrado antes de acabar (`cortado`); `saida` e `erro` têm o que deu
+ * para ler.
+ */
+export interface FimCurto { codigo: number | null; saida: string; erro: string; cortado: boolean }
+export interface OpcoesCurto {
+  /** Em ms: passou disso, a árvore de processos é encerrada. */
+  limite?: number;
+  desistir?: AbortSignal;
+  /** De cada saída, em bytes: o que vem depois é jogado fora. */
+  teto?: number;
+}
+
+/** Um comando que responde e acaba (versão, situação da conta), sem nada na entrada. Nunca lança nem passa do limite. */
+export function rodarCurto(c: Comando, pasta: string, { limite = 10_000, desistir, teto = 4_000_000 }: OpcoesCurto = {}): Promise<FimCurto> {
+  return new Promise((pronto) => {
+    const lido = { saida: [] as Buffer[], erro: [] as Buffer[] };
+    let cortado = false;
+    const acabar = (codigo: number | null): void => {
+      // Quem foi encerrado também sai com um código (1, do taskkill), que não é resposta dele.
+      pronto({ codigo: cortado ? null : codigo, saida: Buffer.concat(lido.saida).toString('utf8'), erro: Buffer.concat(lido.erro).toString('utf8'), cortado });
+    };
+    if (desistir?.aborted) { cortado = true; acabar(null); return; }
+    try {
+      const f = abrirFilho(c, pasta);
+      const fim = (codigo: number | null): void => { clearTimeout(relogio); desistir?.removeEventListener('abort', cortar); acabar(codigo); };
+      const cortar = (): void => { cortado = true; void matarArvore(f).then(() => { f.stdout.destroy(); f.stderr.destroy(); fim(null); }); };
+      const relogio = setTimeout(cortar, limite);
+      desistir?.addEventListener('abort', cortar, { once: true });
+      f.once('error', () => { fim(null); });
+      f.once('close', fim);
+      for (const [fluxo, partes] of [[f.stdout, lido.saida], [f.stderr, lido.erro]] as const) {
+        let bytes = 0;
+        fluxo.on('data', (d: Buffer) => { if (bytes < teto) { partes.push(d); bytes += d.length; } });
+      }
+      f.stdin.on('error', () => {});
+      f.stdin.end();
+    } catch {
+      acabar(null);
+    }
+  });
+}
+
 /** Medido: uns 0,2 s. Travado, não pode prender a saída do app. */
 const PRAZO_TASKKILL = 5_000;
 

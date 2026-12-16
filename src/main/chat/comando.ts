@@ -1,6 +1,6 @@
 // Como o Chat chama o Claude Code: qual programa, com quais opções (fixas) e em que ambiente.
 import { acharNoPath } from '../clis.ts';
-import { abrirFilho, doSistema, matarArvore, variavel } from './filho.ts';
+import { doSistema, rodarCurto, variavel } from './filho.ts';
 import type { Ambiente } from './filho.ts';
 
 export type { Ambiente };
@@ -95,24 +95,7 @@ export function ambienteDoChat(env: Ambiente = process.env): Ambiente {
 }
 
 /** Versão ("2.1.341") ou null se o programa não responde em `limite` ms ou não diz. */
-export function lerVersao(c: Comando, pasta: string, limite: number = 10_000, desistir?: AbortSignal): Promise<string | null> {
-  return new Promise((pronto) => {
-    if (desistir?.aborted) { pronto(null); return; }
-    let saida = '';
-    try {
-      const f = abrirFilho(c, pasta);
-      const fim = (): void => { clearTimeout(relogio); desistir?.removeEventListener('abort', matar); pronto(/\b\d+\.\d+\.\d+\b/.exec(saida)?.[0] ?? null); };
-      const matar = (): void => { void matarArvore(f).then(() => { f.stdout.destroy(); fim(); }); };
-      const relogio = setTimeout(matar, limite);
-      desistir?.addEventListener('abort', matar, { once: true });
-      f.once('error', fim);
-      f.once('close', fim);
-      f.stdout.on('data', (d: Buffer) => { if (saida.length < 4096) saida += d.toString('latin1'); });
-      f.stderr.resume();
-      f.stdin.on('error', () => {});
-      f.stdin.end();
-    } catch {
-      pronto(null);
-    }
-  });
+export async function lerVersao(c: Comando, pasta: string, limite: number = 10_000, desistir?: AbortSignal): Promise<string | null> {
+  const { saida } = await rodarCurto(c, pasta, { limite, desistir, teto: 4096 });
+  return /\b\d+\.\d+\.\d+\b/.exec(saida)?.[0] ?? null;
 }

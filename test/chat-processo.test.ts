@@ -5,6 +5,8 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ARGUMENTOS, acharClaude, ambienteDoChat, lerVersao, montarComando, versaoServe } from '../src/main/chat/comando.ts';
+import type { Comando } from '../src/main/chat/comando.ts';
+import { rodarCurto } from '../src/main/chat/filho.ts';
 import { ProcessoClaude } from '../src/main/chat/processo.ts';
 import type { FimProcesso } from '../src/main/chat/processo.ts';
 import { Montador } from '../src/main/chat/montador.ts';
@@ -243,6 +245,31 @@ for (const jeito of JEITOS) {
     await ate(() => travada.vivos() === 0, 'encerrado', 1000);
   });
 }
+
+const NODE = (codigo: string): Comando => ({ arquivo: process.execPath, args: ['-e', codigo], literal: false, env: process.env });
+test('rodarCurto: o código e as duas saídas em UTF-8, inteiras até o teto; o que passa dele é cortado', async () => {
+  const r = await rodarCurto(NODE("process.stdout.write('ação ✓'); process.stderr.write('avisó'); process.exitCode = 3"), tmpdir());
+  assert.deepEqual(r, { codigo: 3, saida: 'ação ✓', erro: 'avisó', cortado: false });
+  const grande = await rodarCurto(NODE("process.stdout.write('x'.repeat(300000))"), tmpdir(), { teto: 1000 });
+  assert.equal(grande.codigo, 0);
+  assert.ok(grande.saida.length >= 1000 && grande.saida.length < 300_000, String(grande.saida.length));
+  assert.equal((await rodarCurto(NODE("process.stdout.write('x'.repeat(300000))"), tmpdir())).saida.length, 300_000);
+});
+
+test('rodarCurto: passou do limite ou desistiram, cortado, sem código e com o que já tinha lido; programa que não abre também não lança', async () => {
+  const preso = NODE("process.stdout.write('oi'); setInterval(() => {}, 1000)");
+  const t0 = Date.now();
+  assert.deepEqual(await rodarCurto(preso, tmpdir(), { limite: 1500 }), { codigo: null, saida: 'oi', erro: '', cortado: true });
+  const c = new AbortController();
+  setTimeout(() => { c.abort(); }, 100);
+  const r = await rodarCurto(preso, tmpdir(), { desistir: c.signal });
+  assert.deepEqual([r.codigo, r.cortado], [null, true]);
+  assert.ok(Date.now() - t0 < 8000);
+  const nada = { codigo: null, saida: '', erro: '', cortado: true };
+  assert.deepEqual(await rodarCurto(preso, tmpdir(), { desistir: c.signal }), nada, 'já desistiram: nem abre');
+  assert.deepEqual(await rodarCurto({ arquivo: path.join(tmpdir(), 'nao-existe-xyz.exe'), args: [], literal: false, env: {} }, tmpdir()), { ...nada, cortado: false });
+  assert.deepEqual(await rodarCurto({ arquivo: 'a\0b', args: [], literal: false, env: {} }, tmpdir()), { ...nada, cortado: false });
+});
 
 test('programa que não existe: avisa o fim, sem exceção', async (t) => {
   const c = montarCena(t, 'exe');
