@@ -1,6 +1,6 @@
 ---
 slug: bash-spike-heredoc-exit-1
-vezes: 16
+vezes: 17
 ultima: 2026-12-15
 ---
 ## O que aconteceu
@@ -10,6 +10,7 @@ Em 11:15, dois comandos encadeados com `&&` e `;` (`ls`, `wc`, `sed -n`, `cat` e
 Em 12:24, um comando Bash encadeado com `;` (`cd`, `rm -rf` com curinga em `Temp`, `cd`, `echo`) saiu com `Exit code 2`; a saída mostrou testes em falha e `EPERM` no PTY real, e a causa do `EPERM` não foi registrada.
 Em 2026-12-15 21:04, `sed -n 55,121p mapa/medir.py && python - <<'EOF' ...` (leitura de `mapa/dados.js` em heredoc) saiu com `Exit code 1`, causa não registrada.
 Em 2026-12-15 21:25, comando com `git config`, `cat .gitattributes` e um `for f in ...` em `.superpowers/worktrees/v2-mapa` saiu com `Exit code 1` e `eval: line 1: unexpected EOF while looking for matching ')'` (parêntese sem par no comando).
+Em 2026-12-15 22:40, `cat > .../mapa-b/novo-sintaxe.txt <<'EOF'` seguido de `cp`, `node --test` e `grep -E "^(...` em `.superpowers/worktrees/v2-mapa` saiu com `Exit code 2` e `eval: line 27: syntax error near unexpected token '('`; o heredoc e os comandos seguintes iam na mesma chamada.
 
 ## Causa
 Causa não registrada nos casos de 09:07, 09:08, 10:45, 10:55, 11:15 e 11:45: o diário guarda o comando sem quebras de linha e não mostra o erro completo.
