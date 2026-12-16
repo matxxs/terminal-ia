@@ -536,7 +536,7 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     };
     // Da raiz e com o nome da ação, como o git pull: os ganchos e o histórico do ramo (reflog) veem o mesmo.
     const env = { GIT_REFLOG_ACTION: args.join(' ') };
-    const b = await pelaRede(c, 'puxar', GIT.baixar(), { tempoMs: TEMPO_REDE_MS, env }, c.topo);
+    const b = await pelaRede(c, 'puxar', GIT.baixar(), { tempoMs: TEMPO_ESCRITA_MS, env }, c.topo);
     if (!b.ok && !/refusing to fetch into/i.test(b.erro)) return b;
     const agora = await mesmoRamo();
     if (!b.ok) return inteiro();

@@ -197,7 +197,7 @@ test('puxar: se o ramo mudou durante a busca, nada é junto, e a tela é avisada
   assert.equal(dados(await s.puxar(1, false)).aviso, 'Puxado do servidor.');
 });
 
-test('tempo limite: buscar e a parte de rede do puxar têm 3 min; o que grava os arquivos, enviar e publicar, 10 min', SEM_GIT, async (t) => {
+test('tempo limite: buscar tem 3 min; puxar (a rede e o que grava os arquivos), enviar e publicar, 10 min', SEM_GIT, async (t) => {
   const limites: string[] = [];
   const c = montar(t);
   const s = criarServicoGit({
@@ -224,7 +224,7 @@ test('tempo limite: buscar e a parte de rede do puxar têm 3 min; o que grava os
   c.git(c.pasta, 'switch', '-q', '-c', 'feature/x');
   dados(await s.publicar(1, 'origin'));
   // A junção grava os arquivos: parada no meio, deixaria a pasta pela metade e a trava do git.
-  assert.deepEqual(limites, ['fetch 180000', 'fetch 180000', 'merge --ff-only 600000', 'fetch 180000', 'merge 600000', 'push 600000', 'push 600000']);
+  assert.deepEqual(limites, ['fetch 180000', 'fetch 600000', 'merge --ff-only 600000', 'fetch 600000', 'merge 600000', 'push 600000', 'push 600000']);
 });
 
 test('ramos: trocar recusa com mudanças sem commit; criar confere o nome', SEM_GIT, async (t) => {

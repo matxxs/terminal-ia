@@ -28,10 +28,11 @@ export type RodarGit = (args: readonly string[], pasta: string, o?: OpcoesRodar)
 
 /** Ler (status, ramos, diferença). */
 export const TEMPO_LEITURA_MS = 30_000;
-/** Buscar do servidor (que também roda sozinho quando o painel abre) e a primeira parte do puxar: nenhum arquivo muda. */
+/** Buscar do servidor, que também roda sozinho quando o painel abre. */
 export const TEMPO_REDE_MS = 180_000;
 /** Commit, junção e a segunda parte do puxar, que grava os arquivos: parado no meio, deixaria a pasta pela metade, com a trava do
- * git. As checagens do projeto (ganchos) podem rodar testes demorados, também no enviar. */
+ * git. As checagens do projeto (ganchos) podem rodar testes demorados, também no enviar. E a parte de rede do puxar: um download
+ * grande pode passar de 3 minutos, e dá para cancelar. */
 export const TEMPO_ESCRITA_MS = 600_000;
 const MAX_BYTES = 64 * 1024 * 1024;
 
