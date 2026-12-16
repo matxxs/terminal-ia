@@ -103,9 +103,9 @@ test('onde cada bloco acaba: o que vem colado entra nele ou começa outro', () =
   assert.deepEqual(ler('a | b\n--|--\n1 | 2\n# t'), [{ tab: [['a', 'b'], ['1', '2']], col: 'esquerda,esquerda' }, { h1: 't' }], 'tabela sem barra nas pontas');
   assert.deepEqual(ler('- a\n* * *\n- b'), [{ ul: [['a']] }, '———', { ul: [['b']] }]);
   assert.deepEqual(ler('  ```\n    a\n  b\n ```'), [{ cod: '', texto: '  a\nb', fechado: true }], 'sai só o recuo da cerca');
-  const item = { cod: '', texto: 'sem recuo', fechado: true };
-  assert.deepEqual(ler('- a\n  ```\nsem recuo\n  ```\n- b'), [{ ul: [['a', item], ['b']] }], 'o código do item vai até a cerca fechar');
-  assert.deepEqual(ler('- ```\nsem recuo\n  ```\n- b'), [{ ul: [[item], ['b']] }]);
+  const item = { cod: '', texto: '# sem recuo', fechado: true };
+  assert.deepEqual(ler('- a\n  ```\n# sem recuo\n  ```\n- b'), [{ ul: [['a', item], ['b']] }], 'o código do item vai até a cerca fechar');
+  assert.deepEqual(ler('- ```\n# sem recuo\n  ```\n- b'), [{ ul: [[item], ['b']] }]);
 });
 
 test('citação e item vazios: aparecem no texto pronto e esperam no que ainda chega', () => {
