@@ -125,10 +125,9 @@ const testes = {
     }
   },
 
-  async 'CLIs: a resposta de uma leitura antiga, ou que chega com a tela fechada, é descartada; "Atualizar" lê só a IA dele'(abre) {
+  async 'CLIs: a resposta que chega com a tela fechada é descartada; "Atualizar" lê só a IA dele e fica parado enquanto lê'(abre) {
     const j = await pronta(abre, { contas: { situacoes: { claude: conectada('ana@exemplo.com') } } });
     const situacoes = async () => (await chamadas(j, 'situacao')).length;
-    // A 1ª leitura demora e leva a situação de antes; a 2ª, do login que acabou, responde na hora.
     await j.demorar('situacao:claude', 900);
     await j.clicar('#cl-atualizar-claude');
     await j.ate(`document.querySelector('${LINHA('claude')} .cl-situacao').textContent === 'Conferindo…'`, 'lendo');
@@ -137,7 +136,7 @@ const testes = {
     await j.clicar('#cl-atualizar-claude'); // parado enquanto lê
     assert.equal(await situacoes(), antes);
     assert.equal(await texto(j, LOGIN('claude')), 'Sair', 'o botão fica como estava');
-    // Sai e volta com a leitura antiga a caminho: a tela nova é que vale.
+    // Sai e volta com a leitura a caminho, que traz a situação de antes: vale a da tela nova.
     await j.clicar('[data-foco="nav-inicio"]');
     await j.js(`window.falso.conta('claude', { conexao: 'falta-entrar' })`);
     await j.demorar('situacao:claude', 0);
@@ -229,7 +228,7 @@ const testes = {
     assert.equal((await linha(j, 'claude'))[1], 'Conectada', 'a situação continua lá');
   },
 
-  async 'CLIs: entrar: avisa do navegador, abre a aba do login no projeto aberto e, quando ela acaba, lê as contas de novo'(abre) {
+  async 'CLIs: entrar: avisa do navegador, abre a aba do login no projeto aberto e, quando ela acaba, lê as contas de novo e descarta a leitura que estava a caminho'(abre) {
     const j = await pronta(abre, { contas: { extras: [conta(TRABALHO, 'Trabalho'), conta(FAMILIA, 'Família')] } }, [term(1, 'claude'), term(2, 'codex'), term(3, 'comum', { projetoId: 2 })]);
     await j.clicar(LOGIN(TRABALHO));
     assert.deepEqual(await modal(j), ['Entrar na conta "Trabalho"', 'O login abre numa aba de terminal do projeto aberto. Siga o que aparecer nela.',
@@ -246,15 +245,21 @@ const testes = {
     // De volta à tela antes de o login acabar: quando a aba encerra, todas as contas do Claude são lidas, e só elas.
     await abrirTela(j); await lido(j);
     assert.equal((await linha(j, TRABALHO))[1], 'Falta entrar');
-    await j.js(`window.falso.conta('${TRABALHO}', { conexao: 'conectada', email: 'ana@empresa.com' })`);
-    let antes = (await chamadas(j, 'situacao')).length;
     await j.estado('t1', 'encerrado'); // outro terminal: nada
     await esperar(150);
-    assert.equal((await chamadas(j, 'situacao')).length, antes);
+    assert.equal((await chamadas(j, 'situacao')).length, 8, 'só as duas aberturas da tela');
+    // O login acaba com uma leitura a caminho, que ainda traz "Falta entrar": ela chega depois da nova e é descartada.
+    await j.demorar(`situacao:${TRABALHO}`, 900);
+    await j.clicar('#cl-atualizar-claude');
+    await j.ate(`document.querySelector('${LINHA(TRABALHO)} .cl-situacao').textContent === 'Conferindo…'`, 'lendo');
+    await j.demorar(`situacao:${TRABALHO}`, 0);
+    await j.js(`window.falso.conta('${TRABALHO}', { conexao: 'conectada', email: 'ana@empresa.com' })`);
+    const antes = (await chamadas(j, 'situacao')).length;
     await j.estado('p1n3', 'encerrado');
     await j.ate(`document.querySelector('${LINHA(TRABALHO)} .cl-situacao').textContent === 'Conectada'`, 'situação nova');
     assert.deepEqual((await chamadas(j, 'situacao')).slice(antes).flat(), ['claude', TRABALHO, FAMILIA]);
-    assert.deepEqual((await linha(j, TRABALHO)).slice(1, 3), ['Conectada', 'ana@empresa.com']);
+    await esperar(1000);
+    assert.deepEqual((await linha(j, TRABALHO)).slice(1, 3), ['Conectada', 'ana@empresa.com'], 'a leitura antiga não vale');
   },
 
   async 'CLIs: entrar com a tela de terminais nunca aberta põe a aba do login depois das que já existiam; trocar de projeto no meio não perde a aba'(abre) {
@@ -312,10 +317,14 @@ const testes = {
     await j.ate(`document.querySelector('.aviso-erro') !== null`, 'falha');
     assert.deepEqual([await j.avisos(), (await linha(j, TRABALHO))[1], await texto(j, LOGIN(TRABALHO))], [['Falhou.'], 'Conectada', 'Sair']);
     await j.falhar('contas.sair', false);
+    await j.demorar('situacao', 600);
     await j.clicar(LOGIN(TRABALHO));
     await j.ate(`!document.getElementById('modal-fundo').hidden`, 'pergunta');
     await j.clicar('#modal-acoes .btn-primario');
+    await j.ate(`document.querySelector('${LINHA(TRABALHO)} .cl-situacao').textContent === 'Conferindo…'`, 'lendo de novo');
+    assert.equal(await texto(j, LOGIN(TRABALHO)), 'Saindo…', 'até a situação nova chegar, o botão não volta a "Sair"');
     await j.ate(`document.querySelector('${LINHA(TRABALHO)} .cl-situacao').textContent === 'Falta entrar'`, 'saiu');
+    await lido(j);
     assert.deepEqual([await chamadas(j, 'sair'), await texto(j, LOGIN(TRABALHO)), (await linha(j, 'claude'))[1]], [[[TRABALHO], [TRABALHO]], 'Entrar', 'Conectada']);
     // Sem conseguir ler os terminais, a pergunta diz isso em vez de "nenhum".
     await j.falhar('listarTerminais');

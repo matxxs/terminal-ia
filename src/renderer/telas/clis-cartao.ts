@@ -10,7 +10,7 @@ import { campoNaTela } from './clis-campo.ts';
 import { erroDoNome, montarLinha, type LinhaDaConta } from './clis-conta.ts';
 import { textoInstalada } from './clis-logica.ts';
 import { entrar, sair, type ContextoLogin } from './clis-login.ts';
-import { montarModelo, type ModeloDaConta } from './clis-modelo.ts';
+import { montarModelo } from './clis-modelo.ts';
 
 export interface CartaoMontado {
   ia: IaDaTela;
@@ -32,7 +32,6 @@ export function montarCartao(inicial: CartaoIa, ctx: ContextoLogin): CartaoMonta
   const api = window.api.contas;
   let { instalada } = inicial;
   let linhas: LinhaDaConta[] = [];
-  let soModelo: ModeloDaConta | null = null; // Gemini e OpenCode
   let modelos: string[] = [];
   let viva = true;
   let leitura = 0;
@@ -49,7 +48,7 @@ export function montarCartao(inicial: CartaoIa, ctx: ContextoLogin): CartaoMonta
   atualizar.id = `cl-atualizar-${ia}`;
   atualizar.setAttribute('aria-labelledby', `${atualizar.id} ${h2.id}`);
   const alto = el('div', 'cl-linha cl-alto');
-  alto.append(logoCli(ia, 'bv-logo'), textos, atualizar);
+  alto.append(logoCli(ia, 'cl-logo'), textos, atualizar);
   const corpo = el('div', 'cl-corpo');
   secao.append(alto, corpo);
 
@@ -62,8 +61,8 @@ export function montarCartao(inicial: CartaoIa, ctx: ContextoLogin): CartaoMonta
     const l = montarLinha(conta, {
       instalada,
       aoEntrar: (c) => { void entrar(ctx, c); },
-      // Todas as contas da IA: o aviso de conta repetida depende das outras.
-      aoSair: async (c, aoComecar) => { if (await sair(ctx, c, aoComecar) && viva) void conferir(); },
+      // Lê todas as contas da IA: o aviso de conta repetida depende das outras. O botão fica em "Saindo…" até a situação nova chegar.
+      aoSair: async (c, aoComecar) => { if (await sair(ctx, c, aoComecar) && viva) await conferir(); },
       aoRenomear: (antes, depois) => { for (const x of linhas) x.outraMudouDeNome(antes, depois); },
     });
     linhas.push(l);
@@ -102,16 +101,15 @@ export function montarCartao(inicial: CartaoIa, ctx: ContextoLogin): CartaoMonta
 
   function montarCorpo(contas: readonly Conta[]): void {
     linhas = [];
-    soModelo = null;
     lista.replaceChildren();
     corpo.replaceChildren();
     if (temContas(ia)) {
       for (const c of contas) novaLinha(c);
       corpo.append(lista);
       if (instalada) { pintarRodape(ia); corpo.append(rodape); }
-    } else if (instalada && contas[0]) {
-      soModelo = montarModelo(contas[0], h2.id);
-      corpo.append(soModelo.linha, soModelo.abaixo);
+    } else if (instalada && contas[0]) { // Gemini e OpenCode: só o modelo
+      const modelo = montarModelo(contas[0], h2.id);
+      corpo.append(modelo.linha, modelo.abaixo);
     }
     corpo.hidden = !corpo.hasChildNodes();
   }

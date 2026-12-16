@@ -624,7 +624,7 @@ body:has(:where(#principal > :not(.tt-guardada)) .ed) #avisos { bottom: 104px; }
    está conectado, Entrar ou Sair) já tem o lugar dele: a linha não muda de tamanho. */
 .cl-linha { display: flex; align-items: center; gap: 8px 10px; min-width: 0; }
 .cl-textos { flex: 1; min-width: 0; }
-.cl-alto .bv-logo { margin-top: 0; }
+.cl-logo { flex: none; display: block; width: 24px; height: 24px; }
 .cl-versao, .cl-quem { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
 .cl-corpo { display: grid; gap: 12px; }
 .cl-corpo[hidden] { display: none; }

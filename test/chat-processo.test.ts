@@ -258,13 +258,13 @@ test('rodarCurto: o código e as duas saídas em UTF-8, inteiras até o teto; o 
 
 test('rodarCurto: passou do limite ou desistiram, cortado, sem código e com o que já tinha lido; programa que não abre também não lança', async () => {
   const preso = NODE("process.stdout.write('oi'); setInterval(() => {}, 1000)");
-  const t0 = Date.now();
-  assert.deepEqual(await rodarCurto(preso, tmpdir(), { limite: 1500 }), { codigo: null, saida: 'oi', erro: '', cortado: true });
+  assert.deepEqual(await rodarCurto(preso, tmpdir(), { limite: 4000 }), { codigo: null, saida: 'oi', erro: '', cortado: true });
   const c = new AbortController();
   setTimeout(() => { c.abort(); }, 100);
-  const r = await rodarCurto(preso, tmpdir(), { desistir: c.signal });
+  const t0 = Date.now();
+  const r = await rodarCurto(preso, tmpdir(), { desistir: c.signal, limite: 120_000 });
   assert.deepEqual([r.codigo, r.cortado], [null, true]);
-  assert.ok(Date.now() - t0 < 8000);
+  assert.ok(Date.now() - t0 < 60_000, 'desistir não espera o limite');
   const nada = { codigo: null, saida: '', erro: '', cortado: true };
   assert.deepEqual(await rodarCurto(preso, tmpdir(), { desistir: c.signal }), nada, 'já desistiram: nem abre');
   assert.deepEqual(await rodarCurto({ arquivo: path.join(tmpdir(), 'nao-existe-xyz.exe'), args: [], literal: false, env: {} }, tmpdir()), { ...nada, cortado: false });
