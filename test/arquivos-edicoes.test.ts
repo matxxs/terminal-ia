@@ -896,6 +896,33 @@ test('texto não salvo com o aviso falhando sempre: fechar nunca leva o texto se
   }
 });
 
+test('"Reiniciar agora": o que se digita enquanto a página espera a resposta do aviso tem a pergunta dele antes do instalador, mesmo que o main não fique sabendo', async (t) => {
+  for (const falha of FALHAS) {
+    await comSaida(t, async (app) => {
+      const e = nova('a\n');
+      digitar(e, 'a\nb\n');
+      await assentar();
+      const pergunta = `Salvar as alterações em ${e.nome}?`;
+      let instalou = 0;
+      assert.ok(guarda!.segurar(() => { instalou++; })); // o instalador fecha o app à força: o beforeunload da página não o segura
+      // o aviso de que nada falta chegou (o main conta 0), e o do que a pessoa digita em seguida, não
+      aoAvisar = () => {
+        if (contagens.filter((q) => q === 0).length < 2) return;
+        aoAvisar = () => {};
+        avisoFalha = falha;
+        digitar(e, 'a\nmais\n');
+      };
+      await responder(pergunta, 'Descartar alterações');
+      await app.passar(2000);
+      assert.deepEqual([instalou, janela(), e.texto, guarda!.quantos()], [0, pergunta, 'a\nmais\n', 0], falha);
+      await responder(pergunta, 'Salvar');
+      await ate(() => disco === 'a\nmais\n');
+      for (let vez = 0; vez < 2; vez++) await app.passar(2000);
+      assert.deepEqual([instalou, janela()], [1, null], falha);
+    });
+  }
+});
+
 test('com o main avisado, a página não segura a janela (uma página parada fecharia só à força)', async () => {
   m.esquecerEdicoesDoProjeto(1);
   const e = nova('a\n');
