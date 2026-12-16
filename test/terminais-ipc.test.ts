@@ -136,7 +136,7 @@ test('substituir ("Começar uma nova"): só com o processo parado; fecha o antig
   const r = await m.criar(m.p.id, 'claude', { substituir: 'b' });
   assert.ok(r.ok, JSON.stringify(r));
   assert.notEqual(r.dados.id, 'b');
-  assert.deepEqual({ ...r.dados, id: 'novo' }, { id: 'novo', projetoId: m.p.id, tipo: 'claude', titulo: '2 · x', criadoEm: 2, nome: null });
+  assert.deepEqual({ ...r.dados, id: 'novo' }, { id: 'novo', projetoId: m.p.id, tipo: 'claude', titulo: '2 · x', criadoEm: 2, nome: null, conta: null });
   assert.deepEqual(m.fechados, ['b']);
   assert.deepEqual(m.criados.at(-1), { id: r.dados.id, tipo: 'claude', cwd: pasta, cols: 80, rows: 24 });
   assert.deepEqual(m.b.listarTerminais(m.p.id).map((t) => t.id), ['a', r.dados.id, 'c']);

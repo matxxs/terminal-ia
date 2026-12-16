@@ -8,7 +8,7 @@ import { TIPOS_CLI, type EstadoTerminal, type TipoCli } from '../src/shared/even
 import { ROTULO_CLI } from '../src/shared/nome-terminal.ts';
 
 const reg = (id: string, tipo: TipoCli, n: number, nome: string | null = null): TerminalReg =>
-  ({ id, projetoId: 1, tipo, titulo: `${n} · ${ROTULO_CLI[tipo]}`, criadoEm: n, nome });
+  ({ id, projetoId: 1, tipo, titulo: `${n} · ${ROTULO_CLI[tipo]}`, criadoEm: n, nome, conta: null });
 const abas = (regs: TerminalReg[], estado: EstadoTerminal | null = 'ocioso') => modeloAbas(regs, () => estado);
 const textos = (regs: TerminalReg[]): string[] => abas(regs).map((a) => a.texto.inicio + a.texto.nome + a.texto.numero);
 const titulos = (regs: TerminalReg[]): string[] => abas(regs).map((a) => a.titulo);

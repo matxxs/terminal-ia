@@ -110,7 +110,7 @@ test('migração grava user_version = VERSAO_SCHEMA no arquivo', () => {
   const { arq, limpar } = arquivoTemp();
   try {
     new Banco(arq).fechar();
-    assert.equal(VERSAO_SCHEMA, 5);
+    assert.equal(VERSAO_SCHEMA, 6);
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
   } finally { limpar(); }
 });
@@ -195,12 +195,12 @@ test('arquivo na versão 1 sobe para a atual com a coluna nome, sem perder dados
     cru.close();
     const b = new Banco(arq);
     assert.equal(b.obterConfig('usuario.nome', ''), 'Ana');
-    assert.deepEqual(b.listarTerminais(1), [{ id: 't1', projetoId: 1, tipo: 'claude', titulo: '1 · Claude Code', criadoEm: 5, nome: null }]);
+    assert.deepEqual(b.listarTerminais(1), [{ id: 't1', projetoId: 1, tipo: 'claude', titulo: '1 · Claude Code', criadoEm: 5, nome: null, conta: null }]);
     assert.equal(b.listarEventos('t1').length, 1);
     assert.equal(b.renomearTerminal('t1', 'revisor')?.nome, 'revisor');
     b.fechar();
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
-    assert.deepEqual(colunas(arq, 'terminais'), ['id', 'projeto_id', 'tipo', 'titulo', 'criado_em', 'nome', 'conversa']);
+    assert.deepEqual(colunas(arq, 'terminais'), ['id', 'projeto_id', 'tipo', 'titulo', 'criado_em', 'nome', 'conversa', 'conta']);
     const c = new Banco(arq); // reabrir não migra de novo
     assert.equal(c.listarTerminais(1)[0]!.nome, 'revisor');
     c.fechar();
@@ -255,6 +255,7 @@ const PASSOS = [
   INSERT INTO chat_conversas VALUES('a', 'Antiga', 1, 2);
   INSERT INTO chat_mensagens(id, conversa_id, papel, texto, estado, erro, criada_em) VALUES('r1', 'a', 'claude', 'olá', 'completa', NULL, 2);`,
   "ALTER TABLE chat_mensagens ADD COLUMN ia TEXT; UPDATE chat_mensagens SET ia = 'codex';",
+  "ALTER TABLE terminais ADD COLUMN conversa TEXT; UPDATE terminais SET conversa = '11111111-1111-4111-8111-111111111111';",
 ];
 interface Conteudo { versao: number; esquema: Record<string, unknown>[]; linhas: Record<string, Record<string, unknown>[]> }
 function conteudo(arq: string): Conteudo {
@@ -267,7 +268,7 @@ function conteudo(arq: string): Conteudo {
   } finally { db.close(); }
 }
 
-for (const versao of [1, 2, 3, 4]) {
+for (const versao of [1, 2, 3, 4, 5]) {
   test(`banco na versão ${versao}: falha em qualquer comando deixa o arquivo como estava, e a abertura seguinte migra sem perder nada`, (t) => {
     const { arq, limpar } = arquivoTemp();
     try {
@@ -292,11 +293,11 @@ for (const versao of [1, 2, 3, 4]) {
       };
       let falhas = 0;
       while (!migrou(falhas)) assert.deepEqual(conteudo(arq), antes, `depois da falha no comando ${falhas++}`);
-      assert.equal(falhas, [13, 11, 10, 8][versao - 1]);
+      assert.equal(falhas, [17, 15, 14, 12, 10][versao - 1]);
       const depois = conteudo(arq);
       assert.equal(depois.versao, VERSAO_SCHEMA);
       for (const [tabela, linhas] of Object.entries(antes.linhas)) {
-        const novas: Record<string, null> = tabela === 'terminais' ? { nome: null, conversa: null } : tabela === 'chat_mensagens' ? { ia: null } : {};
+        const novas: Record<string, null> = tabela === 'terminais' ? { nome: null, conversa: null, conta: null } : tabela === 'chat_mensagens' ? { ia: null } : {};
         assert.deepEqual(depois.linhas[tabela]!.map((l) => ({ ...l })), linhas.map((l) => ({ ...novas, ...l })), tabela);
       }
     } finally { limpar(); }

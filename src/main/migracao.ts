@@ -1,8 +1,10 @@
 // O esquema do banco local e o caminho de um arquivo de qualquer versão até a atual.
+import { rmSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { SCHEMA_CHAT } from './chat/historico.ts';
+import { SCHEMA_CONTAS } from './contas/banco-contas.ts';
 
-export const VERSAO_SCHEMA = 5;
+export const VERSAO_SCHEMA = 6;
 
 const COLUNAS_TERMINAIS = 'PRAGMA table_info(terminais)';
 const COLUNAS_MENSAGENS = 'PRAGMA table_info(chat_mensagens)';
@@ -50,15 +52,40 @@ function acrescentarConversa(db: DatabaseSync): void {
   if (!temColuna(db, COLUNAS_TERMINAIS, 'conversa')) db.exec('ALTER TABLE terminais ADD COLUMN conversa TEXT');
 }
 
+/** As contas das IAs e a de cada aba (null: a Principal). Sem chave estrangeira: apagar a conta não pode passar a aba dela para a Principal. */
+function acrescentarContas(db: DatabaseSync): void {
+  db.exec(SCHEMA_CONTAS);
+  if (!temColuna(db, COLUNAS_TERMINAIS, 'conta')) db.exec('ALTER TABLE terminais ADD COLUMN conta TEXT');
+}
+
+const copiaAntesDaV6 = (arquivo: string): string => `${arquivo}.antes-da-v6.bak`;
+function apagarCopia(arquivo: string): void {
+  try { rmSync(copiaAntesDaV6(arquivo), { force: true }); } catch { /* presa por outro programa: tenta na próxima abertura */ }
+}
+
+/** Sem espaço para a cópia, a migração segue: ela só acrescenta, e numa transação só. */
+function copiarAntesDaV6(db: DatabaseSync, arquivo: string): void {
+  apagarCopia(arquivo); // de uma migração que não terminou: o banco pode ter mudado desde então
+  try {
+    db.prepare('VACUUM INTO ?').run(copiaAntesDaV6(arquivo));
+  } catch {
+    apagarCopia(arquivo); // pela metade, passaria por boa
+  }
+}
+
 /**
  * Uma transação para todas as migrações pendentes: ou tudo (incluindo o user_version) ou nada. Cada
  * passo pode rodar de novo sobre um schema parcial (ex.: criado por uma versão sem transação e
  * interrompido): CREATE com IF NOT EXISTS e coluna nova só se ainda não existir.
+ * Antes de ir para a versão 6, o banco é copiado ao lado de `arquivo`. A abertura seguinte apaga a cópia: com ela, uma conversa
+ * do Chat apagada pela pessoa continuaria no disco.
  */
-export function migrar(db: DatabaseSync): void {
+export function migrar(db: DatabaseSync, arquivo: string): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
   const versao = Number(row.user_version);
+  if (versao >= 6) apagarCopia(arquivo);
   if (versao >= VERSAO_SCHEMA) return;
+  if (versao >= 1 && versao < 6) copiarAntesDaV6(db, arquivo);
   db.exec('BEGIN IMMEDIATE');
   try {
     if (versao < 1) criarTabelas(db);
@@ -66,6 +93,7 @@ export function migrar(db: DatabaseSync): void {
     if (versao < 3) db.exec(SCHEMA_CHAT);
     if (versao < 4) acrescentarIa(db);
     if (versao < 5) acrescentarConversa(db);
+    if (versao < 6) acrescentarContas(db);
     db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
     db.exec('COMMIT');
   } catch (e) {

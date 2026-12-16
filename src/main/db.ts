@@ -3,29 +3,35 @@ import type { Evento, TipoCli } from '../shared/eventos.ts';
 import { eventoValido } from '../shared/eventos.ts';
 import { conversaValida, podeRetomar } from '../shared/retomada.ts';
 import { HistoricoChat } from './chat/historico.ts';
+import { BancoContas } from './contas/banco-contas.ts';
 import { migrar } from './migracao.ts';
 
 export { VERSAO_SCHEMA } from './migracao.ts';
 
 export interface Projeto { id: number; caminho: string; nome: string; ultimoUso: number }
-/** `titulo` guarda o número ("3 · Claude Code"); `nome` é o da conversa do Claude ou o digitado (null: o da CLI). */
-export interface TerminalReg { id: string; projetoId: number; tipo: TipoCli; titulo: string; criadoEm: number; nome: string | null }
+/**
+ * `titulo` guarda o número ("3 · Claude Code"); `nome` é o da conversa do Claude ou o digitado (null: o da CLI); `conta`, a conta
+ * extra em que a aba abriu (null: a Principal, ou terminal comum).
+ */
+export interface TerminalReg { id: string; projetoId: number; tipo: TipoCli; titulo: string; criadoEm: number; nome: string | null; conta: string | null }
 
 function nomeDaPasta(caminho: string): string {
   const partes = caminho.split(/[\\/]/).filter((p) => p.length > 0);
   return partes[partes.length - 1] ?? caminho;
 }
 
-const COLUNAS_TERMINAL = 'id, projeto_id AS projetoId, tipo, titulo, criado_em AS criadoEm, nome';
+const COLUNAS_TERMINAL = 'id, projeto_id AS projetoId, tipo, titulo, criado_em AS criadoEm, nome, conta';
 function terminalDaLinha(r: TerminalReg): TerminalReg {
   return {
     id: r.id, projetoId: Number(r.projetoId), tipo: r.tipo, titulo: r.titulo, criadoEm: Number(r.criadoEm), nome: r.nome ?? null,
+    conta: r.conta ?? null,
   };
 }
 
 export class Banco {
   private db: DatabaseSync;
   readonly chat: HistoricoChat;
+  readonly contas: BancoContas;
 
   constructor(caminho: string) {
     this.db = new DatabaseSync(caminho);
@@ -33,8 +39,9 @@ export class Banco {
       // WAL + synchronous NORMAL: seguro contra corrupção, sem fsync a cada evento gravado.
       this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
       this.db.exec('PRAGMA secure_delete = ON'); // conversa apagada do Chat não fica nos bytes livres do arquivo
-      migrar(this.db);
+      migrar(this.db, caminho);
       this.chat = new HistoricoChat(this.db);
+      this.contas = new BancoContas(this.db);
     } catch (e) {
       try { this.db.close(); } catch { /* já fechado */ }
       throw e;
@@ -102,13 +109,13 @@ export class Banco {
   }
 
   criarTerminal(
-    r: { id: string; projetoId: number; tipo: TipoCli; titulo: string },
+    r: { id: string; projetoId: number; tipo: TipoCli; titulo: string; conta?: string | null },
     agora: number = Date.now(),
   ): TerminalReg {
     this.db
-      .prepare('INSERT INTO terminais(id, projeto_id, tipo, titulo, criado_em) VALUES(?, ?, ?, ?, ?)')
-      .run(r.id, r.projetoId, r.tipo, r.titulo, agora);
-    return { id: r.id, projetoId: r.projetoId, tipo: r.tipo, titulo: r.titulo, criadoEm: agora, nome: null };
+      .prepare('INSERT INTO terminais(id, projeto_id, tipo, titulo, criado_em, conta) VALUES(?, ?, ?, ?, ?, ?)')
+      .run(r.id, r.projetoId, r.tipo, r.titulo, agora, r.conta ?? null);
+    return { id: r.id, projetoId: r.projetoId, tipo: r.tipo, titulo: r.titulo, criadoEm: agora, nome: null, conta: r.conta ?? null };
   }
 
   listarTerminais(projetoId: number): TerminalReg[] {
@@ -165,8 +172,8 @@ export class Banco {
   }
 
   /**
-   * "Começar uma nova": a aba ganha outro id, no mesmo lugar (mesmo rowid, desempate de criado_em; projeto, tipo, título e
-   * criado_em iguais), sem conversa e sem nome: o nome vem da conversa do Claude (nome-claude.ts) e a nova não herda o da
+   * "Começar uma nova": a aba ganha outro id, no mesmo lugar (mesmo rowid, desempate de criado_em; projeto, tipo, título,
+   * criado_em e conta iguais), sem conversa e sem nome: o nome vem da conversa do Claude (nome-claude.ts) e a nova não herda o da
    * velha. O id novo deixa para trás o processo antigo e a fila de ganchos dele. Null se a antiga não existe.
    */
   substituirTerminal(antigo: string, novo: string): TerminalReg | null {
@@ -176,8 +183,8 @@ export class Banco {
       const { rowid } = this.db.prepare('SELECT rowid FROM terminais WHERE id = ?').get(antigo) as { rowid: number | bigint };
       this.db.prepare('DELETE FROM terminais WHERE id = ?').run(antigo);
       this.db
-        .prepare('INSERT INTO terminais(rowid, id, projeto_id, tipo, titulo, criado_em) VALUES(?, ?, ?, ?, ?, ?)')
-        .run(rowid, novo, t.projetoId, t.tipo, t.titulo, t.criadoEm);
+        .prepare('INSERT INTO terminais(rowid, id, projeto_id, tipo, titulo, criado_em, conta) VALUES(?, ?, ?, ?, ?, ?, ?)')
+        .run(rowid, novo, t.projetoId, t.tipo, t.titulo, t.criadoEm, t.conta);
       return { ...t, id: novo, nome: null };
     });
   }

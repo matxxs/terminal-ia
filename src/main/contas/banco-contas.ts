@@ -1,0 +1,132 @@
+// As contas de cada IA e a escolhida em cada projeto, no banco local. Nada de login, e-mail ou plano entra aqui.
+import type { DatabaseSync } from 'node:sqlite';
+import { ehPrincipal, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
+import type { Conta, IaComConta, IaDaTela } from '../../shared/contas.ts';
+
+/** Pode rodar de novo sobre uma migração interrompida. A coluna terminais.conta entra em migracao.ts. */
+export const SCHEMA_CONTAS = `
+  CREATE TABLE IF NOT EXISTS contas(
+    id TEXT PRIMARY KEY,
+    ia TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    modelo TEXT,
+    ordem INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS projeto_contas(
+    projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE,
+    ia TEXT NOT NULL,
+    conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+    PRIMARY KEY(projeto_id, ia));
+  INSERT OR IGNORE INTO contas(id, ia, nome, modelo, ordem) VALUES
+    ('claude', 'claude', 'Principal', NULL, 0), ('codex', 'codex', 'Principal', NULL, 0),
+    ('gemini', 'gemini', 'Principal', NULL, 0), ('opencode', 'opencode', 'Principal', NULL, 0);`;
+
+/** Pedido recusado: esta mensagem pode ir para a tela; a de um erro do banco, não. */
+export class ContaRecusada extends Error {}
+
+interface Linha { id: string; ia: IaDaTela; nome: string; modelo: unknown }
+/** Modelo gravado por fora do app e fora do formato vale como nenhum: ele vai como argumento da CLI. */
+const contaDaLinha = (l: Linha): Conta => ({ id: l.id, ia: l.ia, nome: l.nome, modelo: modeloValido(l.modelo) ? l.modelo : null });
+const igualar = (nome: string): string => nome.toLocaleLowerCase('pt-BR');
+
+function nomeOuRecusa(bruto: unknown): string {
+  const nome = lerNomeDeConta(bruto);
+  if (nome === null) throw new ContaRecusada(`Use um nome de 1 a ${TAM_NOME_CONTA} caracteres.`);
+  return nome;
+}
+
+export class BancoContas {
+  private db: DatabaseSync;
+
+  constructor(db: DatabaseSync) {
+    this.db = db;
+  }
+
+  private tudoOuNada<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const r = fn();
+      this.db.exec('COMMIT');
+      return r;
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch { /* transação já desfeita */ }
+      throw e;
+    }
+  }
+
+  private recusarRepetido(ia: IaDaTela, nome: string, menosId: string): void {
+    if (this.listar().some((c) => c.ia === ia && c.id !== menosId && igualar(c.nome) === igualar(nome))) {
+      throw new ContaRecusada('Já existe uma conta com esse nome.');
+    }
+  }
+
+  /** As IAs na ordem da tela; em cada uma, a Principal primeiro. */
+  listar(): Conta[] {
+    const linhas = this.db.prepare('SELECT id, ia, nome, modelo FROM contas ORDER BY id <> ia, ordem, rowid').all() as unknown as Linha[];
+    return IAS_DA_TELA.flatMap((ia) => linhas.filter((l) => l.ia === ia).map(contaDaLinha));
+  }
+
+  obter(id: string): Conta | null {
+    const l = this.db.prepare('SELECT id, ia, nome, modelo FROM contas WHERE id = ?').get(id) as unknown as Linha | undefined;
+    return l ? contaDaLinha(l) : null;
+  }
+
+  /** Lança ContaRecusada: id ou IA que não valem, nome inválido ou repetido, ou a IA já com MAX_CONTAS. */
+  criar(r: { id: string; ia: IaComConta; nome: string }): Conta {
+    if (!temContas(r.ia) || !ID_CONTA_EXTRA.test(r.id)) throw new ContaRecusada('Conta inválida.');
+    const nome = nomeOuRecusa(r.nome);
+    return this.tudoOuNada(() => {
+      if (this.listar().filter((c) => c.ia === r.ia).length >= MAX_CONTAS) throw new ContaRecusada(`Cada IA pode ter até ${MAX_CONTAS} contas.`);
+      this.recusarRepetido(r.ia, nome, r.id);
+      this.db
+        .prepare('INSERT INTO contas(id, ia, nome, modelo, ordem) VALUES(?, ?, ?, NULL, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM contas WHERE ia = ?))')
+        .run(r.id, r.ia, nome, r.ia);
+      return { id: r.id, ia: r.ia, nome, modelo: null };
+    });
+  }
+
+  /** Null: a conta não existe. Nome inválido ou repetido: lança ContaRecusada. */
+  renomear(id: string, bruto: string): Conta | null {
+    const nome = nomeOuRecusa(bruto);
+    return this.tudoOuNada(() => {
+      const conta = this.obter(id);
+      if (!conta) return null;
+      this.recusarRepetido(conta.ia, nome, id);
+      this.db.prepare('UPDATE contas SET nome = ? WHERE id = ?').run(nome, id);
+      return { ...conta, nome };
+    });
+  }
+
+  /** `modelo` null: o padrão da IA. Null: a conta não existe. Fora do formato: lança ContaRecusada. */
+  definirModelo(id: string, modelo: string | null): Conta | null {
+    if (modelo !== null && !modeloValido(modelo)) throw new ContaRecusada('Modelo inválido.');
+    this.db.prepare('UPDATE contas SET modelo = ? WHERE id = ?').run(modelo, id);
+    return this.obter(id);
+  }
+
+  /** Verdadeiro se saiu. A Principal nunca sai. Os projetos que a usavam voltam à Principal; as abas dela, não (terminais.conta). */
+  remover(id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM contas WHERE id = ? AND id <> ia').run(id).changes) > 0;
+  }
+
+  /** O id da conta que o projeto usa nesta IA; sem escolha, o da Principal. */
+  doProjeto(projetoId: number, ia: IaDaTela): string {
+    const l = this.db.prepare('SELECT conta_id AS conta FROM projeto_contas WHERE projeto_id = ? AND ia = ?').get(projetoId, ia) as { conta: string } | undefined;
+    return l?.conta ?? ia;
+  }
+
+  /** Escolher a Principal apaga a escolha. Falso, sem mudar nada: conta que não existe ou de outra IA, ou projeto que não existe. */
+  definirDoProjeto(projetoId: number, ia: IaComConta, contaId: string): boolean {
+    return this.tudoOuNada(() => {
+      const conta = this.obter(contaId);
+      if (!conta || conta.ia !== ia || !this.db.prepare('SELECT 1 FROM projetos WHERE id = ?').get(projetoId)) return false;
+      if (ehPrincipal(conta)) {
+        this.db.prepare('DELETE FROM projeto_contas WHERE projeto_id = ? AND ia = ?').run(projetoId, ia);
+        return true;
+      }
+      this.db
+        .prepare('INSERT INTO projeto_contas(projeto_id, ia, conta_id) VALUES(?, ?, ?) ON CONFLICT(projeto_id, ia) DO UPDATE SET conta_id = excluded.conta_id')
+        .run(projetoId, ia, contaId);
+      return true;
+    });
+  }
+}
