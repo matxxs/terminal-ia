@@ -538,9 +538,9 @@ export function criarServicoGit(d: DepsServicoGit): ServicoGit {
     const env = { GIT_REFLOG_ACTION: args.join(' ') };
     const b = await pelaRede(c, 'puxar', GIT.baixar(), { tempoMs: TEMPO_ESCRITA_MS, env }, c.topo);
     if (!b.ok && !/refusing to fetch into/i.test(b.erro)) return b;
+    const baixado = await readFile(path.resolve(c.topo, onde.saida.trim()), 'utf8').catch(() => ''); // já: outro git pode reescrevê-lo
     const agora = await mesmoRamo();
     if (!b.ok) return inteiro();
-    const baixado = await readFile(path.resolve(c.topo, onde.saida.trim()), 'utf8').catch(() => '');
     const [chegou, ...outros] = [...baixado.matchAll(PARA_JUNTAR)].map((x) => x[1]!);
     if (chegou === undefined || outros.length > 0) return inteiro(b.erro);
     const juntarOQueChegou = async (comando: string[]): Promise<RespostaGit> => {

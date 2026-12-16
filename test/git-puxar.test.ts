@@ -186,14 +186,11 @@ for (const [parte, partes] of [[0, 2], [1, 2]] as const) {
     const usados: string[] = [];
     const doApp = criarRodarGit(GIT!, env);
     let depoisDaBusca = (): void => {};
-    const rodar: RodarGit = async (args, pasta, o) => {
-      // o app já leu o que chegou, e ainda não juntou
-      const agora = (): void => { if (usados.at(-1) === 'fetch') { depoisDaBusca(); depoisDaBusca = () => {}; } };
-      if (args[0] === 'merge') agora();
+    const rodar: RodarGit = (args, pasta, o) => {
+      // antes do primeiro git depois da busca: o que chegou, o app já tem de ter lido
+      if (usados.at(-1) === 'fetch') { depoisDaBusca(); depoisDaBusca = () => {}; }
       if (['pull', 'fetch', 'merge'].includes(args[0]!)) usados.push(args[0]!);
-      const x = await doApp(args, pasta, o);
-      if (['log', 'fmt-merge-msg'].includes(args[0]!)) agora();
-      return x;
+      return doApp(args, pasta, o);
     };
     const ler = (f: string): string | null => (existsSync(path.join(p, '.git', f)) ? readFileSync(path.join(p, '.git', f), 'utf8') : null);
     const diz = (...a: string[]): string => { try { return r.git(p, ...a); } catch { return 'falhou'; } };
