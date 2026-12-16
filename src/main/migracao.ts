@@ -63,29 +63,27 @@ function apagarCopia(arquivo: string): void {
   try { rmSync(copiaAntesDaV6(arquivo), { force: true }); } catch { /* presa por outro programa: tenta na próxima abertura */ }
 }
 
-/** Sem espaço para a cópia, a migração segue: ela só acrescenta, e numa transação só. */
-function copiarAntesDaV6(db: DatabaseSync, arquivo: string): void {
+/** Verdadeiro se a cópia ficou pronta. Sem espaço para ela, a migração segue: ela só acrescenta, e numa transação só. */
+function copiarAntesDaV6(db: DatabaseSync, arquivo: string): boolean {
   apagarCopia(arquivo); // de uma migração que não terminou: o banco pode ter mudado desde então
   try {
     db.prepare('VACUUM INTO ?').run(copiaAntesDaV6(arquivo));
+    return true;
   } catch {
     apagarCopia(arquivo); // pela metade, passaria por boa
+    return false;
   }
 }
+
+const SQLITE_FULL = 13;
+const faltouEspaco = (e: unknown): boolean => (e as { errcode?: unknown } | null)?.errcode === SQLITE_FULL;
 
 /**
  * Uma transação para todas as migrações pendentes: ou tudo (incluindo o user_version) ou nada. Cada
  * passo pode rodar de novo sobre um schema parcial (ex.: criado por uma versão sem transação e
  * interrompido): CREATE com IF NOT EXISTS e coluna nova só se ainda não existir.
- * Antes de ir para a versão 6, o banco é copiado ao lado de `arquivo`. A abertura seguinte apaga a cópia: com ela, uma conversa
- * do Chat apagada pela pessoa continuaria no disco.
  */
-export function migrar(db: DatabaseSync, arquivo: string): void {
-  const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  const versao = Number(row.user_version);
-  if (versao >= 6) apagarCopia(arquivo);
-  if (versao >= VERSAO_SCHEMA) return;
-  if (versao >= 1 && versao < 6) copiarAntesDaV6(db, arquivo);
+function migrarDesde(db: DatabaseSync, versao: number): void {
   db.exec('BEGIN IMMEDIATE');
   try {
     if (versao < 1) criarTabelas(db);
@@ -99,5 +97,25 @@ export function migrar(db: DatabaseSync, arquivo: string): void {
   } catch (e) {
     try { db.exec('ROLLBACK'); } catch { /* transação já desfeita */ }
     throw e;
+  }
+}
+
+/**
+ * Antes de ir para a versão 6, o banco é copiado ao lado de `arquivo`. A abertura seguinte apaga a cópia: com ela, uma conversa
+ * do Chat apagada pela pessoa continuaria no disco. Se a cópia tomou o espaço que faltou à migração, ela sai, e a migração tenta
+ * mais uma vez: desfeita, o banco está como antes, e a cópia não faz falta.
+ */
+export function migrar(db: DatabaseSync, arquivo: string): void {
+  const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  const versao = Number(row.user_version);
+  if (versao >= 6) apagarCopia(arquivo);
+  if (versao >= VERSAO_SCHEMA) return;
+  const copiou = versao >= 1 && versao < 6 && copiarAntesDaV6(db, arquivo);
+  try {
+    migrarDesde(db, versao);
+  } catch (e) {
+    if (!copiou || !faltouEspaco(e) || db.isTransaction) throw e;
+    apagarCopia(arquivo);
+    migrarDesde(db, versao);
   }
 }

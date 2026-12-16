@@ -153,10 +153,10 @@ test('a migração que não terminou refaz a cópia: a velha não vale como a de
   const { arq, copia } = arquivo(t, daVersao(5));
   const { exec } = DatabaseSync.prototype;
   t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
-    if (sql.startsWith('PRAGMA user_version =')) throw new Error('disco cheio');
+    if (sql.startsWith('PRAGMA user_version =')) throw new Error('parou no meio');
     exec.call(this, sql);
   });
-  assert.throws(() => new Banco(arq), /disco cheio/);
+  assert.throws(() => new Banco(arq), /parou no meio/);
   t.mock.restoreAll();
   assert.equal(conteudo(copia).versao, 5);
   const cru = new DatabaseSync(arq); // o app de antes usado entre uma tentativa e outra
@@ -165,4 +165,81 @@ test('a migração que não terminou refaz a cópia: a velha não vale como a de
   const antes = conteudo(arq);
   new Banco(arq).fechar();
   assert.deepEqual(conteudo(copia), antes);
+});
+
+/** O erro que o node:sqlite lança com este código do SQLite. */
+const erroDoSqlite = (errcode: number, texto: string): Error => Object.assign(new Error(texto), { code: 'ERR_SQLITE_ERROR', errcode });
+/**
+ * Uma abertura do arquivo com defeito. `cheio`: em cada tentativa, diz se o disco está sem espaço; o erro é o do próprio SQLite,
+ * que não pode crescer o arquivo. `antesDe`: chamada antes de cada comando; pode lançar no lugar dele.
+ * Devolve o erro, se houve, e os passos da transação, cada um com a cópia no disco ou não.
+ */
+function abrirCom(t: TestContext, arq: string, copia: string, o: { cheio?: () => boolean; antesDe?: (sql: string) => void }): { erro: unknown; passos: string[] } {
+  const passos: string[] = [];
+  const { exec } = DatabaseSync.prototype;
+  t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
+    if (/^(BEGIN|COMMIT|ROLLBACK)/.test(sql)) passos.push(`${sql.split(' ')[0]} ${existsSync(copia) ? 'com' : 'sem'} cópia`);
+    if (sql.startsWith('BEGIN')) exec.call(this, `PRAGMA max_page_count = ${o.cheio?.() ? 1 : 1_000_000}`);
+    o.antesDe?.(sql);
+    exec.call(this, sql);
+  });
+  try {
+    new Banco(arq).fechar();
+    return { erro: null, passos };
+  } catch (erro) {
+    return { erro, passos };
+  } finally { t.mock.restoreAll(); }
+}
+const codigo = (e: unknown): unknown => (e as { errcode?: unknown } | null)?.errcode;
+
+test('sem espaço por causa da cópia: desfaz, apaga a cópia e migra na segunda tentativa, sem perder nada', (t) => {
+  const { arq, copia } = arquivo(t, daVersao(5));
+  const antes = conteudo(arq);
+  const r = abrirCom(t, arq, copia, { cheio: () => existsSync(copia) });
+  assert.deepEqual(r, { erro: null, passos: ['BEGIN com cópia', 'ROLLBACK com cópia', 'BEGIN sem cópia', 'COMMIT sem cópia'] });
+  assert.equal(existsSync(copia), false);
+  conferirNadaPerdido(antes, arq);
+});
+
+test('sem espaço nem sem a cópia: duas tentativas, o erro de sempre, e o banco como estava; com espaço de novo, migra', (t) => {
+  const { arq, copia } = arquivo(t, daVersao(5));
+  const antes = conteudo(arq);
+  const r = abrirCom(t, arq, copia, { cheio: () => true });
+  assert.equal(codigo(r.erro), 13);
+  assert.deepEqual(r.passos, ['BEGIN com cópia', 'ROLLBACK com cópia', 'BEGIN sem cópia', 'ROLLBACK sem cópia']);
+  assert.deepEqual(conteudo(arq), antes);
+  new Banco(arq).fechar();
+  assert.deepEqual(conteudo(copia), antes);
+  conferirNadaPerdido(antes, arq);
+});
+
+test('erro que não é falta de espaço: uma tentativa só, e a cópia fica', (t) => {
+  for (const erro of [erroDoSqlite(5, 'database is locked'), erroDoSqlite(10, 'disk I/O error'), new Error('database or disk is full')]) {
+    const { arq, copia } = arquivo(t, daVersao(5));
+    const antes = conteudo(arq);
+    const r = abrirCom(t, arq, copia, { antesDe: (sql) => { if (sql.startsWith('PRAGMA user_version =')) throw erro; } });
+    assert.equal(r.erro, erro);
+    assert.deepEqual(r.passos, ['BEGIN com cópia', 'ROLLBACK com cópia'], erro.message);
+    assert.deepEqual([conteudo(copia), conteudo(arq)], [antes, antes], erro.message);
+  }
+});
+
+test('sem espaço, mas a migração não pôde ser desfeita: a cópia fica, e não há segunda tentativa', (t) => {
+  const { arq, copia } = arquivo(t, daVersao(5));
+  const antes = conteudo(arq);
+  const cheio = erroDoSqlite(13, 'database or disk is full');
+  const r = abrirCom(t, arq, copia, { antesDe: (sql) => { if (sql === 'COMMIT') throw cheio; if (sql === 'ROLLBACK') throw new Error('não desfez'); } });
+  assert.deepEqual(r, { erro: cheio, passos: ['BEGIN com cópia', 'COMMIT com cópia', 'ROLLBACK com cópia'] });
+  assert.deepEqual([conteudo(copia), conteudo(arq)], [antes, antes]);
+});
+
+test('sem espaço e sem cópia desta abertura: nada a apagar, e uma tentativa só', (t) => {
+  const { arq, copia } = arquivo(t, daVersao(5));
+  mkdirSync(join(copia, 'de-outro'), { recursive: true }); // no lugar da cópia há algo que esta abertura não criou
+  const r = abrirCom(t, arq, copia, { cheio: () => true });
+  assert.equal(codigo(r.erro), 13);
+  assert.equal(r.passos.length, 2);
+  assert.equal(existsSync(join(copia, 'de-outro')), true);
+  const novo = arquivo(t, PASSOS[0]!); // versão 0: nunca teve cópia
+  assert.equal(abrirCom(t, novo.arq, novo.copia, { cheio: () => true }).passos.length, 2);
 });
