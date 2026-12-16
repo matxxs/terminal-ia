@@ -1,6 +1,6 @@
 ---
 slug: bash-spike-heredoc-exit-1
-vezes: 23
+vezes: 24
 ultima: 2026-12-16
 ---
 ## O que aconteceu
@@ -16,6 +16,7 @@ Em 2026-12-15 22:52, `cp` seguido de `node -e '...'` multilinha (editando `test/
 Em 2026-12-16 00:16, `node -e '...'` multilinha (lendo `sorteio.cj...` em `scratchpad/revisao-t5/meu`) saiu com `Exit code 2` e `unexpected EOF while looking for matching '"'`; aspas internas no script entre aspas simples.
 Em 2026-12-16 01:28 e 01:32, `cat > mut-abertos.json <<'E'` (em `.superpowers/ferramentas/mapa-a`) e `cat > $T/teste-pty.py <<'E'` (em `.superpowers/worktrees/v2-mapa`), ambos com `cd` na mesma chamada, saíram com `Exit code 1`; no segundo a saída mostrou testes passando (21 pass, 0 fail), causa não registrada.
 Em 2026-12-16 04:39, `cat > $SC/meu/mut5.mjs <<'EOF'` (em `scratchpad/revisao-t5`) seguido de execução na mesma chamada saiu com `Exit code 1`; a saída mostrou testes com `fail 1` e um erro em `mut5.mjs:15` (erro do próprio script, causa exata não registrada).
+Em 2026-12-16 09:43, `cat > "$D/veloz.mjs" <<'EOF'` (em `scratchpad/loteb`) com a execução na mesma chamada saiu com `Exit code 1`; a saída trazia medianas de gravação (causa não registrada).
 
 ## Causa
 Causa não registrada nos casos de 09:07, 09:08, 10:45, 10:55, 11:15 e 11:45: o diário guarda o comando sem quebras de linha e não mostra o erro completo.
