@@ -11,7 +11,7 @@ import type { Resp } from '../src/shared/api.ts';
 import { conectada, montarIas } from './apoio/contas.ts';
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;
-const CANAIS = ['listar', 'versao', 'situacao', 'criar', 'renomear', 'modelo', 'esforco', 'modelos', 'sair'];
+const CANAIS = ['listar', 'versao', 'situacao', 'criar', 'renomear', 'modelo', 'esforco', 'modelos', 'sair', 'dasPastas', 'definirDaPasta'];
 
 function montar(t: TestContext, trocar: (l: LeitorDeIas) => Partial<LeitorDeIas> = () => ({})) {
   const ias = montarIas(t, 'exe');
@@ -74,6 +74,25 @@ test('esforço: só o nível que o modelo da conta aceita; trocar por um modelo 
   assert.equal(dados(await pedir<Conta>('modelo', 'codex', null)).esforco, 'high', 'o padrão da IA aceita o alto');
   assert.equal(erro(await pedir('esforco', 'gemini', 'low')), NAO_VALE);
   assert.equal(dados(await pedir<Conta>('esforco', 'gemini', null)).esforco, null);
+});
+
+test('a conta de cada pasta: grava, lê e volta à Principal; pedido fora do formato, conta de outra IA ou pasta que não existe, recusados', async (t) => {
+  const { banco, pedir, ias } = montar(t);
+  const p = banco.adicionarProjeto('C:\\dev\\x', 1).id;
+  const a = dados(await pedir<Conta>('criar', { ia: 'claude', nome: 'Trabalho' })).id;
+  assert.deepEqual(dados(await pedir('dasPastas')), []);
+  assert.equal(dados(await pedir('definirDaPasta', p, 'claude', a)), null);
+  assert.deepEqual(dados(await pedir('dasPastas')), [{ projetoId: p, ia: 'claude', conta: a }]);
+  for (const [projeto, ia, id] of [[p, 'codex', a], [p, 'claude', randomUUID()], [p + 1, 'claude', a]] as const) {
+    assert.equal(erro(await pedir('definirDaPasta', projeto, ia, id)), 'Esta conta ou esta pasta não existe mais.', `${projeto} ${ia} ${id}`);
+  }
+  for (const args of [[String(p), 'claude', a], [p + 0.5, 'claude', a], [p, 'gemini', 'gemini'], [p, 'comum', a], [p, 'claude', '../x'], [p, 'claude', a, 'mais'], [p, 'claude']]) {
+    assert.equal(erro(await pedir('definirDaPasta', ...args)), 'Pedido inválido.', JSON.stringify(args));
+  }
+  assert.equal(erro(await pedir('dasPastas', p)), 'Pedido inválido.');
+  assert.equal(dados(await pedir('definirDaPasta', p, 'claude', 'claude')), null);
+  assert.deepEqual(dados(await pedir('dasPastas')), []);
+  assert.deepEqual(ias.chamadas(), []);
 });
 
 test('o que vem da tela é conferido: pedido fora do formato não chega ao banco nem abre a IA', async (t) => {

@@ -23,7 +23,7 @@ function gravar<T>(fazer: () => T | null): Resp<T> {
 }
 
 export function registrarIpcContas(
-  ipc: ReceptorIpc, contas: Pick<BancoContas, 'listar' | 'obter' | 'criar' | 'renomear' | 'definirModelo' | 'definirEsforco'>, leitor: LeitorDeIas, janela: () => JanelaChat | null,
+  ipc: ReceptorIpc, contas: Pick<BancoContas, 'listar' | 'obter' | 'criar' | 'renomear' | 'definirModelo' | 'definirEsforco' | 'dasPastas' | 'definirDoProjeto'>, leitor: LeitorDeIas, janela: () => JanelaChat | null,
 ): void {
   const canal = canais(ipc, 'contas', janela);
 
@@ -54,6 +54,11 @@ export function registrarIpcContas(
     if (!conta) return SUMIU;
     if (esforco !== null && !(await leitor.esforcos(conta.ia, conta.modelo)).includes(esforco)) return falha('Este nível de esforço não vale para o modelo escolhido.');
     return gravar(() => contas.definirEsforco(id, esforco));
+  });
+  canal('dasPastas', 'Não deu para ler as contas das pastas.', (...args) => (args.length === 0 ? ok(contas.dasPastas()) : INVALIDO));
+  canal('definirDaPasta', 'Não deu para gravar a conta da pasta.', (projetoId, ia, id, ...mais) => {
+    if (typeof projetoId !== 'number' || !Number.isInteger(projetoId) || typeof ia !== 'string' || !temContas(ia) || !ehIdDeConta(id) || mais.length > 0) return INVALIDO;
+    return contas.definirDoProjeto(projetoId, ia, id) ? ok(null) : falha('Esta conta ou esta pasta não existe mais.');
   });
   canal('sair', 'Não deu para sair desta conta. Tente de novo.', async (id) => {
     if (!ehIdDeConta(id)) return INVALIDO;

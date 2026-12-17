@@ -2,10 +2,10 @@
 import { rmSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { SCHEMA_CHAT } from './chat/historico.ts';
-import { SCHEMA_CONTAS } from './contas/banco-contas.ts';
+import { SCHEMA_CONTA_DA_PASTA, SCHEMA_CONTAS } from './contas/banco-contas.ts';
 import { emTransacao } from './transacao.ts';
 
-export const VERSAO_SCHEMA = 6;
+export const VERSAO_SCHEMA = 7;
 
 const COLUNAS_TERMINAIS = 'PRAGMA table_info(terminais)';
 const COLUNAS_MENSAGENS = 'PRAGMA table_info(chat_mensagens)';
@@ -57,17 +57,25 @@ function acrescentarConversa(db: DatabaseSync): void {
 /** As contas das IAs e a de cada aba (null: a Principal). Sem chave estrangeira: apagar a conta não pode passar a aba dela para a Principal. */
 function acrescentarContas(db: DatabaseSync): void {
   db.exec(SCHEMA_CONTAS);
-  acrescentarEsforco(db);
   if (!temColuna(db, COLUNAS_TERMINAIS, 'conta')) db.exec('ALTER TABLE terminais ADD COLUMN conta TEXT');
 }
 
 /**
  * O esforço entrou na versão 6 depois que ela já existia no ramo de desenvolvimento: um banco que chegou à 6 sem ele ganha a coluna
- * em qualquer abertura. Sem ela, nenhuma leitura de contas funcionaria e nenhum terminal de IA abriria.
+ * na versão 7. Sem ela, nenhuma leitura de contas funcionaria e nenhum terminal de IA abriria.
  */
 function acrescentarEsforco(db: DatabaseSync): void {
   const colunas = (db.prepare(COLUNAS_CONTAS).all() as { name: string }[]).map((c) => c.name);
   if (colunas.length > 0 && !colunas.includes('esforco')) db.exec('ALTER TABLE contas ADD COLUMN esforco TEXT');
+}
+
+/**
+ * A conta de cada pasta (a 0.2.8 tinha só a de cada aba). Um banco de uma versão de desenvolvimento anterior à 0.2.8 pode já ter a
+ * tabela, com escolhas que ninguém vê há tempos: elas não voltam.
+ */
+function acrescentarContaDaPasta(db: DatabaseSync): void {
+  acrescentarEsforco(db);
+  db.exec(`${SCHEMA_CONTA_DA_PASTA} DELETE FROM projeto_contas;`);
 }
 
 const copiaAntesDaV6 = (arquivo: string): string => `${arquivo}.antes-da-v6.bak`;
@@ -103,6 +111,7 @@ function migrarDesde(db: DatabaseSync, versao: number): void {
     if (versao < 4) acrescentarIa(db);
     if (versao < 5) acrescentarConversa(db);
     if (versao < 6) acrescentarContas(db);
+    if (versao < 7) acrescentarContaDaPasta(db);
     db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
   });
 }
@@ -116,7 +125,7 @@ export function migrar(db: DatabaseSync, arquivo: string): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
   const versao = Number(row.user_version);
   if (versao >= 6) apagarCopia(arquivo);
-  if (versao >= VERSAO_SCHEMA) { acrescentarEsforco(db); return; }
+  if (versao >= VERSAO_SCHEMA) return;
   const copiou = versao >= 1 && versao < 6 && copiarAntesDaV6(db, arquivo);
   try {
     migrarDesde(db, versao);

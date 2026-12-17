@@ -1,4 +1,4 @@
-// terminal:criar com contas: terminal novo na conta pedida ou na Principal; retomar e "Começar uma nova", sempre na da aba. Banco e
+// terminal:criar com contas: terminal novo na conta pedida ou na da pasta (sem escolha, a Principal); retomar e "Começar uma nova", sempre na da aba. Banco e
 // pastas de verdade (temporárias) e um gerenciador que anota.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -112,7 +112,39 @@ test('"Corrigir com agente" abre na Principal, com o modelo e o esforço dela, m
   assert.deepEqual(m.criados, [{ id: r.dados.id, tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, pedido: 'corrija o conflito', pastaConta: null, modelo: 'haiku', esforco: 'low' }]);
 });
 
-test('retomar: abre na conta da aba, sem modelo nem esforço', async (t) => {
+test('terminal novo sem conta pedida: na da pasta, em cada IA a sua; a pedida vale mais, até a Principal; "Corrigir com agente" também na da pasta', async (t) => {
+  const m = montar(t);
+  const [a, d, x] = [m.nova('claude', 'Trabalho'), m.nova('claude', 'Pessoal'), m.nova('codex', 'Trabalho')];
+  m.b.contas.definirModelo(a, 'opus', ESFORCOS);
+  m.b.contas.definirEsforco(a, 'high');
+  const dir = mkdtempSync(path.join(tmpdir(), 'contas outra pasta '));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const outra = m.b.adicionarProjeto(dir, 2).id;
+  m.b.contas.definirDoProjeto(m.p, 'claude', a);
+  m.b.contas.definirDoProjeto(outra, 'claude', d);
+  const principal = { pasta: null, modelo: null, esforco: null, conta: null };
+  const naTrabalho = { pasta: m.daConta('claude', a), modelo: 'opus', esforco: 'high', conta: a };
+  const r = await m.criar(m.p, 'claude');
+  assert.equal(r.ok && r.dados.conta, a, 'a tela recebe a conta');
+  assert.deepEqual(m.ultimo(), naTrabalho);
+  await m.criar(outra, 'claude');
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', d), modelo: null, esforco: null, conta: d }, 'cada pasta, a sua');
+  await m.criar(m.p, 'codex');
+  assert.deepEqual(m.ultimo(), principal, 'a escolha do Claude não vale para o Codex');
+  await m.criar(m.p, 'claude', { conta: d });
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', d), modelo: null, esforco: null, conta: d });
+  await m.criar(m.p, 'claude', { conta: 'claude' });
+  assert.deepEqual(m.ultimo(), principal);
+  for (const tipo of ['gemini', 'comum']) { await m.criar(m.p, tipo); assert.deepEqual(m.ultimo(), principal, tipo); }
+  m.b.contas.definirDoProjeto(m.p, 'codex', x);
+  await m.criar(m.p, 'codex');
+  assert.deepEqual(m.ultimo(), { pasta: m.daConta('codex', x), modelo: null, esforco: null, conta: x });
+  const c = await criarTerminal(m.b, m.g as never, m.contas, m.p, 'claude', { pedido: 'corrija o conflito' });
+  assert.ok(c.ok, JSON.stringify(c));
+  assert.deepEqual([m.criados.at(-1)?.pedido, m.ultimo()], ['corrija o conflito', naTrabalho]);
+});
+
+test('retomar: abre na conta da aba, sem modelo nem esforço, mesmo com a da pasta trocada', async (t) => {
   const m = montar(t);
   const a = m.nova('claude', 'Trabalho');
   m.nova('claude', 'Pessoal');
@@ -120,6 +152,7 @@ test('retomar: abre na conta da aba, sem modelo nem esforço', async (t) => {
   m.b.contas.definirEsforco(a, 'high');
   m.aba('da-extra', a);
   m.aba('da-principal', null);
+  m.b.contas.definirDoProjeto(m.p, 'claude', m.nova('claude', 'Casa'));
   assert.deepEqual(await m.criar(m.p, 'claude', { retomar: 'da-extra' }), { ok: true, dados: m.b.obterTerminal('da-extra') });
   assert.deepEqual(m.criados.at(-1), { id: 'da-extra', tipo: 'claude', cwd: m.pasta, cols: 80, rows: 24, retomar: K1, pastaConta: m.daConta('claude', a) });
   assert.ok((await m.criar(m.p, 'claude', { retomar: 'da-principal' })).ok);
@@ -132,6 +165,7 @@ test('"Começar uma nova": na conta da aba, com o modelo e o esforço dela, e a 
   m.b.contas.definirModelo(a, 'opus', ESFORCOS);
   m.b.contas.definirEsforco(a, 'medium');
   m.aba('t1', a);
+  m.b.contas.definirDoProjeto(m.p, 'claude', m.nova('claude', 'Casa'));
   const r = await m.criar(m.p, 'claude', { substituir: 't1' });
   assert.ok(r.ok, JSON.stringify(r));
   assert.deepEqual(m.ultimo(), { pasta: m.daConta('claude', a), modelo: 'opus', esforco: 'medium', conta: a });

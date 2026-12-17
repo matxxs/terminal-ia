@@ -32,6 +32,8 @@ export type Conexao = 'conectada' | 'falta-entrar' | 'desconhecida';
  * a mesma organização.
  */
 export interface SituacaoConta { contaId: string; conexao: Conexao; email: string | null; plano: string | null; mesmaQue: string | null }
+/** Uma pasta que não usa a Principal nesta IA. `conta`: o id da conta extra. */
+export interface ContaDaPasta { projetoId: number; ia: IaComConta; conta: string }
 /** Canais contas:*. Nenhum abre terminal nem faz login: isso é terminais.criar com { entrar }. */
 export interface ApiContas {
   /**
@@ -52,11 +54,18 @@ export interface ApiContas {
   modelos(ia: IaDaTela): Promise<Resp<ModeloIa[]>>;
   /** Sai do login desta conta com o comando da própria IA. */
   sair(id: string): Promise<Resp<null>>;
+  /** As pastas que não usam a Principal; a que não aparece numa IA abre nela. */
+  dasPastas(): Promise<Resp<ContaDaPasta[]>>;
+  /** Os terminais novos da pasta nesta IA abrem nesta conta; a Principal desfaz a escolha. Os que já estão abertos ficam onde estão. */
+  definirDaPasta(projetoId: number, ia: IaComConta, contaId: string): Promise<Resp<null>>;
 }
 /** Os nomes curtos que o Claude Code aceita em --model: cada um é sempre o modelo mais novo da família. */
 export const MODELOS_DO_CLAUDE: readonly string[] = ['opus', 'sonnet', 'haiku', 'fable'];
 
 export const temContas = (ia: string): ia is IaComConta => ia === 'claude' || ia === 'codex';
+/** O começo do nome da aba que só faz o login de uma conta ("Entrar · Trabalho"): o nome da conta já está nele. */
+export const PREFIXO_DO_LOGIN = 'Entrar · ';
+export const nomeDaAbaDeLogin = (nomeDaConta: string): string => `${PREFIXO_DO_LOGIN}${nomeDaConta}`;
 /**
  * O id da conta extra; null: a Principal. Ela tem duas formas, null na aba (terminais.conta) e o nome da IA na tabela de contas e na tela:
  * quem recebe uma conta passa por aqui. Um id que não vale fica como veio, para ser recusado, e nunca vira a Principal.

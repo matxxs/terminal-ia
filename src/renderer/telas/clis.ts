@@ -11,6 +11,7 @@ import { abrirGerenciar, type PainelDasContas } from './clis-gerenciar.ts';
 import { abrirAdicionar, abrirComoInstalar } from './clis-janelas.ts';
 import { ondeAdicionar, porQueNaoAdicionar, type DadosDaConta } from './clis-logica.ts';
 import { entrar, loginQueAcabou, sair, SEM_PROJETO, type ContextoLogin } from './clis-login.ts';
+import { contasDoApp } from '../contas-estado.ts';
 
 export type ContextoClis = ContextoLogin;
 
@@ -135,6 +136,7 @@ export function montarClis(raiz: HTMLElement, ctx: ContextoClis): () => void {
       situacoes.clear();
       modelos.clear();
       if (mesmas) pintar(); else montarGrade(); // os mesmos cartões: o foco fica onde estava
+      if (contasDoApp.daIa('claude').length === 0) void contasDoApp.recarregar(); // a leitura da abertura do app falhou: volta aqui
 
       let achadas: CliInfo[];
       try { achadas = await window.api.clis.detectar(); } catch { achadas = IAS_DA_TELA.map((tipo) => ({ tipo, nome: '', caminho: null, emDuvida: true })); }
@@ -159,6 +161,7 @@ export function montarClis(raiz: HTMLElement, ctx: ContextoClis): () => void {
 
   // ---------- o que as janelas fazem ----------
   function aoCriar(conta: Conta): void {
+    void contasDoApp.recarregar(); // o "+" e as abas de todas as pastas, mesmo com esta tela já fechada
     if (!viva) return;
     const ultimo = contas.findLastIndex((c) => c.ia === conta.ia);
     contas = [...contas.slice(0, ultimo + 1), conta, ...contas.slice(ultimo + 1)];
@@ -170,6 +173,7 @@ export function montarClis(raiz: HTMLElement, ctx: ContextoClis): () => void {
     dados,
     ouvir(aoMudar) { ouvintes.add(aoMudar); return () => { ouvintes.delete(aoMudar); }; },
     trocar(conta) {
+      void contasDoApp.recarregar(); // o nome novo chega ao "+" e às abas, mesmo com esta tela já fechada
       const antes = contas.find((c) => c.id === conta.id);
       if (antes === undefined || !viva) return;
       contas = contas.map((c) => (c.id === conta.id ? conta : c));

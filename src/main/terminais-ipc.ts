@@ -9,7 +9,7 @@ import { verificarPastaProjeto, verificarPastaSemTravar } from './pasta-projeto.
 import type { JanelaRemover } from './remover-projeto.ts';
 import type { Resp } from '../shared/api.ts';
 import { ID_TERMINAL, TIPOS_CLI, type TipoCli } from '../shared/eventos.ts';
-import { contaExtra, ehIdDeConta, temContas } from '../shared/contas.ts';
+import { contaExtra, ehIdDeConta, PREFIXO_DO_LOGIN, temContas } from '../shared/contas.ts';
 import { ROTULO_CLI } from '../shared/nome-terminal.ts';
 import { CHAVE_TERMINAL_ATIVO, podeRetomar, type OpcaoCriar, type TerminalLista } from '../shared/retomada.ts';
 import { tituloNovoTerminal } from './titulo-terminal.ts';
@@ -27,7 +27,7 @@ const naConta = ({ pasta, ...escolhas }: Lancamento): Pick<OpcoesCriar, 'pastaCo
 
 /**
  * Registro e PTY de um terminal novo no projeto. `pedido`: o primeiro pedido à IA (o "Corrigir com agente" do painel Commit).
- * `conta`: o id da conta; sem ele, a Principal. `entrar`: a aba é só o login nessa conta. Com a pasta do projeto fora do ar ou a
+ * `conta`: o id da conta; sem ele, a da pasta (sem escolha, a Principal). `entrar`: a aba é só o login nessa conta. Com a pasta do projeto fora do ar ou a
  * conta apagada, nada é criado, e quem pediu fica sabendo.
  */
 export async function criarTerminal(
@@ -41,13 +41,13 @@ export async function criarTerminal(
   if (!projeto) return falha('Projeto não encontrado.');
   if (!pasta.ok) return pasta.codigo === 'inexistente' ? { ...pasta, erro: 'Pasta não encontrada.' } : pasta;
   const { pedido } = opcoes;
-  const conta = contaExtra(tipo, opcoes.conta ?? null);
+  const conta = contaExtra(tipo, opcoes.conta ?? (temContas(tipo) ? banco.contas.doProjeto(projetoId, tipo) : null));
   const l = contas.lancamento(tipo, conta);
   if (!l.ok) return l;
   const titulo = tituloNovoTerminal(banco.listarTerminais(projetoId).map((x) => x.titulo), ROTULO_CLI[tipo]);
   const reg = banco.criarTerminal({ id: randomUUID(), projetoId, tipo, titulo, conta });
   if (opcoes.entrar) {
-    const comNome = banco.renomearTerminal(reg.id, `Entrar · ${banco.contas.obter(conta ?? tipo)?.nome ?? ''}`) ?? reg;
+    const comNome = banco.renomearTerminal(reg.id, `${PREFIXO_DO_LOGIN}${banco.contas.obter(conta ?? tipo)?.nome ?? ''}`) ?? reg;
     gerenciador.criar({ id: reg.id, tipo, cwd: projeto.caminho, cols: 80, rows: 24, entrar: true, pastaConta: l.dados.pasta });
     return ok(comNome);
   }

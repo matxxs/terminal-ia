@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aceitaEntrada, anuncioDeTransicao, aposReproducao, avisoDeEncerrados, colaDoNavegador, criarRegistroEstados,
+  aceitaEntrada, anuncioDeTransicao, aposReproducao, avisoDeEncerrados, chaveDaOpcao, colaDoNavegador, criarRegistroEstados,
   deveRedimensionar, dicaDoTerminal, ehRespostaAutomatica, estadoAoMontar, notaDoEstado, opcoesNovoTerminal,
   PEDACO_REPRODUCAO, pedacosDaReproducao, precisaConfirmarFechar, textoRamo,
 } from '../src/renderer/telas/terminais-logica.ts';
@@ -10,6 +10,7 @@ import { lerTokenDe } from '../src/renderer/tema.ts';
 import { TEMAS, razaoContraste } from '../src/shared/temas.ts';
 import { mapaEfetivo } from '../src/shared/atalhos.ts';
 import type { Evento } from '../src/shared/eventos.ts';
+import type { Conta } from '../src/shared/contas.ts';
 
 const estado = (terminalId: string, e: 'ocupado' | 'ocioso' | 'pergunta' | 'encerrado' | 'indisponivel'): Evento =>
   ({ tipo: 'terminal.estado', terminalId, estado: e, ts: 1 });
@@ -158,6 +159,43 @@ test('opcoesNovoTerminal antes de a procura pelas CLIs terminar: todas podem ser
   const o = opcoesNovoTerminal(null);
   assert.deepEqual(o.map((x) => x.tipo), ['claude', 'codex', 'gemini', 'opencode', 'comum']);
   assert.ok(o.every((x) => x.disponivel && x.situacao === null));
+});
+
+const conta = (id: string, nome: string, ia: Conta['ia'] = 'claude'): Conta => ({ id, ia, nome, modelo: null, esforco: null });
+const TRABALHO = 'aaaaaaaa-0000-4000-8000-000000000001';
+const PESSOAL = 'aaaaaaaa-0000-4000-8000-000000000002';
+const NO_CODEX = 'bbbbbbbb-0000-4000-8000-000000000001';
+
+test('opcoesNovoTerminal com contas: uma opção por conta, a da pasta primeiro e marcada; com uma conta só, como antes', () => {
+  const contas = [conta('claude', 'Principal'), conta(TRABALHO, 'Trabalho'), conta(PESSOAL, 'Pessoal'), conta('codex', 'Principal', 'codex')];
+  const daIa = (ia: string): Conta[] => contas.filter((c) => c.ia === ia);
+  const o = opcoesNovoTerminal(null, daIa, (ia) => (ia === 'claude' ? PESSOAL : ia));
+  assert.deepEqual(o.map((x) => [x.tipo, x.conta, x.nome, x.daPasta]), [
+    ['claude', PESSOAL, 'Claude Code · Pessoal', true], ['claude', 'claude', 'Claude Code · Principal', false], ['claude', TRABALHO, 'Claude Code · Trabalho', false],
+    ['codex', null, 'Codex', false], ['gemini', null, 'Gemini', false], ['opencode', null, 'OpenCode', false], ['comum', null, 'Terminal', false],
+  ]);
+  // A situação da CLI vale para todas as contas dela.
+  const sem = opcoesNovoTerminal([{ tipo: 'codex', nome: 'Codex', caminho: 'C:/x', emDuvida: false }], daIa, (ia) => ia);
+  assert.deepEqual(sem.filter((x) => x.tipo === 'claude').map((x) => [x.nome, x.disponivel, x.situacao, x.daPasta]), [
+    ['Claude Code · Principal', false, 'não encontrada', true], ['Claude Code · Trabalho', false, 'não encontrada', false], ['Claude Code · Pessoal', false, 'não encontrada', false],
+  ]);
+  // A conta da pasta que não está entre as lidas (saiu agora): nenhuma marcada, na ordem da tela.
+  assert.deepEqual(opcoesNovoTerminal(null, daIa, () => 'cccccccc-0000-4000-8000-000000000009').filter((x) => x.tipo === 'claude').map((x) => [x.conta, x.daPasta]),
+    [['claude', false], [TRABALHO, false], [PESSOAL, false]]);
+  // Duas contas no Codex também; a IA sem contas, nunca.
+  const comCodex = [...contas, conta(NO_CODEX, 'Casa', 'codex'), conta('gemini', 'Principal', 'gemini')];
+  const o2 = opcoesNovoTerminal(null, (ia) => comCodex.filter((c) => c.ia === ia), (ia) => ia);
+  assert.deepEqual(o2.filter((x) => x.tipo === 'codex' || x.tipo === 'gemini').map((x) => x.nome), ['Codex · Principal', 'Codex · Casa', 'Gemini']);
+  // Sem contas lidas: como antes das contas.
+  assert.deepEqual(opcoesNovoTerminal(null).map((x) => [x.tipo, x.conta, x.daPasta]), [
+    ['claude', null, false], ['codex', null, false], ['gemini', null, false], ['opencode', null, false], ['comum', null, false],
+  ]);
+});
+
+test('chaveDaOpcao: a CLI e a conta; sem conta, só a CLI', () => {
+  assert.equal(chaveDaOpcao({ tipo: 'claude', conta: TRABALHO }), `claude:${TRABALHO}`);
+  assert.equal(chaveDaOpcao({ tipo: 'claude', conta: null }), 'claude:');
+  assert.notEqual(chaveDaOpcao({ tipo: 'claude', conta: 'claude' }), chaveDaOpcao({ tipo: 'claude', conta: null }));
 });
 
 test('deveRedimensionar nunca manda tamanho zero, inválido ou repetido', () => {
