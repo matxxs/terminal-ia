@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  areaDaParte, cabe, comNovo, focoAposFechar, MAX_A_VISTA, montarGrade, ordemDeUso, PARTE_MIN_ALTURA, PARTE_MIN_LARGURA, quantosAVista,
-  type Area, type Grade,
+  alternarExpandido, alternarTodos, areaDaParte, cabe, comNovo, focoAposFechar, focoNaGrade, MAX_A_VISTA, montarGrade, ordemDeUso,
+  PARTE_MIN_ALTURA, PARTE_MIN_LARGURA, quantosAVista, quantosNaGrade, recolher, rotuloDeTodos, SEM_RECOLHA, tirarDaRecolha,
+  todosRecolhidos, trazer, trocarNaRecolha, type Area, type Grade,
 } from '../src/renderer/telas/grade-logica.ts';
 
 /** A área dos terminais numa janela de 1920x1080 (sem a barra lateral, a barra de abas e o rodapé). */
@@ -108,4 +109,99 @@ test('havendo terminal de fora, todas as partes são iguais', () => {
       }
     }
   }
+});
+
+// ---------- recolher e expandir (spec, seção 4b) ----------
+
+test('recolhidos: ficam fora da grade e não contam no limite de 6', () => {
+  const r = recolher(recolher(SEM_RECOLHA, 't2'), 't5');
+  assert.deepEqual(r, { recolhidos: ['t2', 't5'], expandido: null });
+  // 8 terminais, 2 recolhidos: os outros 6 aparecem
+  assert.deepEqual(linhas(montarGrade(ids(8), [], GRANDE, r)), [['t1', 't3', 't4'], ['t6', 't7', 't8']]);
+  // 4 terminais, 1 recolhido: a forma de 3
+  assert.deepEqual(linhas(montarGrade(ids(4), [], GRANDE, recolher(SEM_RECOLHA, 't1'))), [['t2', 't3'], ['t4']]);
+  // todos recolhidos: nenhuma parte
+  assert.deepEqual(montarGrade(ids(2), [], GRANDE, recolher(recolher(SEM_RECOLHA, 't1'), 't2')), { linhas: 0, partes: [] });
+  assert.equal(recolher(r, 't2'), r, 'recolher de novo não muda nada');
+});
+
+test('expandido: só ele, na área inteira, mesmo onde não cabem dois; restaurar devolve a grade', () => {
+  const r = alternarExpandido(SEM_RECOLHA, 't3');
+  assert.deepEqual(r, { recolhidos: [], expandido: 't3' });
+  const g = montarGrade(ids(4), [], GRANDE, r);
+  assert.deepEqual(g, { linhas: 1, partes: [{ id: 't3', linha: 1, coluna: 1, colunas: 6 }] });
+  assert.deepEqual(g.partes.map(areaDaParte), ['1 / 1 / span 1 / span 6']);
+  assert.deepEqual(linhas(montarGrade(ids(4), [], { largura: 652, altura: 493 }, r)), [['t3']]);
+  assert.deepEqual(alternarExpandido(r, 't3'), SEM_RECOLHA);
+  assert.deepEqual(linhas(montarGrade(ids(4), [], GRANDE, alternarExpandido(r, 't3'))), [['t1', 't2'], ['t3', 't4']]);
+  assert.deepEqual(alternarExpandido(r, 't1'), { recolhidos: [], expandido: 't1' }, 'expandir outro troca');
+  // um recolhido não se expande; um expandido que já fechou não conta
+  const rec = recolher(SEM_RECOLHA, 't2');
+  assert.equal(alternarExpandido(rec, 't2'), rec);
+  assert.deepEqual(linhas(montarGrade(['t1', 't2'], [], GRANDE, alternarExpandido(SEM_RECOLHA, 'fechado'))), [['t1', 't2']]);
+});
+
+test('recolher o expandido: ele sai da grade, e a grade volta com os outros', () => {
+  const r = recolher(alternarExpandido(SEM_RECOLHA, 't2'), 't2');
+  assert.deepEqual(r, { recolhidos: ['t2'], expandido: null });
+  assert.deepEqual(linhas(montarGrade(ids(3), [], GRANDE, r)), [['t1', 't3']]);
+});
+
+test('trazer pela aba: tira a marca, no lugar do usado há mais tempo; com um expandido, ele passa a ser o expandido', () => {
+  const r = recolher(recolher(SEM_RECOLHA, 't2'), 't4');
+  assert.deepEqual(trazer(r, 't2'), { recolhidos: ['t4'], expandido: null });
+  assert.equal(trazer(r, 't1'), r);
+  assert.equal(trazer(SEM_RECOLHA, 't1'), SEM_RECOLHA);
+  const e = alternarExpandido(SEM_RECOLHA, 't1');
+  assert.deepEqual(trazer(e, 't3'), { recolhidos: [], expandido: 't3' });
+  assert.equal(trazer(e, 't1'), e);
+  // 7 terminais, o t2 recolhido: os outros 6 cabem; ao voltar, sai o usado há mais tempo (t6)
+  const r7 = recolher(SEM_RECOLHA, 't2');
+  assert.deepEqual(linhas(montarGrade(ids(7), [], GRANDE, r7)), [['t1', 't3', 't4'], ['t5', 't6', 't7']]);
+  const uso = ordemDeUso(ids(7), ['t7', 't5', 't4', 't3', 't1', 't6'], 't2');
+  assert.deepEqual(linhas(montarGrade(ids(7), uso, GRANDE, trazer(r7, 't2'))), [['t1', 't2', 't3'], ['t4', 't5', 't7']]);
+});
+
+test('"Recolher todos" e "Mostrar todos": o rótulo, a troca e o expandido desfeito', () => {
+  const todos = ['t1', 't2', 't3'];
+  assert.equal(rotuloDeTodos(todos, SEM_RECOLHA), 'Recolher todos');
+  assert.equal(rotuloDeTodos(todos, recolher(recolher(SEM_RECOLHA, 't1'), 't2')), 'Recolher todos');
+  const r = alternarTodos(todos, alternarExpandido(recolher(SEM_RECOLHA, 't1'), 't2'));
+  assert.deepEqual(r, { recolhidos: ['t1', 't2', 't3'], expandido: null });
+  assert.deepEqual([todosRecolhidos(todos, r), rotuloDeTodos(todos, r)], [true, 'Mostrar todos']);
+  assert.deepEqual(alternarTodos(todos, r), SEM_RECOLHA);
+  assert.equal(todosRecolhidos([], SEM_RECOLHA), false);
+  assert.equal(todosRecolhidos(todos, recolher(SEM_RECOLHA, 't1')), false);
+});
+
+test('o foco na grade: nunca num recolhido (vai para o usado mais recentemente que ficou); com um expandido, ele', () => {
+  const abas = ['a', 'b', 'c'];
+  const r = recolher(SEM_RECOLHA, 'b');
+  assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'b', r), 'c');
+  assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'a', r), 'a');
+  assert.equal(focoNaGrade(abas, [], 'b', r), 'a'); // sem histórico: a ordem das abas
+  assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'b', alternarTodos(abas, SEM_RECOLHA)), 'b', 'todos recolhidos: a aba dele continua a marcada');
+  assert.equal(focoNaGrade(abas, ['a'], 'a', alternarExpandido(SEM_RECOLHA, 'c')), 'c');
+  assert.equal(focoNaGrade(abas, [], null, SEM_RECOLHA), null);
+});
+
+test('fechar: o foco pula os recolhidos; o fechado sai da recolha; "Começar uma nova" fica no lugar da antiga', () => {
+  assert.equal(focoAposFechar(['c', 'a', 'b'], 'c', 'c', ['a']), 'b');
+  assert.equal(focoAposFechar(['c', 'a'], 'c', 'c', ['a']), null);
+  assert.equal(focoAposFechar(['c', 'a', 'b'], 'a', 'c', ['b']), 'a');
+  const r = { recolhidos: ['t1', 't2'], expandido: null };
+  assert.deepEqual(tirarDaRecolha(r, 't1'), { recolhidos: ['t2'], expandido: null });
+  assert.equal(tirarDaRecolha(r, 't3'), r);
+  assert.deepEqual(tirarDaRecolha(alternarExpandido(SEM_RECOLHA, 't3'), 't3'), SEM_RECOLHA, 'fechar o expandido volta à grade');
+  assert.deepEqual(trocarNaRecolha(r, 't2', 't2r'), { recolhidos: ['t1', 't2r'], expandido: null });
+  assert.deepEqual(trocarNaRecolha(alternarExpandido(SEM_RECOLHA, 't3'), 't3', 't3r'), { recolhidos: [], expandido: 't3r' });
+  assert.equal(trocarNaRecolha(r, 't9', 't9r'), r);
+});
+
+test('quantosNaGrade: as partes que a grade teria, sem os recolhidos; com um expandido, 1', () => {
+  assert.equal(quantosNaGrade(ids(8), GRANDE), 6);
+  assert.equal(quantosNaGrade(ids(8), { largura: 1048, altura: 732 }, recolher(SEM_RECOLHA, 't1')), 4);
+  assert.equal(quantosNaGrade(ids(3), GRANDE, recolher(recolher(SEM_RECOLHA, 't1'), 't2')), 1);
+  assert.equal(quantosNaGrade(ids(3), GRANDE, alternarTodos(ids(3), SEM_RECOLHA)), 0);
+  assert.equal(quantosNaGrade(ids(5), GRANDE, alternarExpandido(SEM_RECOLHA, 't4')), 1);
 });
