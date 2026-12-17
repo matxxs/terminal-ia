@@ -351,6 +351,7 @@ const cenarios = {
       assert.ok(n > 10, `${oQue}: ${n} linhas na tela`);
       // Terminal que ganha linhas ganha também linhas em branco no fim (o xterm só puxa o histórico para baixo quando a tela não está cheia).
       const brancas = quadro.length - quadro.findLastIndex((l) => l !== '') - 1;
+      assert.ok(quadro.length - brancas > 10, `${oQue}: o quadro veio em branco`);
       assert.deepEqual(quadro, [...telaAte(ultima, n - brancas), ...Array(brancas).fill('')], oQue);
     };
     // As seis partes aparecem juntas; a cada volta confere-se uma, com a saída que chegou enquanto a pasta estava guardada.
