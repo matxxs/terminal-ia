@@ -26,7 +26,7 @@ import { irPara } from '../roteador.ts';
 import { esquecerArquivos, montarArquivos } from '../arquivos/arquivos-tela.ts';
 import { opcaoGrade } from '../opcao-grade.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
-import { areaDaParte, montarGrade, ordemDeUso, type Area } from './grade-logica.ts';
+import { areaDaParte, montarGrade, ordemDeUso, quantosAVista, type Area } from './grade-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
 import { contasDoApp } from '../contas-estado.ts';
 import { abrirContasDaPasta, podeEscolherConta } from './contas-da-pasta.ts';
@@ -146,7 +146,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const substituindo = new Set<string>(); // "Começar uma nova" em andamento, por aba
   let passando: string | null = null; // a aba pausada que o teclado acabou de mostrar: retoma se ficar à vista
   let timerPassando: ReturnType<typeof setTimeout> | undefined;
-  const grade = opcaoGrade.ligada();
+  let grade = opcaoGrade.ligada(); // muda com a tela montada (pararGrade, mais abaixo)
   let emGrade: string[] = []; // com a grade, os terminais à vista, na ordem das abas
 
   /** Com duas ou mais contas daquela IA, a aba diz em qual está; a do login ("Entrar · Trabalho") já diz no próprio nome. */
@@ -342,7 +342,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (t) t.focar(); else focarSemTerminais();
   }
 
-  function atualizar(): void {
+  /** `depois`: a área ainda está mudando de tamanho, e quem entra na grade se mede quando ela parar (CorpoTerminal.pausar). */
+  function atualizar(depois = false): void {
     const abas = modelo();
     const id = vista();
     const arquivo = arq.vista();
@@ -373,7 +374,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     for (const a of abas) {
       const t = terminais.get(a.id)!;
       const dentro = g ? partes.has(a.id) : a.id === id;
-      t.pausar(guardada || (g !== null && !dentro));
+      t.pausar(guardada || (g !== null && !dentro), depois);
       t.definirAVista(arquivo === null && dentro);
     }
     subagentes.definirTitulos(abas);
@@ -797,9 +798,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     }
     arq.pausar(guardada);
     cpuRodape.pausar(guardada);
-    for (const t of terminais.values()) t.pausar(guardada);
-    if (guardada) return;
-    atualizar();
+    if (guardada) {
+      for (const t of terminais.values()) t.pausar(true);
+      return;
+    }
+    atualizar(); // acorda cada terminal já no lugar dele: com a grade, o lugar pode ser outro, e quem não cabe continua parado
     // Como ao carregar: o aviso da conversa que não voltou pede uma escolha e, com o foco perdido (voltando de outra tela), ele
     // vai para "Começar uma nova". Depois da troca de tela, que põe o foco na área principal (roteador.ts).
     queueMicrotask(() => { if (!guardada && naVista()?.retomada() === 'falhou') segurarFoco(); });
@@ -850,6 +853,19 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   }
 
   void carregar();
+  // Salvar em Parâmetros vale na hora, também com a tela guardada: ela se refaz já, e os PTYs recebem o tamanho quando aparecer.
+  const pararGrade = opcaoGrade.aoMudar((ligada) => {
+    grade = ligada;
+    pilha.classList.toggle('tt-grade', ligada);
+    atualizar();
+  });
+  // A área mudou de tamanho (a janela, o painel Arquivos, a divisória, o outro projeto que abriu ao lado): quantos cabem pode ter
+  // mudado. Guardada, ela não tem o tamanho de verdade: a conta fica para a volta (aplicarGuarda).
+  const observarPilha = new ResizeObserver(() => {
+    if (grade && montada && !guardada && quantosAVista(terminais.size, areaDaPilha()) !== emGrade.length) atualizar(true);
+  });
+  observarPilha.observe(pilha);
+
   void detectar();
   atualizar();
 
@@ -866,6 +882,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     pararFalha();
     clearTimeout(timerEncerrados); // o aviso é deste projeto: na tela de outro, confundiria
     pararDeEsperar();
+    pararGrade();
+    observarPilha.disconnect();
     barra.destruir();
     subagentes.destruir();
     for (const t of terminais.values()) t.destruir();

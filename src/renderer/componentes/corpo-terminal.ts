@@ -75,9 +75,10 @@ export interface CorpoTerminal {
   /**
    * A tela do projeto foi guardada (telas/lados.ts), ou o terminal não cabe na grade: ele segue recebendo a saída, mas não se
    * mede nem manda tamanho ao PTY, a não ser a primeira vez, se ainda não tinha tamanho. Ao voltar, ajusta-se na hora ao tamanho
-   * de agora (a janela, ou a grade, pode ter mudado enquanto isso).
+   * de agora (a janela, ou a grade, pode ter mudado enquanto isso). `depois`: a área ainda está mudando, e ele se ajusta quando ela
+   * parar, junto com os outros.
    */
-  pausar(v: boolean): void;
+  pausar(v: boolean, depois?: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
   focar(): void;
   /** Com painéis de subagente ao lado, "Sair do terminal" passa por eles antes da aba: muda a dica falada. */
@@ -538,7 +539,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     },
     definirAVista(v) { definirInerte(el, !v); },
     definirParte,
-    pausar(v) {
+    pausar(v, depois = false) {
       if (pausado === v || destruido) return;
       pausado = v;
       if (v) {
@@ -547,7 +548,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
         esperandoAjuste.delete(agendarAjuste);
         return;
       }
-      ajustar();
+      if (depois || segurando) agendarAjuste(); else ajustar();
     },
     definirPaineis(v) {
       comPaineis = v;

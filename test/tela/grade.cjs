@@ -2,7 +2,7 @@
 // telas/grade-logica.ts). Quem roda é janela.cjs; só estes: env -u TERMINAL_IA_TERMINAL_ID TELA_SO="grade:" node test/tela/rodar.mjs.
 // Nenhuma tecla de copiar, recortar ou colar.
 const assert = require('node:assert/strict');
-const { aba, esperar, ruins, term, X } = require('./apoio.cjs');
+const { aba, esperar, primeiroQuadro, projeto, ruins, term, X } = require('./apoio.cjs');
 
 const TEMAS = ['classico', 'grafite', 'claro', 'dracula', 'nord', 'tokyo-night', 'catppuccin-mocha', 'one-dark', 'gruvbox-dark', 'solarized-dark',
   'solarized-light', 'github-light', 'catppuccin-latte'];
@@ -11,6 +11,11 @@ const GRANDE = { largura: 1920, altura: 1080 };
 const LIGADA = { 'terminais.grade': true };
 /** Terminais comuns t1…tn do projeto 1. */
 const comuns = (n, estado = 'ocioso') => Array.from({ length: n }, (_v, i) => term(i + 1, 'comum', { estado }));
+const projetos = [projeto(1, 'exemplo'), projeto(2, 'outro')];
+/** Terminal comum do projeto 2. */
+const doOutro = (n) => term(n, 'comum', { projetoId: 2 });
+/** Os dois projetos lado a lado, meio a meio, com a grade ligada. */
+const LADOS = { ...LIGADA, 'projetos.ladoALado': true, 'projetos.lados': { ids: [1, 2], proporcao: 0.5, emUso: 0 } };
 const TELA = (id) => `#ct-${id}-corpo .xterm-screen`;
 const FAIXA = (id) => `#ct-${id}-corpo .ct-faixa`;
 /** A tela de projeto na posição i, da esquerda para a direita. As guardadas (montadas, fora da vista) não contam. */
@@ -81,6 +86,26 @@ async function saidaContinua(j, ids, aVista) {
     if (i === 120) { clearInterval(t); fim(0); } }, 10); })`);
   await j.ate(`document.querySelector('#ct-${aVista}-corpo .xterm-rows').textContent.replace(/\\u00a0/g, ' ').includes('saída 120')`, `${aVista} desenhou a última linha`);
   await j.assentar();
+}
+
+/** Clica no projeto do menu e espera a tela dele à vista, com os `xterms` terminais abertos. */
+async function irAo(j, id, xterms) {
+  await j.clicar(`[data-foco="projeto-${id}"]`);
+  await j.ate(`(() => { const s = document.querySelector('${LADO(0)}'); return !!s && s.querySelector('h1').textContent === 'Terminais de ${projetos[id - 1].nome}'
+    && s.querySelectorAll('.xterm-screen').length === ${xterms} && !s.querySelector('.tt-rodape').textContent.includes('Carregando'); })()`, `projeto ${id} à vista`);
+  await j.assentar();
+}
+/** As linhas na tela de um xterm, de cima a baixo, com as vazias. */
+const linhasDe = (j, id) => j.js(`[...document.querySelectorAll('#ct-${id}-corpo .xterm-rows > div')].map((d) => d.textContent.replace(/\\u00a0/g, ' ').trimEnd())`);
+/** Manda a um terminal as linhas `de` a `ate`, sem quebra depois da última: a tela fica cheia, sem linha em branco no fim. */
+const enviarLinhas = (j, id, de, ate) => j.js(`(() => { let s = ''; for (let i = ${de}; i <= ${ate}; i++) s += (i > 1 ? '\\r\\n' : '') + 'linha ' + i; window.falso.dados('${id}', s); return 0; })()`);
+/** Uma tela de `n` linhas que acaba na linha `ultima`. */
+const telaAte = (ultima, n) => Array.from({ length: n }, (_v, i) => `linha ${ultima - n + 1 + i}`);
+
+/** A janela com o tamanho de GRANDE de verdade: numa tela menor, o sistema a abre menor, e a primeira medida sairia diferente da de depois. */
+async function cheia(j) {
+  j.janela.setContentSize(GRANDE.largura, GRANDE.altura);
+  await j.assentar(); await esperar(400); await j.assentar();
 }
 
 const cenarios = {
@@ -214,6 +239,125 @@ const cenarios = {
     const { t1, t4, t5 } = await j.js('window.desenhos');
     assert.ok(t1 >= 30 && t5 >= 30, `a contagem precisa ver os da grade desenharem: ${t1}, ${t5}`);
     assert.equal(t4, 0, 'mudanças nas linhas desenhadas do que ficou de fora');
+  },
+
+  async 'grade: ligar e desligar em Parâmetros vale na hora nas telas já abertas; nada é refeito, e cada PTY só pede tamanho ao aparecer, uma vez'(abre) {
+    const j = await abre([...comuns(7), doOutro(8), doOutro(9)], { ...GRANDE, projetos });
+    await irAo(j, 2, 2); await irAo(j, 1, 7);
+    const grades = () => j.js(`document.querySelectorAll('.tt-pilha.tt-grade').length`);
+    assert.deepEqual([await grades(), await j.vista()], [0, 't7'], 'desligada: como sempre');
+    await j.js(`window.marcados = [...document.querySelectorAll('.ct-corpo')]; 0`);
+    const reproduzidos = (await j.pedidos()).reproduzir.length;
+    const medir = await contador(j);
+    const trocar = async () => {
+      await j.configuracoes('parametros');
+      await j.js(`document.getElementById('cf-grade').scrollIntoView({ block: 'center' })`);
+      await j.clicar('label:has(#cf-grade)');
+    };
+    await trocar();
+    assert.equal(await grades(), 2, 'as duas telas guardadas já são grades');
+    assert.deepEqual(await medir(), [], 'guardadas, nenhum pedido');
+    await irAo(j, 1, 7);
+    assert.deepEqual(await medir(), ['t1', 't2', 't3', 't4', 't5', 't7'], 'um por terminal à vista; o t6, de fora, nenhum');
+    assert.deepEqual([await forma(j), await comFoco(j)], [{ linhas: [['t1', 't2', 't3'], ['t4', 't5', 't7']], tortas: [] }, 't7']);
+    await irAo(j, 2, 2);
+    assert.deepEqual(await medir(), ['t8', 't9']);
+    assert.deepEqual(await forma(j), { linhas: [['t8', 't9']], tortas: [] });
+    await j.clicar(TELA('t8'));
+
+    await trocar();
+    assert.deepEqual([await grades(), await medir()], [0, []]);
+    await irAo(j, 2, 2);
+    assert.deepEqual([await medir(), await j.vista()], [['t8', 't9'], 't8'], 'desligada: fica o que tinha o foco');
+    await irAo(j, 1, 7);
+    assert.deepEqual([await medir(), await j.vista()], [['t1', 't2', 't3', 't4', 't5', 't7'], 't7'], 'o t6 nunca mudou de tamanho');
+    // Cada corpo volta a ser o painel da aba, na área toda e sem faixa.
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.ct-corpo')].filter((c) => c.getAttribute('role') !== 'tabpanel' || c.hasAttribute('aria-label')
+      || c.getAttribute('aria-labelledby') !== c.id.replace(/corpo$/, 'aba') || c.style.gridArea !== '' || !c.querySelector('.ct-faixa').hidden).map((c) => c.id)`), []);
+    assert.equal(await j.js(`window.marcados.length === 9 && window.marcados.every((c) => c.isConnected)`), true, 'nenhum terminal foi refeito');
+    const p = await j.pedidos();
+    assert.equal(p.reproduzir.length, reproduzidos, 'nem reproduzido de novo');
+    assert.deepEqual(p.salvar.filter(([k]) => k === 'terminais.grade'), [['terminais.grade', true], ['terminais.grade', false]]);
+    await semSobra(j);
+  },
+
+  async 'grade: se a janela mudou com a pasta guardada, ela volta já na forma nova, com um pedido por terminal à vista'(abre) {
+    const j = await abre([...comuns(6), doOutro(7)], { ...GRANDE, projetos, config: LIGADA });
+    await irAo(j, 2, 1);
+    const medir = await contador(j);
+    j.janela.setContentSize(1280, 800);
+    assert.deepEqual(await medir(), ['t7'], 'só o que está à vista');
+    await irAo(j, 1, 6);
+    assert.deepEqual(await medir(), ['t1', 't2', 't3', 't6']);
+    assert.deepEqual(await forma(j), { linhas: [['t1', 't2'], ['t3', 't6']], tortas: [] });
+    await semSobra(j);
+  },
+
+  async 'grade: a janela que muda de tamanho muda quantos aparecem (6, 4, 1, 6); quem sai guarda o tamanho e continua na aba'(abre) {
+    const j = await abre(comuns(6), { ...GRANDE, config: LIGADA });
+    await cheia(j);
+    const seis = [['t1', 't2', 't3'], ['t4', 't5', 't6']];
+    assert.deepEqual(await forma(j), { linhas: seis, tortas: [] });
+    const medir = await contador(j);
+    // Cabem os usados mais recentemente: o t6, com o foco, e depois os outros na ordem das abas.
+    for (const [largura, altura, linhas, pediram] of [
+      [1280, 800, [['t1', 't2'], ['t3', 't6']], ['t1', 't2', 't3', 't6']], [884, 561, [['t6']], ['t6']], [1920, 1080, seis, ['t1', 't2', 't3', 't6']],
+    ]) {
+      j.janela.setContentSize(largura, altura);
+      assert.deepEqual([await medir(), await forma(j)], [pediram, { linhas, tortas: [] }], `${largura}x${altura}`);
+      assert.deepEqual([(await j.abas()).length, await comFoco(j)], [6, 't6']);
+    }
+    await semSobra(j);
+  },
+
+  async 'grade: com a divisória dos dois lados na mão a grade se refaz, mas ninguém pede tamanho; ao soltar, um pedido por terminal à vista'(abre) {
+    const j = await abre([...comuns(3), ...[4, 5, 6, 7, 8].map(doOutro)], { ...GRANDE, projetos, config: LADOS, xterms: 8 });
+    const formas = async () => [(await forma(j, LADO(0))).linhas, (await forma(j, LADO(1))).linhas];
+    const [dois, quatro] = [[['t1', 't2'], ['t3']], [['t4', 't5'], ['t6', 't8']]];
+    assert.deepEqual(await formas(), [dois, quatro]);
+    const medir = await contador(j);
+    const { x, y } = await j.meio('.ld-divisoria');
+    j.pagina.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    for (let d = 10; d <= 150; d += 10) { j.pagina.sendInputEvent({ type: 'mouseMove', x: x - d, y, button: 'left', modifiers: ['leftButtonDown'] }); await esperar(40); }
+    assert.deepEqual(await medir(), [], 'na mão, nenhum pedido');
+    assert.deepEqual(await formas(), [[['t3']], quatro], 'à esquerda, duas partes não têm mais 360px cada');
+    j.pagina.sendInputEvent({ type: 'mouseUp', x: x - 150, y, button: 'left', clickCount: 1 });
+    assert.deepEqual(await medir(), ['t3', 't4', 't5', 't6', 't8']);
+    await j.cliqueDuplo('.ld-divisoria'); // de volta ao meio
+    const devolta = await medir();
+    assert.deepEqual(devolta, [...new Set(devolta)], 'no máximo um por terminal');
+    assert.ok(!devolta.includes('t7'), 'o de fora, nenhum');
+    assert.deepEqual(await formas(), [dois, quatro]);
+    await semSobra(j);
+  },
+
+  async 'grade: o primeiro quadro de cada parte já tem o conteúdo e o tamanho de agora (a pasta que volta, a aba que entra, a janela que mudou)'(abre) {
+    const j = await abre([...comuns(7), doOutro(8)], { ...GRANDE, projetos, config: LIGADA, desenhar: true });
+    const voltar = `document.querySelector('[data-foco="projeto-1"]').click()`;
+    const conferir = async (id, acao, ultima, oQue) => {
+      const quadro = await primeiroQuadro(j, acao, `#ct-${id}-corpo`);
+      await j.assentar();
+      const n = (await linhasDe(j, id)).length;
+      assert.ok(n > 10, `${oQue}: ${n} linhas na tela`);
+      // Terminal que ganha linhas ganha também linhas em branco no fim (o xterm só puxa o histórico para baixo quando a tela não está cheia).
+      const brancas = quadro.length - quadro.findLastIndex((l) => l !== '') - 1;
+      assert.deepEqual(quadro, [...telaAte(ultima, n - brancas), ...Array(brancas).fill('')], oQue);
+    };
+    // As seis partes aparecem juntas; a cada volta confere-se uma, com a saída que chegou enquanto a pasta estava guardada.
+    for (const id of ['t1', 't5', 't7']) {
+      await irAo(j, 2, 1);
+      await enviarLinhas(j, id, 1, 300); await j.assentar();
+      await conferir(id, voltar, 300, `${id}, na pasta que volta`);
+    }
+    await enviarLinhas(j, 't6', 1, 300); await j.assentar();
+    await conferir('t6', `document.querySelector('${aba('t6')}').click()`, 300, 't6, que entra na grade');
+    await irAo(j, 2, 1);
+    const antes = (await linhasDe(j, 't8')).length;
+    j.janela.setContentSize(884, 561);
+    await j.ate(`document.querySelectorAll('#ct-t8-corpo .xterm-rows > div').length < ${antes}`, 'o terminal à vista encolheu');
+    await enviarLinhas(j, 't6', 301, 600); await j.assentar();
+    await conferir('t6', voltar, 600, 't6, sozinho na janela que encolheu');
+    assert.deepEqual((await forma(j)).linhas, [['t6']]);
   },
 
   async 'grade: faixas com contraste AA nos 13 temas, texto de 12px ou mais e 32px de altura'(abre) {
