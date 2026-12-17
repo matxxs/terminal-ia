@@ -22,6 +22,8 @@ const FAIXA = (id) => `#ct-${id}-corpo .ct-faixa`;
 const LADO = (i) => `#principal > :nth-child(${i + 1} of section.tt:not(.tt-guardada))`;
 /** O botão Recolher da faixa de uma parte. */
 const RECOLHER = (id) => `#ct-${id}-corpo .ct-recolher`;
+/** O botão Expandir (ou Restaurar) da faixa de uma parte. */
+const EXPANDIR = (id) => `#ct-${id}-corpo .ct-expandir`;
 /** As abas marcadas "recolhido" numa tela de projeto, em ordem alfabética. */
 const recolhidos = (j, raiz = LADO(0)) => j.js(`[...document.querySelectorAll(${JSON.stringify(`${raiz} .ab-recolhido`)})]
   .filter((r) => !r.hidden).map((r) => r.closest('.ab-aba').id.slice(3, -4)).sort()`);
@@ -634,6 +636,59 @@ const cenarios = {
     assert.equal(await j.js(`[...document.querySelectorAll('.tt-recolher-todos')].some((b) => b.checkVisibility())`), false);
   },
 
+  async 'grade: Expandir faz o terminal ocupar a área inteira, com o foco; os outros ficam escondidos, sem a marca e sem mudar de tamanho; Restaurar devolve a grade'(abre) {
+    const j = await abre(comuns(4), { ...GRANDE, config: LIGADA });
+    await j.clicar(TELA('t1'));
+    // Aquecimento: a primeira medida de um terminal às vezes sai antes de o xterm medir a célula (103 para 104 colunas) e dá um
+    // pedido a mais. Uma ida e volta o absorve, e o que se conta abaixo é só o que Expandir e Restaurar fazem.
+    await j.clicar(EXPANDIR('t2'));
+    await j.clicar(EXPANDIR('t2'));
+    const medir = await contador(j);
+    await medir();
+    const nomeDoBotao = (id) => j.js(`document.querySelector('${EXPANDIR(id)}').getAttribute('aria-label')`);
+    await j.clicar(EXPANDIR('t2'));
+    const [parte, pilha] = [await j.caixa('#ct-t2-corpo'), await j.caixa(`${LADO(0)} .tt-pilha`)];
+    assert.ok(['x', 'y', 'largura', 'altura'].every((k) => Math.abs(parte[k] - pilha[k]) <= 1), JSON.stringify([parte, pilha]));
+    assert.deepEqual([await forma(j), await comFoco(j), await teclado(j), await recolhidos(j), await nomeDoBotao('t2')],
+      [{ linhas: [['t2']], tortas: [] }, 't2', 't2', [], 'Restaurar Terminal #2']);
+    assert.equal(await j.js(`['t1', 't3', 't4'].every((id) => { const c = document.getElementById('ct-' + id + '-corpo');
+      return c.inert && !c.checkVisibility({ visibilityProperty: true }); })`), true, 'os outros: escondidos e inertes, ainda no layout');
+    assert.deepEqual(await medir(), ['t2'], 'só o expandido muda de tamanho');
+    await j.clicar(EXPANDIR('t2')); // agora, Restaurar
+    assert.deepEqual([await forma(j), await comFoco(j), await teclado(j), await nomeDoBotao('t2')],
+      [{ linhas: [['t1', 't2'], ['t3', 't4']], tortas: [] }, 't2', 't2', 'Expandir Terminal #2']);
+    assert.deepEqual(await medir(), ['t2'], 'ele volta ao tamanho da parte; os outros nem se mexeram');
+    assert.deepEqual((await j.pedidos()).escrever, []);
+    await semSobra(j);
+  },
+
+  async 'grade: com um expandido, a aba de outro terminal troca o expandido; a aba de arquivo o esconde e a do terminal o traz; fechar o expandido devolve a grade'(abre) {
+    const arquivos = { 1: { git: false, escondidas: {}, arquivos: { 'leia.md': { texto: 'oi\r\n' } } } };
+    const j = await abre(comuns(3), { ...GRANDE, config: LIGADA, arquivos });
+    const nomeDoBotao = (id) => j.js(`document.querySelector('${EXPANDIR(id)}').getAttribute('aria-label')`);
+    await j.clicar(TELA('t1'));
+    await j.clicar(EXPANDIR('t2'));
+    await j.clicar(aba('t3'));
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j), await nomeDoBotao('t3'), await nomeDoBotao('t2')],
+      [[['t3']], 't3', 't3', 'Restaurar Terminal #3', 'Expandir Terminal #2']);
+    await j.clicar('.tt-arquivos');
+    await j.ate(`!!document.querySelector('.aq-item[data-caminho="leia.md"]')`, 'a árvore');
+    await j.clicar('.aq-item[data-caminho="leia.md"]');
+    await j.ate(`!!document.querySelector('.aq-vista:not([hidden])')`, 'o arquivo');
+    await j.assentar();
+    assert.deepEqual((await forma(j)).linhas, [], 'o arquivo esconde o expandido');
+    await j.clicar(aba('t3'));
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t3']], 't3', 't3']);
+    // Fechar o expandido: a grade volta, com o foco no usado mais recentemente que ficou (o t2).
+    await j.estado('t3', 'encerrado');
+    await j.clicar(X('t3'));
+    await j.ate(`!document.getElementById('ct-t3-corpo')`, 'fechou');
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j), await nomeDoBotao('t2')],
+      [[['t1', 't2']], 't2', 't2', 'Expandir Terminal #2']);
+  },
+
   async 'grade: faixas, botões da faixa e a marca "recolhido" com contraste AA nos 13 temas, texto de 12px ou mais e alvos de 32px'(abre) {
     for (const tema of TEMAS) {
       const j = await abre([term(1, 'claude'), term(2, 'comum'), term(3, 'codex')], { tema, config: LIGADA }); // 1280x800: [2, 1]
@@ -642,7 +697,7 @@ const cenarios = {
       assert.deepEqual(await ruins(j, '.ct-faixa, .ct-faixa *, .ab-recolhido'), [], `${tema}: faixas com e sem o foco, e a aba recolhida`);
       for (const id of ['t1', 't2']) {
         assert.ok((await j.caixa(FAIXA(id))).altura >= 32, `${tema}: a faixa de ${id}`);
-        for (const sel of [RECOLHER(id)]) { const b = await j.caixa(sel); assert.ok(b.largura >= 32 && b.altura >= 32, `${tema}: ${sel}`); }
+        for (const sel of [RECOLHER(id), EXPANDIR(id)]) { const b = await j.caixa(sel); assert.ok(b.largura >= 32 && b.altura >= 32, `${tema}: ${sel}`); }
       }
       await j.clicar(`${LADO(0)} .tt-recolher-todos`);
       assert.deepEqual(await ruins(j, '.tt-recolhidos, .tt-recolhidos *, .tt-recolher-todos'), [], `${tema}: todos recolhidos`);

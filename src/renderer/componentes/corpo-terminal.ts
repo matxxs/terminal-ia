@@ -44,6 +44,8 @@ export interface GanchosCorpo {
   aoComecarNova?: () => void;
   /** Na grade: o botão Recolher da faixa. Quem decide o que fica à vista e para onde vai o foco é a tela (terminais.ts). */
   aoRecolher?: () => void;
+  /** Na grade: o botão Expandir (ou Restaurar) da faixa. Também aqui, quem decide é a tela. */
+  aoExpandir?: () => void;
 }
 
 /** Na grade (Parâmetros › "Dividir a tela…"): o lugar do terminal e o que a faixa dele mostra. */
@@ -53,6 +55,8 @@ export interface ParteDoCorpo {
   aba: Aba;
   /** É o terminal com o foco: a faixa fica destacada. */
   foco: boolean;
+  /** É o expandido (ocupa a área inteira do projeto): o botão diz "Restaurar". */
+  expandido: boolean;
 }
 
 export interface CorpoTerminal {
@@ -124,8 +128,10 @@ export function temaAtual() {
   return temaXterm((token) => css.getPropertyValue(token), document.documentElement.style.colorScheme === 'light');
 }
 
-/** Os botões da faixa (grade), como no desenho: o traço do Recolher. */
+/** Os botões da faixa (grade), como no desenho: o traço do Recolher e os cantos do Expandir (para fora) e do Restaurar (para dentro). */
 const ICONE_RECOLHER = 'M5 12h14';
+const ICONE_EXPANDIR = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
+const ICONE_RESTAURAR = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
 
 export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): CorpoTerminal {
   let estadoAtual: EstadoTerminal | null = ganchos.estadoInicial ?? null;
@@ -188,12 +194,16 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   botoesFaixa.className = 'ct-faixa-botoes';
   const btnRecolher = botao('btn-icone ct-recolher', '', ICONE_RECOLHER);
   btnRecolher.addEventListener('click', () => { ganchos.aoRecolher?.(); });
-  botoesFaixa.append(btnRecolher);
+  const btnExpandir = botao('btn-icone ct-expandir', '', ICONE_EXPANDIR);
+  btnExpandir.addEventListener('click', () => { ganchos.aoExpandir?.(); });
+  botoesFaixa.append(btnRecolher, btnExpandir);
   faixa.append(faixaInfo, botoesFaixa);
   let faixaPintada = '';
   /** O nome de cada botão diz de qual terminal ele é ("Recolher Claude Code"): no aria-label e, igual, na dica do mouse. */
   const pintarBotoes = (p: ParteDoCorpo): void => {
     rotular(btnRecolher, `Recolher ${p.aba.titulo}`);
+    rotular(btnExpandir, `${p.expandido ? 'Restaurar' : 'Expandir'} ${p.aba.titulo}`);
+    btnExpandir.querySelector('path')?.setAttribute('d', p.expandido ? ICONE_RESTAURAR : ICONE_EXPANDIR);
   };
   el.append(faixa, nota, linha);
   /** Refeita só quando o texto, a conta ou o sinal muda: o clique nela passa por aqui (o foco muda) e não pode perder o alvo. */

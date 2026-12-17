@@ -27,8 +27,8 @@ import { esquecerArquivos, montarArquivos } from '../arquivos/arquivos-tela.ts';
 import { opcaoGrade } from '../opcao-grade.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
 import {
-  alternarTodos, areaDaParte, comNovo, focoAposFechar, focoNaGrade, montarGrade, ordemDeUso, quantosNaGrade, recolher, rotuloDeTodos,
-  SEM_RECOLHA, tirarDaRecolha, todosRecolhidos, trazer, trocarNaRecolha, type Area, type Recolha,
+  alternarExpandido, alternarTodos, areaDaParte, comNovo, focoAposFechar, focoNaGrade, montarGrade, ordemDeUso, quantosNaGrade,
+  recolher, rotuloDeTodos, SEM_RECOLHA, tirarDaRecolha, todosRecolhidos, trazer, trocarNaRecolha, type Area, type Recolha,
 } from './grade-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
 import { contasDoApp } from '../contas-estado.ts';
@@ -404,7 +404,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     for (const a of abas) {
       const t = terminais.get(a.id)!;
       t.definirTitulo(a.titulo);
-      t.definirParte(g ? { area: partes.get(a.id) ?? fora, aba: a, foco: a.id === id } : null);
+      t.definirParte(g ? { area: partes.get(a.id) ?? fora, aba: a, foco: a.id === id, expandido: recolha.expandido === a.id } : null);
     }
     // Quem entra se mede (pausar) e aparece (definirAVista) na mesma tarefa: o primeiro quadro já sai certo.
     for (const a of abas) {
@@ -488,6 +488,20 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     recolha = alternarTodos([...terminais.keys()], recolha);
     atualizar();
     if (leva) focarConteudo();
+  }
+
+  /**
+   * Expandir ou restaurar (botão da faixa, Ctrl+Shift+Enter): o terminal ocupa a área inteira do projeto, e os outros ficam
+   * escondidos (vivos, do último tamanho, sem a marca "recolhido"); restaurar devolve a grade. O foco fica nele.
+   */
+  function expandirOuRestaurar(id: string): void {
+    const t = terminais.get(id);
+    if (!grade || !t || recolha.recolhidos.includes(id)) return;
+    pararDeEsperar();
+    recolha = alternarExpandido(recolha, id);
+    vistos.set(projeto.id, id);
+    atualizar();
+    if (!t.el.contains(document.activeElement)) t.focar();
   }
 
   const focarSemTerminais = (): void => {
@@ -655,6 +669,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       aoFechar: () => { if (montada) remover(reg.id); else avisarQuantidade(); },
       aoComecarNova: () => { void comecarNova(reg.id); },
       aoRecolher: () => { recolherParte(reg.id); },
+      aoExpandir: () => { expandirOuRestaurar(reg.id); },
       focarAba: barra.focar,
     });
     // A conversa não voltou enquanto a tela estava fora (ou antes de sair dela): a aba volta com o aviso.
