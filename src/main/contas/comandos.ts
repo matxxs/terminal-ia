@@ -14,3 +14,10 @@ export const OPCAO_DE_ESFORCO: Readonly<Record<IaComConta, (nivel: Esforco) => s
   claude: (nivel) => ['--effort', nivel],
   codex: (nivel) => ['-c', `model_reasoning_effort=${nivel}`],
 };
+
+/**
+ * Sem tela cheia, a conversa do Codex fica no histórico do terminal e a roda do mouse rola, como no Claude. O app não sabe que versão do
+ * Codex está instalada: a opção só vai se a ajuda dele (`codex --help`) tiver.
+ */
+export const SEM_TELA_CHEIA = '--no-alt-screen';
+export const ajudaTemSemTelaCheia = (ajuda: string): boolean => /(?:^|\s)--no-alt-screen(?![\w-])/.test(ajuda);

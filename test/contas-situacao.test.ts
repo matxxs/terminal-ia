@@ -10,6 +10,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FimCurto } from '../src/main/chat/filho.ts';
+import { ajudaTemSemTelaCheia } from '../src/main/contas/comandos.ts';
 import { lerModelosDoCodex, situacaoDoClaude, situacaoDoCodex } from '../src/main/contas/respostas.ts';
 import { criarLeitorDeIas, type OpcoesLeitor } from '../src/main/contas/situacao.ts';
 import { Banco } from '../src/main/db.ts';
@@ -281,6 +282,20 @@ test('a versão e os modelos pedidos no meio de uma leitura recebem a resposta d
   assert.deepEqual([vezes('--version'), vezes('debug models')], [1, 1]);
   ias.responder('codex', { '--version': { saida: 'codex-cli 1.2.4' }, 'debug models': { codigo: 1 } });
   assert.deepEqual([await leitor.versao('codex'), await leitor.modelos('codex')], ['1.2.4', []]);
+});
+
+test('ajuda do Codex: diz se ele abre sem tela cheia; sem o Codex, com erro ou cortada antes da opção, não se sabe', async (t) => {
+  const textos = ['      --no-alt-screen\n          Disable alternate screen mode', 'x --no-alt-screen', '--no-alt-screen-x', '--no-alt-screens', 'no-alt-screen'];
+  assert.deepEqual(textos.map(ajudaTemSemTelaCheia), [true, true, false, false, false]);
+  const ias = montarIas(t, 'exe');
+  const { leitor } = montar(t, ias);
+  const ajuda = async (r: { saida?: string; codigo?: number }): Promise<boolean | null> => { ias.responder('codex', { '--help': r }); return leitor.codexSemTelaCheia(); };
+  assert.deepEqual([
+    await ajuda({ saida: `Usage: codex [OPTIONS]\n${textos[0]}\n` }), await ajuda({ saida: 'Usage: codex [OPTIONS]\n  -m, --model <MODEL>\n' }),
+    await ajuda({ saida: textos[0], codigo: 2 }), await ajuda({ saida: 'x'.repeat(70_000) }),
+  ], [true, false, null, null]);
+  assert.deepEqual(ias.chamadas().map((c) => [c.ia, c.pedido]), Array(4).fill(['codex', '--help']), 'cada pergunta abre a IA uma vez, na Principal');
+  assert.equal(await montar(t, montarIas(t, 'exe', ['claude'])).leitor.codexSemTelaCheia(), null, 'sem o Codex instalado');
 });
 
 test('níveis de esforço do Codex: sem modelo escolhido, nem abre a IA; com um, os da lista, que é lida uma vez e continua valendo se a próxima leitura falhar', async (t) => {

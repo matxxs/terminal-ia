@@ -5,7 +5,6 @@ import { opcaoSalvar } from '../arquivos/opcao-salvar.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
-import { opcaoCodex } from '../opcao-codex.ts';
 import { opcaoHistorico } from '../opcao-historico.ts';
 import { opcaoPaineis } from '../opcao-paineis.ts';
 
@@ -67,9 +66,6 @@ export function blocoTerminais(ctx: LadoALado): HTMLElement {
       ctx.aoMudarLadoALado(caixa.checked);
     }),
     escolhaHistorico(),
-    opcao('cf-codex-tela-cheia', 'Codex sem histórico no terminal',
-      'Deixe desligado para rolar a conversa com a roda do mouse. Ligue só se o Codex não abrir. Vale para os terminais abertos depois da mudança.',
-      opcaoCodex.telaCheia(), definirOuVoltar(opcaoCodex.definir, opcaoCodex.telaCheia)), // sem gravar, o próximo Codex abriria como antes
   );
 }
 

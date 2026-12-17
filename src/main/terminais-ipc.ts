@@ -15,7 +15,6 @@ import { CHAVE_TERMINAL_ATIVO, podeRetomar, type OpcaoCriar, type TerminalLista 
 import { tituloNovoTerminal } from './titulo-terminal.ts';
 import { CHAVE_COMANDO_AGENTE, erroDoComandoAgente } from '../shared/git.ts';
 import { CHAVE_HISTORICO, erroDoHistorico } from '../shared/opcao-historico.ts';
-import { CHAVE_CODEX_TELA_CHEIA, erroDaTelaCheia } from '../shared/opcao-codex.ts';
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
@@ -34,6 +33,7 @@ const naConta = ({ pasta, ...escolhas }: Lancamento): Pick<OpcoesCriar, 'pastaCo
 export async function criarTerminal(
   banco: Banco, gerenciador: GerenciadorPty, contas: ServicoContas, projetoId: number, tipo: TipoCli, opcoes: { pedido?: string; conta?: string; entrar?: true } = {},
 ): Promise<Resp<TerminalReg>> {
+  if (tipo === 'codex' && !opcoes.entrar) await gerenciador.prepararCodex(); // o login não abre a conversa: não depende da tela cheia
   const achar = () => banco.listarProjetos().find((p) => p.id === projetoId);
   const pasta = await verificarPastaSemTravar(achar()?.caminho);
   const projeto = achar(); // depois da espera: a pasta pode ter saído do app enquanto o disco não respondia
@@ -134,7 +134,6 @@ export function listarTerminais(
 export function configRecusada(chave: string, valor: unknown): string | null {
   if (chave === CHAVE_COMANDO_AGENTE) return erroDoComandoAgente(valor);
   if (chave === CHAVE_HISTORICO) return erroDoHistorico(valor);
-  if (chave === CHAVE_CODEX_TELA_CHEIA) return erroDaTelaCheia(valor);
   if (chave !== CHAVE_TERMINAL_ATIVO) return null;
   return valor === null || (typeof valor === 'string' && ID_TERMINAL.test(valor)) ? null : 'Terminal inválido.';
 }

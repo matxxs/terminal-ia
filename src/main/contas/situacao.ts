@@ -8,12 +8,14 @@ import { montarComando, versaoEm, type Ambiente, type Comando } from '../chat/co
 import { rodarCurto, type FimCurto, type OpcoesCurto } from '../chat/filho.ts';
 import { acharSemTravar } from '../clis.ts';
 import type { BancoContas } from './banco-contas.ts';
-import { COMANDOS_DE_LOGIN } from './comandos.ts';
+import { ajudaTemSemTelaCheia, COMANDOS_DE_LOGIN } from './comandos.ts';
 import { ambienteDaConta, garantirPasta, pastaDaConta } from './pasta.ts';
 import { DESCONHECIDA, FALTA_ENTRAR, lerModelosDoCodex, situacaoDoClaude, situacaoDoCodex, type Lida } from './respostas.ts';
 import { encerrarSobras } from './sobras.ts';
 
 const LER: Readonly<Record<IaComConta, (r: FimCurto) => Lida>> = { claude: situacaoDoClaude, codex: situacaoDoCodex };
+/** A ajuda do Codex 0.177.4 tem uns 8 KB. */
+const TETO_DA_AJUDA = 65_536;
 
 export interface OpcoesLeitor {
   /** A pasta de dados do app. */
@@ -27,6 +29,8 @@ export interface OpcoesLeitor {
 }
 export interface LeitorDeIas {
   versao(ia: IaDaTela): Promise<string | null>;
+  /** Se o Codex abre sem tela cheia (`--no-alt-screen`), pela ajuda dele; null: não está instalado, ou a ajuda não veio inteira. */
+  codexSemTelaCheia(): Promise<boolean | null>;
   /** null: a conta não existe, ou a IA não tem contas. */
   situacao(contaId: string): Promise<SituacaoConta | null>;
   /** Os que a pessoa pode escolher sem digitar; vazio: não deu para saber. */
@@ -73,6 +77,7 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   const lendo = new Map<string, { leitura: Promise<Lida>; parada: Promise<void>; corte: AbortController }>();
   const quem = new Map<string, Lida>();
   const versoes = new Map<string, Promise<string | null>>();
+  const ajudas = new Map<string, Promise<boolean | null>>();
   const listas = new Map<string, Promise<ModeloIa[]>>();
   /** A última lista que o Codex deu. */
   let doCodex: ModeloIa[] = [];
@@ -155,6 +160,16 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
       return null;
     }
   }
+  async function lerAAjudaDoCodex(): Promise<boolean | null> {
+    try {
+      const r = await rodar('codex', ['--help'], null, { teto: TETO_DA_AJUDA });
+      if (!r || r.codigo !== 0) return null;
+      if (ajudaTemSemTelaCheia(r.saida)) return true;
+      return Buffer.byteLength(r.saida) >= TETO_DA_AJUDA ? null : false; // cortada no teto, a opção podia estar no que ficou de fora
+    } catch {
+      return null;
+    }
+  }
   async function lerOsModelos(): Promise<ModeloIa[]> {
     try {
       const r = await rodar('codex', ['debug', 'models'], null);
@@ -179,6 +194,7 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
 
   return {
     versao: (ia) => juntar(versoes, ia, () => lerAVersao(ia)),
+    codexSemTelaCheia: () => juntar(ajudas, 'codex', lerAAjudaDoCodex),
     async situacao(contaId) {
       const conta = contas.obter(contaId);
       if (!conta || !temContas(conta.ia)) return null;

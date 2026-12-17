@@ -16,7 +16,6 @@ import { ligarAcoes, type ControleTerminais, type EfeitoApp, type EfeitoTerminai
 import { atalhos } from './atalhos-registro.ts';
 import { cpu } from './cpu-estado.ts';
 import { opcaoPaineis } from './opcao-paineis.ts';
-import { opcaoCodex } from './opcao-codex.ts';
 import { opcaoHistorico } from './opcao-historico.ts';
 import { listaDeNomes } from './arquivos/edicao-logica.ts';
 import { esquecerEdicoesDoProjeto, instalarSaida, naoSalvosDoProjeto, podeFecharProjeto, projetoEditando, tirarSemEditar } from './arquivos/edicoes.ts';
@@ -105,7 +104,6 @@ async function iniciar(): Promise<void> {
   atalhos.definir(mapaEfetivo(await window.api.config.obter<unknown>(CHAVE_ATALHOS, {})));
   await cpu.iniciar(); // só lê a opção: não espera a medição
   await opcaoPaineis.iniciar();
-  await opcaoCodex.iniciar();
   await opcaoHistorico.iniciar(); // antes de qualquer terminal: cada um lê o valor ao montar
   await opcaoSalvar.iniciar();
   instalarSaida(); // fechar a janela, sair ou instalar a atualização com arquivo editado e não salvo: pergunta antes

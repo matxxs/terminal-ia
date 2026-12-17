@@ -14,11 +14,13 @@ import type { NomesDoClaude } from './nome-claude.ts';
 import { argumentosDeRetomada } from '../shared/retomada.ts';
 import { pidVivo, RELOGIO_REAL, SinalPronto, ultimaLinha, type Relogio } from './sinal-pronto.ts';
 import { ehDigitacao } from '../shared/respostas-terminal.ts';
-import { argumentosDoCodex, telaCheiaDe } from '../shared/opcao-codex.ts';
 import { ehEsforco, modeloValido, temContas, type Esforco } from '../shared/contas.ts';
-import { COMANDOS_DE_LOGIN, OPCAO_DE_ESFORCO } from './contas/comandos.ts';
+import { COMANDOS_DE_LOGIN, OPCAO_DE_ESFORCO, SEM_TELA_CHEIA } from './contas/comandos.ts';
 import { ambienteDaConta } from './contas/pasta.ts';
 import { raizProjetosClaude } from './subagentes/transcript.ts';
+
+/** Quanto o primeiro Codex de cada abertura do app espera a ajuda dele responder (prepararCodex), em ms. */
+const PRAZO_DO_CODEX = 4000;
 
 interface Entrada {
   pty: IPty | null;
@@ -68,8 +70,13 @@ export interface OpcoesGerenciador {
   resolverComando?: (tipo: TipoCli) => string | null;
   /** Só para tipo 'claude'. Null ou erro: abre sem extras. */
   extrasClaude?: (ctx: ContextoLancamento) => ExtrasLancamento | null;
-  /** O valor de `codex.telaCheia`, lido a cada Codex que abre. Ausente, inválido ou erro: sem tela cheia (--no-alt-screen). */
-  codexTelaCheia?: () => unknown;
+  /**
+   * Se o Codex instalado abre sem tela cheia (`--no-alt-screen`), pela ajuda dele; null: não deu para saber. Perguntado uma vez, quando
+   * o primeiro Codex vai abrir (prepararCodex). Ausente, ou enquanto não responde: sem tela cheia, com a opção.
+   */
+  codexSemTelaCheia?: () => Promise<boolean | null>;
+  /** Quanto prepararCodex espera a resposta, em ms. */
+  prazoDoCodex?: number;
   /** Uma vez por terminal: o processo saiu, o app fechou ou ele não iniciou. */
   aoTerminalEncerrado?: (id: string) => void;
   /**
@@ -126,7 +133,11 @@ export class GerenciadorPty {
   private spawn: typeof nodePty.spawn;
   private resolver: (tipo: TipoCli) => string | null;
   private extrasClaude: ((ctx: ContextoLancamento) => ExtrasLancamento | null) | undefined;
-  private codexTelaCheia: (() => unknown) | undefined;
+  private perguntarAoCodex: (() => Promise<boolean | null>) | undefined;
+  private prazoDoCodex: number;
+  /** O que a ajuda do Codex disse; null: ainda não disse. */
+  private codexAceita: boolean | null = null;
+  private perguntandoAoCodex: Promise<void> | null = null;
   private aoTerminalEncerrado: ((id: string) => void) | undefined;
   private nomes: NomesDoClaude | undefined;
   private aoSairSozinho: ((id: string) => void) | undefined;
@@ -144,7 +155,8 @@ export class GerenciadorPty {
     this.spawn = opcoes.spawn ?? nodePty.spawn;
     this.resolver = opcoes.resolverComando ?? ((tipo) => this.resolverComando(tipo));
     this.extrasClaude = opcoes.extrasClaude;
-    this.codexTelaCheia = opcoes.codexTelaCheia;
+    this.perguntarAoCodex = opcoes.codexSemTelaCheia;
+    this.prazoDoCodex = opcoes.prazoDoCodex ?? PRAZO_DO_CODEX;
     this.aoTerminalEncerrado = opcoes.aoTerminalEncerrado;
     this.aoSairSozinho = opcoes.aoSairSozinho;
     this.aoPronto = opcoes.aoPronto;
@@ -228,10 +240,25 @@ export class GerenciadorPty {
     }
   }
 
+  /**
+   * Antes de abrir um Codex: pergunta a ele, uma vez por abertura do app, se aceita abrir sem tela cheia. Espera até o prazo; sem
+   * resposta, ele abre sem tela cheia, como sempre, e a resposta que chegar depois vale para os próximos. Sem resposta nenhuma (a ajuda
+   * falhou), o próximo Codex pergunta de novo.
+   */
+  async prepararCodex(): Promise<void> {
+    const perguntar = this.perguntarAoCodex;
+    if (this.codexAceita !== null || !perguntar) return;
+    this.perguntandoAoCodex ??= Promise.resolve()
+      .then(perguntar)
+      .then((r) => { if (r !== null) this.codexAceita = r; }, () => {})
+      .finally(() => { this.perguntandoAoCodex = null; });
+    let prazo: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.perguntandoAoCodex, new Promise<void>((r) => { prazo = setTimeout(r, this.prazoDoCodex); })]);
+    clearTimeout(prazo);
+  }
+
   private opcoesDoCodex(): string[] {
-    let valor: unknown;
-    try { valor = this.codexTelaCheia?.(); } catch { valor = undefined; }
-    return argumentosDoCodex(telaCheiaDe(valor));
+    return this.codexAceita === false ? [] : [SEM_TELA_CHEIA];
   }
 
   /** Lança o processo do terminal. Lança um erro se não há como abrir (CLI, pasta ou conversa a retomar). */

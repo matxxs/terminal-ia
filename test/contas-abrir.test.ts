@@ -32,7 +32,7 @@ const semChaves = (env: Env): Env => Object.fromEntries(Object.entries(env).filt
 /** O que o app define na conta extra do Claude. */
 const DA_CONTA = { CLAUDE_CONFIG_DIR: PASTA_CLAUDE, ANTHROPIC_CONFIG_DIR: path.join(PASTA_CLAUDE, 'anthropic') };
 
-function montar(t: TestContext, o: { ext?: string; extras?: (id: string) => ExtrasLancamento | null; telaCheia?: boolean; nomes?: NomesDoClaude } = {}) {
+function montar(t: TestContext, o: { ext?: string; extras?: (id: string) => ExtrasLancamento | null; nomes?: NomesDoClaude } = {}) {
   const chamadas: { arquivo: string; args: string[] | string; env: Env; cwd: string }[] = [];
   const g = new GerenciadorPty(() => {}, () => {}, {
     resolverComando: (tipo: TipoCli) => (tipo === 'comum' ? 'cmd.exe' : `C:\\bin\\${tipo}${o.ext ?? '.exe'}`),
@@ -41,7 +41,7 @@ function montar(t: TestContext, o: { ext?: string; extras?: (id: string) => Extr
       return { pid: 0, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), write() {}, resize() {}, kill() {} } as unknown as IPty;
     }) as never,
     extrasClaude: (c) => (o.extras ? o.extras(c.terminalId) : { args: ['--settings', SETTINGS], env: { TERMINAL_IA_TERMINAL_ID: c.terminalId } }),
-    codexTelaCheia: () => o.telaCheia ?? false, nomes: o.nomes,
+    nomes: o.nomes, // sem perguntar ao Codex, ele abre sem tela cheia; o Codex que não aceita é testado em pty-extras.test.ts
   });
   t.after(() => g.encerrarTodos());
   return (tipo: TipoCli, extra: Partial<OpcoesCriar> = {}) => {
@@ -75,7 +75,6 @@ test('Principal com modelo: só o --model a mais, antes dos extras e do pedido; 
   assert.deepEqual(abrir('claude', { modelo: 'opus', retomar: K1 })?.args, ['--resume', K1, '--settings', SETTINGS]);
   assert.deepEqual(abrir('codex', { modelo: 'gpt-5.1' }), { arquivo: 'C:\\bin\\codex.exe', cwd: dir, env: deSempre(), args: ['--no-alt-screen', '--model', 'gpt-5.1'] });
   assert.deepEqual(abrir('codex', { modelo: 'gpt-5.1', pedido: 'oi' })?.args, ['--no-alt-screen', '--model', 'gpt-5.1', 'oi']);
-  assert.deepEqual(montar(t, { telaCheia: true })('codex', { modelo: 'gpt-5.1' })?.args, ['--model', 'gpt-5.1']);
   assert.deepEqual(abrir('opencode', { modelo: 'openai/gpt-5.1' })?.args, ['--model', 'openai/gpt-5.1']);
   assert.deepEqual(abrir('claude', { modelo: '--dangerously-skip-permissions' })?.args, ['--settings', SETTINGS], 'o que não é nome de modelo nunca vira opção');
 });
