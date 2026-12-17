@@ -218,3 +218,8 @@ test('configRecusada: conflito.comandoAgente só aceita uma linha de até 80, se
   assert.equal(configRecusada('conflito.comandoAgente', 7), 'Comando inválido.');
   assert.equal(configRecusada('conflito.comandoAgente', null), 'Comando inválido.');
 });
+
+test('configRecusada: terminais.grade só aceita true ou false', () => {
+  for (const bom of [true, false]) assert.equal(configRecusada('terminais.grade', bom), null, String(bom));
+  for (const ruim of [null, 'true', 1, {}, undefined]) assert.equal(configRecusada('terminais.grade', ruim), 'Valor inválido.', JSON.stringify(ruim));
+});

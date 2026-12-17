@@ -17,6 +17,7 @@ import { atalhos } from './atalhos-registro.ts';
 import { cpu } from './cpu-estado.ts';
 import { opcaoPaineis } from './opcao-paineis.ts';
 import { opcaoHistorico } from './opcao-historico.ts';
+import { opcaoGrade } from './opcao-grade.ts';
 import { contasDoApp } from './contas-estado.ts';
 import { listaDeNomes } from './arquivos/edicao-logica.ts';
 import { esquecerEdicoesDoProjeto, instalarSaida, naoSalvosDoProjeto, podeFecharProjeto, projetoEditando, tirarSemEditar } from './arquivos/edicoes.ts';
@@ -106,6 +107,7 @@ async function iniciar(): Promise<void> {
   await cpu.iniciar(); // só lê a opção: não espera a medição
   await opcaoPaineis.iniciar();
   await opcaoHistorico.iniciar(); // antes de qualquer terminal: cada um lê o valor ao montar
+  await opcaoGrade.iniciar(); // idem: cada tela de projeto a lê ao montar
   await contasDoApp.iniciar(); // antes também: o "+" e as abas mostram as contas
   await opcaoSalvar.iniciar();
   instalarSaida(); // fechar a janela, sair ou instalar a atualização com arquivo editado e não salvo: pergunta antes

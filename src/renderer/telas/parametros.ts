@@ -6,6 +6,7 @@ import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
 import { cpu } from '../cpu-estado.ts';
 import { opcaoHistorico } from '../opcao-historico.ts';
+import { opcaoGrade } from '../opcao-grade.ts';
 import { opcaoPaineis } from '../opcao-paineis.ts';
 
 /** "Mostrar dois projetos lado a lado" é da tela de terminais: quem chama guarda e avisa. */
@@ -95,6 +96,15 @@ function escolhaHistorico(): HTMLElement {
   const grupo = el('div');
   grupo.append(linha, d);
   return grupo;
+}
+
+/** Os terminais de um projeto juntos na área, em vez de um por vez (telas/terminais.ts). Vale na hora para as telas já abertas. */
+export function blocoGrade(): HTMLElement {
+  return criarBloco('cf-grade-t', 'Terminais do projeto',
+    opcao('cf-grade', 'Dividir a tela entre os terminais do projeto',
+      'Os terminais do projeto aparecem juntos na área, até 6 por vez; os outros ficam nas abas.',
+      opcaoGrade.ligada(), definirOuVoltar(opcaoGrade.definir, opcaoGrade.ligada)), // sem gravar, a caixa volta e as telas ficam como estavam
+  );
 }
 
 /** Arquivos editados nas abas do painel Arquivos: salvar sozinho (desmarcado, Ctrl+S salva e o app pergunta ao fechar). */

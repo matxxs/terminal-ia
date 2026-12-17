@@ -129,6 +129,17 @@ test('config:salvar: terminais.historico só aceita 5.000, 10.000, 20.000 ou 50.
   assert.equal(banco.obterConfig('terminais.historico', null), 20000);
 });
 
+test('config:salvar: terminais.grade só aceita true ou false; o que não serve não é gravado', () => {
+  for (const ruim of ['true', 1, 0, null, {}]) {
+    assert.deepEqual(pedir('config:salvar', pagina, 'terminais.grade', ruim), { ok: false, erro: 'Valor inválido.' }, JSON.stringify(ruim));
+    assert.equal(banco.obterConfig('terminais.grade', null), null);
+  }
+  for (const bom of [true, false]) {
+    assert.deepEqual(pedir('config:salvar', pagina, 'terminais.grade', bom), { ok: true, dados: null });
+    assert.equal(banco.obterConfig('terminais.grade', null), bom);
+  }
+});
+
 test('criarCallbacks: terminal:pronto e terminal:retomada-falhou vão para a página', () => {
   const enviados: unknown[][] = [];
   const cb = criarCallbacks(banco, () => ({ isDestroyed: () => false, webContents: { send: (...a: unknown[]) => { enviados.push(a); } } }) as never);
