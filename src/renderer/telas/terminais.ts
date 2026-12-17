@@ -807,6 +807,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
         foco: foco(), vivo: t !== undefined && aceitaEntrada(t.estado()),
         selecao: comFoco?.temSelecao() ?? false, selecaoAoLado: aoLado.some((x) => x.temSelecao()),
         mudancas: arq.contem(document.activeElement) && arq.temMudancas(),
+        grade: grade && terminalVisto() !== null, // com uma aba de arquivo ou todos recolhidos, não há o que expandir
       };
     },
     fazer: {
@@ -822,6 +823,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       },
       fechar: () => { const id = arq.vista() ?? terminalVisto(); if (id !== null) fechar(id); }, // todos recolhidos: nenhum escondido
       renomear: () => { renomear(terminalVisto()); },
+      expandir: () => { const id = terminalVisto(); if (id !== null) expandirOuRestaurar(id); },
       avisarNomeAutomatico: () => {
         if (terminalVisto() !== null) avisar('O nome do terminal do Claude Code vem da própria conversa e não pode ser digitado.');
       },

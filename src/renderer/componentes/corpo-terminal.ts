@@ -8,6 +8,7 @@ import type { Api } from '../../shared/api.ts';
 import type { EstadoTerminal } from '../../shared/eventos.ts';
 import type { TerminalReg } from '../../main/db.ts';
 import { nomeAutomatico, tituloCompleto } from '../../shared/nome-terminal.ts';
+import { comTecla } from '../../shared/atalhos.ts';
 import { definirInerte, prepararPausa } from './xterm-pausa.ts';
 import { temaXterm } from './xterm-tema.ts';
 import { confirmar } from './confirmar.ts';
@@ -200,9 +201,13 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   faixa.append(faixaInfo, botoesFaixa);
   let faixaPintada = '';
   /** O nome de cada botão diz de qual terminal ele é ("Recolher Claude Code"): no aria-label e, igual, na dica do mouse. */
+  let parteAtual: ParteDoCorpo | null = null; // a dica do Expandir se repinta quando a tecla muda na tela Atalhos
   const pintarBotoes = (p: ParteDoCorpo): void => {
+    parteAtual = p;
     rotular(btnRecolher, `Recolher ${p.aba.titulo}`);
-    rotular(btnExpandir, `${p.expandido ? 'Restaurar' : 'Expandir'} ${p.aba.titulo}`);
+    const nome = `${p.expandido ? 'Restaurar' : 'Expandir'} ${p.aba.titulo}`;
+    btnExpandir.setAttribute('aria-label', nome);
+    btnExpandir.title = comTecla(nome, atalhos.mapa()['terminal.expandir']); // a tecla, só na dica do mouse
     btnExpandir.querySelector('path')?.setAttribute('d', p.expandido ? ICONE_RESTAURAR : ICONE_EXPANDIR);
   };
   el.append(faixa, nota, linha);
@@ -323,7 +328,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     if (term) term.options.disableStdin = !vivo;
   };
   pintarEstado();
-  const pararDicas = atalhos.aoMudar(pintarEstado);
+  const pararDicas = atalhos.aoMudar(() => { pintarEstado(); if (parteAtual) pintarBotoes(parteAtual); });
 
   /** Falhou a retomada: no "Começar uma nova". Coberto pela capa ou sem o xterm ainda: na aba, esperando por ele. */
   function focarCorpo(): void {

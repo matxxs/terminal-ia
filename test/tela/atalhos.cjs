@@ -291,11 +291,11 @@ module.exports = {
     ['No editor de arquivo', 'Fixas, como no VS Code: não dá para trocar.', true, 0, true]);
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.at-fixa .at-teclas')].map((c) => [...c.querySelectorAll('.at-combinacao')].map((v) => v.textContent).join(' | '))`),
       ['Ctrl+S', 'Ctrl+Z', 'Ctrl+Y | Ctrl+Shift+Z', 'Ctrl+F']);
-    assert.equal(await j.js(`document.querySelector('.at-contagem').textContent`), '21 atalhos');
+    assert.equal(await j.js(`document.querySelector('.at-contagem').textContent`), '22 atalhos');
     // a busca acha pela ação e pela tecla; o que não acha some, e o grupo vazio também
     await j.clicar('#at-busca');
     for (const c of 'refaz') await j.tecla(c);
-    assert.deepEqual([await fixas(), await j.js(`document.querySelector('.at-contagem').textContent`)], [['Refazer: Control mais Y ou Control mais Shift mais Z'], '1 de 21 atalhos']);
+    assert.deepEqual([await fixas(), await j.js(`document.querySelector('.at-contagem').textContent`)], [['Refazer: Control mais Y ou Control mais Shift mais Z'], '1 de 22 atalhos']);
     for (let i = 0; i < 5; i++) await j.tecla('Backspace');
     for (const c of 'f6') await j.tecla(c);
     assert.deepEqual([await fixas(), await j.js(`document.querySelector('.at-grupo-fixo').hidden`)], [[], true]);

@@ -12,7 +12,7 @@ export { cedeParaInterface, type LocalDoFoco } from './teclas-uso.ts';
 export const CHAVE_ATALHOS = 'atalhos';
 
 export type IdAcao =
-  | 'terminal.novo' | 'terminal.novoMesmaCli' | 'terminal.fechar' | 'terminal.renomear'
+  | 'terminal.novo' | 'terminal.novoMesmaCli' | 'terminal.fechar' | 'terminal.renomear' | 'terminal.expandir'
   | 'aba.proxima' | 'aba.anterior' | 'projeto.outro'
   | 'terminal.sairProximo' | 'terminal.sairAnterior' | 'terminal.copiar' | 'terminal.colar'
   | 'app.abrirPasta' | 'app.novaConversa' | 'app.lateral' | 'app.configuracoes'
@@ -36,6 +36,8 @@ export const ACOES: readonly Acao[] = [
   { id: 'terminal.novoMesmaCli', grupo: 'Terminais', rotulo: 'Novo terminal da mesma CLI', padrao: 'Ctrl+Shift+T' },
   { id: 'terminal.fechar', grupo: 'Terminais', rotulo: 'Fechar o terminal à vista', padrao: 'Ctrl+Shift+W' },
   { id: 'terminal.renomear', grupo: 'Terminais', rotulo: 'Renomear o terminal à vista', padrao: 'F2' },
+  // Só com a tela dividida (Parâmetros › "Dividir a tela entre os terminais do projeto"); sem ela, a tecla chega à CLI.
+  { id: 'terminal.expandir', grupo: 'Terminais', rotulo: 'Expandir ou restaurar o terminal (tela dividida)', padrao: 'Ctrl+Shift+Enter' },
   { id: 'aba.proxima', grupo: 'Abas', rotulo: 'Próxima aba', padrao: 'Ctrl+Tab', repete: true },
   { id: 'aba.anterior', grupo: 'Abas', rotulo: 'Aba anterior', padrao: 'Ctrl+Shift+Tab', repete: true },
   { id: 'projeto.outro', grupo: 'Abas', rotulo: 'Ir para o outro projeto à vista', padrao: 'Ctrl+Shift+P' },

@@ -689,6 +689,31 @@ const cenarios = {
       [[['t1', 't2']], 't2', 't2', 'Expandir Terminal #2']);
   },
 
+  async 'grade: Ctrl+Shift+Enter expande e restaura o terminal com o foco, e a dica do Expandir diz a tecla (também a trocada); sem a grade, a tecla chega ao terminal'(abre) {
+    let j = await abre(comuns(3), { config: LIGADA }); // 1280x800: [2, 1]
+    await j.clicar(TELA('t2'));
+    assert.equal(await j.dica(EXPANDIR('t2')), 'Expandir Terminal #2 (Ctrl+Shift+Enter)');
+    await j.tecla('Enter', ['control', 'shift']);
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j), await j.dica(EXPANDIR('t2'))],
+      [[['t2']], 't2', 't2', 'Restaurar Terminal #2 (Ctrl+Shift+Enter)']);
+    await j.tecla('Enter', ['control', 'shift']);
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t1', 't2'], ['t3']], 't2', 't2']);
+    assert.deepEqual((await j.pedidos()).escrever, [], 'a tecla não chega ao terminal');
+    j.fechar();
+    // Trocada na tela Atalhos: a dica diz a tecla nova, e é ela que expande.
+    j = await abre(comuns(3), { config: { ...LIGADA, atalhos: { 'terminal.expandir': 'F8' } } });
+    await j.clicar(TELA('t2'));
+    assert.equal(await j.dica(EXPANDIR('t2')), 'Expandir Terminal #2 (F8)');
+    await j.tecla('F8');
+    assert.deepEqual((await forma(j)).linhas, [['t2']]);
+    j.fechar();
+    // Sem a grade, a tecla é da CLI, como hoje.
+    j = await abre(comuns(2));
+    await j.clicar(TELA('t2'));
+    await j.tecla('Enter', ['control', 'shift']);
+    assert.deepEqual((await j.pedidos()).escrever, [['t2', '\r']]);
+  },
+
   async 'grade: faixas, botões da faixa e a marca "recolhido" com contraste AA nos 13 temas, texto de 12px ou mais e alvos de 32px'(abre) {
     for (const tema of TEMAS) {
       const j = await abre([term(1, 'claude'), term(2, 'comum'), term(3, 'codex')], { tema, config: LIGADA }); // 1280x800: [2, 1]

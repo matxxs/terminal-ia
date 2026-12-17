@@ -26,6 +26,7 @@ test('padrões: a tabela do desenho, uma tecla por ação e nenhum padrão que p
     'Novo terminal da mesma CLI': 'Ctrl+Shift+T',
     'Fechar o terminal à vista': 'Ctrl+Shift+W',
     'Renomear o terminal à vista': 'F2',
+    'Expandir ou restaurar o terminal (tela dividida)': 'Ctrl+Shift+Enter',
     'Próxima aba': 'Ctrl+Tab',
     'Aba anterior': 'Ctrl+Shift+Tab',
     'Ir para o outro projeto à vista': 'Ctrl+Shift+P',

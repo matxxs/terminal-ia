@@ -115,6 +115,17 @@ test('ir para o outro projeto: só com dois à vista na tela de terminais, de qu
   }
 });
 
+test('expandir (Ctrl+Shift+Enter): só com a tela dividida e um terminal à vista nela, de qualquer foco; sem ela, a tecla segue para o terminal', () => {
+  for (const foco of ['xterm', 'painel', 'tela', 'fora'] as const) {
+    assert.equal(efeitoDoAtalho('terminal.expandir', naTela({ foco, grade: true })), 'expandir', foco);
+    assert.equal(efeitoDoAtalho('terminal.expandir', naTela({ foco, grade: false })), null, foco);
+    assert.equal(efeitoDoAtalho('terminal.expandir', naTela({ foco })), null, foco);
+  }
+  for (const tela of ['inicio', 'configuracoes', 'chat'] satisfies Tela[]) {
+    assert.equal(efeitoDoAtalho('terminal.expandir', { tela, projeto: true, copiaComCtrlC: false, terminais: null }), null, tela);
+  }
+});
+
 test('ligarAcoes: toda ação é registrada, a condição segue a situação da hora, e só o efeito dela roda', () => {
   let s: Situacao = naTela();
   const registradas = new Map<IdAcao, { agir: (e: KeyboardEvent) => void; quando: () => boolean }>();
