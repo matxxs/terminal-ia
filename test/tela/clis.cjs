@@ -269,6 +269,38 @@ const testes = {
     assert.deepEqual([g.titulo, g.nome, g.dados, g.login, g.modelo, g.esforco], ['Gemini CLI', null, ['1.2.3', 'Instalado'], null, ['Padrão da IA', ['Padrão da IA', 'Outro…']], null]);
   },
 
+  async 'CLIs: no Codex, descer com as setas pelo modelo grava só onde a escolha para: o esforço não se perde num modelo de passagem'(abre) {
+    const modelos = [{ nome: 'gpt-5.1-codex', esforcos: ['low', 'medium', 'high', 'xhigh'] }, { nome: 'gpt-5.1-mini', esforcos: ['low', 'medium'] }, { nome: 'gpt-5.2', esforcos: ['low', 'medium', 'high', 'xhigh'] }];
+    const j = await pronta(abre, { contas: { modelos } });
+    await abrirGerenciar(j, 'codex');
+    const limpar = () => j.js(`document.querySelector('#modal .cl-status').textContent = ''`);
+    await escolher(j, '#cl-modelo', 'gpt-5.1-codex');
+    await status(j, 'Salvo. Vale para os próximos terminais.');
+    await limpar();
+    await escolher(j, '#cl-esforco', 'xhigh');
+    await status(j, 'Salvo. Vale para os próximos terminais.');
+    await limpar();
+    const antes = (await chamadas(j, 'modelo')).length;
+    await j.js(`document.querySelector('#cl-modelo').focus()`);
+    await j.tecla('Down'); await j.tecla('Down'); // passa pelo gpt-5.1-mini, que não aceita "Muito alto", e para no gpt-5.2
+    await status(j, 'Salvo. Vale para os próximos terminais.');
+    let g = await gerenciar(j);
+    assert.deepEqual([(await chamadas(j, 'modelo')).slice(antes), g.modelo[0], g.esforco[0]], [[['codex', 'gpt-5.2']], 'gpt-5.2', 'Muito alto']);
+    // Parada num modelo que não aceita, a escolha grava, e a janela diz que o esforço voltou ao padrão.
+    await limpar();
+    await j.tecla('Up');
+    await status(j, 'Salvo. O esforço "Muito alto" não vale para este modelo e voltou para "Padrão da IA".');
+    // Enter grava sem esperar, e sair do campo também; nenhum dos dois grava duas vezes.
+    await limpar();
+    await j.tecla('Down'); await j.tecla('Enter');
+    await status(j, 'Salvo. Vale para os próximos terminais.');
+    await limpar();
+    await j.tecla('Up'); await j.tecla('Tab');
+    await status(j, 'Salvo. Vale para os próximos terminais.');
+    g = await gerenciar(j);
+    assert.deepEqual([(await chamadas(j, 'modelo')).slice(antes).map(([, m]) => m), g.modelo[0], g.esforco[0]], [['gpt-5.2', 'gpt-5.1-mini', 'gpt-5.2', 'gpt-5.1-mini'], 'gpt-5.1-mini', 'Padrão da IA']);
+  },
+
   async 'CLIs: entrar: "Gerenciar" avisa do navegador; Entrar fecha a janela e abre a aba do login, sem aceitar outro pedido enquanto ela abre; quando ela acaba, as contas são lidas de novo'(abre) {
     const j = await pronta(abre, { contas: { extras: [conta(TRABALHO, 'Trabalho'), conta(FAMILIA, 'Família')] } }, [term(1, 'claude'), term(2, 'codex'), term(3, 'comum', { projetoId: 2 })]);
     await abrirGerenciar(j, TRABALHO);

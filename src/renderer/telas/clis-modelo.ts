@@ -8,6 +8,12 @@ import { erroDoModelo, opcoesDeEsforco, opcoesDeModelo, textoDoGravado } from '.
 
 /** Nunca é nome de modelo: tem espaço. */
 const OUTRO = 'outro modelo';
+/**
+ * Com as setas, cada passo troca a opção. Gravar cada um faria o esforço voltar ao padrão num modelo só de passagem: a escolha
+ * grava quando fica parada este tempo, com Enter ou ao sair do campo.
+ */
+const ASSENTAR_MS = 400;
+const TECLAS_QUE_ANDAM = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 
 export interface EscolhasDaConta {
   el: HTMLElement;
@@ -36,6 +42,8 @@ function preencher(s: HTMLSelectElement, pares: readonly (readonly [string, stri
 export function montarEscolhas(inicial: Conta, aoGravar: (conta: Conta | null, texto: string) => void): EscolhasDaConta {
   let conta = inicial;
   let lista: readonly ModeloIa[] = [];
+  let peloTeclado = false;
+  let assentar: number | undefined;
   const caixa = el('div', 'cl-escolhas');
   const [linhaModelo, modelo] = escolha('cl-modelo', 'Modelo');
   const abaixo = el('div', 'cl-abaixo');
@@ -44,20 +52,26 @@ export function montarEscolhas(inicial: Conta, aoGravar: (conta: Conta | null, t
   if (esforcosAceitos(conta.ia, null, []).length > 0) caixa.append(linhaEsforco); // Gemini e OpenCode não têm
 
   function pintar(): void {
+    const andando = assentar !== undefined ? modelo.value : null; // a escolha que ainda vai gravar não volta atrás
     preencher(modelo, [...opcoesDeModelo(conta.ia, lista.map((m) => m.nome), conta.modelo), [OUTRO, 'Outro…']]);
     modelo.value = abaixo.hasChildNodes() ? OUTRO : conta.modelo ?? '';
+    if (andando !== null && [...modelo.options].some((o) => o.value === andando)) modelo.value = andando;
     preencher(esforco, opcoesDeEsforco(esforcosAceitos(conta.ia, conta.modelo, lista), conta.esforco));
     esforco.value = conta.esforco ?? '';
   }
 
   let pedidos = 0;
-  /** Andando com as setas, cada passo grava: vale a resposta do último. Devolve o motivo da falha; null: gravou. */
+  let aplicado = 0;
+  /**
+   * Vale a resposta do último pedido; a de um pedido já superado, chegando depois, não desfaz a conta. Devolve o motivo da falha; null:
+   * gravou.
+   */
   async function gravar(fazer: () => Promise<Resp<Conta>>, falha: string, escolheuEsforco: boolean): Promise<string | null> {
     const pedido = ++pedidos;
     const antes = conta;
     let r;
     try { r = await fazer(); } catch { r = { ok: false as const, erro: falha }; }
-    if (r.ok) conta = r.dados;
+    if (r.ok && pedido > aplicado) { aplicado = pedido; conta = r.dados; }
     if (pedido !== pedidos) return null;
     pintar();
     if (!r.ok) return r.erro;
@@ -75,11 +89,26 @@ export function montarEscolhas(inicial: Conta, aoGravar: (conta: Conta | null, t
     abaixo.replaceChildren(outro.form);
     outro.focar();
   }
-  modelo.addEventListener('change', () => {
+  /** O que está escolhido agora: "Outro…" abre o campo; o resto grava. */
+  function aplicarModelo(): void {
+    window.clearTimeout(assentar);
+    assentar = undefined;
     if (modelo.value === OUTRO) { abrirOutro(); return; }
     abaixo.replaceChildren();
     void doModelo(modelo.value || null).then((erro) => { if (erro !== null) aoGravar(null, erro); });
+  }
+  modelo.addEventListener('keydown', (e) => {
+    if (TECLAS_QUE_ANDAM.has(e.key) || e.key.length === 1) peloTeclado = true; // a letra também anda: vai à opção que começa com ela
+    else if (e.key === 'Enter' && assentar !== undefined) aplicarModelo();
   });
+  modelo.addEventListener('change', () => {
+    const andando = peloTeclado;
+    peloTeclado = false;
+    if (!andando) { aplicarModelo(); return; } // com o mouse, a escolha já é a final
+    window.clearTimeout(assentar);
+    assentar = window.setTimeout(aplicarModelo, ASSENTAR_MS);
+  });
+  modelo.addEventListener('blur', () => { if (assentar !== undefined) aplicarModelo(); });
   esforco.addEventListener('change', () => {
     const e = esforco.value;
     void gravar(() => window.api.contas.esforco(conta.id, ehEsforco(e) ? e : null), 'Não deu para gravar o esforço.', true)
