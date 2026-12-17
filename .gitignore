@@ -4,3 +4,6 @@ pacote/
 .superpowers/
 *.log
 aprendizado/diario/
+.assets/
+.claude/
+CLAUDE.md

@@ -1,0 +1,6 @@
+[
+  {"unit":"atualizacao","gravidade":2,"problema":"atualizacao.ts:240 diz 'segurado' e perde o erro do instalar depois: só vai ao log"},
+  {"unit":"ipc","gravidade":2,"problema":"ipc.ts:170-174 aoEvento engole a falha de gravarEvento sem log: o evento some do histórico"},
+  {"unit":"ipc","gravidade":1,"problema":"ipc.ts:54-61 config:salvar não confere 'usuario.nome'; só a tela valida (configuracoes.ts:261)"},
+  {"unit":"status-terminal","gravidade":1,"problema":"linhasVisiveis (l.56) devolve o buffer inteiro, com histórico, não só as linhas à vista"}
+]

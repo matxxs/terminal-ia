@@ -1,0 +1,4 @@
+[
+  {"unit":"corpo-terminal","gravidade":1,"problema":"corpo-terminal.ts:208 'vivo' local (aceita entrada) esconde o 'vivo' da linha 114 (reprodução escrita)"},
+  {"unit":"git-tela","gravidade":1,"problema":"git-tela.ts:275 usa escolherRamo (menu-ramo.ts) para o usuário escolher um servidor, não um ramo"}
+]
