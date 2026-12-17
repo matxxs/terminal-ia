@@ -348,7 +348,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
    regras acima. A linha entre as partes é a sombra de 1px de cada uma, no vão; a da beirada fica cortada. */
 .tt-pilha.tt-grade { --grade-linhas: 1; grid-template: repeat(var(--grade-linhas), minmax(0, 1fr)) / repeat(6, minmax(0, 1fr)); gap: 1px; overflow: clip; }
 .tt-grade > .ct-corpo { background: var(--painel); box-shadow: 0 0 0 1px var(--borda); }
-.tt-grade > .aq-vista { grid-area: 1 / 1 / -1 / -1; } /* a aba de arquivo ocupa a área toda; as partes ficam escondidas, do mesmo tamanho */
+.tt-grade > :is(.aq-vista, .tt-recolhidos) { grid-area: 1 / 1 / -1 / -1; } /* a aba de arquivo, e a área com todos recolhidos, ocupam a área toda; as partes ficam escondidas, do mesmo tamanho */
 .tt-grade .ct-corpo > :is(.ct-capa, .ct-retomada) { top: 34px; } /* a faixa fica à vista em cima da capa e do aviso */
 /* A faixa de cada parte: o nome, o sinal e a conta da aba (e, à direita, os botões da parte). A com o foco não se distingue só pela
    cor: tem a barra em cima e o negrito. 34px: cabem os botões de 32px e a linha de baixo. */
@@ -363,6 +363,12 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ct-faixa .btn-icone:hover { background: var(--principal); color: var(--texto); }
 .ct-faixa .btn-icone:focus-visible { outline-offset: -2px; }
 .ct-faixa[data-foco] .btn-icone { color: var(--texto); }
+/* Grade com todos os terminais recolhidos: um cartão no lugar da grade, como o de "Nenhum terminal neste projeto". */
+.tt-recolhidos { min-width: 0; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 20px; }
+.tt-recolhidos-cartao { width: min(360px, 100%); display: flex; flex-direction: column; gap: 8px; }
+/* "Recolher todos" / "Mostrar todos" (só com a grade): na ponta direita da barra, antes de Arquivos. */
+.tt-barra > .tt-recolher-todos { flex: none; margin-left: auto; white-space: nowrap; }
+.tt-barra > .tt-recolher-todos:not([hidden]) + .tt-arquivos { margin-left: 0; }
 .ct-linha { flex: 1; min-height: 0; display: flex; }
 /* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
 .ct-xterm-caixa { flex: 1; min-width: 0; min-height: 0; padding: 4px 2px 2px 8px; overflow: hidden; background: var(--fundo); contain: size; }

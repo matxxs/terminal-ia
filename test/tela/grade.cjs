@@ -593,6 +593,47 @@ const cenarios = {
       [true, false]);
   },
 
+  async 'grade: "Recolher todos" recolhe todos; a área diz que estão recolhidos, e "Mostrar todos" (na barra ou na área) traz a grade de volta'(abre) {
+    const j = await abre(comuns(3), { config: LIGADA }); // 1280x800: cabem os 3, [2, 1]
+    const BARRA = `${LADO(0)} .tt-recolher-todos`;
+    const CARTAO = `${LADO(0)} .tt-recolhidos`;
+    const ver = (sel) => j.js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return [e.checkVisibility(), e.textContent]; })()`);
+    assert.deepEqual([await ver(BARRA), (await ver(CARTAO))[0]], [[true, 'Recolher todos'], false]);
+    // A primeira medida sai antes de o xterm medir a célula (63 colunas, e são 64): a primeira ida e volta a acerta, e só então se conta.
+    await j.clicar(BARRA); await j.clicar(BARRA); await j.assentar(); await esperar(250);
+    const medir = await contador(j);
+    await j.clicar(BARRA);
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await ver(BARRA), await j.foco()],
+      [[], ['t1', 't2', 't3'], [true, 'Mostrar todos'], 'Mostrar todos'], 'o foco fica no botão da barra');
+    assert.deepEqual(await j.js(`[...document.querySelectorAll(${JSON.stringify(`${CARTAO} :is(h2, p, button)`)})].map((e) => e.textContent)`),
+      ['Todos os terminais estão recolhidos', 'Eles continuam rodando. Clique numa aba acima ou em Mostrar todos.', 'Mostrar todos']);
+    const [cartao, pilha] = [await j.caixa(CARTAO), await j.caixa(`${LADO(0)} .tt-pilha`)];
+    assert.ok(['x', 'y', 'largura', 'altura'].every((k) => Math.abs(cartao[k] - pilha[k]) <= 1), JSON.stringify([cartao, pilha]));
+    assert.deepEqual(await medir(), [], 'recolher todos não muda o tamanho de ninguém');
+    await j.tecla('Enter'); // o "Mostrar todos" da barra, com o foco
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await ver(BARRA), await j.foco()],
+      [[['t1', 't2'], ['t3']], [], [true, 'Recolher todos'], 'Recolher todos']);
+    assert.deepEqual(await medir(), [], 'nem mostrar todos: cada um volta do tamanho que tinha');
+    // O "Mostrar todos" da área leva o teclado ao terminal que tinha o foco.
+    await j.clicar(BARRA);
+    await j.clicar(`${CARTAO} .btn-primario`);
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j), (await ver(CARTAO))[0]], [[['t1', 't2'], ['t3']], 't3', 't3', false]);
+  },
+
+  async 'grade: com todos recolhidos, Ctrl+Tab traz o seguinte e o atalho de fechar não fecha nenhum; sem a grade, não há "Recolher todos"'(abre) {
+    let j = await abre(comuns(2), { config: LIGADA });
+    await j.clicar(TELA('t1'));
+    await j.clicar(`${LADO(0)} .tt-recolher-todos`);
+    await j.tecla('W', ['control', 'shift']);
+    await j.assentar();
+    assert.deepEqual([await j.modal(), (await j.pedidos()).fechar, (await j.abas()).length], [null, [], 2], 'nenhum terminal escondido é fechado');
+    await j.tecla('Tab', ['control']); // da aba marcada (t1) para o t2
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j), await teclado(j)], [[['t2']], ['t1'], 't2', 't2']);
+    j.fechar();
+    j = await abre(comuns(2));
+    assert.equal(await j.js(`[...document.querySelectorAll('.tt-recolher-todos')].some((b) => b.checkVisibility())`), false);
+  },
+
   async 'grade: faixas, botões da faixa e a marca "recolhido" com contraste AA nos 13 temas, texto de 12px ou mais e alvos de 32px'(abre) {
     for (const tema of TEMAS) {
       const j = await abre([term(1, 'claude'), term(2, 'comum'), term(3, 'codex')], { tema, config: LIGADA }); // 1280x800: [2, 1]
@@ -603,6 +644,9 @@ const cenarios = {
         assert.ok((await j.caixa(FAIXA(id))).altura >= 32, `${tema}: a faixa de ${id}`);
         for (const sel of [RECOLHER(id)]) { const b = await j.caixa(sel); assert.ok(b.largura >= 32 && b.altura >= 32, `${tema}: ${sel}`); }
       }
+      await j.clicar(`${LADO(0)} .tt-recolher-todos`);
+      assert.deepEqual(await ruins(j, '.tt-recolhidos, .tt-recolhidos *, .tt-recolher-todos'), [], `${tema}: todos recolhidos`);
+      for (const sel of ['.tt-recolher-todos', '.tt-recolhidos .btn-primario']) assert.ok((await j.caixa(`${LADO(0)} ${sel}`)).altura >= 32, `${tema}: ${sel}`);
       j.fechar();
     }
   },
