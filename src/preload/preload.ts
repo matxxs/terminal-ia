@@ -32,6 +32,10 @@ const api: Api = {
     esforco: (id, esforco) => ipcRenderer.invoke('contas:esforco', id, esforco),
     modelos: (ia) => ipcRenderer.invoke('contas:modelos', ia),
     sair: (id) => ipcRenderer.invoke('contas:sair', id),
+    dasPastas: () => ipcRenderer.invoke('contas:dasPastas'),
+    definirDaPasta: (projetoId, ia, id) => ipcRenderer.invoke('contas:definirDaPasta', projetoId, ia, id),
+    doChat: () => ipcRenderer.invoke('contas:doChat'),
+    definirDoChat: (ia, id) => ipcRenderer.invoke('contas:definirDoChat', ia, id),
   },
   terminais: {
     criar: (projetoId, tipo, opcao) => (opcao === undefined

@@ -590,7 +590,9 @@ const apiAtualizacao = {
 // `contas.situacoes`: por id (sem nada: falta entrar); `contas.modelos`: os do Codex (nome, ou { nome, esforcos }); `contas.escolhidos`: o
 // modelo de cada Principal; `contas.caminhos`: onde cada IA instalada foi achada (sem nada: C:\<ia>.cmd).
 // demorar('situacao:<id>', ms) e demorar('versao:<ia>', ms) valem para as próximas leituras; falhar('contas.<canal>'): responde com erro.
-const { extras = [], situacoes = {}, versoes = {}, modelos: modelosDoCodex = ['gpt-5.1-codex', 'gpt-5.1'], escolhidos = {}, caminhos = {} } = contas;
+// `contas.pastas`: [{ projetoId, ia, conta }], as pastas que não usam a Principal. `contas.chat`: { claude?, codex? }, a conta do Chat.
+const { extras = [], situacoes = {}, versoes = {}, modelos: modelosDoCodex = ['gpt-5.1-codex', 'gpt-5.1'], escolhidos = {}, caminhos = {}, pastas: dasPastas = [], chat: doChat = {} } = contas;
+const contaDaPasta = (projetoId, ia) => dasPastas.find((p) => p.projetoId === projetoId && p.ia === ia)?.conta ?? ia;
 const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const listaDoCodex = () => modelosDoCodex.map((m) => (typeof m === 'string' ? { nome: m, esforcos: ['low', 'medium', 'high'] } : m));
 const aceitos = (c, modelo) => (c.ia === 'claude' ? ESFORCOS : c.ia === 'codex' ? listaDoCodex().find((m) => m.nome === modelo)?.esforcos ?? ['low', 'medium', 'high'] : []);
@@ -638,6 +640,23 @@ const apiContas = {
   modelos: canalDeContas('modelos', (ia) => ok(ia === 'claude' ? ['opus', 'sonnet', 'haiku', 'fable'].map((nome) => ({ nome, esforcos: ESFORCOS }))
     : ia === 'codex' ? listaDoCodex() : [])),
   sair: canalDeContas('sair', (id) => { if (!falhas.has('contas.sair')) situacoes[id] = { conexao: 'falta-entrar' }; return ok(null); }),
+  dasPastas: canalDeContas('dasPastas', () => ok(structuredClone(dasPastas))),
+  // Como o main: a Principal apaga a escolha; conta de outra IA ou que não existe, recusada.
+  definirDaPasta: canalDeContas('definirDaPasta', (projetoId, ia, id) => {
+    if (acharConta(id)?.ia !== ia) return { ok: false, erro: 'Esta conta ou esta pasta não existe mais.' };
+    if (falhas.has('contas.definirDaPasta')) return erro;
+    const i = dasPastas.findIndex((p) => p.projetoId === projetoId && p.ia === ia);
+    if (i >= 0) dasPastas.splice(i, 1);
+    if (id !== ia) dasPastas.push({ projetoId, ia, conta: id });
+    return ok(null);
+  }),
+  doChat: canalDeContas('doChat', () => ok({ claude: doChat.claude ?? 'claude', codex: doChat.codex ?? 'codex' })),
+  definirDoChat: canalDeContas('definirDoChat', (ia, id) => {
+    if (acharConta(id)?.ia !== ia) return { ok: false, erro: 'Esta conta não existe mais.' };
+    if (falhas.has('contas.definirDoChat')) return erro;
+    if (id === ia) delete doChat[ia]; else doChat[ia] = id;
+    return ok(null);
+  }),
 };
 
 contextBridge.exposeInMainWorld('api', {
@@ -729,7 +748,10 @@ contextBridge.exposeInMainWorld('api', {
       const n = 1 + Math.max(0, ...terminais.filter((t) => t.projetoId === projetoId).map((t) => parseInt(t.titulo, 10)));
       // { entrar }: a aba do login de uma conta, com o nome dela.
       const deLogin = opcao?.entrar === undefined ? {} : { nome: `Entrar · ${acharConta(opcao.entrar).nome}`, conta: opcao.entrar === tipo ? null : opcao.entrar };
-      const t = { id: `p${projetoId}n${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome: null, conta: null, criadoEm: Date.now(), estado: 'ocioso', ...deLogin };
+      // Como o main: sem conta pedida, a da pasta.
+      const pedida = opcao?.conta ?? (tipo === 'claude' || tipo === 'codex' ? contaDaPasta(projetoId, tipo) : null);
+      const conta = pedida === tipo ? null : pedida;
+      const t = { id: `p${projetoId}n${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome: null, conta, criadoEm: Date.now(), estado: 'ocioso', ...deLogin };
       terminais.push(t);
       return ok(registro(t));
     },

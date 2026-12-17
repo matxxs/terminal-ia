@@ -1,7 +1,7 @@
-// As contas de cada IA, no banco local. Nada de login, e-mail ou plano entra aqui.
+// As contas de cada IA, a escolhida em cada pasta e a do Chat, no banco local. Nada de login, e-mail ou plano entra aqui.
 import type { DatabaseSync } from 'node:sqlite';
-import { ehEsforco, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
-import type { Conta, Esforco, IaComConta, IaDaTela } from '../../shared/contas.ts';
+import { ehEsforco, ehPrincipal, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
+import type { Conta, ContaDaPasta, ContasDoChat, Esforco, IaComConta, IaDaTela } from '../../shared/contas.ts';
 import { emTransacao } from '../transacao.ts';
 
 /** Pode rodar de novo sobre uma migração interrompida. A coluna terminais.conta entra em migracao.ts. */
@@ -16,6 +16,23 @@ export const SCHEMA_CONTAS = `
   INSERT OR IGNORE INTO contas(id, ia, nome, modelo, ordem) VALUES
     ('claude', 'claude', 'Principal', NULL, 0), ('codex', 'codex', 'Principal', NULL, 0),
     ('gemini', 'gemini', 'Principal', NULL, 0), ('opencode', 'opencode', 'Principal', NULL, 0);`;
+
+/**
+ * A conta de cada pasta em cada IA; sem linha, a Principal. A pasta ou a conta que sai do app leva a escolha junto: a pasta volta à
+ * Principal. Pode rodar de novo sobre uma migração interrompida.
+ */
+export const SCHEMA_CONTA_DA_PASTA = `
+  CREATE TABLE IF NOT EXISTS projeto_contas(
+    projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE,
+    ia TEXT NOT NULL,
+    conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+    PRIMARY KEY(projeto_id, ia));`;
+
+/** A conta do Chat em cada IA; sem linha, a Principal. A conta que sai do app leva a escolha junto. Pode rodar de novo. */
+export const SCHEMA_CONTA_DO_CHAT = `
+  CREATE TABLE IF NOT EXISTS chat_contas(
+    ia TEXT PRIMARY KEY,
+    conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE);`;
 
 /** Pedido recusado: esta mensagem pode ir para a tela; a de um erro do banco, não. */
 export class ContaRecusada extends Error {}
@@ -104,8 +121,60 @@ export class BancoContas {
     return this.obter(id);
   }
 
-  /** Verdadeiro se saiu. A Principal nunca sai. As abas da conta que saiu não passam para a Principal (terminais.conta). */
+  /**
+   * Verdadeiro se saiu. A Principal nunca sai. As pastas e o Chat que a usavam voltam à Principal (projeto_contas, chat_contas); as
+   * abas dela, não (terminais.conta).
+   */
   remover(id: string): boolean {
     return Number(this.db.prepare('DELETE FROM contas WHERE id = ? AND id <> ia').run(id).changes) > 0;
+  }
+
+  /** As pastas que não usam a Principal. Uma linha gravada por fora, numa IA sem contas, não conta. */
+  dasPastas(): ContaDaPasta[] {
+    const linhas = this.db.prepare('SELECT projeto_id AS projetoId, ia, conta_id AS conta FROM projeto_contas ORDER BY projeto_id, ia').all() as unknown as ContaDaPasta[];
+    return linhas.filter((l) => temContas(l.ia)).map((l) => ({ projetoId: Number(l.projetoId), ia: l.ia, conta: l.conta }));
+  }
+
+  /** O id da conta em que os terminais novos da pasta abrem nesta IA; sem escolha, o da Principal. */
+  doProjeto(projetoId: number, ia: IaComConta): string {
+    const l = this.db.prepare('SELECT conta_id AS conta FROM projeto_contas WHERE projeto_id = ? AND ia = ?').get(projetoId, ia) as { conta: string } | undefined;
+    return l?.conta ?? ia;
+  }
+
+  /** Escolher a Principal apaga a escolha. Falso, sem mudar nada: conta que não existe ou de outra IA, ou pasta que não existe. */
+  definirDoProjeto(projetoId: number, ia: IaComConta, contaId: string): boolean {
+    return emTransacao(this.db, () => {
+      const conta = this.obter(contaId);
+      if (!conta || conta.ia !== ia || !this.db.prepare('SELECT 1 FROM projetos WHERE id = ?').get(projetoId)) return false;
+      if (ehPrincipal(conta)) {
+        this.db.prepare('DELETE FROM projeto_contas WHERE projeto_id = ? AND ia = ?').run(projetoId, ia);
+        return true;
+      }
+      this.db
+        .prepare('INSERT INTO projeto_contas(projeto_id, ia, conta_id) VALUES(?, ?, ?) ON CONFLICT(projeto_id, ia) DO UPDATE SET conta_id = excluded.conta_id')
+        .run(projetoId, ia, contaId);
+      return true;
+    });
+  }
+
+  /** O id da conta em que o Chat abre nesta IA; sem escolha, o da Principal. */
+  doChat(ia: IaComConta): string {
+    const l = this.db.prepare('SELECT conta_id AS conta FROM chat_contas WHERE ia = ?').get(ia) as { conta: string } | undefined;
+    return l?.conta ?? ia;
+  }
+
+  dosChats(): ContasDoChat {
+    return { claude: this.doChat('claude'), codex: this.doChat('codex') };
+  }
+
+  /** Escolher a Principal apaga a escolha. Falso, sem mudar nada: conta que não existe ou de outra IA. */
+  definirDoChat(ia: IaComConta, contaId: string): boolean {
+    return emTransacao(this.db, () => {
+      const conta = this.obter(contaId);
+      if (!conta || conta.ia !== ia) return false;
+      if (ehPrincipal(conta)) this.db.prepare('DELETE FROM chat_contas WHERE ia = ?').run(ia);
+      else this.db.prepare('INSERT INTO chat_contas(ia, conta_id) VALUES(?, ?) ON CONFLICT(ia) DO UPDATE SET conta_id = excluded.conta_id').run(ia, contaId);
+      return true;
+    });
   }
 }

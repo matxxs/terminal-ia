@@ -12,12 +12,20 @@ const situacao = (o: Partial<SituacaoConta>): SituacaoConta => ({ contaId: 'x', 
 const conta = (ia: IaDaTela, o: Partial<Conta> = {}): Conta => ({ id: ia, ia, nome: 'Principal', modelo: null, esforco: null, ...o });
 const cli = (tipo: IaDaTela, caminho: string | null = 'C:\\npm\\x.cmd', emDuvida = false): CliInfo => ({ tipo, nome: tipo, caminho, emDuvida });
 const dados = (ia: IaDaTela, o: Partial<DadosDaConta> = {}): DadosDaConta =>
-  ({ conta: conta(ia), varias: false, cli: cli(ia), versao: '1.2.3', situacao: situacao({}), modelos: [], andamento: null, ...o });
+  ({ conta: conta(ia), varias: false, cli: cli(ia), versao: '1.2.3', situacao: situacao({}), modelos: [], andamento: null, noChat: false, ...o });
 /** Como o cartão se lê: nome, selo, caminho, quem está conectado, aviso e botão. */
 const cartao = (d: DadosDaConta): string[] => {
   const c = verCartao(d);
   return [c.ia + c.conta, c.selo.texto, c.caminho, c.quem + c.plano, c.mesma, c.botao];
 };
+
+test('"Usar no chat": só no Claude e no Codex com duas ou mais contas, marcada na conta do Chat', () => {
+  assert.deepEqual(['claude', 'codex', 'gemini', 'opencode'].map((ia) => verCartao(dados(ia as IaDaTela, { varias: true, noChat: true })).chat), [true, true, null, null]);
+  assert.equal(verCartao(dados('claude', { varias: true })).chat, false);
+  assert.equal(verCartao(dados('claude', { noChat: true })).chat, null, 'com uma conta só, não há o que escolher');
+  assert.equal(verCartao(dados('codex', { varias: true, noChat: true, cli: cli('codex', null) })).chat, true, 'a escolha vale mesmo sem a IA instalada');
+  assert.equal(verCartao(dados('claude', { varias: true, noChat: null })).chat, null, 'sem ler a conta do Chat, a caixa não aparece');
+});
 
 test('cartão: o nome da IA, o selo, onde ela está, quem está conectado e o botão, como no desenho', () => {
   const c = 'C:\\npm\\x.cmd';

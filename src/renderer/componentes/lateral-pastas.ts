@@ -6,6 +6,7 @@ import { atalhos } from '../atalhos-registro.ts';
 import { el, icone } from './dom.ts';
 import { avisar } from './avisos.ts';
 import { montarMenuContexto, pedidoDeMenuPeloTeclado } from './menu-contexto.ts';
+import { abrirContasDaPasta, podeEscolherConta } from '../telas/contas-da-pasta.ts';
 
 export interface GrupoPastas {
   projetos: Projeto[];
@@ -63,6 +64,7 @@ export function montarMenuDaPasta(g: GrupoPastas): MenuDaPasta {
     if (!p) return;
     menu.abrir(pasta, `Pasta ${p.nome}`, p.caminho, [
       { texto: 'Abrir no Explorador de Arquivos', aoEscolher: () => { void window.api.arquivos.abrirNoExplorador(id, '').then((r) => { if (!r.ok) avisar(r.erro, 'erro'); }); } },
+      ...(podeEscolherConta() ? [{ texto: 'Contas desta pasta…', aoEscolher: () => { abrirContasDaPasta(p); } }] : []),
       { texto: 'Remover do app…', aoEscolher: () => { g.aoRemoverPasta(id); } },
       { texto: 'Organizar pastas…', aoEscolher: g.aoOrganizarPastas },
     ]);

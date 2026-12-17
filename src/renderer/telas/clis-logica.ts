@@ -28,6 +28,8 @@ export interface DadosDaConta {
   modelos: readonly ModeloIa[];
   /** A aba do login está abrindo, ou a saída da conta está em andamento. */
   andamento: 'abrindo' | 'saindo' | null;
+  /** O Chat usa esta conta nesta IA (sem escolha, a Principal); null: não deu para ler, e a caixa não aparece. */
+  noChat: boolean | null;
 }
 export type Tom = 'ok' | 'atencao' | 'neutro';
 export interface CartaoVisto {
@@ -41,6 +43,8 @@ export interface CartaoVisto {
   plano: string;
   mesma: string;
   botao: 'Gerenciar' | 'Como instalar';
+  /** A caixa "Usar no chat", marcada ou não; null: sem ela (IA sem contas, ou com uma só). */
+  chat: boolean | null;
 }
 
 export type Procura = 'procurando' | 'achada' | 'ausente' | 'em duvida';
@@ -90,6 +94,7 @@ export function verCartao(d: DadosDaConta): CartaoVisto {
     caminho: d.cli?.caminho ?? { procurando: 'Procurando…', achada: '', ausente: 'Não encontrado no PATH', 'em duvida': SEM_RESPOSTA }[p],
     mesma: mesma === null ? '' : `Esta é a mesma conta da ${mesma}.`,
     botao: p === 'ausente' ? 'Como instalar' : 'Gerenciar',
+    chat: temContas(d.conta.ia) && d.varias ? d.noChat : null, // null também sem ler
   };
 }
 

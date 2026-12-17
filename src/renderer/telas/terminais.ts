@@ -7,6 +7,7 @@ import { comTecla, textoCombinacao } from '../../shared/atalhos.ts';
 import type { TipoCli } from '../../shared/eventos.ts';
 import { eventoValido } from '../../shared/eventos.ts';
 import { nomeAutomatico } from '../../shared/nome-terminal.ts';
+import { nomeDaAbaDeLogin, temContas } from '../../shared/contas.ts';
 import { CHAVE_TERMINAL_ATIVO, type TerminalLista } from '../../shared/retomada.ts';
 import type { ControleTerminais, SituacaoTerminais } from '../atalhos-acoes.ts';
 import { atalhos } from '../atalhos-registro.ts';
@@ -15,7 +16,7 @@ import { montarCpuRodape } from '../componentes/cpu-rodape.ts';
 import { montarBarra } from '../componentes/barra-abas.ts';
 import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
 import { el, trocarConteudo } from '../componentes/dom.ts';
-import { montarMenu } from '../componentes/menu.ts';
+import { montarMenu, trocarItens } from '../componentes/menu.ts';
 import { modalAberto } from '../componentes/modal.ts';
 import { montarOpcoesAdm, type ShellAdm } from '../componentes/opcoes-adm.ts';
 import { montarOpcoes } from '../componentes/opcoes-terminal.ts';
@@ -24,8 +25,10 @@ import { irPara } from '../roteador.ts';
 import { esquecerArquivos, montarArquivos } from '../arquivos/arquivos-tela.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
+import { contasDoApp } from '../contas-estado.ts';
+import { abrirContasDaPasta, podeEscolherConta } from './contas-da-pasta.ts';
 import {
-  aceitaEntrada, anuncioDeTransicao, avisoDeEncerrados, criarRegistroEstados, opcoesNovoTerminal, textoRamo, type RegistroEstados,
+  aceitaEntrada, anuncioDeTransicao, avisoDeEncerrados, criarRegistroEstados, opcoesNovoTerminal, textoRamo, type OpcaoTerminal, type RegistroEstados,
 } from './terminais-logica.ts';
 
 /** O lugar de uma tela que divide a área com a de outro projeto (telas/lados.ts). */
@@ -138,8 +141,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   let passando: string | null = null; // a aba pausada que o teclado acabou de mostrar: retoma se ficar à vista
   let timerPassando: ReturnType<typeof setTimeout> | undefined;
 
+  /** Com duas ou mais contas daquela IA, a aba diz em qual está; a do login ("Entrar · Trabalho") já diz no próprio nome. */
+  const contaDaAba = (t: TerminalReg): string | null => {
+    if (!temContas(t.tipo) || contasDoApp.daIa(t.tipo).length < 2) return null;
+    const nome = contasDoApp.nome(t.tipo, t.conta);
+    return nome === null || t.nome === nomeDaAbaDeLogin(nome) ? null : nome;
+  };
   const modelo = (): Aba[] => modeloAbas([...terminais.values()].map((t) => t.reg()), (id) => terminais.get(id)!.estado(),
-    (id) => terminais.get(id)!.retomada());
+    (id) => terminais.get(id)!.retomada(), contaDaAba);
   const abaDe = (id: string): Aba => modelo().find((a) => a.id === id)!;
   const vista = (): string | null => vistaLembrada(modelo().map((a) => a.id), vistos.get(projeto.id));
   // Com uma aba de arquivo à vista (painel Arquivos), nenhum terminal está à vista; vista() é o que volta ao fechá-la.
@@ -160,7 +169,18 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     aoFechar: fechar,
     aoRenomear: (id) => { if (arq.ehArquivo(id)) arq.fixar(id); else renomear(id); },
   });
-  const opcoesMenu = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
+  // Uma opção por conta, a da pasta primeiro, quando a IA tem mais de uma.
+  const opcoesAgora = (): OpcaoTerminal[] =>
+    opcoesNovoTerminal(detectadas, (ia) => contasDoApp.daIa(ia), (ia) => contasDoApp.daPasta(projeto.id, ia));
+  const escolher = (o: OpcaoTerminal): void => { void criar(o.tipo, o.conta); };
+  /** "Novo terminal da mesma CLI": na conta da aba à vista, se a IA tem mais de uma; senão, como o "+" com uma conta só. */
+  const contaDaOpcao = (tipo: TipoCli, conta: string | null): string | null => {
+    const contas = contasDoApp.daIa(tipo);
+    if (contas.length < 2) return null;
+    const id = conta ?? tipo;
+    return contas.some((c) => c.id === id) ? id : null; // a conta da aba saiu: a da pasta
+  };
+  let opcoesMenu = montarOpcoes(opcoesAgora(), escolher);
   const btnNovo = botao('btn-icone', '', ICONES.mais);
   rotular(btnNovo, 'Novo terminal');
   // O terminal de administrador só existe com um projeto aberto: esta tela é sempre de um projeto.
@@ -169,6 +189,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
 
   const itemRenomear = botao('menu-item', 'Renomear terminal');
   itemRenomear.addEventListener('click', () => { renomear(terminalVisto()); });
+  const itemContas = botao('menu-item', 'Contas desta pasta…');
+  itemContas.addEventListener('click', () => { abrirContasDaPasta(projeto); });
   const itemFechar = botao('menu-item', 'Fechar projeto');
   itemFechar.addEventListener('click', () => { if (ctx.aoFecharProjeto) ctx.aoFecharProjeto(); else irPara('inicio'); });
   const itemRemover = botao('menu-item', 'Remover do app…');
@@ -177,10 +199,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const btnProjeto = botao('btn-icone tt-projeto', '', ICONES.opcoes);
   rotular(btnProjeto, 'Opções do projeto');
   const semPaineis = el('p', 'menu-nota'); // aqui, e não na área do terminal, o aviso não muda o tamanho de nenhum PTY
-  const menuProjeto = montarMenu(btnProjeto, [itemRenomear, itemFechar, itemRemover], {
+  const menuProjeto = montarMenu(btnProjeto, [itemRenomear, itemContas, itemFechar, itemRemover], {
     id: `${lugar.prefixo}-menu-projeto`, texto: projeto.caminho, nota: semPaineis,
     aoAbrir: () => {
       itemRenomear.hidden = !podeRenomear(terminalVisto());
+      itemContas.hidden = !podeEscolherConta();
       semPaineis.textContent = subagentes.aviso(vista());
     },
   });
@@ -217,7 +240,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   cartao.setAttribute('aria-labelledby', `${lugar.prefixo}-vazio-titulo`);
   const h2 = el('h2', '', 'Nenhum terminal neste projeto');
   h2.id = `${lugar.prefixo}-vazio-titulo`;
-  const opcoesVazio = montarOpcoes(opcoesNovoTerminal(detectadas), (tipo) => { void criar(tipo); });
+  let opcoesVazio = montarOpcoes(opcoesAgora(), escolher);
   cartao.append(h2, el('p', 'tt-vazio-texto', 'Escolha o que abrir na pasta do projeto.'), ...opcoesVazio.botoes);
   const cartaoFalha = el('section', 'tt-vazio');
   cartaoFalha.setAttribute('aria-labelledby', `${lugar.prefixo}-falha-titulo`);
@@ -511,12 +534,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     }
   }
 
-  async function criar(tipo: TipoCli): Promise<void> {
+  /** `conta`: o id da conta; null: a da pasta (o main decide, e sem escolha é a Principal). */
+  async function criar(tipo: TipoCli, conta: string | null = null): Promise<void> {
     if (criando) { avisar('Aguarde: o terminal anterior ainda está sendo criado.'); return; }
     criando = true;
     const ondePediu = document.activeElement;
     let r: Awaited<ReturnType<typeof api.terminais.criar>>;
-    try { r = await api.terminais.criar(projeto.id, tipo); } catch { r = { ok: false, erro: 'Não foi possível criar o terminal.' }; }
+    try { r = await (conta === null ? api.terminais.criar(projeto.id, tipo) : api.terminais.criar(projeto.id, tipo, { conta })); }
+    catch { r = { ok: false, erro: 'Não foi possível criar o terminal.' }; }
     criando = false;
     if (r.ok && tipo === 'claude') subagentes.aposCriar(r.dados.id);
     if (!montada) {
@@ -560,8 +585,31 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   async function detectar(): Promise<void> {
     try { detectadas = await api.clis.detectar(); } catch { return; }
     if (!montada) return;
-    for (const o of [opcoesMenu, opcoesVazio]) o.pintar(opcoesNovoTerminal(detectadas));
+    pintarOpcoes();
   }
+
+  /**
+   * As opções seguem a procura pelas CLIs e as contas. Uma conta que entrou ou saiu pede botões novos, no menu e na tela sem terminais;
+   * o foco fica na mesma opção ou, se ela saiu, na primeira daquele lugar.
+   */
+  function pintarOpcoes(): void {
+    const novas = opcoesAgora();
+    if (opcoesMenu.pintar(novas) && opcoesVazio.pintar(novas)) return;
+    const ativo = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+    const estava = ativo && opcoesMenu.botoes.includes(ativo) ? 'menu' : ativo && opcoesVazio.botoes.includes(ativo) ? 'vazio' : null;
+    for (const b of opcoesVazio.botoes) b.remove();
+    opcoesMenu = montarOpcoes(novas, escolher);
+    opcoesVazio = montarOpcoes(novas, escolher);
+    trocarItens(menuNovo, [...opcoesMenu.botoes, ...opcoesAdm]);
+    cartao.append(...opcoesVazio.botoes);
+    // Um item que continua (os de administrador) saiu e voltou ao menu: o foco volta a ele.
+    if (ativo?.isConnected) { if (document.activeElement !== ativo) ativo.focus(); return; }
+    if (estava === null) return;
+    const lugarDoFoco = estava === 'menu' ? opcoesMenu.botoes : opcoesVazio.botoes;
+    (lugarDoFoco.find((b) => b.dataset.chave === ativo!.dataset.chave) ?? lugarDoFoco[0])?.focus();
+  }
+  // Uma conta criada ou renomeada em "CLIs e modelos", ou a conta da pasta trocada: as opções e as abas seguem.
+  const pararContas = contasDoApp.aoMudar(() => { if (!montada) return; pintarOpcoes(); atualizar(); });
 
   // Atalhos de teclado: quando cada um vale está em atalhos-acoes.ts.
   const foco = (): SituacaoTerminais['foco'] => {
@@ -617,7 +665,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       },
       criarIgual: () => {
         const t = naVista();
-        if (t) { void criar(t.reg().tipo); return; }
+        if (t) { const { tipo, conta } = t.reg(); void criar(tipo, contaDaOpcao(tipo, conta)); return; }
         if (!menuNovo.matches(':popover-open')) menuNovo.showPopover({ source: btnNovo }); // aba de arquivo: escolhe-se qual
       },
       fechar: () => { const id = abaVista(); if (id !== null) fechar(id); },
@@ -764,6 +812,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (!montada) return;
     montada = false;
     pararDicas();
+    pararContas();
     arq.destruir();
     cpuRodape.destruir();
     pararDados();

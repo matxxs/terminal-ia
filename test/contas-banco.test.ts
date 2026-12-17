@@ -1,4 +1,4 @@
-// As contas no banco: limite, nome repetido e a Principal que não sai.
+// As contas no banco: limite, nome repetido, a Principal que não sai, a escolhida em cada pasta e a do Chat.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -109,6 +109,62 @@ test('a Principal nunca é removida; a extra sai uma vez', (t) => {
   const id = nova('claude', 'Trabalho');
   for (const ia of ['claude', 'codex', 'gemini', 'opencode']) assert.equal(c.remover(ia), false, ia);
   assert.deepEqual([c.remover(id), c.remover(id), c.listar().length], [true, false, 4]);
+});
+
+test('conta da pasta: sem escolha é a Principal; cada IA tem a sua; escolher a Principal apaga a escolha', (t) => {
+  const { b, c, nova, cru } = montar(t);
+  const p = b.adicionarProjeto('C:\\dev\\x', 1).id;
+  const q = b.adicionarProjeto('C:\\dev\\y', 2).id;
+  const [a, x] = [nova('claude', 'Trabalho'), nova('codex', 'Trabalho')];
+  assert.deepEqual(c.dasPastas(), []);
+  assert.equal(c.definirDoProjeto(p, 'claude', a), true);
+  assert.equal(c.definirDoProjeto(p, 'codex', x), true);
+  assert.deepEqual([c.doProjeto(p, 'claude'), c.doProjeto(p, 'codex'), c.doProjeto(q, 'claude'), c.doProjeto(q, 'codex')], [a, x, 'claude', 'codex']);
+  assert.deepEqual(c.dasPastas(), [{ projetoId: p, ia: 'claude', conta: a }, { projetoId: p, ia: 'codex', conta: x }]);
+  assert.equal(c.definirDoProjeto(p, 'claude', x), false, 'conta de outra IA');
+  assert.equal(c.definirDoProjeto(p, 'claude', 'codex'), false, 'a Principal de outra IA');
+  assert.equal(c.definirDoProjeto(p, 'claude', randomUUID()), false, 'conta que não existe');
+  assert.equal(c.definirDoProjeto(999, 'claude', a), false, 'pasta que não existe');
+  assert.equal(c.doProjeto(p, 'claude'), a, 'a escolha recusada não troca a que valia');
+  assert.equal(c.definirDoProjeto(p, 'claude', 'claude'), true);
+  assert.equal(c.doProjeto(p, 'claude'), 'claude');
+  assert.equal(c.definirDoProjeto(q, 'claude', 'claude'), true, 'escolher a Principal sem escolha antes não grava nada');
+  assert.equal((cru.prepare('SELECT COUNT(*) AS n FROM projeto_contas').get() as { n: number }).n, 1);
+  cru.exec(`INSERT INTO projeto_contas VALUES(${q}, 'gemini', 'gemini')`);
+  assert.deepEqual(c.dasPastas(), [{ projetoId: p, ia: 'codex', conta: x }], 'uma linha gravada por fora numa IA sem contas não conta');
+});
+
+test('a conta que sai devolve a pasta à Principal; a pasta que sai leva a escolha, e a conta continua', (t) => {
+  const { b, c, nova, cru } = montar(t);
+  const [p, q] = [b.adicionarProjeto('C:\\dev\\x', 1).id, b.adicionarProjeto('C:\\dev\\y', 2).id];
+  const [a, d] = [nova('claude', 'Trabalho'), nova('claude', 'Pessoal')];
+  c.definirDoProjeto(p, 'claude', a);
+  c.definirDoProjeto(q, 'claude', d);
+  c.remover(a);
+  assert.deepEqual([c.doProjeto(p, 'claude'), c.doProjeto(q, 'claude')], ['claude', d]);
+  b.removerProjeto(q);
+  assert.equal((cru.prepare('SELECT COUNT(*) AS n FROM projeto_contas').get() as { n: number }).n, 0);
+  assert.ok(c.obter(d), 'a conta continua');
+});
+
+test('conta do Chat: uma por IA, sem escolha a Principal; a Principal apaga a escolha; a conta que sai devolve o Chat à Principal', (t) => {
+  const { c, nova, cru } = montar(t);
+  const [a, d, x] = [nova('claude', 'Trabalho'), nova('claude', 'Pessoal'), nova('codex', 'Trabalho')];
+  assert.deepEqual(c.dosChats(), { claude: 'claude', codex: 'codex' });
+  assert.equal(c.definirDoChat('claude', a), true);
+  assert.equal(c.definirDoChat('codex', x), true);
+  assert.equal(c.definirDoChat('claude', d), true, 'marcar outra troca a escolha');
+  assert.deepEqual(c.dosChats(), { claude: d, codex: x });
+  for (const [ia, id, porque] of [['claude', x, 'conta de outra IA'], ['claude', 'codex', 'a Principal de outra IA'], ['claude', randomUUID(), 'conta que não existe']] as const) {
+    assert.equal(c.definirDoChat(ia, id), false, porque);
+  }
+  assert.equal(c.doChat('claude'), d, 'a escolha recusada não troca a que valia');
+  assert.equal(c.definirDoChat('claude', 'claude'), true);
+  assert.equal(c.doChat('claude'), 'claude');
+  assert.equal((cru.prepare('SELECT COUNT(*) AS n FROM chat_contas').get() as { n: number }).n, 1);
+  c.remover(x);
+  assert.deepEqual(c.dosChats(), { claude: 'claude', codex: 'codex' });
+  assert.equal((cru.prepare('SELECT COUNT(*) AS n FROM chat_contas').get() as { n: number }).n, 0);
 });
 
 test('terminal guarda a conta; apagar a conta não passa a aba para a Principal; "Começar uma nova" mantém a conta', (t) => {

@@ -1,4 +1,5 @@
-// Banco na versão 6: as contas entram num arquivo de qualquer versão anterior sem perder nada, com uma cópia de segurança antes.
+// Banco nas versões 6, 7 e 8: as contas, depois a de cada pasta e a do Chat, entram num arquivo de qualquer versão anterior sem perder
+// nada, com uma cópia de segurança antes da 6.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -63,15 +64,15 @@ function conferirNadaPerdido(antes: ReturnType<typeof conteudo>, arq: string): v
   }
 }
 
-test('arquivo novo: versão 6, as 4 Principais e nenhuma cópia', (t) => {
+test('arquivo novo: versão 8, as 4 Principais, nenhuma pasta nem o Chat fora da Principal e nenhuma cópia', (t) => {
   const { arq, copia } = arquivo(t);
   const b = new Banco(arq);
-  assert.equal(VERSAO_SCHEMA, 6);
-  assert.deepEqual(b.contas.listar(), PRINCIPAIS);
+  assert.equal(VERSAO_SCHEMA, 8);
+  assert.deepEqual([b.contas.listar(), b.contas.dasPastas(), b.contas.dosChats()], [PRINCIPAIS, [], { claude: 'claude', codex: 'codex' }]);
   b.fechar();
   const { versao, linhas } = conteudo(arq);
-  assert.equal(versao, 6);
-  assert.deepEqual(Object.keys(linhas).filter((n) => n.includes('conta')), ['contas'], 'sem conta por projeto');
+  assert.equal(versao, 8);
+  assert.deepEqual(Object.keys(linhas).filter((n) => n.includes('conta')), ['chat_contas', 'contas', 'projeto_contas']);
   assert.equal(existsSync(copia), false);
 });
 
@@ -117,7 +118,7 @@ for (const [parou, sql] of INTERROMPIDAS) {
     assert.deepEqual([b.contas.obter('claude')?.nome, b.contas.obter('claude')?.esforco], daPessoa ? ['Pessoal', 'high'] : ['Principal', null]);
     b.fechar();
     const depois = conteudo(arq);
-    assert.equal(depois.versao, 6);
+    assert.equal(depois.versao, VERSAO_SCHEMA);
     assert.deepEqual(depois.linhas.terminais!.map((l) => l.id), antes.linhas.terminais!.map((l) => l.id));
   });
 }
@@ -140,6 +141,67 @@ test('banco que chegou à versão 6 antes do esforço: ganha a coluna, as contas
   assert.equal(b2.contas.obter(EXTRA)?.esforco, 'high', 'a abertura seguinte não mexe na coluna que já existe');
   b2.fechar();
   assert.deepEqual(conteudo(arq).linhas.terminais, antes.linhas.terminais);
+});
+
+test('banco da 0.2.8 (versão 6): ganha a conta de cada pasta sem perder nada nem fazer cópia; a escolha grava e fica', (t) => {
+  const { arq, copia } = arquivo(t, `${daVersao(5)} ${CONTAS}
+    INSERT INTO contas VALUES('claude', 'claude', 'Casa', 'opus', 'high', 0), ('codex', 'codex', 'Principal', NULL, NULL, 0), ('gemini', 'gemini', 'Principal', NULL, NULL, 0),
+      ('opencode', 'opencode', 'Principal', NULL, NULL, 0), ('${EXTRA}', 'claude', 'Trabalho', 'sonnet', 'low', 1);
+    ALTER TABLE terminais ADD COLUMN conta TEXT; UPDATE terminais SET conta = '${EXTRA}' WHERE id = 't1'; PRAGMA user_version = 6;`);
+  const antes = conteudo(arq);
+  const b = new Banco(arq);
+  assert.deepEqual(b.contas.obter(EXTRA), { id: EXTRA, ia: 'claude', nome: 'Trabalho', modelo: 'sonnet', esforco: 'low' });
+  assert.deepEqual([b.contas.dasPastas(), b.contas.doProjeto(1, 'claude')], [[], 'claude'], 'a pasta continua na Principal');
+  assert.equal(b.contas.definirDoProjeto(1, 'claude', EXTRA), true);
+  b.fechar();
+  assert.equal(existsSync(copia), false);
+  conferirNadaPerdido(antes, arq);
+  const b2 = new Banco(arq);
+  assert.equal(b2.contas.doProjeto(1, 'claude'), EXTRA, 'a escolha fica para a abertura seguinte');
+  b2.fechar();
+});
+
+test('versão 6 para 7: tudo ou nada; e escolhas de um banco de desenvolvimento anterior à 0.2.8 não voltam', (t) => {
+  const { arq } = arquivo(t, `${daVersao(5)} ${CONTAS}
+    INSERT INTO contas VALUES('claude', 'claude', 'Principal', NULL, NULL, 0), ('codex', 'codex', 'Principal', NULL, NULL, 0), ('gemini', 'gemini', 'Principal', NULL, NULL, 0),
+      ('opencode', 'opencode', 'Principal', NULL, NULL, 0), ('${EXTRA}', 'claude', 'Trabalho', NULL, NULL, 1);
+    ALTER TABLE terminais ADD COLUMN conta TEXT;
+    CREATE TABLE projeto_contas(projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE, ia TEXT NOT NULL,
+      conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE, PRIMARY KEY(projeto_id, ia));
+    INSERT INTO projeto_contas VALUES(1, 'claude', '${EXTRA}'); PRAGMA user_version = 6;`);
+  const antes = conteudo(arq);
+  const { exec } = DatabaseSync.prototype;
+  t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
+    if (sql.includes('DELETE FROM projeto_contas')) throw new Error('disco cheio');
+    exec.call(this, sql);
+  });
+  assert.throws(() => new Banco(arq), /disco cheio/);
+  assert.deepEqual(conteudo(arq), antes, 'a falha no último comando deixa o arquivo como estava');
+  t.mock.restoreAll();
+  const b = new Banco(arq);
+  assert.deepEqual([b.contas.dasPastas(), b.contas.doProjeto(1, 'claude')], [[], 'claude']);
+  b.fechar();
+  assert.equal(conteudo(arq).versao, VERSAO_SCHEMA);
+});
+
+test('versão 7 para 8: ganha a conta do Chat, na Principal, sem perder a conta das pastas nem nada mais; a escolha grava e fica', (t) => {
+  const { arq, copia } = arquivo(t, `${daVersao(5)} ${CONTAS}
+    INSERT INTO contas VALUES('claude', 'claude', 'Principal', NULL, NULL, 0), ('codex', 'codex', 'Principal', NULL, NULL, 0), ('gemini', 'gemini', 'Principal', NULL, NULL, 0),
+      ('opencode', 'opencode', 'Principal', NULL, NULL, 0), ('${EXTRA}', 'claude', 'Trabalho', 'haiku', 'low', 1);
+    ALTER TABLE terminais ADD COLUMN conta TEXT; UPDATE terminais SET conta = '${EXTRA}' WHERE id = 't1';
+    CREATE TABLE projeto_contas(projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE, ia TEXT NOT NULL,
+      conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE, PRIMARY KEY(projeto_id, ia));
+    INSERT INTO projeto_contas VALUES(1, 'claude', '${EXTRA}'); PRAGMA user_version = 7;`);
+  const antes = conteudo(arq);
+  const b = new Banco(arq);
+  assert.deepEqual([b.contas.doProjeto(1, 'claude'), b.contas.dosChats()], [EXTRA, { claude: 'claude', codex: 'codex' }], 'a escolha da pasta fica');
+  assert.equal(b.contas.definirDoChat('claude', EXTRA), true);
+  b.fechar();
+  assert.equal(existsSync(copia), false);
+  conferirNadaPerdido(antes, arq);
+  const b2 = new Banco(arq);
+  assert.equal(b2.contas.doChat('claude'), EXTRA, 'a escolha fica para a abertura seguinte');
+  b2.fechar();
 });
 
 test('a cópia que falha não impede a migração, e a cópia pela metade não fica', (t) => {

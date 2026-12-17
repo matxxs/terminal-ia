@@ -4,6 +4,7 @@ import { falaCombinacao, type IdAcao, type MapaAtalhos } from '../../shared/atal
 import type { EstadoTerminal, Evento, TipoCli } from '../../shared/eventos.ts';
 import { eventoValido } from '../../shared/eventos.ts';
 import { ROTULO_CLI } from '../../shared/nome-terminal.ts';
+import { temContas, type Conta, type IaComConta } from '../../shared/contas.ts';
 import { temStatus } from './abas-logica.ts';
 import { EM_DUVIDA, modeloClis } from './boas-vindas-modelo.ts';
 
@@ -132,18 +133,29 @@ export function colaDoNavegador(e: { keyCode: number; ctrlKey: boolean; shiftKey
   return e.keyCode === 86 && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
 }
 
-export interface OpcaoTerminal { tipo: TipoCli; nome: string; disponivel: boolean; situacao: string | null }
+/** `conta`: o id da conta em que abre; null: a da pasta, sem perguntar. `daPasta`: é a conta da pasta, entre outras da mesma IA. */
+export interface OpcaoTerminal { tipo: TipoCli; conta: string | null; nome: string; disponivel: boolean; situacao: string | null; daPasta: boolean }
+/** O que separa uma opção das outras: as opções com outras chaves pedem botões novos. */
+export const chaveDaOpcao = (o: Pick<OpcaoTerminal, 'tipo' | 'conta'>): string => `${o.tipo}:${o.conta ?? ''}`;
 
 /**
  * `detectadas` null: a procura pelas CLIs não terminou. Todas podem ser escolhidas, como a que ficou em dúvida; se a CLI não
- * existir, o próprio terminal diz que não iniciou e por quê.
+ * existir, o próprio terminal diz que não iniciou e por quê. Na IA com duas ou mais contas, uma opção por conta ("Claude Code ·
+ * Trabalho"), a da pasta primeiro; com uma só, uma opção, como antes das contas.
  */
-export function opcoesNovoTerminal(detectadas: CliInfo[] | null): OpcaoTerminal[] {
-  const clis = modeloClis(detectadas ?? []).map((c): OpcaoTerminal => {
+export function opcoesNovoTerminal(
+  detectadas: CliInfo[] | null, contasDe: (ia: TipoCli) => readonly Conta[] = () => [], daPasta: (ia: IaComConta) => string = (ia) => ia,
+): OpcaoTerminal[] {
+  const clis = modeloClis(detectadas ?? []).flatMap((c): OpcaoTerminal[] => {
     const semNota = detectadas === null || c.encontrada;
-    return { tipo: c.tipo, nome: c.nome, disponivel: semNota || c.situacao === EM_DUVIDA, situacao: semNota ? null : c.situacao };
+    const base = { tipo: c.tipo, disponivel: semNota || c.situacao === EM_DUVIDA, situacao: semNota ? null : c.situacao };
+    const contas = temContas(c.tipo) ? contasDe(c.tipo) : [];
+    if (!temContas(c.tipo) || contas.length < 2) return [{ ...base, conta: null, nome: c.nome, daPasta: false }];
+    const daQui = daPasta(c.tipo);
+    return [...contas.filter((k) => k.id === daQui), ...contas.filter((k) => k.id !== daQui)]
+      .map((k) => ({ ...base, conta: k.id, nome: `${c.nome} · ${k.nome}`, daPasta: k.id === daQui }));
   });
-  return [...clis, { tipo: 'comum', nome: ROTULO_CLI.comum, disponivel: true, situacao: null }];
+  return [...clis, { tipo: 'comum', conta: null, nome: ROTULO_CLI.comum, disponivel: true, situacao: null, daPasta: false }];
 }
 
 export interface Tamanho { cols: number; rows: number }

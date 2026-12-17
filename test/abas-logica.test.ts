@@ -63,6 +63,21 @@ test('só as CLIs de IA têm status', () => {
   assert.deepEqual(TIPOS_CLI.filter((t) => !temStatus(t)), ['comum']);
 });
 
+test('a conta na aba: vem de quem monta, entra no rótulo depois do nome e antes do status; sem ela, como antes', () => {
+  const regs = [reg('a', 'claude', 1, 'Corrigir login'), reg('b', 'claude', 2), reg('c', 'comum', 3)];
+  const m = modeloAbas(regs, () => 'pergunta', () => null, (t) => (t.tipo === 'claude' ? (t.id === 'a' ? 'Trabalho' : 'Principal') : null));
+  assert.deepEqual(m.map((a) => a.conta), ['Trabalho', 'Principal', null]);
+  assert.deepEqual(m.map(rotuloDaAba), [
+    'Claude Code - Corrigir login, conta Trabalho, Precisa da sua resposta', 'Claude Code, conta Principal, Precisa da sua resposta', 'Terminal',
+  ]);
+  // O texto da aba não muda: a conta vai num pedaço à parte.
+  assert.deepEqual(m.map((a) => a.texto.inicio + a.texto.nome + a.texto.numero), ['Claude - Corrigir login', 'Claude Code', 'Terminal']);
+  // Pausada: a conta também.
+  const pausada = modeloAbas([reg('a', 'claude', 1)], () => null, () => 'pausada', () => 'Pessoal');
+  assert.match(rotuloDaAba(pausada[0]!), /^Claude Code, conta Pessoal, /);
+  assert.deepEqual(abas(regs).map((a) => a.conta), [null, null, null]);
+});
+
 test('rotuloDaAba: nome completo e status; o terminal comum, só o nome', () => {
   const rotulo = (t: TerminalReg, e: EstadoTerminal | null): string => rotuloDaAba(abas([t], e)[0]!);
   const claude = reg('a', 'claude', 2, 'Corrigir login');

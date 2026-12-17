@@ -16,6 +16,8 @@ export interface Aba {
   titulo: string;
   estado: EstadoTerminal | null;
   retomada: Retomada;
+  /** O nome da conta, ao lado do nome da aba e no rótulo; null: a IA tem uma conta só (ou nenhuma). */
+  conta: string | null;
 }
 
 /** O terminal comum não tem status: nem sinal na aba, nem aviso, nem contagem. */
@@ -23,9 +25,13 @@ export function temStatus(tipo: TipoCli): boolean {
   return tipo !== 'comum';
 }
 
-/** Uma aba por terminal do projeto, na ordem de criação. O número só entra quando dois teriam o mesmo nome. */
+/**
+ * Uma aba por terminal do projeto, na ordem de criação. O número só entra quando dois teriam o mesmo nome. `contaDe`: o nome da conta
+ * que a aba mostra (null: nenhum).
+ */
 export function modeloAbas(
   regs: TerminalReg[], estadoDe: (id: string) => EstadoTerminal | null, retomadaDe: (id: string) => Retomada = () => null,
+  contaDe: (t: TerminalReg) => string | null = () => null,
 ): Aba[] {
   const ordenados = [...regs].sort((a, b) => a.criadoEm - b.criadoEm); // estável: empate mantém a ordem do banco
   const nomes = ordenados.map((t) => tituloCompleto(t, false));
@@ -33,16 +39,18 @@ export function modeloAbas(
     const repetido = nomes.some((n, j) => j !== i && n === nomes[i]);
     return {
       id: t.id, tipo: t.tipo, texto: textoDaAba(t, repetido), titulo: tituloCompleto(t, repetido), estado: estadoDe(t.id), retomada: retomadaDe(t.id),
+      conta: contaDe(t),
     };
   });
 }
 
 const TEXTO_RETOMADA = { pausada: 'pausada, retoma ao abrir', retomando: 'retomando a conversa', falhou: 'não deu para retomar' } as const;
 
-/** "Claude Code - Corrigir login, Aguardando": nome acessível e dica da aba, onde o status é só um sinal. */
+/** "Claude Code - Corrigir login, conta Trabalho, Aguardando": nome acessível e dica da aba, onde o status é só um sinal. */
 export function rotuloDaAba(a: Aba): string {
-  if (a.retomada !== null) return `${a.titulo}, ${TEXTO_RETOMADA[a.retomada]}`;
-  return temStatus(a.tipo) ? `${a.titulo}, ${a.estado ? textoDoEstado(a.estado) : TEXTO_SEM_ESTADO}` : a.titulo;
+  const nome = a.conta === null ? a.titulo : `${a.titulo}, conta ${a.conta}`;
+  if (a.retomada !== null) return `${nome}, ${TEXTO_RETOMADA[a.retomada]}`;
+  return temStatus(a.tipo) ? `${nome}, ${a.estado ? textoDoEstado(a.estado) : TEXTO_SEM_ESTADO}` : nome;
 }
 
 /** Terminal à vista ao abrir o projeto: o último que esteve, se ainda existe; senão o criado por último. */

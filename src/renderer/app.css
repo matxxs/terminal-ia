@@ -247,9 +247,13 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* Faltando espaço, só o nome é cortado, com reticências (inteiro na dica do mouse). */
 .ab-inicio, .ab-numero { flex: none; white-space: pre; }
 .ab-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+/* A conta, com duas ou mais da mesma IA: menor e mais apagada que o nome, e cortada (quase toda) antes dele. O espaço vem antes do
+   texto, e some junto com ele. */
+.ab-conta { flex: 0 100 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: pre; color: var(--suave); font-size: var(--fs-xs); }
+.ab-conta::before { content: '\2002'; }
 /* Aba estreita: "Claude - " tomaria o lugar do nome, e todas ficariam iguais. O logo já diz a CLI. */
 @container ab-item (width < 200px) {
-  .ab-inicio { display: none; }
+  .ab-inicio, .ab-conta { display: none; }
   .ab-aba { padding-left: 8px; }
   .ab-logo, .ab-status { margin-right: 4px; }
 }
@@ -291,6 +295,8 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .op-logo { display: block; flex: none; width: 18px; height: 18px; }
 .op-logo.logo-comum { width: 18px; }
 .op-nome { flex: 1; }
+.op-nota { color: var(--suave); font-size: var(--fs-xs); }
+.op-nota:empty { display: none; }
 .op-situacao { font-size: var(--fs-xs); color: var(--amarelo); }
 
 /* Área dos terminais: a pilha ocupa tudo. */
@@ -648,7 +654,11 @@ body:has(:where(#principal > :not(.tt-guardada)) .ed) #avisos { bottom: 104px; }
 .cl-fica { flex: none; white-space: pre; } /* o " · plano" começa com espaço */
 .cl-mesma { margin: 0; color: var(--amarelo); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .cl-mesma:empty, .cl-abaixo:empty { display: none; }
-.cl-acao { align-self: flex-start; min-height: 34px; margin-top: 4px; font-size: var(--fs-sm); }
+.cl-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 4px; }
+.cl-acao { min-height: 34px; font-size: var(--fs-sm); }
+/* "Usar no chat": ao lado do botão, com a caixa das opções de Configurações (.cf-opcao); some com uma conta só na IA. */
+.cl-chat { gap: 8px; font-size: var(--fs-sm); }
+.cl-chat[hidden] { display: none; }
 /* "+ Adicionar conta": tracejado, como o "Abrir pasta..." da barra lateral. */
 .cl-adicionar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 146px; padding: 16px; border: 1px dashed var(--borda-campo); border-radius: 12px; background: transparent; color: var(--texto); font: inherit; font-weight: 600; cursor: pointer; }
 .cl-adicionar:hover { background: var(--lateral-hover); }
@@ -662,6 +672,7 @@ body:has(:where(#principal > :not(.tt-guardada)) .ed) #avisos { bottom: 104px; }
 .cl-campo .bv-erro { grid-column: 2; }
 .cl-campo .bv-erro:empty { display: none; }
 .cl-campo select { width: 100%; text-overflow: ellipsis; }
+.cp-campo { grid-template-columns: 100px minmax(0, 1fr); }
 .cl-linha { display: flex; gap: 8px; min-width: 0; }
 .cl-linha input { flex: 1; min-width: 0; }
 .cl-dados { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: var(--fs-sm); }

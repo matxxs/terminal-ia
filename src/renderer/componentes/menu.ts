@@ -14,6 +14,17 @@ export interface OpcoesMenu {
   aoAbrir?: () => void;
 }
 
+function colocarItens(lista: HTMLElement, itens: readonly HTMLButtonElement[]): void {
+  for (const i of itens) { i.setAttribute('role', 'menuitem'); i.tabIndex = -1; }
+  lista.replaceChildren(...itens);
+}
+
+/** Por menu: troca os itens de um menu já montado (as opções do "+" mudam quando uma conta entra ou sai). */
+const trocas = new WeakMap<HTMLElement, (itens: HTMLButtonElement[]) => void>();
+export function trocarItens(menu: HTMLElement, itens: HTMLButtonElement[]): void {
+  trocas.get(menu)?.(itens);
+}
+
 /** O popover com os textos e a lista de itens, já ligado ao botão que o abre; ainda sem ouvir nada. */
 function criarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[], opcoes: OpcoesMenu): { menu: HTMLElement; lista: HTMLElement } {
   const menu = el('div', 'menu');
@@ -27,8 +38,7 @@ function criarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[], opcoes:
   textos.forEach((p, i) => { p.id = `${opcoes.id}-texto-${i}`; });
   if (textos.length > 0) lista.setAttribute('aria-describedby', textos.map((p) => p.id).join(' '));
   menu.append(...textos);
-  for (const i of itens) { i.setAttribute('role', 'menuitem'); i.tabIndex = -1; }
-  lista.append(...itens);
+  colocarItens(lista, itens);
   menu.append(lista);
 
   botao.setAttribute('aria-haspopup', 'menu');
@@ -40,8 +50,10 @@ function criarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[], opcoes:
 const desativado = (i: HTMLElement): boolean => i.getAttribute('aria-disabled') === 'true';
 
 /** Devolve o menu, que vai no DOM logo depois do botão. Item com aria-disabled recebe o foco, mas não fecha o menu. */
-export function montarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[], opcoes: OpcoesMenu): HTMLElement {
-  const { menu, lista } = criarMenu(botao, itens, opcoes);
+export function montarMenu(botao: HTMLButtonElement, iniciais: HTMLButtonElement[], opcoes: OpcoesMenu): HTMLElement {
+  const { menu, lista } = criarMenu(botao, iniciais, opcoes);
+  let itens = iniciais;
+  trocas.set(menu, (novos) => { itens = novos; colocarItens(lista, novos); });
   const visiveis = (): HTMLButtonElement[] => itens.filter((i) => !i.hidden);
   let peloFim = false;
   const aoAbrirOuFechar = (e: ToggleEvent): void => {

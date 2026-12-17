@@ -159,7 +159,7 @@ async function abrir(terminais, {
     modal: () => js(`document.getElementById('modal-fundo').hidden ? null : document.getElementById('modal-titulo').textContent`),
     /** Opções do menu aberto; null se não há menu aberto. */
     menu: () => js(`(() => { const m = document.querySelector('.menu:popover-open');
-      return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.firstChild.textContent); })()`),
+      return m && [...m.querySelectorAll('[role="menuitem"]:not([hidden])')].map((i) => [...i.querySelectorAll('.op-nome, .op-nota, .op-situacao')].map((s) => s.textContent).filter(Boolean).join(', ') || i.firstChild.textContent); })()`),
     /**
      * Configurações, pelo menu lateral, na seção do menu interno dela: 'conta', 'tema', 'atalhos', 'parametros' ou 'sobre'. Aparência e
      * temas e Atalhos, que eram telas, são as seções 'tema' e 'atalhos'; as caixas de antes estão em 'parametros'.
