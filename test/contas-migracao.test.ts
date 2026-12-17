@@ -122,6 +122,26 @@ for (const [parou, sql] of INTERROMPIDAS) {
   });
 }
 
+test('banco que chegou à versão 6 antes do esforço: ganha a coluna, as contas continuam e o esforço grava', (t) => {
+  const SEM_ESFORCO = 'CREATE TABLE contas(id TEXT PRIMARY KEY, ia TEXT NOT NULL, nome TEXT NOT NULL, modelo TEXT, ordem INTEGER NOT NULL);';
+  const { arq } = arquivo(t, `${daVersao(5)} ${SEM_ESFORCO}
+    INSERT INTO contas VALUES('claude', 'claude', 'Pessoal', 'opus', 0), ('codex', 'codex', 'Principal', NULL, 0), ('gemini', 'gemini', 'Principal', NULL, 0),
+      ('opencode', 'opencode', 'Principal', NULL, 0), ('${EXTRA}', 'claude', 'Trabalho', NULL, 1);
+    ALTER TABLE terminais ADD COLUMN conta TEXT; UPDATE terminais SET conta = '${EXTRA}' WHERE id = 't1'; PRAGMA user_version = 6;`);
+  const antes = conteudo(arq);
+  const b = new Banco(arq);
+  assert.deepEqual(b.contas.listar().map((c) => [c.id, c.nome, c.modelo, c.esforco]), [
+    ['claude', 'Pessoal', 'opus', null], [EXTRA, 'Trabalho', null, null], ['codex', 'Principal', null, null], ['gemini', 'Principal', null, null], ['opencode', 'Principal', null, null],
+  ]);
+  assert.equal(b.contas.definirEsforco(EXTRA, 'high')?.esforco, 'high');
+  assert.deepEqual(b.listarTerminais(1).map((x) => x.conta), [EXTRA, null]);
+  b.fechar();
+  const b2 = new Banco(arq);
+  assert.equal(b2.contas.obter(EXTRA)?.esforco, 'high', 'a abertura seguinte não mexe na coluna que já existe');
+  b2.fechar();
+  assert.deepEqual(conteudo(arq).linhas.terminais, antes.linhas.terminais);
+});
+
 test('a cópia que falha não impede a migração, e a cópia pela metade não fica', (t) => {
   const { arq, copia } = arquivo(t, daVersao(5));
   const antes = conteudo(arq);

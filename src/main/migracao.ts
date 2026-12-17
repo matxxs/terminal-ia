@@ -9,6 +9,7 @@ export const VERSAO_SCHEMA = 6;
 
 const COLUNAS_TERMINAIS = 'PRAGMA table_info(terminais)';
 const COLUNAS_MENSAGENS = 'PRAGMA table_info(chat_mensagens)';
+const COLUNAS_CONTAS = 'PRAGMA table_info(contas)';
 function temColuna(db: DatabaseSync, colunas: typeof COLUNAS_TERMINAIS | typeof COLUNAS_MENSAGENS, nome: string): boolean {
   return (db.prepare(colunas).all() as { name: string }[]).some((c) => c.name === nome);
 }
@@ -56,7 +57,17 @@ function acrescentarConversa(db: DatabaseSync): void {
 /** As contas das IAs e a de cada aba (null: a Principal). Sem chave estrangeira: apagar a conta não pode passar a aba dela para a Principal. */
 function acrescentarContas(db: DatabaseSync): void {
   db.exec(SCHEMA_CONTAS);
+  acrescentarEsforco(db);
   if (!temColuna(db, COLUNAS_TERMINAIS, 'conta')) db.exec('ALTER TABLE terminais ADD COLUMN conta TEXT');
+}
+
+/**
+ * O esforço entrou na versão 6 depois que ela já existia no ramo de desenvolvimento: um banco que chegou à 6 sem ele ganha a coluna
+ * em qualquer abertura. Sem ela, nenhuma leitura de contas funcionaria e nenhum terminal de IA abriria.
+ */
+function acrescentarEsforco(db: DatabaseSync): void {
+  const colunas = (db.prepare(COLUNAS_CONTAS).all() as { name: string }[]).map((c) => c.name);
+  if (colunas.length > 0 && !colunas.includes('esforco')) db.exec('ALTER TABLE contas ADD COLUMN esforco TEXT');
 }
 
 const copiaAntesDaV6 = (arquivo: string): string => `${arquivo}.antes-da-v6.bak`;
@@ -105,7 +116,7 @@ export function migrar(db: DatabaseSync, arquivo: string): void {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
   const versao = Number(row.user_version);
   if (versao >= 6) apagarCopia(arquivo);
-  if (versao >= VERSAO_SCHEMA) return;
+  if (versao >= VERSAO_SCHEMA) { acrescentarEsforco(db); return; }
   const copiou = versao >= 1 && versao < 6 && copiarAntesDaV6(db, arquivo);
   try {
     migrarDesde(db, versao);
