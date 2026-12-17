@@ -78,6 +78,16 @@ test('a conta na aba: vem de quem monta, entra no rótulo depois do nome e antes
   assert.deepEqual(abas(regs).map((a) => a.conta), [null, null, null]);
 });
 
+test('recolhido (grade): vem de quem monta e entra no fim do rótulo, depois do status; sem ele, como antes', () => {
+  const regs = [reg('a', 'claude', 1, 'Corrigir login'), reg('b', 'claude', 2), reg('c', 'comum', 3)];
+  const m = modeloAbas(regs, () => 'ocioso', () => null, (t) => (t.id === 'b' ? 'Trabalho' : null), (id) => id !== 'a');
+  assert.deepEqual(m.map((a) => a.recolhido), [false, true, true]);
+  assert.deepEqual(m.map(rotuloDaAba), [
+    'Claude Code - Corrigir login, Aguardando', 'Claude Code, conta Trabalho, Aguardando, recolhido', 'Terminal, recolhido',
+  ]);
+  assert.deepEqual(abas(regs).map((a) => a.recolhido), [false, false, false]);
+});
+
 test('rotuloDaAba: nome completo e status; o terminal comum, só o nome', () => {
   const rotulo = (t: TerminalReg, e: EstadoTerminal | null): string => rotuloDaAba(abas([t], e)[0]!);
   const claude = reg('a', 'claude', 2, 'Corrigir login');

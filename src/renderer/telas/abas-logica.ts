@@ -18,6 +18,8 @@ export interface Aba {
   retomada: Retomada;
   /** O nome da conta, ao lado do nome da aba e no rótulo; null: a IA tem uma conta só (ou nenhuma). */
   conta: string | null;
+  /** Na grade, a pessoa recolheu o terminal (botão Recolher da faixa): a aba diz "recolhido", em texto e no rótulo. */
+  recolhido: boolean;
 }
 
 /** O terminal comum não tem status: nem sinal na aba, nem aviso, nem contagem. */
@@ -31,7 +33,7 @@ export function temStatus(tipo: TipoCli): boolean {
  */
 export function modeloAbas(
   regs: TerminalReg[], estadoDe: (id: string) => EstadoTerminal | null, retomadaDe: (id: string) => Retomada = () => null,
-  contaDe: (t: TerminalReg) => string | null = () => null,
+  contaDe: (t: TerminalReg) => string | null = () => null, recolhidoDe: (id: string) => boolean = () => false,
 ): Aba[] {
   const ordenados = [...regs].sort((a, b) => a.criadoEm - b.criadoEm); // estável: empate mantém a ordem do banco
   const nomes = ordenados.map((t) => tituloCompleto(t, false));
@@ -39,7 +41,7 @@ export function modeloAbas(
     const repetido = nomes.some((n, j) => j !== i && n === nomes[i]);
     return {
       id: t.id, tipo: t.tipo, texto: textoDaAba(t, repetido), titulo: tituloCompleto(t, repetido), estado: estadoDe(t.id), retomada: retomadaDe(t.id),
-      conta: contaDe(t),
+      conta: contaDe(t), recolhido: recolhidoDe(t.id),
     };
   });
 }
@@ -52,11 +54,12 @@ export function situacaoDaAba(a: Aba): string | null {
   return temStatus(a.tipo) ? (a.estado ? textoDoEstado(a.estado) : TEXTO_SEM_ESTADO) : null;
 }
 
-/** "Claude Code - Corrigir login, conta Trabalho, Aguardando": nome acessível e dica da aba, onde o status é só um sinal. */
+/** "Claude Code - Corrigir login, conta Trabalho, Aguardando, recolhido": nome acessível e dica da aba, onde o status é só um sinal. */
 export function rotuloDaAba(a: Aba): string {
   const nome = a.conta === null ? a.titulo : `${a.titulo}, conta ${a.conta}`;
   const situacao = situacaoDaAba(a);
-  return situacao === null ? nome : `${nome}, ${situacao}`;
+  const rotulo = situacao === null ? nome : `${nome}, ${situacao}`;
+  return a.recolhido ? `${rotulo}, recolhido` : rotulo;
 }
 
 /** Terminal à vista ao abrir o projeto: o último que esteve, se ainda existe; senão o criado por último. */

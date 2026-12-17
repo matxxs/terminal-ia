@@ -278,7 +278,8 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ab-status[data-estado="pergunta"]::before { content: "!" / ""; --forma: none; width: 14px; height: 14px; border-radius: 50%; background: var(--amarelo); color: var(--fundo); font-size: var(--fs-xs); font-weight: 600; line-height: 14px; text-align: center; }
 /* Aba pausada (a conversa da IA volta quando ela for aberta): duas barras no lugar do status, e a palavra à vista. */
 .ab-status[data-estado="pausada"] { --forma: polygon(0 0, 3px 0, 3px 100%, 0 100%, 0 0, 5px 0, 100% 0, 100% 100%, 5px 100%, 5px 0); color: var(--suave); } /* pausa */
-.ab-pausa { flex: none; margin-left: 6px; padding: 0 4px; border: 1px solid var(--borda-campo); border-radius: 4px; color: var(--texto); font-size: var(--fs-xs); line-height: 16px; }
+/* A palavra à vista, além do rótulo: "pausada" (a conversa volta ao abrir a aba) e "recolhido" (grade: o botão Recolher da faixa). */
+.ab-pausa, .ab-recolhido { flex: none; margin-left: 6px; padding: 0 4px; border: 1px solid var(--borda-campo); border-radius: 4px; color: var(--texto); font-size: var(--fs-xs); line-height: 16px; }
 
 /* Menus "+" e "⋯": presos abaixo do botão; sem espaço à direita, abrem para a esquerda. */
 .menu { position: fixed; position-area: bottom span-right; position-try-fallbacks: flip-inline; inset: auto; margin: 4px 0; min-width: 240px; max-width: 360px; max-height: calc(100vh - 56px); overflow: auto; padding: 4px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }

@@ -20,7 +20,8 @@ export const idDoCorpo = (id: string): string => `ct-${id}-corpo`;
 /** Os pedaços de uma aba que mudam depois de montada; `pintado`: o que ela mostra agora, para não tocar no que não mudou. */
 export interface AbaMontada {
   el: HTMLElement; aba: HTMLButtonElement; x: HTMLButtonElement; status: HTMLElement | null;
-  inicio: HTMLElement; nome: HTMLElement; numero: HTMLElement; conta: HTMLElement; pausa: HTMLElement | null; pintado: string;
+  inicio: HTMLElement; nome: HTMLElement; numero: HTMLElement; conta: HTMLElement; pausa: HTMLElement | null;
+  recolhido: HTMLElement | null; pintado: string;
 }
 
 export function criarAbaTerminal(a: Aba): AbaMontada {
@@ -41,10 +42,13 @@ export function criarAbaTerminal(a: Aba): AbaMontada {
   // Aba pausada: a palavra à vista, além do sinal (o leitor de tela ouve o rótulo da aba).
   const pausa = temStatus(a.tipo) ? el('span', 'ab-pausa', 'pausada') : null;
   if (pausa) pausa.hidden = true;
-  aba.append(logoCli(a.tipo, 'ab-logo'), ...(status ? [status] : []), inicio, nome, numero, conta, ...(pausa ? [pausa] : []));
+  // Recolhido na grade (botão Recolher da faixa): a palavra à vista, em qualquer terminal; o rótulo da aba também diz.
+  const recolhido = el('span', 'ab-recolhido', 'recolhido');
+  recolhido.hidden = true;
+  aba.append(logoCli(a.tipo, 'ab-logo'), ...(status ? [status] : []), inicio, nome, numero, conta, ...(pausa ? [pausa] : []), recolhido);
   const x = botao('ab-x', '', ICONES.fechar);
   item.append(aba, x);
-  return { el: item, aba, x, status, inicio, nome, numero, conta, pausa, pintado: '' };
+  return { el: item, aba, x, status, inicio, nome, numero, conta, pausa, recolhido, pintado: '' };
 }
 
 export function criarAbaArquivo(a: AbaArquivo): AbaMontada {
@@ -64,7 +68,7 @@ export function criarAbaArquivo(a: AbaArquivo): AbaMontada {
   ponto.setAttribute('aria-hidden', 'true');
   x.append(ponto);
   item.append(aba, x);
-  return { el: item, aba, x, status: null, inicio: el('span'), nome, numero: el('span'), conta: el('span'), pausa: null, pintado: '' };
+  return { el: item, aba, x, status: null, inicio: el('span'), nome, numero: el('span'), conta: el('span'), pausa: null, recolhido: null, pintado: '' };
 }
 
 export function pintarAbaArquivo(i: AbaMontada, a: AbaArquivo): void {
@@ -94,6 +98,7 @@ export function pintarAbaTerminal(i: AbaMontada, a: Aba): void {
   rotular(i.x, `Fechar ${a.titulo}`);
   if (i.status) i.status.dataset.estado = a.retomada === 'pausada' ? 'pausada' : a.estado ?? 'nenhum';
   if (i.pausa) i.pausa.hidden = a.retomada !== 'pausada';
+  if (i.recolhido) i.recolhido.hidden = !a.recolhido;
   i.inicio.textContent = a.texto.inicio;
   i.nome.textContent = a.texto.nome;
   i.numero.textContent = a.texto.numero;
