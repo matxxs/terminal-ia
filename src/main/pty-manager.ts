@@ -138,6 +138,8 @@ export class GerenciadorPty {
   /** O que a ajuda do Codex disse; null: ainda não disse. */
   private codexAceita: boolean | null = null;
   private perguntandoAoCodex: Promise<void> | null = null;
+  /** Só a primeira pergunta segura o terminal. */
+  private primeiraAoCodex: Promise<void> | null = null;
   private aoTerminalEncerrado: ((id: string) => void) | undefined;
   private nomes: NomesDoClaude | undefined;
   private aoSairSozinho: ((id: string) => void) | undefined;
@@ -241,9 +243,10 @@ export class GerenciadorPty {
   }
 
   /**
-   * Antes de abrir um Codex: pergunta a ele, uma vez por abertura do app, se aceita abrir sem tela cheia. Espera até o prazo; sem
-   * resposta, ele abre sem tela cheia, como sempre, e a resposta que chegar depois vale para os próximos. Sem resposta nenhuma (a ajuda
-   * falhou), o próximo Codex pergunta de novo.
+   * Pergunta ao Codex, uma vez por abertura do app, se ele aceita abrir sem tela cheia: chamado ao abrir o app e antes de cada Codex.
+   * Quem abre um Codex espera a primeira pergunta, até o prazo; sem resposta, ele abre sem tela cheia, como sempre, e a resposta que
+   * chegar depois vale para os próximos. Se a ajuda não respondeu (falhou), o próximo Codex pergunta de novo, mas sem esperar: uma
+   * ajuda que nunca responde não atrasa cada Codex da sessão.
    */
   async prepararCodex(): Promise<void> {
     const perguntar = this.perguntarAoCodex;
@@ -252,6 +255,8 @@ export class GerenciadorPty {
       .then(perguntar)
       .then((r) => { if (r !== null) this.codexAceita = r; }, () => {})
       .finally(() => { this.perguntandoAoCodex = null; });
+    this.primeiraAoCodex ??= this.perguntandoAoCodex;
+    if (this.perguntandoAoCodex !== this.primeiraAoCodex) return;
     let prazo: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([this.perguntandoAoCodex, new Promise<void>((r) => { prazo = setTimeout(r, this.prazoDoCodex); })]);
     clearTimeout(prazo);

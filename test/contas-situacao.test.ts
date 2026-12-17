@@ -285,8 +285,8 @@ test('a versão e os modelos pedidos no meio de uma leitura recebem a resposta d
 });
 
 test('ajuda do Codex: diz se ele abre sem tela cheia; sem o Codex, com erro ou cortada antes da opção, não se sabe', async (t) => {
-  const textos = ['      --no-alt-screen\n          Disable alternate screen mode', 'x --no-alt-screen', '--no-alt-screen-x', '--no-alt-screens', 'no-alt-screen'];
-  assert.deepEqual(textos.map(ajudaTemSemTelaCheia), [true, true, false, false, false]);
+  const textos = ['      --no-alt-screen\n          Disable alternate screen mode', 'x --no-alt-screen', '  \x1b[1m--no-alt-screen\x1b[0m\n', '--no-alt-screen-x', '--no-alt-screens', 'no-alt-screen'];
+  assert.deepEqual(textos.map(ajudaTemSemTelaCheia), [true, true, true, false, false, false], 'com cores também');
   const ias = montarIas(t, 'exe');
   const { leitor } = montar(t, ias);
   const ajuda = async (r: { saida?: string; codigo?: number }): Promise<boolean | null> => { ias.responder('codex', { '--help': r }); return leitor.codexSemTelaCheia(); };

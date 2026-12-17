@@ -305,8 +305,9 @@ test('Codex que aceita: sem tela cheia, --no-alt-screen antes do pedido, que con
   } finally { m.g.encerrarTodos(); }
 });
 
-test('Codex: a ajuda é perguntada até responder; sem resposta, ou depois do prazo, abre sem tela cheia; a resposta que chega depois vale para os próximos', async () => {
-  const respostas: (boolean | null | 'erro' | 'demora')[] = [null, 'erro', 'demora'];
+test('Codex: só a primeira pergunta segura o terminal, até o prazo; sem resposta, os próximos perguntam de novo sem esperar; a resposta que chega depois vale para os próximos', async () => {
+  const PRAZO = 300;
+  const respostas: ('demora' | 'erro' | boolean)[] = ['demora', 'erro', false];
   let vezes = 0;
   let soltar: (r: boolean | null) => void = () => {};
   const perguntar = (): Promise<boolean | null> => {
@@ -316,20 +317,24 @@ test('Codex: a ajuda é perguntada até responder; sem resposta, ou depois do pr
     if (r === 'demora') return new Promise((resolver) => { soltar = resolver; });
     return Promise.resolve(r ?? null);
   };
-  const m = montar(undefined, (t) => `C:/bin/${t}.exe`, perguntar, 20);
-  const abrir = async (id: string): Promise<void> => {
+  const m = montar(undefined, (t) => `C:/bin/${t}.exe`, perguntar, PRAZO);
+  /** Quanto o Codex esperou para abrir, em ms. */
+  const abrir = async (id: string): Promise<number> => {
+    const desde = Date.now();
     await m.g.prepararCodex();
     m.g.criar({ id, tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'oi' });
+    await ciclo(); // a resposta, se veio, já vale
+    return Date.now() - desde;
   };
   try {
-    for (const id of ['x1', 'x2', 'x3', 'x4']) await abrir(id); // não soube, falhou, demorou além do prazo; a quarta espera a mesma pergunta
-    assert.equal(vezes, 3);
-    soltar(false);
+    const esperas = [await abrir('x1'), await abrir('x2')]; // a primeira pergunta demora além do prazo: as duas esperam por ela
+    soltar(null); // e acaba sem resposta
     await ciclo();
-    for (const id of ['x5', 'x6']) await abrir(id);
-    assert.equal(vezes, 3, 'a resposta fica para a abertura toda do app');
+    esperas.push(await abrir('x3'), await abrir('x4')); // perguntam de novo (falha; depois, não aceita), sem esperar
+    esperas.push(await abrir('x5'), await abrir('x6'));
+    assert.deepEqual([vezes, esperas.map((ms) => ms >= PRAZO - 20)], [3, [true, true, false, false, false, false]]);
     const COM = ['--no-alt-screen', 'oi'];
-    assert.deepEqual(m.chamadas.map((c) => c.args), [COM, COM, COM, COM, ['oi'], ['oi']]);
+    assert.deepEqual(m.chamadas.map((c) => c.args), [COM, COM, COM, COM, ['oi'], ['oi']], 'quem abriu antes de a resposta chegar ficou sem tela cheia');
   } finally { m.g.encerrarTodos(); }
 });
 

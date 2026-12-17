@@ -290,15 +290,23 @@ const testes = {
     await limpar();
     await j.tecla('Up');
     await status(j, 'Salvo. O esforço "Muito alto" não vale para este modelo e voltou para "Padrão da IA".');
-    // Enter grava sem esperar, e sair do campo também; nenhum dos dois grava duas vezes.
-    await limpar();
-    await j.tecla('Down'); await j.tecla('Enter');
-    await status(j, 'Salvo. Vale para os próximos terminais.');
-    await limpar();
-    await j.tecla('Up'); await j.tecla('Tab');
-    await status(j, 'Salvo. Vale para os próximos terminais.');
+    // Enter grava sem esperar: a seta logo depois começa outra escolha, e as duas gravam (esperando, a segunda tomaria o lugar da
+    // primeira). Sair do campo também grava. Nenhum dos dois grava duas vezes.
+    const gravados = (n) => j.ate(`window.falso.pedidos().contas.filter(([c]) => c === 'modelo').length === ${antes + n}`, `${n} gravados`);
+    await j.tecla('Down'); await j.tecla('Enter'); await j.tecla('Up');
+    await gravados(4);
+    await j.tecla('Down'); await j.tecla('Tab');
+    await gravados(5);
     g = await gerenciar(j);
-    assert.deepEqual([(await chamadas(j, 'modelo')).slice(antes).map(([, m]) => m), g.modelo[0], g.esforco[0]], [['gpt-5.2', 'gpt-5.1-mini', 'gpt-5.2', 'gpt-5.1-mini'], 'gpt-5.1-mini', 'Padrão da IA']);
+    assert.deepEqual([(await chamadas(j, 'modelo')).slice(antes).map(([, m]) => m), g.modelo[0], g.esforco[0]],
+      [['gpt-5.2', 'gpt-5.1-mini', 'gpt-5.2', 'gpt-5.1-mini', 'gpt-5.2'], 'gpt-5.2', 'Padrão da IA']);
+    // "Outro…" com Enter logo depois das setas: o campo abre com o modelo de agora e espera a pessoa, sem enviar nada.
+    await j.js(`document.querySelector('#cl-modelo').focus()`);
+    await j.tecla('End'); await j.tecla('Enter');
+    await j.ate(`document.querySelector('#cl-modelo-outro')`, 'campo aberto');
+    await new Promise((r) => { setTimeout(r, 600); }); // mais que a espera das setas
+    assert.deepEqual([await j.js(`[document.querySelector('#cl-modelo-outro')?.value, document.querySelector('#cl-modelo-outro-erro')?.textContent ?? '']`),
+      await comFoco(j), (await chamadas(j, 'modelo')).length - antes], [['gpt-5.2', ''], 'Nome do modelo', 5]);
   },
 
   async 'CLIs: entrar: "Gerenciar" avisa do navegador; Entrar fecha a janela e abre a aba do login, sem aceitar outro pedido enquanto ela abre; quando ela acaba, as contas são lidas de novo'(abre) {

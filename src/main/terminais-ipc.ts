@@ -33,9 +33,10 @@ const naConta = ({ pasta, ...escolhas }: Lancamento): Pick<OpcoesCriar, 'pastaCo
 export async function criarTerminal(
   banco: Banco, gerenciador: GerenciadorPty, contas: ServicoContas, projetoId: number, tipo: TipoCli, opcoes: { pedido?: string; conta?: string; entrar?: true } = {},
 ): Promise<Resp<TerminalReg>> {
-  if (tipo === 'codex' && !opcoes.entrar) await gerenciador.prepararCodex(); // o login não abre a conversa: não depende da tela cheia
   const achar = () => banco.listarProjetos().find((p) => p.id === projetoId);
-  const pasta = await verificarPastaSemTravar(achar()?.caminho);
+  // A pergunta ao Codex sobre a tela cheia corre junto com a conferência da pasta. O login não abre a conversa: não depende dela.
+  const codex = tipo === 'codex' && !opcoes.entrar ? gerenciador.prepararCodex() : null;
+  const [pasta] = await Promise.all([verificarPastaSemTravar(achar()?.caminho), codex]);
   const projeto = achar(); // depois da espera: a pasta pode ter saído do app enquanto o disco não respondia
   if (!projeto) return falha('Projeto não encontrado.');
   if (!pasta.ok) return pasta.codigo === 'inexistente' ? { ...pasta, erro: 'Pasta não encontrada.' } : pasta;

@@ -20,4 +20,5 @@ export const OPCAO_DE_ESFORCO: Readonly<Record<IaComConta, (nivel: Esforco) => s
  * Codex está instalada: a opção só vai se a ajuda dele (`codex --help`) tiver.
  */
 export const SEM_TELA_CHEIA = '--no-alt-screen';
-export const ajudaTemSemTelaCheia = (ajuda: string): boolean => /(?:^|\s)--no-alt-screen(?![\w-])/.test(ajuda);
+/** Sem as cores: com o terminal forçado a colorir (CLICOLOR_FORCE, FORCE_COLOR), a ajuda vem com elas. */
+export const ajudaTemSemTelaCheia = (ajuda: string): boolean => /(?:^|\s)--no-alt-screen(?![\w-])/.test(ajuda.replace(/\x1b\[[0-9;]*m/g, ''));

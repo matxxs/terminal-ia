@@ -99,8 +99,12 @@ export function montarEscolhas(inicial: Conta, aoGravar: (conta: Conta | null, t
   }
   modelo.addEventListener('keydown', (e) => {
     if (TECLAS_QUE_ANDAM.has(e.key) || e.key.length === 1) peloTeclado = true; // a letra também anda: vai à opção que começa com ela
-    else if (e.key === 'Enter' && assentar !== undefined) aplicarModelo();
+    else if (e.key === 'Enter' && assentar !== undefined) {
+      e.preventDefault(); // em "Outro…", o foco vai ao campo ainda nesta tecla: sem isto, o mesmo Enter enviaria o campo vazio
+      aplicarModelo();
+    }
   });
+  modelo.addEventListener('mousedown', () => { peloTeclado = false; }); // a escolha pelo mouse grava na hora, mesmo depois das setas
   modelo.addEventListener('change', () => {
     const andando = peloTeclado;
     peloTeclado = false;

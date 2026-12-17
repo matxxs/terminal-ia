@@ -211,6 +211,7 @@ if (!app.requestSingleInstanceLock()) {
     registrarIpcArquivos(ipcMain, arq, () => win, naoSalvos);
     const leitor = criarLeitorDeIas(b.contas, { raiz: app.getPath('userData') });
     ias = leitor;
+    void g.prepararCodex(); // já ao abrir: o primeiro Codex não espera a ajuda dele (sem o Codex instalado, nada abre)
     registrarIpcContas(ipcMain, b.contas, leitor, () => win);
     registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
     // Painel Commit e menu do ramo: o mesmo git do PATH, com o login da pessoa; a sugestão e o "Resolver" usam a IA do Chat.
