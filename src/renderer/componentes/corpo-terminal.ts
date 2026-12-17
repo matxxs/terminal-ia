@@ -15,7 +15,7 @@ import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
 import { copiarTexto } from './copiar.ts';
 import { idDaAba, idDoCorpo } from './barra-abas.ts';
-import { botao } from './pecas.ts';
+import { botao, rotular } from './pecas.ts';
 import { logoCli } from './logo-cli.ts';
 import { situacaoDaAba, temStatus, type Aba, type Retomada } from '../telas/abas-logica.ts';
 import { atalhos } from '../atalhos-registro.ts';
@@ -42,6 +42,8 @@ export interface GanchosCorpo {
   pausada?: boolean;
   /** "Começar uma nova", no aviso da conversa que não voltou. */
   aoComecarNova?: () => void;
+  /** Na grade: o botão Recolher da faixa. Quem decide o que fica à vista e para onde vai o foco é a tela (terminais.ts). */
+  aoRecolher?: () => void;
 }
 
 /** Na grade (Parâmetros › "Dividir a tela…"): o lugar do terminal e o que a faixa dele mostra. */
@@ -122,6 +124,9 @@ export function temaAtual() {
   return temaXterm((token) => css.getPropertyValue(token), document.documentElement.style.colorScheme === 'light');
 }
 
+/** Os botões da faixa (grade), como no desenho: o traço do Recolher. */
+const ICONE_RECOLHER = 'M5 12h14';
+
 export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): CorpoTerminal {
   let estadoAtual: EstadoTerminal | null = ganchos.estadoInicial ?? null;
   let destruido = false;
@@ -178,8 +183,18 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   faixa.hidden = true;
   const faixaInfo = document.createElement('div');
   faixaInfo.className = 'ct-faixa-info';
-  faixa.append(faixaInfo);
+  // Os botões da parte, à direita: botões comuns (paradas do Tab), com o nome do terminal. Só avisam a tela (terminais.ts).
+  const botoesFaixa = document.createElement('div');
+  botoesFaixa.className = 'ct-faixa-botoes';
+  const btnRecolher = botao('btn-icone ct-recolher', '', ICONE_RECOLHER);
+  btnRecolher.addEventListener('click', () => { ganchos.aoRecolher?.(); });
+  botoesFaixa.append(btnRecolher);
+  faixa.append(faixaInfo, botoesFaixa);
   let faixaPintada = '';
+  /** O nome de cada botão diz de qual terminal ele é ("Recolher Claude Code"): no aria-label e, igual, na dica do mouse. */
+  const pintarBotoes = (p: ParteDoCorpo): void => {
+    rotular(btnRecolher, `Recolher ${p.aba.titulo}`);
+  };
   el.append(faixa, nota, linha);
   /** Refeita só quando o texto, a conta ou o sinal muda: o clique nela passa por aqui (o foco muda) e não pode perder o alvo. */
   const pintarFaixa = (aba: Aba): void => {
@@ -237,6 +252,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     faixa.hidden = false;
     if (p.foco) faixa.dataset.foco = ''; else delete faixa.dataset.foco;
     pintarFaixa(p.aba);
+    pintarBotoes(p);
   };
   // Conversa que volta ao reabrir o app: a capa cobre o xterm enquanto a CLI redesenha; o aviso, quando ela não volta. Os dois
   // ficam por cima do corpo, que não muda de tamanho: o PTY nunca é redimensionado por eles. A capa nunca mostra o comando.
@@ -339,6 +355,8 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   el.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
     const alvo = e.target instanceof Element ? e.target : null;
+    // Os botões da faixa (grade) agem no clique e não levam o foco: ele fica onde estava, e a tela decide para onde vai.
+    if (alvo?.closest('.ct-faixa button')) { e.preventDefault(); return; }
     if (retomada !== null) {
       if (alvo?.closest('button, .ct-retomada-linha')) return;
       e.preventDefault();

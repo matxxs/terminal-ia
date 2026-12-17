@@ -358,6 +358,11 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ct-faixa-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .ct-faixa[data-foco] .ct-faixa-nome { font-weight: 600; }
 .ct-faixa[data-foco] .ab-conta { color: var(--texto); } /* sobre a mancha de acento, só --texto */
+/* Os botões da parte (Recolher; Expandir e Restaurar), à direita da faixa: botões de ícone de 32px, como os da barra. */
+.ct-faixa-botoes { flex: none; display: flex; }
+.ct-faixa .btn-icone:hover { background: var(--principal); color: var(--texto); }
+.ct-faixa .btn-icone:focus-visible { outline-offset: -2px; }
+.ct-faixa[data-foco] .btn-icone { color: var(--texto); }
 .ct-linha { flex: 1; min-height: 0; display: flex; }
 /* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
 .ct-xterm-caixa { flex: 1; min-width: 0; min-height: 0; padding: 4px 2px 2px 8px; overflow: hidden; background: var(--fundo); contain: size; }

@@ -26,7 +26,10 @@ import { irPara } from '../roteador.ts';
 import { esquecerArquivos, montarArquivos } from '../arquivos/arquivos-tela.ts';
 import { opcaoGrade } from '../opcao-grade.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
-import { areaDaParte, comNovo, focoAposFechar, montarGrade, ordemDeUso, quantosAVista, type Area } from './grade-logica.ts';
+import {
+  areaDaParte, comNovo, focoAposFechar, focoNaGrade, montarGrade, ordemDeUso, quantosNaGrade, recolher, SEM_RECOLHA, tirarDaRecolha,
+  todosRecolhidos, trazer, trocarNaRecolha, type Area, type Recolha,
+} from './grade-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
 import { contasDoApp } from '../contas-estado.ts';
 import { abrirContasDaPasta, podeEscolherConta } from './contas-da-pasta.ts';
@@ -148,6 +151,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   let timerPassando: ReturnType<typeof setTimeout> | undefined;
   let grade = opcaoGrade.ligada(); // muda com a tela montada (pararGrade, mais abaixo)
   let emGrade: string[] = []; // com a grade, os terminais à vista, na ordem das abas
+  // Recolher e expandir (só com a grade): estado desta tela, na memória, nunca gravado (grade-logica.ts).
+  let recolha: Recolha = SEM_RECOLHA;
 
   /** Com duas ou mais contas daquela IA, a aba diz em qual está; a do login ("Entrar · Trabalho") já diz no próprio nome. */
   const contaDaAba = (t: TerminalReg): string | null => {
@@ -156,12 +161,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     return nome === null || t.nome === nomeDaAbaDeLogin(nome) ? null : nome;
   };
   const modelo = (): Aba[] => modeloAbas([...terminais.values()].map((t) => t.reg()), (id) => terminais.get(id)!.estado(),
-    (id) => terminais.get(id)!.retomada(), contaDaAba);
+    (id) => terminais.get(id)!.retomada(), contaDaAba, (id) => grade && recolha.recolhidos.includes(id));
   const abaDe = (id: string): Aba => modelo().find((a) => a.id === id)!;
   const vista = (): string | null => vistaLembrada(modelo().map((a) => a.id), vistos.get(projeto.id));
-  // Com uma aba de arquivo à vista (painel Arquivos), nenhum terminal está à vista; vista() é o que volta ao fechá-la.
-  const naVista = (): CorpoTerminal | undefined => (arq.vista() === null ? terminais.get(vista() ?? '') : undefined);
-  const terminalVisto = (): string | null => (arq.vista() === null ? vista() : null);
+  // Com uma aba de arquivo à vista (painel Arquivos), nenhum terminal está à vista; vista() é o que volta ao fechá-la. Na grade
+  // com todos recolhidos, também nenhum: vista() é só a aba marcada na barra.
+  const nenhumNaGrade = (): boolean => grade && todosRecolhidos([...terminais.keys()], recolha);
+  const naVista = (): CorpoTerminal | undefined => (arq.vista() === null && !nenhumNaGrade() ? terminais.get(vista() ?? '') : undefined);
+  const terminalVisto = (): string | null => (arq.vista() === null && !nenhumNaGrade() ? vista() : null);
   /** A aba à vista na barra: a de arquivo ou a do terminal. */
   const abaVista = (): string | null => arq.vista() ?? vista();
   const todasAbas = (): string[] => [...modelo().map((a) => a.id), ...arq.abas().map((a) => a.id)];
@@ -298,7 +305,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     vistos.set(projeto.id, id);
     atualizar();
   };
-  pilha.addEventListener('mousedown', (e) => { if (e.button === 0) tocarParte(e.target); }, true);
+  // Os botões da faixa (Recolher, Expandir) não mudam a parte com o foco ao serem apertados: quem decide é o botão.
+  pilha.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !(e.target instanceof Element && e.target.closest('.ct-faixa button'))) tocarParte(e.target);
+  }, true);
   pilha.addEventListener('focusin', (e) => { tocarParte(e.target); });
 
   secao.append(titulo, faixa, area, rodape, arq.menuRamo); // o menu do ramo do rodapé fica fora dele (git-tela.ts)
@@ -330,7 +340,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const seguinte = atual === null ? null : vistaAposFechar(todasAbas(), atual, id);
     arq.fechar(id);
     if (seguinte !== null && arq.ehArquivo(seguinte)) arq.mostrar(seguinte);
-    else if (seguinte !== null) { arq.esconder(); vistos.set(projeto.id, seguinte); }
+    else if (seguinte !== null) {
+      arq.esconder();
+      vistos.set(projeto.id, seguinte);
+      if (grade) recolha = trazer(recolha, seguinte); // a vizinha que fica à vista volta à grade, como pela aba
+    }
     atualizar();
     if (!perdido) return;
     if (naAba && abaVista() !== null) barra.focar(); else focarConteudo();
@@ -345,7 +359,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   /** `depois`: a área ainda está mudando de tamanho, e quem entra na grade se mede quando ela parar (CorpoTerminal.pausar). */
   function atualizar(depois = false): void {
     const abas = modelo();
-    const id = vista();
+    const ids = abas.map((a) => a.id);
+    // Na grade, o foco nunca fica num recolhido nem fora do expandido (grade-logica.ts, focoNaGrade).
+    const id = grade ? focoNaGrade(ids, usos.get(projeto.id) ?? [], vista(), recolha) : vista();
     const arquivo = arq.vista();
     if (id !== null) vistos.set(projeto.id, id);
     // Antes da conta da grade: escondida, a pilha mede 0x0.
@@ -355,10 +371,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     pilha.hidden = abas.length === 0 && arquivo === null; // só abas de arquivo escondidas: o cartão ocupa a área toda
     // A ordem de uso é guardada também sem a grade (ligada depois, ela começa pelos usados de verdade), mas só com a lista dos
     // terminais carregada: antes não há nenhum, e a ordem lembrada se perderia.
-    const ids = abas.map((a) => a.id);
     const uso = ordemDeUso(ids, usos.get(projeto.id) ?? [], id);
     if (carregado) usos.set(projeto.id, uso);
-    const g = grade ? montarGrade(ids, uso, areaDaPilha()) : null;
+    const g = grade ? montarGrade(ids, uso, areaDaPilha(), recolha) : null;
     emGrade = g?.partes.map((p) => p.id) ?? [];
     if (g) pilha.style.setProperty('--grade-linhas', String(Math.max(1, g.linhas)));
     const partes = new Map(g?.partes.map((p): [string, string] => [p.id, areaDaParte(p)]));
@@ -413,6 +428,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (!t) return;
     arq.esconder();
     vistos.set(projeto.id, id);
+    if (grade) recolha = trazer(recolha, id); // o recolhido volta à grade; com um expandido, este passa a ser o expandido
     if (deTeclado && (grade || t.retomada() === 'pausada')) {
       passando = id;
       timerPassando = setTimeout(() => { passando = null; cuidarDaVista(); }, ESPERA_RETOMAR_MS); // não está mais à vista: nada
@@ -423,6 +439,20 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   function pararDeEsperar(): void {
     clearTimeout(timerPassando);
     passando = null;
+  }
+
+  /**
+   * Recolher (botão da faixa): o terminal sai da grade e fica só na aba, marcada "recolhido". Se o foco estava nele (ou perdido),
+   * vai para o usado mais recentemente que ficou à vista; com todos recolhidos, para o que traz a grade de volta.
+   */
+  function recolherParte(id: string): void {
+    const t = terminais.get(id);
+    if (!grade || !t) return;
+    const leva = t.el.contains(document.activeElement) || focoPerdido();
+    pararDeEsperar();
+    recolha = recolher(recolha, id);
+    atualizar();
+    if (leva) focarConteudo();
   }
 
   const focarSemTerminais = (): void => {
@@ -528,6 +558,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     adicionar(r.dados, true);
     const novo = r.dados.id;
     usos.set(projeto.id, (usos.get(projeto.id) ?? []).map((x) => (x === id ? novo : x))); // o lugar da antiga, também na ordem de uso
+    recolha = trocarNaRecolha(recolha, id, novo); // e, se ela estava recolhida ou expandida, a nova também
     if (eraVista) vistos.set(projeto.id, novo);
     atualizar();
     if (acompanha) terminais.get(r.dados.id)?.focar();
@@ -552,7 +583,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const perdido = naAba || fechado.el.contains(ativo) || focoPerdido();
     // Na grade, o foco vai para o usado mais recentemente que ficou; um por vez, para a vizinha na barra.
     const ids = modelo().map((a) => a.id);
-    const seguinte = grade ? focoAposFechar(ordemDeUso(ids, usos.get(projeto.id) ?? [], vista()), vista()!, id) : vistaAposFechar(ids, vista()!, id);
+    const seguinte = grade
+      ? focoAposFechar(ordemDeUso(ids, usos.get(projeto.id) ?? [], vista()), vista()!, id, recolha.recolhidos)
+      : vistaAposFechar(ids, vista()!, id);
+    recolha = tirarDaRecolha(recolha, id);
     tirar(id, fechado);
     if (seguinte === null) vistos.delete(projeto.id); else vistos.set(projeto.id, seguinte);
     atualizar();
@@ -584,6 +618,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       },
       aoFechar: () => { if (montada) remover(reg.id); else avisarQuantidade(); },
       aoComecarNova: () => { void comecarNova(reg.id); },
+      aoRecolher: () => { recolherParte(reg.id); },
       focarAba: barra.focar,
     });
     // A conversa não voltou enquanto a tela estava fora (ou antes de sair dela): a aba volta com o aviso.
@@ -880,7 +915,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   // A área mudou de tamanho (a janela, o painel Arquivos, a divisória, o outro projeto que abriu ao lado): quantos cabem pode ter
   // mudado. Guardada, ela não tem o tamanho de verdade: a conta fica para a volta (aplicarGuarda).
   const observarPilha = new ResizeObserver(() => {
-    if (grade && montada && !guardada && quantosAVista(terminais.size, areaDaPilha()) !== emGrade.length) atualizar(true);
+    if (grade && montada && !guardada && quantosNaGrade([...terminais.keys()], areaDaPilha(), recolha) !== emGrade.length) atualizar(true);
   });
   observarPilha.observe(pilha);
 

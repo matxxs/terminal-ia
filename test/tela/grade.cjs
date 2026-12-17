@@ -20,6 +20,11 @@ const TELA = (id) => `#ct-${id}-corpo .xterm-screen`;
 const FAIXA = (id) => `#ct-${id}-corpo .ct-faixa`;
 /** A tela de projeto na posição i, da esquerda para a direita. As guardadas (montadas, fora da vista) não contam. */
 const LADO = (i) => `#principal > :nth-child(${i + 1} of section.tt:not(.tt-guardada))`;
+/** O botão Recolher da faixa de uma parte. */
+const RECOLHER = (id) => `#ct-${id}-corpo .ct-recolher`;
+/** As abas marcadas "recolhido" numa tela de projeto, em ordem alfabética. */
+const recolhidos = (j, raiz = LADO(0)) => j.js(`[...document.querySelectorAll(${JSON.stringify(`${raiz} .ab-recolhido`)})]
+  .filter((r) => !r.hidden).map((r) => r.closest('.ab-aba').id.slice(3, -4)).sort()`);
 
 /**
  * As partes à vista numa tela de projeto, linha a linha, e as "tortas": as que não têm a largura da linha dividida em partes
@@ -523,12 +528,81 @@ const cenarios = {
     assert.deepEqual(caminho, ['a', 'aba t1', 'terminal t1']);
     assert.equal(await comFoco(j), 't1');
   },
-  async 'grade: faixas com contraste AA nos 13 temas, texto de 12px ou mais e 32px de altura'(abre) {
+  async 'grade: Recolher tira o terminal da grade; a aba diz "recolhido" (no texto e no nome) e o foco vai para o usado mais recentemente que ficou'(abre) {
+    const j = await abre(comuns(4), { ...GRANDE, config: LIGADA });
+    await j.clicar(TELA('t2'));
+    await j.clicar(TELA('t3'));
+    const medir = await contador(j);
+    await j.clicar(RECOLHER('t3'));
+    assert.deepEqual([await forma(j), await comFoco(j), await teclado(j)], [{ linhas: [['t1', 't2'], ['t4']], tortas: [] }, 't2', 't2']);
+    assert.deepEqual([await recolhidos(j), await j.rotulo('t3'), await j.js(`document.querySelector('#ct-t3-aba .ab-recolhido').textContent`)],
+      [['t3'], 'Terminal #3, recolhido', 'recolhido']);
+    assert.deepEqual(await medir(), ['t4'], 'o recolhido guarda o tamanho; pede quem mudou de forma');
+    // Recolher um que não tem o foco: o foco fica onde estava.
+    await j.clicar(RECOLHER('t4'));
+    assert.deepEqual([await forma(j), await comFoco(j), await teclado(j), await recolhidos(j)],
+      [{ linhas: [['t1', 't2']], tortas: [] }, 't2', 't2', ['t3', 't4']]);
+    assert.deepEqual(await medir(), ['t1', 't2']);
+    assert.deepEqual((await j.pedidos()).escrever, []);
+    await semSobra(j);
+  },
+
+  async 'grade: a aba, Ctrl+Tab e Ctrl+Shift+Tab trazem o recolhido de volta, com o foco, no lugar do usado há mais tempo'(abre) {
+    const j = await abre(comuns(7), { ...GRANDE, config: LIGADA });
+    const ver = async () => [(await forma(j)).linhas, await recolhidos(j), await comFoco(j), await teclado(j)];
+    await j.clicar(TELA('t7'));
+    await j.clicar(RECOLHER('t2'));
+    // 7 terminais, 1 recolhido: os outros 6 cabem (o t6, que estava só na aba, entra sem a marca)
+    assert.deepEqual(await ver(), [[['t1', 't3', 't4'], ['t5', 't6', 't7']], ['t2'], 't7', 't7']);
+    await j.clicar(aba('t2'));
+    assert.deepEqual(await ver(), [[['t1', 't2', 't3'], ['t4', 't5', 't7']], [], 't2', 't2'], 'a aba: sai o t6, usado há mais tempo');
+    await j.clicar(RECOLHER('t3'));
+    assert.deepEqual((await forma(j)).linhas, [['t1', 't2', 't4'], ['t5', 't6', 't7']]);
+    await j.tecla('Tab', ['control']); // do t2 para o t3
+    assert.deepEqual(await ver(), [[['t1', 't2', 't3'], ['t4', 't5', 't7']], [], 't3', 't3'], 'Ctrl+Tab');
+    await j.clicar(RECOLHER('t2'));
+    await j.tecla('Tab', ['control', 'shift']); // do t3 para o t2
+    assert.deepEqual(await ver(), [[['t1', 't2', 't3'], ['t4', 't5', 't7']], [], 't2', 't2'], 'Ctrl+Shift+Tab');
+    assert.deepEqual((await j.pedidos()).escrever, []);
+  },
+
+  async 'grade: os recolhidos não contam no limite de 6; quem fica de fora por falta de lugar não tem a marca'(abre) {
+    const j = await abre(comuns(8), { ...GRANDE, config: LIGADA });
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await j.rotulo('t6')], [[['t1', 't2', 't3'], ['t4', 't5', 't8']], [], 'Terminal #6']);
+    await j.clicar(RECOLHER('t1')); // 7 sem marca: cabem 6, e o t7 continua de fora
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j)], [[['t2', 't3', 't4'], ['t5', 't6', 't8']], ['t1']]);
+    await j.clicar(RECOLHER('t2')); // 6 sem marca: todos à vista
+    assert.deepEqual([await forma(j), await recolhidos(j)], [{ linhas: [['t3', 't4', 't5'], ['t6', 't7', 't8']], tortas: [] }, ['t1', 't2']]);
+  },
+
+  async 'grade: o Recolher é um botão de 32px com o nome do terminal e parada do Tab depois da barra; sem a grade, não aparece'(abre) {
+    let j = await abre([term(1, 'claude'), term(2, 'comum')], { config: LIGADA });
+    assert.deepEqual(await j.js(`['t1', 't2'].map((id) => { const b = document.querySelector('#ct-' + id + '-corpo .ct-recolher');
+      return [b.tagName, b.getAttribute('aria-label'), b.title, b.querySelector('svg').getAttribute('aria-hidden')]; })`),
+    [['BUTTON', 'Recolher Claude Code', 'Recolher Claude Code', 'true'], ['BUTTON', 'Recolher Terminal', 'Recolher Terminal', 'true']]);
+    for (const id of ['t1', 't2']) { const b = await j.caixa(RECOLHER(id)); assert.ok(b.largura >= 32 && b.altura >= 32, `${id}: ${b.largura}x${b.altura}`); }
+    await j.focar('.tt-projeto');
+    await j.tecla('Tab');
+    assert.equal(await j.foco(), 'Recolher Claude Code');
+    await j.tecla('Enter');
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j), await teclado(j)], [[['t2']], ['t1'], 't2', 't2']);
+    assert.deepEqual((await j.pedidos()).escrever, [], 'o Enter que apertou o botão não chega ao terminal que recebeu o foco');
+    j.fechar();
+    j = await abre([term(1, 'claude'), term(2, 'comum')]);
+    assert.deepEqual(await j.js(`[[...document.querySelectorAll('.ct-faixa')].every((f) => f.hidden), [...document.querySelectorAll('.ct-recolher')].some((b) => b.checkVisibility())]`),
+      [true, false]);
+  },
+
+  async 'grade: faixas, botões da faixa e a marca "recolhido" com contraste AA nos 13 temas, texto de 12px ou mais e alvos de 32px'(abre) {
     for (const tema of TEMAS) {
-      const j = await abre([term(1, 'claude'), term(2, 'comum')], { tema, config: LIGADA });
-      assert.equal(await comFoco(j), 't2');
-      assert.deepEqual(await ruins(j, '.ct-faixa, .ct-faixa *'), [], `${tema}: faixas com e sem o foco`);
-      for (const id of ['t1', 't2']) assert.ok((await j.caixa(FAIXA(id))).altura >= 32, `${tema}: ${id}`);
+      const j = await abre([term(1, 'claude'), term(2, 'comum'), term(3, 'codex')], { tema, config: LIGADA }); // 1280x800: [2, 1]
+      await j.clicar(RECOLHER('t3'));
+      assert.deepEqual([await comFoco(j), await recolhidos(j)], ['t1', ['t3']]);
+      assert.deepEqual(await ruins(j, '.ct-faixa, .ct-faixa *, .ab-recolhido'), [], `${tema}: faixas com e sem o foco, e a aba recolhida`);
+      for (const id of ['t1', 't2']) {
+        assert.ok((await j.caixa(FAIXA(id))).altura >= 32, `${tema}: a faixa de ${id}`);
+        for (const sel of [RECOLHER(id)]) { const b = await j.caixa(sel); assert.ok(b.largura >= 32 && b.altura >= 32, `${tema}: ${sel}`); }
+      }
       j.fechar();
     }
   },
