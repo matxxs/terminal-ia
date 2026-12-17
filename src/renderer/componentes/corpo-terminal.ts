@@ -570,6 +570,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     },
     processoAberto() {
       ultimoTamanho = null; // o processo abriu com 80x24: o tamanho de agora vai para ele
+      if (naGrade) medido = false; // também se a aba saiu da grade enquanto ele abria: parado, só a primeira medida passa
       ajustar();
     },
     pronto() {

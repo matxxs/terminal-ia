@@ -108,6 +108,9 @@ async function cheia(j) {
   await j.assentar(); await esperar(400); await j.assentar();
 }
 
+/** Uma aba do Claude que volta ao reabrir o app, sem processo ainda. */
+const pausada = (n) => term(n, 'claude', { pausada: true });
+
 const cenarios = {
   async 'grade: formas de 1 a 6 terminais em partes iguais, e a grade se refaz ao fechar'(abre) {
     const j = await abre(comuns(6, 'encerrado'), { ...GRANDE, config: LIGADA }); // encerrados fecham sem perguntar
@@ -360,6 +363,166 @@ const cenarios = {
     assert.deepEqual((await forma(j)).linhas, [['t6']]);
   },
 
+  async 'grade: do 7º em diante só na aba; trazê-lo (clique na aba, Ctrl+Tab, Ctrl+Shift+Tab) tira o usado há mais tempo'(abre) {
+    const j = await abre(comuns(7), { ...GRANDE, config: LIGADA });
+    assert.deepEqual(await forma(j), { linhas: [['t1', 't2', 't3'], ['t4', 't5', 't7']], tortas: [] });
+    assert.equal((await j.abas()).length, 7);
+    const ver = async () => [(await forma(j)).linhas, await comFoco(j), await teclado(j)];
+    await j.clicar(aba('t6'));
+    assert.deepEqual(await ver(), [[['t1', 't2', 't3'], ['t4', 't6', 't7']], 't6', 't6'], 'sai o t5');
+    await j.clicar(aba('t3')); // já à vista: só o foco muda
+    assert.deepEqual(await ver(), [[['t1', 't2', 't3'], ['t4', 't6', 't7']], 't3', 't3']);
+    const andar = async (mods, vezes) => { for (let i = 0; i < vezes; i++) await j.tecla('Tab', mods); await j.assentar(); };
+    await andar(['control'], 3); // t4 (à vista), t5 (de fora: sai o t2), t6 (à vista)
+    assert.deepEqual(await ver(), [[['t1', 't3', 't4'], ['t5', 't6', 't7']], 't6', 't6'], 'Ctrl+Tab');
+    await andar(['control', 'shift'], 4); // t5, t4, t3 (à vista), t2 (de fora: sai o t1)
+    assert.deepEqual(await ver(), [[['t2', 't3', 't4'], ['t5', 't6', 't7']], 't2', 't2'], 'Ctrl+Shift+Tab');
+    assert.deepEqual((await j.pedidos()).escrever, []);
+  },
+
+  async 'grade: o terminal novo entra na grade com o foco; fechar o que tem o foco leva ao usado mais recentemente'(abre) {
+    const j = await abre(comuns(4), { ...GRANDE, config: LIGADA });
+    await j.clicar(TELA('t2'));
+    await j.tecla('T', ['control', 'shift']);
+    await j.ate(`!!document.querySelector('${TELA('p1n5')}')`, 'o terminal novo');
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t1', 't2', 't3'], ['t4', 'p1n5']], 'p1n5', 'p1n5']);
+    // Ele termina e é fechado pelo X: o foco vai para o t2 (usado antes dele), não para o vizinho na barra (t4).
+    await j.estado('p1n5', 'encerrado');
+    await j.clicar(X('p1n5'));
+    await j.ate(`!document.getElementById('ct-p1n5-corpo')`, 'fechou');
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t1', 't2'], ['t3', 't4']], 't2', 't2']);
+  },
+
+  async 'grade: o terminal (ou a conversa nova) que chega com o foco em outra parte aparece mesmo assim, sem tirar o foco'(abre) {
+    let j = await abre(comuns(7), { ...GRANDE, config: LIGADA });
+    await j.clicar(TELA('t7'));
+    await j.demorar('criar', 700);
+    await j.tecla('T', ['control', 'shift']);
+    await j.clicar(TELA('t2')); // enquanto ele é criado
+    await j.ate(`!!document.querySelector('${TELA('p1n8')}')`, 'o terminal novo');
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t1', 't2', 't3'], ['t4', 't7', 'p1n8']], 't2', 't2']);
+    j.fechar();
+    // O mesmo com "Começar uma nova": a conversa nova toma o lugar da antiga também na ordem de uso.
+    j = await abre([pausada(1), ...comuns(7).slice(1)], { ...GRANDE, config: { ...LIGADA, 'terminais.ativo': 't1' } });
+    await j.js(`window.falso.retomadaFalhou('t1', null)`);
+    await j.ate(`document.querySelector('#ct-t1-corpo .ct-retomada').checkVisibility()`, 'o aviso');
+    await j.demorar('criar', 700);
+    await j.clicar('#ct-t1-corpo .ct-retomada-nova');
+    await j.clicar(TELA('t2'));
+    await j.ate(`!!document.querySelector('${TELA('t1r')}')`, 'a conversa nova');
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j)], [[['t1r', 't2', 't3'], ['t4', 't5', 't6']], 't2']);
+  },
+
+  async 'grade: a aba de arquivo ocupa a área inteira e a grade volta pela aba do terminal, sem mudar o tamanho dos PTYs'(abre) {
+    const arquivos = { 1: { git: false, escondidas: {}, arquivos: { 'leia.md': { texto: 'oi\r\n' } } } };
+    const j = await abre(comuns(2), { ...GRANDE, config: LIGADA, arquivos });
+    await j.clicar('.tt-arquivos');
+    await j.ate(`!!document.querySelector('.aq-item[data-caminho="leia.md"]')`, 'a árvore');
+    const medir = await contador(j);
+    await medir(); // o painel tirou largura da área: os PTYs se ajustaram
+    await j.clicar('.aq-item[data-caminho="leia.md"]');
+    await j.ate(`!!document.querySelector('.aq-vista:not([hidden])')`, 'o arquivo');
+    await j.assentar();
+    const [vista, pilha] = [await j.caixa('.aq-vista:not([hidden])'), await j.caixa('.tt-pilha')];
+    assert.ok(['x', 'y', 'largura', 'altura'].every((k) => Math.abs(vista[k] - pilha[k]) <= 1), JSON.stringify([vista, pilha]));
+    assert.deepEqual((await forma(j)).linhas, [], 'a grade fica escondida');
+    assert.equal(await j.js(`[...document.querySelectorAll('.ct-corpo')].every((c) => c.inert)`), true);
+    await j.clicar(aba('t1'));
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t1', 't2']], 't1', 't1']);
+    assert.deepEqual(await medir(), [], 'nenhum PTY mudou de tamanho');
+  },
+
+  async 'grade: dois projetos lado a lado, cada um com a sua grade e a sua parte com o foco'(abre) {
+    const j = await abre([...comuns(3), ...[4, 5, 6, 7, 8].map(doOutro)], { ...GRANDE, projetos, config: LADOS, xterms: 8 });
+    // Cada metade tem uns 842x976: cabem 4 em cada lado (o t7, usado há mais tempo, fica só na aba).
+    assert.deepEqual(await forma(j, LADO(0)), { linhas: [['t1', 't2'], ['t3']], tortas: [] });
+    assert.deepEqual(await forma(j, LADO(1)), { linhas: [['t4', 't5'], ['t6', 't8']], tortas: [] });
+    assert.deepEqual([await comFoco(j, LADO(0)), await comFoco(j, LADO(1))], ['t3', 't8']);
+    await j.clicar(TELA('t5')); await j.tecla('z');
+    assert.deepEqual([await comFoco(j, LADO(0)), await comFoco(j, LADO(1)), await teclado(j)], ['t3', 't5', 't5']);
+    assert.deepEqual((await j.pedidos()).escrever, [['t5', 'z']]);
+  },
+
+  async 'grade: guardada ao reabrir o app, com a grade montada e o foco no terminal ativo'(abre) {
+    const j = await abre(comuns(3), { ...GRANDE, lembrar: true });
+    await j.configuracoes('parametros');
+    await j.js(`document.getElementById('cf-grade').scrollIntoView({ block: 'center' })`);
+    await j.clicar('label:has(#cf-grade)');
+    await j.clicar('[data-foco="nav-terminais"]');
+    await j.assentar();
+    await j.clicar(TELA('t2'));
+    await j.ate(`window.falso.pedidos().salvar.some(([k, v]) => k === 'terminais.ativo' && v === 't2')`, 't2 gravado como ativo');
+    const pronta = new Promise((r) => { j.pagina.once('did-finish-load', r); });
+    j.pagina.reload();
+    await pronta;
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 3 && !document.querySelector('.tt-rodape').textContent.includes('Carregando')`, 'de volta');
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j)], [[['t1', 't2'], ['t3']], 't2']);
+  },
+
+  async 'grade: as abas pausadas à vista retomam juntas, com a faixa em cima da capa; "Começar uma nova" fica na mesma parte'(abre) {
+    const j = await abre([pausada(1), pausada(2)], { config: { ...LIGADA, 'terminais.ativo': 't1' } });
+    await j.ate(`window.falso.pedidos().criar.length === 2`, 'as duas retomam');
+    assert.deepEqual((await j.pedidos()).criar.map(([, , o]) => o.retomar).sort(), ['t1', 't2']);
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j)], [[['t1', 't2']], 't1']);
+    const [faixa, capa] = [await j.caixa(FAIXA('t2')), await j.caixa('#ct-t2-corpo .ct-capa')];
+    assert.ok(capa.y >= faixa.baixo - 1, JSON.stringify([faixa, capa]));
+    await j.js(`window.falso.retomadaFalhou('t2', null)`);
+    await j.ate(`document.querySelector('#ct-t2-corpo .ct-retomada').checkVisibility()`, 'o aviso');
+    await j.clicar('#ct-t2-corpo .ct-retomada-nova');
+    await j.ate(`!!document.querySelector('${TELA('t2r')}')`, 'a conversa nova');
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), (await j.pedidos()).criar.at(-1)],
+      [[['t1', 't2r']], 't2r', [1, 'claude', { substituir: 't2' }]]);
+  },
+
+  async 'grade: andando pelas abas com o teclado, nenhuma pausada retoma até ele parar; aí retomam as que ficaram à vista'(abre) {
+    const j = await abre([1, 2, 3, 4, 5, 6].map(pausada), { config: { ...LIGADA, 'terminais.ativo': 't6' } }); // 1280x800: cabem 4
+    const retomadas = async () => (await j.pedidos()).criar.map(([, , o]) => o.retomar).sort();
+    await j.ate(`window.falso.pedidos().criar.length === 4`, 'as 4 à vista retomam');
+    assert.deepEqual([await retomadas(), (await forma(j)).linhas], [['t1', 't2', 't3', 't6'], [['t1', 't2'], ['t3', 't6']]]);
+    await j.focar(aba('t6'));
+    await j.tecla('Tab', ['control', 'shift']); // t5: entra, sai o t3
+    await j.tecla('Tab', ['control', 'shift']); // t4: entra, sai o t2
+    assert.equal((await retomadas()).length, 4, 'passar por elas não retoma nenhuma, mesmo à vista');
+    await j.ate(`window.falso.pedidos().criar.length === 6`, 'parou: as duas retomam');
+    assert.deepEqual([await retomadas(), (await forma(j)).linhas, await comFoco(j)],
+      [['t1', 't2', 't3', 't4', 't5', 't6'], [['t1', 't4'], ['t5', 't6']], 't4']);
+  },
+
+  async 'grade: a conversa que termina de abrir depois de a aba sair da grade recebe o tamanho mesmo assim'(abre) {
+    const j = await abre([pausada(1), term(2, 'comum')], { largura: 884, altura: 561, config: { ...LIGADA, 'terminais.ativo': 't2' } }); // cabe 1
+    assert.deepEqual([(await forma(j)).linhas, (await j.pedidos()).criar], [[['t2']], []]);
+    await j.demorar('criar', 1500);
+    await j.clicar(aba('t1')); // entra e começa a retomar
+    await j.clicar(aba('t2')); // sai antes de o processo abrir
+    const de = async (id) => (await j.pedidos()).redimensionar.filter(([x]) => x === id);
+    const antes = (await de('t1')).length;
+    await j.ate(`window.falso.pedidos().redimensionar.filter(([x]) => x === 't1').length > ${antes}`, 'o processo do t1 recebe o tamanho');
+    assert.deepEqual((await de('t1')).at(-1).slice(1), (await de('t2')).at(-1).slice(1), 'o da parte em que ele vai aparecer');
+  },
+
+  async 'grade: os painéis de subagente ficam na parte do Claude, embaixo dele com a parte estreita; F6 circula dentro da parte'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'claude')], { config: LIGADA }); // 1280x800: duas partes de uns 523px
+    await j.clicar(TELA('t1'));
+    const medir = await contador(j);
+    await j.js(`window.falso.iniciarSub('t1', 'a', 'Explore')`);
+    await j.ate(`!!document.querySelector('#ct-t1-corpo .sa-painel:not([hidden])')`, 'o painel');
+    assert.deepEqual(await medir(), ['t1'], 'só o terminal dele muda de tamanho');
+    const [parte, xterm, coluna] = [await j.caixa('#ct-t1-corpo'), await j.caixa('#ct-t1-corpo .ct-xterm-caixa'), await j.caixa('#ct-t1-corpo .sa')];
+    assert.ok(coluna.y >= xterm.baixo - 1 && coluna.x >= parte.x - 1 && coluna.direita <= parte.direita + 1, JSON.stringify([parte, xterm, coluna]));
+    const onde = () => j.js(`(() => { const a = document.activeElement; const p = a.closest('.sa-painel'); const c = a.closest('.ct-corpo');
+      return p ? p.id.split(':')[2] : c ? 'terminal ' + c.id.slice(3, -6) : a.matches('.ab-aba') ? 'aba ' + a.id.slice(3, -4) : a.tagName; })()`);
+    const caminho = [];
+    for (let i = 0; i < 3; i++) { await j.tecla('F6'); caminho.push(await onde()); }
+    assert.deepEqual(caminho, ['a', 'aba t1', 'terminal t1']);
+    assert.equal(await comFoco(j), 't1');
+  },
   async 'grade: faixas com contraste AA nos 13 temas, texto de 12px ou mais e 32px de altura'(abre) {
     for (const tema of TEMAS) {
       const j = await abre([term(1, 'claude'), term(2, 'comum')], { tema, config: LIGADA });

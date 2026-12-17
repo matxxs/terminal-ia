@@ -26,7 +26,7 @@ import { irPara } from '../roteador.ts';
 import { esquecerArquivos, montarArquivos } from '../arquivos/arquivos-tela.ts';
 import { opcaoGrade } from '../opcao-grade.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
-import { areaDaParte, montarGrade, ordemDeUso, quantosAVista, type Area } from './grade-logica.ts';
+import { areaDaParte, comNovo, focoAposFechar, montarGrade, ordemDeUso, quantosAVista, type Area } from './grade-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
 import { contasDoApp } from '../contas-estado.ts';
 import { abrirContasDaPasta, podeEscolherConta } from './contas-da-pasta.ts';
@@ -398,7 +398,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
 
   /**
    * `deTeclado`: andando pelas abas (setas, Ctrl+Tab). Passar por uma aba pausada não abre a CLI dela: ela só retoma se
-   * ficar à vista por ESPERA_RETOMAR_MS. Clique, Enter, a aba da abertura e o lado que aparece retomam na hora.
+   * ficar à vista por ESPERA_RETOMAR_MS. Clique, Enter, a aba da abertura e o lado que aparece retomam na hora. Na grade, a aba por
+   * que se passou continua à vista: enquanto o teclado anda, nenhuma retoma.
    */
   function mostrar(id: string, levarFoco: boolean, deTeclado = false): void {
     pararDeEsperar();
@@ -412,7 +413,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (!t) return;
     arq.esconder();
     vistos.set(projeto.id, id);
-    if (deTeclado && t.retomada() === 'pausada') {
+    if (deTeclado && (grade || t.retomada() === 'pausada')) {
       passando = id;
       timerPassando = setTimeout(() => { passando = null; cuidarDaVista(); }, ESPERA_RETOMAR_MS); // não está mais à vista: nada
     }
@@ -448,7 +449,15 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     return barra.contem(id, ativo) || (terminais.get(id)?.el.contains(ativo) ?? false) || focoPerdido();
   };
 
-  /** A aba à vista: grava qual é (para voltar a ela ao reabrir o app) e, se está pausada, retoma a conversa dela. */
+  /** Os terminais à vista: o da aba ou, com a grade, todos os dela. Nenhum com uma aba de arquivo à vista. */
+  const aVista = (): readonly string[] => {
+    const id = terminalVisto();
+    return id === null ? [] : grade ? emGrade : [id];
+  };
+  /**
+   * A aba à vista: grava qual é (para voltar a ela ao reabrir o app) e, se está pausada, retoma a conversa dela. Na grade, todas
+   * as pausadas à vista retomam: a capa de cada parte diz "Retomando a conversa…".
+   */
   function cuidarDaVista(): void {
     if (!carregado || !montada) return;
     const id = terminalVisto();
@@ -460,7 +469,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       const desfazer = (): void => { if (ativoGravado === id) ativoGravado = antes; };
       void api.config.salvar(CHAVE_TERMINAL_ATIVO, id).then((r) => { if (!r.ok) desfazer(); }, desfazer);
     }
-    if (lugar.naTela() && id !== passando && terminais.get(id)?.retomada() === 'pausada') retomarSePausada(id);
+    if (!lugar.naTela()) return;
+    for (const v of aVista()) {
+      const esperando = grade ? passando !== null : v === passando;
+      if (!esperando && terminais.get(v)?.retomada() === 'pausada') retomarSePausada(v);
+    }
   }
 
   /** A conversa da aba pausada volta: o main abre a CLI com o código que guardou. Uma vez por aba. */
@@ -513,7 +526,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const eraVista = vistos.get(projeto.id) === id;
     tirar(id, antigo);
     adicionar(r.dados, true);
-    if (eraVista) vistos.set(projeto.id, r.dados.id);
+    const novo = r.dados.id;
+    usos.set(projeto.id, (usos.get(projeto.id) ?? []).map((x) => (x === id ? novo : x))); // o lugar da antiga, também na ordem de uso
+    if (eraVista) vistos.set(projeto.id, novo);
     atualizar();
     if (acompanha) terminais.get(r.dados.id)?.focar();
   }
@@ -535,7 +550,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const ativo = document.activeElement;
     const naAba = barra.contem(id, ativo);
     const perdido = naAba || fechado.el.contains(ativo) || focoPerdido();
-    const seguinte = vistaAposFechar(modelo().map((a) => a.id), vista()!, id);
+    // Na grade, o foco vai para o usado mais recentemente que ficou; um por vez, para a vizinha na barra.
+    const ids = modelo().map((a) => a.id);
+    const seguinte = grade ? focoAposFechar(ordemDeUso(ids, usos.get(projeto.id) ?? [], vista()), vista()!, id) : vistaAposFechar(ids, vista()!, id);
     tirar(id, fechado);
     if (seguinte === null) vistos.delete(projeto.id); else vistos.set(projeto.id, seguinte);
     atualizar();
@@ -601,7 +618,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       mostrar(r.dados.id, true); // digita-se direto no terminal novo
       return;
     }
-    // Demorou, e o usuário já foi para outro lugar: a aba entra no fim, sem tirar dele a vista nem o teclado.
+    // Demorou, e o usuário já foi para outro lugar: a aba entra no fim, sem tirar dele a vista nem o teclado. Na grade, ele aparece.
+    usos.set(projeto.id, comNovo(usos.get(projeto.id) ?? [], r.dados.id));
     atualizar();
     segurarFoco(); // se ele estava numa opção da tela sem terminais, ela acabou de sumir
   }

@@ -347,6 +347,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
    regras acima. A linha entre as partes é a sombra de 1px de cada uma, no vão; a da beirada fica cortada. */
 .tt-pilha.tt-grade { --grade-linhas: 1; grid-template: repeat(var(--grade-linhas), minmax(0, 1fr)) / repeat(6, minmax(0, 1fr)); gap: 1px; overflow: clip; }
 .tt-grade > .ct-corpo { background: var(--painel); box-shadow: 0 0 0 1px var(--borda); }
+.tt-grade > .aq-vista { grid-area: 1 / 1 / -1 / -1; } /* a aba de arquivo ocupa a área toda; as partes ficam escondidas, do mesmo tamanho */
 .tt-grade .ct-corpo > :is(.ct-capa, .ct-retomada) { top: 34px; } /* a faixa fica à vista em cima da capa e do aviso */
 /* A faixa de cada parte: o nome, o sinal e a conta da aba (e, à direita, os botões da parte). A com o foco não se distingue só pela
    cor: tem a barra em cima e o negrito. 34px: cabem os botões de 32px e a linha de baixo. */
