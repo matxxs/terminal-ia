@@ -35,6 +35,7 @@ function montar(pasta = 'C:\\dev\\x') {
     fechar: (id: string) => { fechados.push(id); existem.delete(id); vivos.delete(id); },
     existe: (id: string) => existem.has(id),
     estaVivo: (id: string) => vivos.has(id),
+    prepararCodex: async () => {},
   };
   const contas = criarServicoContas(b, 'C:\\sem-conta-extra');
   const criar = (...args: unknown[]) => tratarCriarTerminal(b, g as never, contas, janela, pagina, args);

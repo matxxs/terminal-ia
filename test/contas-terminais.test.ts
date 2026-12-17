@@ -25,7 +25,7 @@ function montar(t: TestContext) {
   const p = b.adicionarProjeto(pasta, 1).id;
   const criados: OpcoesCriar[] = [];
   const fechados: string[] = [];
-  const g = { criar: (o: OpcoesCriar) => { criados.push(o); }, fechar: (id: string) => { fechados.push(id); }, existe: () => false, estaVivo: () => false };
+  const g = { criar: (o: OpcoesCriar) => { criados.push(o); }, fechar: (id: string) => { fechados.push(id); }, existe: () => false, estaVivo: () => false, prepararCodex: async () => {} };
   const contas = criarServicoContas(b, raiz);
   const nova = (ia: 'claude' | 'codex', nome: string): string => b.contas.criar({ id: randomUUID(), ia, nome }).id;
   const daConta = (ia: string, id: string): string => path.join(raiz, 'contas', `${ia}-${id}`);
