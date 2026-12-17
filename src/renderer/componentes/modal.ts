@@ -9,10 +9,13 @@ let fechar: (() => void) | null = null;
 
 function fundo(): HTMLElement { return document.getElementById('modal-fundo')!; }
 export function modalAberto(): boolean { return !fundo().hidden; }
+/** Para a janela que fecha sozinha quando algo dá certo. Quem chama confere antes que a dela é a que está aberta. */
+export function fecharModal(): void { fechar?.(); }
 
 function aoTeclar(e: KeyboardEvent): void {
   if (!modalAberto()) return;
-  if (e.key === 'Escape') { e.preventDefault(); fechar?.(); return; }
+  // Um campo dentro da janela que já tratou o Esc (fechou só ele) não fecha a janela junto.
+  if (e.key === 'Escape') { if (!e.defaultPrevented) { e.preventDefault(); fechar?.(); } return; }
   if (e.key !== 'Tab') return;
   const modal = document.getElementById('modal')!;
   const focaveis = [...modal.querySelectorAll<HTMLElement>(SELETOR_FOCAVEL)];
@@ -32,7 +35,8 @@ function devolverFoco(): void {
   if (alvo === null || alvo === document.body || document.activeElement !== alvo) document.getElementById('principal')?.focus();
 }
 
-interface Acao { rotulo: string; primaria?: boolean; esperaDoMouse?: number; aoClicar: () => void }
+/** `fica`: o clique não fecha a janela, que mostra o erro nela mesma e fecha com fecharModal. */
+interface Acao { rotulo: string; primaria?: boolean; esperaDoMouse?: number; fica?: boolean; aoClicar: () => void }
 
 /** O botão de uma ação. `aoValer`: só no clique que conta (veja abaixo o clique duplo e a `esperaDoMouse`, contada desde `apareceu`). */
 function criarBotao(a: Acao, apareceu: number, aoValer: () => void): HTMLButtonElement {
@@ -74,6 +78,7 @@ export function abrirModal(opts: {
     const acoes = document.getElementById('modal-acoes')!;
     let instancia: (() => void) | null = null;
     acoes.replaceChildren(...opts.acoes.map((a) => criarBotao(a, apareceu, () => {
+      if (a.fica) { a.aoClicar(); return; }
       const minha = instancia; // fecha só esta instância, nunca um modal aberto depois
       void executarAcao(a.aoClicar, () => minha?.(), () => fechar === minha, (t) => avisar(t, 'erro'),
         (p) => { for (const x of acoes.querySelectorAll('button')) x.disabled = p; });

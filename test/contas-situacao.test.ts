@@ -157,23 +157,7 @@ for (const jeito of JEITOS) {
   });
 }
 
-test('os cartões, sem abrir nada nem parar o app: o que está instalado e as contas de cada IA', async (t) => {
-  const ias = montarIas(t, 'exe', ['claude']);
-  const { leitor, nova, banco } = montar(t, ias);
-  const extra = nova('claude', 'Trabalho');
-  banco.contas.definirModelo('gemini', 'gemini-x', []);
-  let andou = false;
-  setImmediate(() => { andou = true; });
-  const cartoes = await leitor.cartoes();
-  assert.ok(andou, 'procurar as IAs no PATH não segura o app');
-  assert.deepEqual(cartoes.map((c) => [c.ia, c.instalada, c.contas.map((k) => k.id)]), [
-    ['claude', true, ['claude', extra.id]], ['codex', false, ['codex']], ['gemini', false, ['gemini']], ['opencode', false, ['opencode']],
-  ]);
-  assert.equal(cartoes[2]!.contas[0]!.modelo, 'gemini-x');
-  assert.deepEqual(ias.chamadas(), []);
-});
-
-test('unidade do PATH que não responde: os cartões falham, em vez de dizer que a IA não está instalada, e a que foi achada continua valendo', { skip: process.platform !== 'win32' }, async (t) => {
+test('unidade do PATH que não responde: a IA que foi achada continua sendo lida', { skip: process.platform !== 'win32' }, async (t) => {
   const ias = montarIas(t, 'exe', ['claude']);
   const { leitor } = montar(t, { ...ias, env: { ...ias.env, PATH: ['\\\\fora\\do-ar', ias.env.PATH].join(path.delimiter) } });
   const deVerdade = fsp.stat;
@@ -181,7 +165,6 @@ test('unidade do PATH que não responde: os cartões falham, em vez de dizer que
   syncBuiltinESMExports();
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   ias.responder('claude', { 'auth status': conectada('ana@exemplo.com', 'o') });
-  await assert.rejects(leitor.cartoes());
   assert.deepEqual([await leitor.versao('claude'), (await leitor.situacao('claude'))?.conexao, await leitor.versao('codex')], ['2.1.348', 'conectada', null]);
 });
 

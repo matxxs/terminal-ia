@@ -620,31 +620,68 @@ body:has(:where(#principal > :not(.tt-guardada)) .ed) #avisos { bottom: 104px; }
 .cf-ia-estado { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
 .cf-ia-estado:empty { display: none; }
 
-/* Tela "CLIs e modelos": um bloco de Configurações por IA e, nele, uma linha por conta. Tudo o que chega depois (versão, situação, quem
-   está conectado, Entrar ou Sair) já tem o lugar dele: a linha não muda de tamanho. */
-.cl-linha { display: flex; align-items: center; gap: 8px 10px; min-width: 0; }
-.cl-textos { flex: 1; min-width: 0; }
-.cl-logo { flex: none; display: block; width: 24px; height: 24px; }
-.cl-versao, .cl-quem { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
-.cl-corpo { display: grid; gap: 12px; }
-.cl-corpo[hidden] { display: none; }
-.cl-contas { list-style: none; margin: 0; padding: 0; }
-.cl-conta { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--borda); }
-.cl-conta:last-child { border-bottom: 1px solid var(--borda); }
-.cl-nome { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.cl-situacao { flex: none; color: var(--suave); font-size: var(--fs-sm); font-weight: 500; }
-.cl-situacao[data-conexao="conectada"] { color: var(--verde); }
-.cl-situacao[data-conexao="falta-entrar"], .cl-mesma { color: var(--amarelo); }
-.cl-linha-quem { min-height: 1.4em; font-size: var(--fs-sm); }
-.cl-linha-quem .cl-quem { flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cl-mesma { flex: none; max-width: calc(100% - 90px); overflow-wrap: anywhere; }
+/* Tela "CLIs e modelos", com as medidas do desenho da pessoa (desenho/clis.png): cartões de 250px no mínimo, lado a lado, com 12px entre
+   eles. Texto de 12px no mínimo, como no resto do app (no desenho, o caminho tem 11,5px e o selo, 11px). Tudo o que chega depois (selo,
+   caminho, quem está conectado) já tem o lugar dele: o cartão não muda de tamanho. */
+.cl { display: flex; flex-direction: column; gap: 22px; }
+.cl .tela-cabeca { margin-bottom: 0; }
+.cl .tela-cabeca h1 + .tela-sub { margin-top: 4px; font-size: var(--fs-sm); }
+.cl-secao { display: flex; flex-direction: column; gap: 12px; }
+.cl-secao-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cl-secao-t { font-size: var(--fs-nome); font-weight: 600; }
+.cl-secao-topo .btn { min-height: 34px; margin: -7px 0; font-size: var(--fs-sm); } /* o botão não alarga a linha do título: os cartões ficam onde o desenho os põe */
+.cl-falha:empty { display: none; }
+.cl-falha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cl-falha .tela-sub { margin: 0; }
+.cl-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.cl-cartao { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px; border: 1px solid var(--borda); border-radius: 12px; background: var(--painel); }
+.cl-topo { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cl-titulo { flex: 1; min-width: 0; overflow: hidden; font-size: var(--fs-nome); font-weight: 600; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.cl-selo { flex: none; padding: 2px 8px; border-radius: 99px; background: var(--btn-fundo); color: var(--suave); font-size: var(--fs-xs); font-weight: 600; line-height: 1.35; white-space: nowrap; }
+.cl-selo[data-tom="ok"] { background: var(--verde-suave); color: var(--verde); }
+.cl-selo[data-tom="atencao"] { background: var(--amarelo-suave); color: var(--amarelo); }
+.cl-info { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cl-caminho, .cl-quem { display: flex; min-width: 0; min-height: 1.4em; line-height: 1.4; white-space: nowrap; }
+.cl-caminho { color: var(--tenue); font-family: var(--fonte-mono); font-size: var(--fs-xs); }
+.cl-quem { color: var(--texto); font-size: var(--fs-sm); }
+.cl-corta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cl-fica { flex: none; white-space: pre; } /* o " · plano" começa com espaço */
+.cl-mesma { margin: 0; color: var(--amarelo); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .cl-mesma:empty, .cl-abaixo:empty { display: none; }
-.cl-acoes { flex-wrap: wrap; }
-.cl-modelo { flex: 1; font-size: var(--fs-sm); }
-.cl-modelo select { flex: 0 1 190px; min-width: 110px; text-overflow: ellipsis; }
-.cl-login { min-width: 84px; }
-.cl-espera { visibility: hidden; }
-.cl-falha { margin-bottom: 12px; }
+.cl-acao { align-self: flex-start; min-height: 34px; margin-top: 4px; font-size: var(--fs-sm); }
+/* "+ Adicionar conta": tracejado, como o "Abrir pasta..." da barra lateral. */
+.cl-adicionar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 146px; padding: 16px; border: 1px dashed var(--borda-campo); border-radius: 12px; background: transparent; color: var(--texto); font: inherit; font-weight: 600; cursor: pointer; }
+.cl-adicionar:hover { background: var(--lateral-hover); }
+.cl-adicionar[aria-disabled="true"] { background: transparent; color: var(--suave); cursor: default; }
+.cl-adicionar-motivo { color: var(--suave); font-size: var(--fs-sm); font-weight: 400; text-align: center; }
+.cl-adicionar-motivo:empty { display: none; }
+/* Janelas "Gerenciar", "Como instalar" e "Adicionar conta". */
+.cl-janela { display: flex; flex-direction: column; gap: 14px; width: min(460px, calc(100vw - 120px)); }
+.cl-campo { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 6px 12px; }
+.cl-campo > label { font-size: var(--fs-sm); font-weight: 600; }
+.cl-campo .bv-erro { grid-column: 2; }
+.cl-campo .bv-erro:empty { display: none; }
+.cl-campo select { width: 100%; text-overflow: ellipsis; }
+.cl-linha { display: flex; gap: 8px; min-width: 0; }
+.cl-linha input { flex: 1; min-width: 0; }
+.cl-dados { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: var(--fs-sm); }
+.cl-dados dt { color: var(--suave); }
+.cl-dados dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.cl-login { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.cl-login[hidden], .cl-aviso[hidden] { display: none; }
+.cl-aviso, .cl-texto { margin: 0; color: var(--suave); font-size: var(--fs-sm); }
+.cl-escolhas { display: flex; flex-direction: column; gap: 10px; }
+.cl-abaixo { padding-left: 84px; }
+.cl-status { margin: 0; min-height: 1.4em; color: var(--suave); font-size: var(--fs-sm); }
+.cl-status[data-erro] { color: var(--vermelho); }
+.cl-comando { display: flex; align-items: center; gap: 8px; }
+.cl-comando code { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--borda); border-radius: var(--raio-btn); background: var(--fundo); font-family: var(--fonte-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; user-select: all; }
+.cl-url { color: var(--texto); overflow-wrap: anywhere; user-select: all; }
+.cl-ias { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; border: 0; }
+.cl-ias legend { margin-bottom: 6px; padding: 0; font-size: var(--fs-sm); font-weight: 600; }
+.cl-ia-opcao { display: inline-flex; align-items: center; gap: 6px; min-height: var(--alvo-min); font-size: var(--fs-sm); }
+.cl-ia-opcao input { min-height: 0; margin: 0; }
+.cl-ia-opcao:has(:disabled) { color: var(--suave); }
 /* Sobre: versão, "Procurar atualização" e a linha da situação (o erro tem o texto dele, não só a cor). */
 .sb-versao { margin: -6px 0 0; color: var(--suave); }
 .sb-acoes { display: flex; flex-wrap: wrap; gap: 8px; }

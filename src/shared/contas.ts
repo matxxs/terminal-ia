@@ -32,12 +32,13 @@ export type Conexao = 'conectada' | 'falta-entrar' | 'desconhecida';
  * a mesma organização.
  */
 export interface SituacaoConta { contaId: string; conexao: Conexao; email: string | null; plano: string | null; mesmaQue: string | null }
-/** Uma IA na tela "CLIs e modelos", com a Principal primeiro. */
-export interface CartaoIa { ia: IaDaTela; instalada: boolean; contas: Conta[] }
 /** Canais contas:*. Nenhum abre terminal nem faz login: isso é terminais.criar com { entrar }. */
 export interface ApiContas {
-  /** Na hora, sem abrir a IA; versao e situacao perguntam a ela, e cada uma pode levar até 10 s. */
-  listar(): Promise<Resp<CartaoIa[]>>;
+  /**
+   * Todas, com a IA instalada ou não: na ordem da tela, a Principal primeiro em cada IA. Na hora; versao e situacao perguntam à IA, e cada
+   * uma pode levar até 10 s.
+   */
+  listar(): Promise<Resp<Conta[]>>;
   /** null: a IA não está instalada ou não disse. */
   versao(ia: IaDaTela): Promise<Resp<string | null>>;
   situacao(id: string): Promise<Resp<SituacaoConta>>;

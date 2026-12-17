@@ -587,11 +587,15 @@ const apiAtualizacao = {
 };
 
 // Contas das IAs (tela "CLIs e modelos"), como o main as devolve. `contas.extras`: as adicionadas, depois da Principal de cada IA;
-// `contas.situacoes`: por id (sem nada: falta entrar); `contas.modelos`: os do Codex; `contas.escolhidos`: o modelo de cada Principal.
+// `contas.situacoes`: por id (sem nada: falta entrar); `contas.modelos`: os do Codex (nome, ou { nome, esforcos }); `contas.escolhidos`: o
+// modelo de cada Principal; `contas.caminhos`: onde cada IA instalada foi achada (sem nada: C:\<ia>.cmd).
 // demorar('situacao:<id>', ms) e demorar('versao:<ia>', ms) valem para as próximas leituras; falhar('contas.<canal>'): responde com erro.
-const { extras = [], situacoes = {}, versoes = {}, modelos: modelosDoCodex = ['gpt-5.1-codex', 'gpt-5.1'], escolhidos = {} } = contas;
+const { extras = [], situacoes = {}, versoes = {}, modelos: modelosDoCodex = ['gpt-5.1-codex', 'gpt-5.1'], escolhidos = {}, caminhos = {} } = contas;
+const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const listaDoCodex = () => modelosDoCodex.map((m) => (typeof m === 'string' ? { nome: m, esforcos: ['low', 'medium', 'high'] } : m));
+const aceitos = (c, modelo) => (c.ia === 'claude' ? ESFORCOS : c.ia === 'codex' ? listaDoCodex().find((m) => m.nome === modelo)?.esforcos ?? ['low', 'medium', 'high'] : []);
 const listaDeContas = ['claude', 'codex', 'gemini', 'opencode'].flatMap((ia) =>
-  [{ id: ia, ia, nome: 'Principal', modelo: escolhidos[ia] ?? null }, ...extras.filter((c) => c.ia === ia).map((c) => ({ modelo: null, ...c }))]);
+  [{ id: ia, ia, nome: 'Principal', modelo: escolhidos[ia] ?? null, esforco: null }, ...extras.filter((c) => c.ia === ia).map((c) => ({ modelo: null, esforco: null, ...c }))]);
 const acharConta = (id) => listaDeContas.find((c) => c.id === id);
 const canalDeContas = (nome, fazer) => async (...args) => {
   pedidos.contas.push([nome, ...args]);
@@ -602,12 +606,12 @@ const canalDeContas = (nome, fazer) => async (...args) => {
 const nomeRepetido = (ia, nome, id) => listaDeContas.some((c) => c.ia === ia && c.id !== id && c.nome.toLocaleLowerCase() === nome.trim().toLocaleLowerCase());
 const REPETIDO = { ok: false, erro: 'Já existe uma conta com esse nome.' };
 const apiContas = {
-  listar: canalDeContas('listar', () => ok(structuredClone(['claude', 'codex', 'gemini', 'opencode'].map((ia) => ({ ia, instalada: instaladas.includes(ia), contas: listaDeContas.filter((c) => c.ia === ia) }))))),
+  listar: canalDeContas('listar', () => ok(structuredClone(['claude', 'codex', 'gemini', 'opencode'].flatMap((ia) => listaDeContas.filter((c) => c.ia === ia))))),
   versao: canalDeContas('versao', (ia) => ok(instaladas.includes(ia) ? versoes[ia] ?? '1.2.3' : null)),
   situacao: canalDeContas('situacao', (id) => ok({ contaId: id, conexao: 'falta-entrar', email: null, plano: null, mesmaQue: null, ...situacoes[id] })),
   criar: canalDeContas('criar', ({ ia, nome }) => {
     if (nomeRepetido(ia, nome)) return REPETIDO;
-    const c = { id: `00000000-0000-4000-8000-${String(listaDeContas.length).padStart(12, '0')}`, ia, nome: nome.trim(), modelo: null };
+    const c = { id: `00000000-0000-4000-8000-${String(listaDeContas.length).padStart(12, '0')}`, ia, nome: nome.trim(), modelo: null, esforco: null };
     listaDeContas.push(c);
     return ok({ ...c });
   }),
@@ -617,8 +621,22 @@ const apiContas = {
     c.nome = nome.trim();
     return ok({ ...c });
   }),
-  modelo: canalDeContas('modelo', (id, modelo) => { if (falhas.has('contas.modelo')) return erro; acharConta(id).modelo = modelo; return ok({ ...acharConta(id) }); }),
-  modelos: canalDeContas('modelos', (ia) => ok(ia === 'claude' ? ['opus', 'sonnet', 'haiku', 'fable'] : [...modelosDoCodex])),
+  // Como o main: o esforço que o modelo novo não aceita volta ao padrão; o que o modelo da conta não aceita é recusado.
+  modelo: canalDeContas('modelo', (id, modelo) => {
+    if (falhas.has('contas.modelo')) return erro;
+    const c = acharConta(id);
+    c.modelo = modelo;
+    if (c.esforco !== null && !aceitos(c, modelo).includes(c.esforco)) c.esforco = null;
+    return ok({ ...c });
+  }),
+  esforco: canalDeContas('esforco', (id, esforco) => {
+    const c = acharConta(id);
+    if (falhas.has('contas.esforco') || (esforco !== null && !aceitos(c, c.modelo).includes(esforco))) return erro;
+    c.esforco = esforco;
+    return ok({ ...c });
+  }),
+  modelos: canalDeContas('modelos', (ia) => ok(ia === 'claude' ? ['opus', 'sonnet', 'haiku', 'fable'].map((nome) => ({ nome, esforcos: ESFORCOS }))
+    : ia === 'codex' ? listaDoCodex() : [])),
   sair: canalDeContas('sair', (id) => { if (!falhas.has('contas.sair')) situacoes[id] = { conexao: 'falta-entrar' }; return ok(null); }),
 };
 
@@ -670,7 +688,7 @@ contextBridge.exposeInMainWorld('api', {
   clis: {
     detectar: async () => {
       await demora('detectar');
-      return Object.keys(NOMES).filter((t) => t !== 'comum').map((t) => ({ tipo: t, nome: NOMES[t], caminho: instaladas.includes(t) ? `C:\\${t}.cmd` : null, emDuvida: emDuvida.includes(t) }));
+      return Object.keys(NOMES).filter((t) => t !== 'comum').map((t) => ({ tipo: t, nome: NOMES[t], caminho: instaladas.includes(t) ? caminhos[t] ?? `C:\\${t}.cmd` : null, emDuvida: emDuvida.includes(t) }));
     },
   },
   caminhoDoArquivo: () => '',

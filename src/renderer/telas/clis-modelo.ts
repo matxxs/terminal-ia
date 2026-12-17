@@ -1,82 +1,97 @@
-// O modelo padrão de uma conta: "Padrão da IA", os da lista da IA ou "Outro…", digitado. Vale na hora, para os próximos terminais.
-import type { Conta } from '../../shared/contas.ts';
-import { avisar } from '../componentes/avisos.ts';
+// O modelo e o esforço de uma conta, na janela "Gerenciar": cada escolha grava na hora e vale para os próximos terminais. "Outro…" abre um
+// campo para digitar o nome do modelo.
+import type { Resp } from '../../shared/api.ts';
+import { ehEsforco, esforcosAceitos, type Conta, type ModeloIa } from '../../shared/contas.ts';
 import { el } from '../componentes/dom.ts';
 import { campoNaTela } from './clis-campo.ts';
-import { erroDoModelo, opcoesDeModelo, rotuloDoModelo } from './clis-logica.ts';
+import { erroDoModelo, opcoesDeEsforco, opcoesDeModelo, textoDoGravado } from './clis-logica.ts';
 
 /** Nunca é nome de modelo: tem espaço. */
 const OUTRO = 'outro modelo';
-const FALHA = 'Não deu para gravar o modelo.';
 
-export interface ModeloDaConta {
-  /** O rótulo e a escolha, numa linha. */
-  linha: HTMLElement;
-  /** Onde o campo de "Outro…" abre. */
-  abaixo: HTMLElement;
+export interface EscolhasDaConta {
+  el: HTMLElement;
   /** Os modelos que a IA informou. */
-  definirLista(lista: readonly string[]): void;
+  definirLista(lista: readonly ModeloIa[]): void;
 }
 
-/** `idDono`: o elemento com o nome da conta ou da IA, para quem ouve a tela. */
-export function montarModelo(conta: Conta, idDono: string): ModeloDaConta {
-  let atual = conta.modelo;
-  let lista: readonly string[] = [];
-  const id = `cl-modelo-${conta.id}`;
-  const rotulo = el('label', undefined, 'Modelo padrão');
-  rotulo.id = `${id}-r`;
-  rotulo.htmlFor = id;
-  const campo = el('select');
-  campo.id = id;
-  campo.setAttribute('aria-labelledby', `${rotulo.id} ${idDono}`);
-  const linha = el('div', 'cf-campo-linha cl-modelo');
-  linha.append(rotulo, campo);
+function escolha(id: string, rotulo: string): [HTMLElement, HTMLSelectElement] {
+  const r = el('label', undefined, rotulo);
+  r.htmlFor = id;
+  const s = el('select');
+  s.id = id;
+  const linha = el('div', 'cl-campo');
+  linha.append(r, s);
+  return [linha, s];
+}
+function preencher(s: HTMLSelectElement, pares: readonly (readonly [string, string])[]): void {
+  s.replaceChildren(...pares.map(([valor, texto]) => {
+    const o = el('option', undefined, texto);
+    o.value = valor;
+    return o;
+  }));
+}
+
+/** `aoGravar`: a conta como ficou e o que dizer; `conta` null: não gravou, e o texto é o motivo. */
+export function montarEscolhas(inicial: Conta, aoGravar: (conta: Conta | null, texto: string) => void): EscolhasDaConta {
+  let conta = inicial;
+  let lista: readonly ModeloIa[] = [];
+  const caixa = el('div', 'cl-escolhas');
+  const [linhaModelo, modelo] = escolha('cl-modelo', 'Modelo');
   const abaixo = el('div', 'cl-abaixo');
+  const [linhaEsforco, esforco] = escolha('cl-esforco', 'Esforço');
+  caixa.append(linhaModelo, abaixo);
+  if (esforcosAceitos(conta.ia, null, []).length > 0) caixa.append(linhaEsforco); // Gemini e OpenCode não têm
 
   function pintar(): void {
-    campo.replaceChildren(...[...opcoesDeModelo(conta.ia, lista, atual), [OUTRO, 'Outro…'] as const].map(([valor, texto]) => {
-      const o = el('option', undefined, texto);
-      o.value = valor;
-      return o;
-    }));
-    campo.value = atual ?? '';
+    preencher(modelo, [...opcoesDeModelo(conta.ia, lista.map((m) => m.nome), conta.modelo), [OUTRO, 'Outro…']]);
+    modelo.value = abaixo.hasChildNodes() ? OUTRO : conta.modelo ?? '';
+    preencher(esforco, opcoesDeEsforco(esforcosAceitos(conta.ia, conta.modelo, lista), conta.esforco));
+    esforco.value = conta.esforco ?? '';
   }
 
   let pedidos = 0;
-  /** Andando com as setas, cada passo grava: vale a resposta do último. */
-  async function gravar(modelo: string | null): Promise<string | null> {
+  /** Andando com as setas, cada passo grava: vale a resposta do último. Devolve o motivo da falha; null: gravou. */
+  async function gravar(fazer: () => Promise<Resp<Conta>>, falha: string, escolheuEsforco: boolean): Promise<string | null> {
     const pedido = ++pedidos;
+    const antes = conta;
     let r;
-    try { r = await window.api.contas.modelo(conta.id, modelo); } catch { r = { ok: false as const, erro: FALHA }; }
-    if (r.ok) atual = r.dados.modelo;
+    try { r = await fazer(); } catch { r = { ok: false as const, erro: falha }; }
+    if (r.ok) conta = r.dados;
     if (pedido !== pedidos) return null;
-    if (!r.ok) return r.erro;
     pintar();
-    avisar(`Modelo padrão: ${rotuloDoModelo(conta.ia, atual)}. Vale para os próximos terminais.`, 'info', id);
+    if (!r.ok) return r.erro;
+    aoGravar(conta, textoDoGravado(antes, conta, escolheuEsforco));
     return null;
   }
+  const doModelo = (m: string | null): Promise<string | null> => gravar(() => window.api.contas.modelo(conta.id, m), 'Não deu para gravar o modelo.', false);
+
   function abrirOutro(): void {
     const outro = campoNaTela({
-      id: `${id}-outro`, rotulo: 'Nome do modelo', valor: atual ?? '', sim: 'Salvar', conferir: erroDoModelo,
-      gravar: (v) => gravar(v.trim()),
-      aoFechar: () => { abaixo.replaceChildren(); pintar(); campo.focus(); },
+      id: 'cl-modelo-outro', rotulo: 'Nome do modelo', valor: conta.modelo ?? '', sim: 'Salvar', conferir: erroDoModelo,
+      gravar: (v) => doModelo(v.trim()),
+      aoFechar: () => { abaixo.replaceChildren(); pintar(); modelo.focus(); },
     });
     abaixo.replaceChildren(outro.form);
     outro.focar();
   }
-  campo.addEventListener('change', () => {
-    if (campo.value === OUTRO) { abrirOutro(); return; }
+  modelo.addEventListener('change', () => {
+    if (modelo.value === OUTRO) { abrirOutro(); return; }
     abaixo.replaceChildren();
-    void gravar(campo.value || null).then((erro) => { if (erro !== null) { pintar(); avisar(erro, 'erro'); } });
+    void doModelo(modelo.value || null).then((erro) => { if (erro !== null) aoGravar(null, erro); });
+  });
+  esforco.addEventListener('change', () => {
+    const e = esforco.value;
+    void gravar(() => window.api.contas.esforco(conta.id, ehEsforco(e) ? e : null), 'Não deu para gravar o esforço.', true)
+      .then((erro) => { if (erro !== null) aoGravar(null, erro); });
   });
   pintar();
   return {
-    linha, abaixo,
+    el: caixa,
     definirLista(l) {
+      if (l === lista) return; // sem refazer as opções de uma lista aberta
       lista = l;
-      const aberto = abaixo.hasChildNodes();
       pintar();
-      if (aberto) campo.value = OUTRO;
     },
   };
 }

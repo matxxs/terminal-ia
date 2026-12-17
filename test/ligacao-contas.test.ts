@@ -99,9 +99,9 @@ test('entrar, conferir e sair de uma conta; o e-mail só chega à tela: não fic
     assert.ok(r.ok, JSON.stringify(r));
     return [r.dados.conexao, r.dados.email];
   };
-  const cartoes = await app.api.contas.listar();
-  assert.ok(cartoes.ok);
-  assert.deepEqual(cartoes.dados.map((c) => [c.ia, c.instalada, c.contas.length]), [['claude', true, 3], ['codex', false, 1], ['gemini', false, 1], ['opencode', false, 1]]);
+  const contas = await app.api.contas.listar();
+  assert.ok(contas.ok);
+  assert.deepEqual(contas.dados.map((c) => c.id), ['claude', TRABALHO, PESSOAL, 'codex', 'gemini', 'opencode'], 'as contas aparecem com a IA instalada ou não');
   assert.deepEqual(await conexao(), ['falta-entrar', null]);
   assert.equal(existsSync(pastaDa(app.pastas, TRABALHO)), false, 'conferir não cria a pasta da conta');
   const r = await app.api.terminais.criar(projeto.id, 'claude', { entrar: TRABALHO });

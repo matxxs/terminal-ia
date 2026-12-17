@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { Banco } from '../src/main/db.ts';
 import { registrarIpcContas } from '../src/main/contas/contas-ipc.ts';
 import { criarLeitorDeIas, type LeitorDeIas } from '../src/main/contas/situacao.ts';
-import { ESFORCOS, type CartaoIa, type Conta, type ModeloIa, type SituacaoConta } from '../src/shared/contas.ts';
+import { ESFORCOS, type Conta, type ModeloIa, type SituacaoConta } from '../src/shared/contas.ts';
 import type { Resp } from '../src/shared/api.ts';
 import { conectada, montarIas } from './apoio/contas.ts';
 
@@ -44,9 +44,8 @@ test('criar, renomear, escolher o modelo e listar; a recusa do banco chega com o
   assert.equal(dados(await pedir<Conta>('modelo', nova.id, 'opus')).modelo, 'opus');
   assert.equal(dados(await pedir<Conta>('modelo', nova.id, null)).modelo, null);
   assert.equal(dados(await pedir<Conta>('modelo', 'gemini', 'gemini-x')).modelo, 'gemini-x');
-  assert.deepEqual(dados(await pedir<CartaoIa[]>('listar')).map((c) => [c.ia, c.instalada, c.contas.map((k) => [k.nome, k.modelo])]), [
-    ['claude', true, [['Casa', null], ['Empresa', null]]], ['codex', true, [['Principal', null]]],
-    ['gemini', false, [['Principal', 'gemini-x']]], ['opencode', false, [['Principal', null]]],
+  assert.deepEqual(dados(await pedir<Conta[]>('listar')).map((c) => [c.ia, c.nome, c.modelo]), [
+    ['claude', 'Casa', null], ['claude', 'Empresa', null], ['codex', 'Principal', null], ['gemini', 'Principal', 'gemini-x'], ['opencode', 'Principal', null],
   ]);
   assert.equal(erro(await pedir('criar', { ia: 'claude', nome: 'CASA' })), 'Já existe uma conta com esse nome.');
   assert.equal(erro(await pedir('renomear', nova.id, '  ')), 'Use um nome de 1 a 30 caracteres.');
@@ -104,8 +103,8 @@ test('situação, versão, modelos e sair; a IA que falha ao sair dá um texto d
 
 test('erro inesperado vira o texto do canal, sem detalhe', async (t) => {
   const estourar = async (): Promise<never> => { throw new Error('C:\\Users\\Ana\\x ana@exemplo.com'); };
-  const { pedir } = montar(t, () => ({ cartoes: () => { throw new Error('ana@exemplo.com'); }, versao: estourar, situacao: estourar, modelos: estourar, esforcos: estourar, sair: estourar }));
-  for (const [canal, ...args] of [['listar'], ['versao', 'claude'], ['situacao', 'claude'], ['modelos', 'codex'], ['esforco', 'claude', 'low'], ['sair', 'claude']] as [string, ...unknown[]][]) {
+  const { pedir } = montar(t, () => ({ versao: estourar, situacao: estourar, modelos: estourar, esforcos: estourar, sair: estourar }));
+  for (const [canal, ...args] of [['versao', 'claude'], ['situacao', 'claude'], ['modelos', 'codex'], ['esforco', 'claude', 'low'], ['sair', 'claude']] as [string, ...unknown[]][]) {
     const m = erro(await pedir(canal, ...args));
     assert.match(m, /^Não deu para /, canal);
     assert.doesNotMatch(m, /ana|Users/i, canal);

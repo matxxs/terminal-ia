@@ -3,7 +3,7 @@
 import { mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { ESFORCOS, esforcosAceitos, IAS_DA_TELA, MODELOS_DO_CLAUDE, temContas } from '../../shared/contas.ts';
-import type { CartaoIa, Conta, Esforco, IaComConta, IaDaTela, ModeloIa, SituacaoConta } from '../../shared/contas.ts';
+import type { Conta, Esforco, IaComConta, IaDaTela, ModeloIa, SituacaoConta } from '../../shared/contas.ts';
 import { montarComando, versaoEm, type Ambiente, type Comando } from '../chat/comando.ts';
 import { rodarCurto, type FimCurto, type OpcoesCurto } from '../chat/filho.ts';
 import { acharSemTravar } from '../clis.ts';
@@ -26,8 +26,6 @@ export interface OpcoesLeitor {
   prazoSaida?: number;
 }
 export interface LeitorDeIas {
-  /** Sem abrir a IA. */
-  cartoes(): Promise<CartaoIa[]>;
   versao(ia: IaDaTela): Promise<string | null>;
   /** null: a conta não existe, ou a IA não tem contas. */
   situacao(contaId: string): Promise<SituacaoConta | null>;
@@ -180,15 +178,6 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
   }
 
   return {
-    async cartoes() {
-      const onde = await procurar();
-      const todas = contas.listar();
-      return IAS_DA_TELA.map((ia) => {
-        const caminho = onde.get(ia);
-        if (caminho === undefined) throw new Error('Uma unidade do PATH não respondeu.'); // "não instalada" seria um palpite
-        return { ia, instalada: caminho !== null, contas: todas.filter((c) => c.ia === ia) };
-      });
-    },
     versao: (ia) => juntar(versoes, ia, () => lerAVersao(ia)),
     async situacao(contaId) {
       const conta = contas.obter(contaId);
