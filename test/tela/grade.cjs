@@ -786,4 +786,29 @@ const cenarios = {
   },
 };
 
+// Fotos para conferir a olho com o desenho (.superpowers/documentos/desenho/terminais.png): TELA_FOTOS=<pasta>, TELA_SO="grade: fotos".
+if (process.env.TELA_FOTOS) {
+  Object.assign(cenarios, {
+    async 'grade: fotos da grade, de um recolhido, do expandido e de todos recolhidos, em Grafite e em Claro'(abre) {
+      for (const tema of ['grafite', 'claro']) {
+        const j = await abre([term(1, 'claude', { nome: 'Corrigir login' }), term(2, 'codex'), term(3, 'claude', { estado: 'ocupado' }), term(4, 'comum')],
+          { ...GRANDE, tema, config: LIGADA });
+        await j.clicar(TELA('t2'));
+        assert.deepEqual((await forma(j)).linhas, [['t1', 't2'], ['t3', 't4']]);
+        await j.foto(`grade-quatro-${tema}`);
+        await j.clicar(RECOLHER('t4'));
+        assert.deepEqual([(await forma(j)).linhas, await recolhidos(j)], [[['t1', 't2'], ['t3']], ['t4']]);
+        await j.foto(`grade-recolhido-${tema}`);
+        await j.clicar(EXPANDIR('t2'));
+        assert.deepEqual((await forma(j)).linhas, [['t2']]);
+        await j.foto(`grade-expandido-${tema}`);
+        await j.clicar(`${LADO(0)} .tt-recolher-todos`);
+        assert.deepEqual((await forma(j)).linhas, []);
+        await j.foto(`grade-todos-recolhidos-${tema}`);
+        j.fechar();
+      }
+    },
+  });
+}
+
 module.exports = cenarios;
