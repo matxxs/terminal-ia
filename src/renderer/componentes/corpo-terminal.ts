@@ -147,7 +147,6 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pausado = false; // a tela do projeto está guardada, ou o terminal não cabe na grade
   let naGrade = false; // o último definirParte deu um lugar a ele
-  let areaMedida = ''; // o tamanho da área na última medida
   let medido = false; // já saiu dos 80x24 com que o xterm nasce
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
@@ -389,9 +388,17 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   const ajustar = (): void => {
     if (!term || !fit || destruido || parado()) return;
     if (area.clientWidth === 0 || area.clientHeight === 0) return; // sem espaço na tela: nunca manda tamanho 0
-    try { fit.fit(); } catch { return; }
+    // O renderizador DOM do xterm 6 arredonda a largura do desenho pelas colunas de agora (DomRenderer._updateDimensions): a conta do
+    // fit muda com as colunas que o terminal tem. Medido a partir de outras (os 80 de nascença, o tamanho de antes), pode parar a uma
+    // coluna do tamanho estável; repetido com as colunas novas, acerta. Até 3 vezes, para nunca girar.
+    try {
+      for (let i = 0; i < 3; i++) {
+        const [c, l] = [term.cols, term.rows];
+        fit.fit();
+        if (term.cols === c && term.rows === l) break;
+      }
+    } catch { return; }
     medido = true;
-    areaMedida = `${area.clientWidth}x${area.clientHeight}`;
     // A nota acima do xterm tira linhas dele, mas o processo já não existe; pausada, ele ainda não existe.
     if (!aceitaEntrada(estadoAtual) || retomada === 'pausada') return;
     const novo = { cols: term.cols, rows: term.rows };
@@ -405,9 +412,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     if (parado()) return;
     timer = setTimeout(() => { timer = null; if (segurando) esperandoAjuste.add(agendarAjuste); else ajustar(); }, ATRASO_AJUSTE_MS);
   };
-  // O primeiro aviso do observador chega depois da primeira medida, com a área que ela já mediu: medir de novo só mandaria ao PTY
-  // um tamanho a mais, porque o xterm ainda acerta a medida da célula.
-  const observador = new ResizeObserver(() => { if (term && areaMedida === `${area.clientWidth}x${area.clientHeight}`) return; agendarAjuste(); });
+  const observador = new ResizeObserver(() => agendarAjuste());
   observador.observe(area);
   const aoTema = (): void => { if (term) term.options.theme = temaAtual(); };
   document.addEventListener(EVENTO_TEMA, aoTema);

@@ -601,8 +601,6 @@ const cenarios = {
     const CARTAO = `${LADO(0)} .tt-recolhidos`;
     const ver = (sel) => j.js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return [e.checkVisibility(), e.textContent]; })()`);
     assert.deepEqual([await ver(BARRA), (await ver(CARTAO))[0]], [[true, 'Recolher todos'], false]);
-    // A primeira medida sai antes de o xterm medir a célula (63 colunas, e são 64): a primeira ida e volta a acerta, e só então se conta.
-    await j.clicar(BARRA); await j.clicar(BARRA); await j.assentar(); await esperar(250);
     const medir = await contador(j);
     await j.clicar(BARRA);
     assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await ver(BARRA), await j.foco()],
@@ -639,10 +637,6 @@ const cenarios = {
   async 'grade: Expandir faz o terminal ocupar a área inteira, com o foco; os outros ficam escondidos, sem a marca e sem mudar de tamanho; Restaurar devolve a grade'(abre) {
     const j = await abre(comuns(4), { ...GRANDE, config: LIGADA });
     await j.clicar(TELA('t1'));
-    // Aquecimento: a primeira medida de um terminal às vezes sai antes de o xterm medir a célula (103 para 104 colunas) e dá um
-    // pedido a mais. Uma ida e volta o absorve, e o que se conta abaixo é só o que Expandir e Restaurar fazem.
-    await j.clicar(EXPANDIR('t2'));
-    await j.clicar(EXPANDIR('t2'));
     const medir = await contador(j);
     await medir();
     const nomeDoBotao = (id) => j.js(`document.querySelector('${EXPANDIR(id)}').getAttribute('aria-label')`);
