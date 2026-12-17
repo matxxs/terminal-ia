@@ -41,6 +41,13 @@ export function leitorDe(l: LinhaVista): string {
 
 const igual = (atual: number): LinhaVista => ({ tipo: '', atual, antiga: null, anteriorDe: null });
 
+/** As linhas do texto lido do disco, com qualquer quebra; a quebra do fim não é uma linha a mais. */
+export function linhasDoTexto(texto: string): string[] {
+  const linhas = texto.split(/\r\n|\n|\r/);
+  if (linhas.length > 0 && linhas.at(-1) === '') linhas.pop();
+  return linhas;
+}
+
 /**
  * As linhas do arquivo com os trechos encaixados. Linha alterada: a versão anterior logo acima, como apagada e sem número.
  * Num trecho com mais linhas de um lado, as que sobram são novas (ou apagadas, no lugar onde estavam).

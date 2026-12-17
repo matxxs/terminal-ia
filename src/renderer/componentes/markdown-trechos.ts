@@ -117,23 +117,106 @@ function aparar(cru: string): string {
   return cru.slice(0, fim);
 }
 
-/**
- * `aberto`: o texto ainda está chegando. A marca pela metade no fim não aparece, e o negrito, o código e o link que só
- * falta fechar já aparecem como vão ficar: nada pisca nem muda de lugar quando o resto chega.
- */
-export function lerTrechos(texto: string, aberto: boolean, dentroDeLink = false): Trecho[] {
-  let t = texto;
-  if (aberto) {
-    let fim = t.length;
-    while (fim > 0 && '*_`[\\'.includes(t[fim - 1]!)) fim--;
-    t = t.slice(0, fim);
+/** O que começa num caractere especial, e onde acaba: um texto a continuar, ou trechos já prontos. */
+type Lido = { texto: string; fim: number } | { trechos: Trecho[]; fim: number };
+
+/** Quantas vezes o caractere de `i` se repete a partir dele. */
+function repeticoes(t: string, i: number): number {
+  let n = 1;
+  while (t[i + n] === t[i]) n++;
+  return n;
+}
+
+function lerEscape(t: string, i: number): Lido {
+  const seguinte = t[i + 1] ?? '';
+  return ESCAPAVEL.test(seguinte) ? { texto: seguinte, fim: i + 2 } : { texto: '\\', fim: i + 1 };
+}
+
+function lerCodigo(t: string, i: number, aberto: boolean, fecharCrases: ReturnType<typeof buscaDeCrases>): Lido {
+  const n = repeticoes(t, i);
+  const fecho = fecharCrases(n, i + n);
+  const metade = fecho < 0 && aberto && n <= 2 && !t.includes('\n', i);
+  if (fecho < 0 && !metade) return { texto: t.slice(i, i + n), fim: i + n };
+  const dentro = t.slice(i + n, metade ? t.length : fecho).replaceAll('\n', ' ');
+  const folgado = dentro.length > 2 && dentro.startsWith(' ') && dentro.endsWith(' ') && dentro.trim() !== '';
+  return { trechos: [{ tipo: 'codigo', texto: folgado ? dentro.slice(1, -1) : dentro }], fim: metade ? t.length : fecho + n };
+}
+
+/** `[texto](endereço)` e `![imagem](endereço)`, também os que ainda estão chegando. */
+function lerColchetes(t: string, i: number, { pares, aberto: semPar }: ReturnType<typeof paresDeColchetes>, aberto: boolean): Lido {
+  const imagem = t[i] === '!';
+  const colchete = imagem ? i + 1 : i;
+  const soTexto: Lido = { texto: t.slice(i, colchete + 1), fim: colchete + 1 };
+  const fecho = pares.get(colchete);
+  const d = fecho !== undefined && t[fecho + 1] === '(' ? lerDestino(t, fecho + 2) : null;
+  const e = d !== null && d !== 'metade' ? enderecoSeguro(d.cru) : null;
+  if (e && d !== null && d !== 'metade') {
+    const miolo = lerTrechos(t.slice(colchete + 1, fecho), false, true);
+    const filhos: Trecho[] = miolo.length > 0 ? miolo : [{ tipo: 'texto', texto: imagem ? 'imagem' : e.url }];
+    return { trechos: [{ tipo: 'link', url: e.url, destino: destinoAVista(planoDosTrechos(filhos), e.host), filhos }], fim: d.fim };
   }
+  // Link pela metade: já aparece só o texto dele. Colado numa palavra (v[0) ou seguido de espaço ([ ]), não é link.
+  if (!aberto || PALAVRA.test(antesDe(t, i)) || ESPACO.test(depoisDe(t, colchete + 1))) return soTexto;
+  if (fecho === undefined) return colchete === semPar && !t.includes('\n', i) ? { trechos: [], fim: colchete + 1 } : soTexto;
+  const esperando = fecho === t.length - 1 || (d === 'metade' && /^h?t{0,2}p?s?:?\/{0,2}$|^https?:\/\/\S*/i.test(t.slice(fecho + 2, fecho + 12)));
+  return esperando ? { trechos: lerTrechos(t.slice(colchete + 1, fecho), false, true), fim: t.length } : soTexto;
+}
+
+/** O link de um endereço que está, ele mesmo, à vista no texto. */
+function linkDoEndereco(cru: string): Trecho | null {
+  const e = enderecoSeguro(cru);
+  return e && { tipo: 'link', url: e.url, destino: destinoAVista(cru, e.host), filhos: [{ tipo: 'texto', texto: cru }] };
+}
+
+/** `<https://…>` */
+function lerEntreSinais(t: string, i: number): Lido {
+  const fim = /[^\s<>]*>/y;
+  fim.lastIndex = i + 1;
+  const cru = /^<https?:/i.test(t.slice(i, i + 7)) ? fim.exec(t)?.[0].slice(0, -1) ?? '' : '';
+  const link = linkDoEndereco(cru);
+  return link ? { trechos: [link], fim: i + cru.length + 2 } : { texto: '<', fim: i + 1 };
+}
+
+/** Endereço no meio do texto. `inicio`: o http:// ou https:// que está em `i`. */
+function lerSolto(t: string, i: number, inicio: string, aberto: boolean): Lido {
+  SOLTO.lastIndex = i;
+  const cru = /[\p{L}\p{N}]/u.test(antesDe(t, i)) ? '' : SOLTO.exec(t)?.[0] ?? '';
+  const limpo = aparar(cru);
+  // Encostado no fim do texto que chega, ainda pode crescer: por enquanto é texto, para não abrir o lugar errado.
+  const link = aberto && i + cru.length >= t.length ? null : linkDoEndereco(limpo);
+  if (link) return { trechos: [link], fim: i + limpo.length };
+  // passa por ele inteiro: procurar outro endereço dentro dele percorreria o mesmo texto muitas vezes
+  const fim = i + Math.max(limpo.length, inicio.length);
+  return { texto: t.slice(i, fim), fim };
+}
+
+/** A sequência de * ou de _ em `i`: pelos vizinhos dela, pode abrir, fechar, os dois ou nada (CommonMark: flanking). */
+function novaMarca(t: string, i: number, anterior: Marca | null): Marca {
+  const char = t[i]!;
+  const n = repeticoes(t, i);
+  const [antes, depois] = [antesDe(t, i), depoisDe(t, i + n)];
+  const [espacoAntes, espacoDepois] = [ESPACO.test(antes), ESPACO.test(depois)];
+  const [pontoAntes, pontoDepois] = [PONTUACAO.test(antes), PONTUACAO.test(depois)];
+  const esquerda = !espacoDepois && (!pontoDepois || espacoAntes || pontoAntes);
+  const direita = !espacoAntes && (!pontoAntes || espacoDepois || pontoDepois);
+  const abre = char === '*' ? esquerda : esquerda && (!direita || pontoAntes);
+  const fecha = char === '*' ? direita : direita && (!esquerda || pontoDepois);
+  const marca: Marca = {
+    tipo: 'marca', char, sobra: n, tamanho: n, abre, fecha, adivinha: abre && (n > 1 || espacoAntes || pontoAntes),
+    fechamentos: 0, aberturas: [], anterior, proxima: null, solta: false,
+  };
+  if (anterior) anterior.proxima = marca;
+  return marca;
+}
+
+/** O texto em partes, na ordem: os trechos já prontos e as sequências de * e _, que ainda não se sabe o que são. */
+function lerPartes(t: string, aberto: boolean, dentroDeLink: boolean): (Trecho | Marca)[] {
   const partes: (Trecho | Marca)[] = [];
   let ultima: Marca | null = null;
   let pendente = '';
   const escrever = (): void => { if (pendente !== '') { partes.push({ tipo: 'texto', texto: pendente }); pendente = ''; } };
   const por = (x: Trecho | Marca): void => { escrever(); partes.push(x); };
-  const { pares, aberto: semPar } = paresDeColchetes(t);
+  const colchetes = paresDeColchetes(t);
   const fecharCrases = buscaDeCrases(t);
 
   for (let i = 0; i < t.length;) {
@@ -143,119 +226,69 @@ export function lerTrechos(texto: string, aberto: boolean, dentroDeLink = false)
     pendente += t.slice(i, m.index);
     i = m.index;
     const c = m[0];
-
     if (c === '\n') {
       pendente = pendente.trimEnd();
       por({ tipo: 'quebra' });
       i++;
       while (t[i] === ' ' || t[i] === '\t') i++;
-    } else if (c === '\\') {
-      const seguinte = t[i + 1] ?? '';
-      const escapa = ESCAPAVEL.test(seguinte);
-      pendente += escapa ? seguinte : '\\';
-      i += escapa ? 2 : 1;
-    } else if (c === '`') {
-      let n = 1;
-      while (t[i + n] === '`') n++;
-      const fecho = fecharCrases(n, i + n);
-      const metade = fecho < 0 && aberto && n <= 2 && !t.includes('\n', i);
-      if (fecho < 0 && !metade) { pendente += t.slice(i, i + n); i += n; continue; }
-      const dentro = t.slice(i + n, metade ? t.length : fecho).replaceAll('\n', ' ');
-      const folgado = dentro.length > 2 && dentro.startsWith(' ') && dentro.endsWith(' ') && dentro.trim() !== '';
-      por({ tipo: 'codigo', texto: folgado ? dentro.slice(1, -1) : dentro });
-      i = metade ? t.length : fecho + n;
-    } else if (c === '[' || c === '![') {
-      const colchete = i + c.length - 1;
-      const fecho = pares.get(colchete);
-      const temDestino = fecho !== undefined && t[fecho + 1] === '(';
-      const d = !dentroDeLink && temDestino ? lerDestino(t, fecho + 2) : null;
-      const e = d !== null && d !== 'metade' ? enderecoSeguro(d.cru) : null;
-      if (e && d !== null && d !== 'metade') {
-        const miolo = lerTrechos(t.slice(colchete + 1, fecho), false, true);
-        const filhos: Trecho[] = miolo.length > 0 ? miolo : [{ tipo: 'texto', texto: c === '[' ? e.url : 'imagem' }];
-        por({ tipo: 'link', url: e.url, destino: destinoAVista(planoDosTrechos(filhos), e.host), filhos });
-        i = d.fim;
-        continue;
-      }
-      // Link pela metade: já aparece só o texto dele. Colado numa palavra (v[0) ou seguido de espaço ([ ]), não é link.
-      const podeSer = aberto && !dentroDeLink && !PALAVRA.test(antesDe(t, i)) && !ESPACO.test(depoisDe(t, colchete + 1));
-      const esperando = fecho === undefined ? colchete === semPar && !t.includes('\n', i)
-        : fecho === t.length - 1 || (d === 'metade' && /^h?t{0,2}p?s?:?\/{0,2}$|^https?:\/\/\S*/i.test(t.slice(fecho + 2, fecho + 12)));
-      if (!podeSer || !esperando) { pendente += c; i += c.length; }
-      else if (fecho === undefined) i = colchete + 1;
-      else {
-        for (const x of lerTrechos(t.slice(colchete + 1, fecho), false, true)) por(x);
-        i = t.length;
-      }
-    } else if (c === '<') {
-      const fim = /[^\s<>]*>/y;
-      fim.lastIndex = i + 1;
-      const cru = /^<https?:/i.test(t.slice(i, i + 7)) ? fim.exec(t)?.[0].slice(0, -1) : undefined;
-      const e = cru === undefined || dentroDeLink ? null : enderecoSeguro(cru);
-      if (!e || cru === undefined) { pendente += '<'; i++; continue; }
-      por({ tipo: 'link', url: e.url, destino: destinoAVista(cru, e.host), filhos: [{ tipo: 'texto', texto: cru }] });
-      i += cru.length + 2;
     } else if (c === '*' || c === '_') {
-      let n = 1;
-      while (t[i + n] === c) n++;
-      const [antes, depois] = [antesDe(t, i), depoisDe(t, i + n)];
-      const [espacoAntes, espacoDepois] = [ESPACO.test(antes), ESPACO.test(depois)];
-      const [pontoAntes, pontoDepois] = [PONTUACAO.test(antes), PONTUACAO.test(depois)];
-      const esquerda = !espacoDepois && (!pontoDepois || espacoAntes || pontoAntes);
-      const direita = !espacoAntes && (!pontoAntes || espacoDepois || pontoDepois);
-      const abre = c === '*' ? esquerda : esquerda && (!direita || pontoAntes);
-      const fecha = c === '*' ? direita : direita && (!esquerda || pontoDepois);
-      escrever();
-      const marca: Marca = {
-        tipo: 'marca', char: c, sobra: n, tamanho: n, abre, fecha, adivinha: abre && (n > 1 || espacoAntes || pontoAntes),
-        fechamentos: 0, aberturas: [], anterior: ultima, proxima: null, solta: false,
-      };
-      if (ultima) ultima.proxima = marca;
-      ultima = marca;
-      partes.push(marca);
-      i += n;
-    } else { // http:// ou https://
-      SOLTO.lastIndex = i;
-      const cru = dentroDeLink || /[\p{L}\p{N}]/u.test(antesDe(t, i)) ? '' : SOLTO.exec(t)?.[0] ?? '';
-      const limpo = aparar(cru);
-      // Encostado no fim do texto que chega, ainda pode crescer: por enquanto é texto, para não abrir o lugar errado.
-      const e = aberto && i + cru.length >= t.length ? null : enderecoSeguro(limpo);
-      if (!e) { // passa por ele inteiro: procurar outro endereço dentro dele percorreria o mesmo texto muitas vezes
-        const n = Math.max(limpo.length, c.length);
-        pendente += t.slice(i, i + n);
-        i += n;
-        continue;
-      }
-      por({ tipo: 'link', url: e.url, destino: destinoAVista(limpo, e.host), filhos: [{ tipo: 'texto', texto: limpo }] });
-      i += limpo.length;
+      ultima = novaMarca(t, i, ultima);
+      por(ultima);
+      i += ultima.tamanho;
+    } else {
+      const lido = c === '\\' ? lerEscape(t, i)
+        : c === '`' ? lerCodigo(t, i, aberto, fecharCrases)
+        : dentroDeLink ? { texto: c, fim: i + c.length } // um link não tem outro dentro
+        : c === '<' ? lerEntreSinais(t, i)
+        : c === '[' || c === '![' ? lerColchetes(t, i, colchetes, aberto)
+        : lerSolto(t, i, c, aberto);
+      if ('texto' in lido) pendente += lido.texto; else for (const x of lido.trechos) por(x);
+      i = lido.fim;
     }
   }
   escrever();
-  casarMarcas(partes, aberto);
+  return partes;
+}
+
+/**
+ * `aberto`: o texto ainda está chegando. A marca pela metade no fim não aparece, e o negrito, o código e o link que só
+ * falta fechar já aparecem como vão ficar: nada pisca nem muda de lugar quando o resto chega.
+ */
+export function lerTrechos(texto: string, aberto: boolean, dentroDeLink = false): Trecho[] {
+  let fim = texto.length;
+  if (aberto) while (fim > 0 && '*_`[\\'.includes(texto[fim - 1]!)) fim--;
+  const partes = lerPartes(texto.slice(0, fim), aberto, dentroDeLink);
+  casarMarcas(partes);
+  if (aberto) abrirAteOFim(partes);
   return montarArvore(partes);
 }
 
 const ehMarca = (x: Trecho | Marca): x is Marca => x.tipo === 'marca';
 
+function tirar(m: Marca): void {
+  if (m.anterior) m.anterior.proxima = m.proxima;
+  if (m.proxima) m.proxima.anterior = m.anterior;
+  m.solta = true;
+}
+
+/** A marca mais perto, para trás, que `f` pode fechar; null se não há nenhuma depois de `fundo`. */
+function aberturaDe(f: Marca, fundo: Marca | null): Marca | null {
+  for (let a = f.anterior; a && a !== fundo; a = a.anterior) {
+    const impar = (a.fecha || f.abre) && (a.tamanho + f.tamanho) % 3 === 0 && !(a.tamanho % 3 === 0 && f.tamanho % 3 === 0);
+    if (a.char === f.char && a.abre && !impar) return a;
+  }
+  return null;
+}
+
 /** Regra do CommonMark (delimiter stack): cada marca de fechar procura para trás a de abrir, sem repassar o que já falhou. */
-function casarMarcas(partes: readonly (Trecho | Marca)[], aberto: boolean): void {
-  const tirar = (m: Marca): void => {
-    if (m.anterior) m.anterior.proxima = m.proxima;
-    if (m.proxima) m.proxima.anterior = m.anterior;
-    m.solta = true;
-  };
+function casarMarcas(partes: readonly (Trecho | Marca)[]): void {
   const fundos = new Map<string, Marca | null>();
   let f: Marca | null = partes.find(ehMarca) ?? null;
   while (f) {
     if (!f.fecha || f.sobra === 0) { f = f.proxima; continue; }
     const chave = `${f.char}${f.abre}${f.tamanho % 3}`;
-    const fundo = fundos.get(chave) ?? null;
-    let a: Marca | null = f.anterior;
-    for (; a && a !== fundo; a = a.anterior) {
-      const impar = (a.fecha || f.abre) && (a.tamanho + f.tamanho) % 3 === 0 && !(a.tamanho % 3 === 0 && f.tamanho % 3 === 0);
-      if (a.char === f.char && a.abre && !impar) break;
-    }
-    if (!a || a === fundo) {
+    const a = aberturaDe(f, fundos.get(chave) ?? null);
+    if (!a) {
       fundos.set(chave, f.anterior);
       const proxima: Marca | null = f.proxima;
       if (!f.abre) tirar(f);
@@ -271,8 +304,10 @@ function casarMarcas(partes: readonly (Trecho | Marca)[], aberto: boolean): void
     if (a.sobra === 0) tirar(a);
     if (f.sobra === 0) { const proxima: Marca | null = f.proxima; tirar(f); f = proxima; }
   }
-  if (!aberto) return;
-  // O que ficou aberto no fim do texto que chega: fica aberto até o fim (montarArvore fecha).
+}
+
+/** O que ficou aberto no fim do texto que chega: fica aberto até o fim (montarArvore fecha). */
+function abrirAteOFim(partes: readonly (Trecho | Marca)[]): void {
   let m = partes.findLast((x): x is Marca => ehMarca(x) && !x.solta) ?? null;
   for (let n = 0; m && n < 2; m = m.anterior) {
     if (!m.adivinha || m.sobra === 0) continue;

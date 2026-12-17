@@ -14,9 +14,10 @@ import { botao } from '../componentes/pecas.ts';
 import {
   contasDoRamo, escolhaDoConflito, PERGUNTA_JUNTAR, perguntaEnviar, perguntaPublicar, remotoPadrao, rotuloDoBotao, rotuloDoRamo, textoDoRamo,
 } from './commit-logica.ts';
+import { ICONE_RAMO } from './commit-topo.ts';
 import type { NomesConflito } from './conflito-logica.ts';
-import { escolherLado, escolherRamo, montarMenuRamo, mostrarAtencao, mostrarErroGit, pedirNomeRamo, type AcoesRamo } from './menu-ramo.ts';
-import { ICONE_RAMO, montarPainelCommit, type PainelCommit } from './painel-commit.ts';
+import { escolherDaLista, escolherLado, montarMenuRamo, mostrarAtencao, mostrarErroGit, pedirNomeRamo, type AcoesRamo } from './menu-ramo.ts';
+import { montarPainelCommit, type PainelCommit } from './painel-commit.ts';
 
 /** O botão: um círculo cortado por uma linha (o commit no meio do histórico). */
 const ICONE_COMMIT = 'M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM3 12h5.5M15.5 12H21';
@@ -61,6 +62,50 @@ export interface GitDaTela {
 
 type Chamada<T> = () => Promise<Resp<T>>;
 
+/** O botão Commit da barra, com o número de arquivos mudados no canto. Escondido até se saber que a pasta é de um repositório. */
+function montarBotaoCommit(): { el: HTMLButtonElement; pintar(git: EstadoGit | null): void } {
+  const btn = botao('btn-icone tt-commit', '', ICONE_COMMIT);
+  btn.title = 'Commit';
+  btn.setAttribute('aria-label', 'Commit');
+  btn.setAttribute('aria-pressed', 'false');
+  btn.hidden = true;
+  const selo = el('span', 'tt-selo');
+  selo.setAttribute('aria-hidden', 'true'); // o número está no nome do botão
+  selo.hidden = true;
+  btn.append(selo);
+  return {
+    el: btn,
+    pintar(git) {
+      btn.hidden = git === null;
+      const n = git?.mudancas.length ?? 0;
+      selo.textContent = n > 99 ? '99+' : String(n);
+      selo.hidden = n === 0;
+      btn.setAttribute('aria-label', git?.cortado ? `Commit, mais de ${n.toLocaleString('pt-BR')} arquivos mudados` : rotuloDoBotao(n));
+    },
+  };
+}
+
+/** O ramo no rodapé: o botão com o nome e as contas, e o menu do ramo, que abre para cima. */
+function montarRamoDoRodape(acoes: AcoesRamo, id: string): { el: HTMLElement; menu: HTMLElement; pintar(git: EstadoGit | null): void } {
+  const rodape = el('span', 'tt-ramo-lugar');
+  rodape.hidden = true;
+  const btnRamo = botao('tt-ramo', '', ICONE_RAMO);
+  const textoRamo = el('span', 'tt-ramo-texto');
+  btnRamo.append(textoRamo);
+  rodape.append(btnRamo);
+  return {
+    el: rodape,
+    menu: montarMenuRamo(btnRamo, acoes, id, true),
+    pintar(git) {
+      rodape.hidden = git === null;
+      if (!git) return;
+      textoRamo.textContent = textoDoRamo(git);
+      btnRamo.setAttribute('aria-label', rotuloDoRamo(git));
+      btnRamo.title = git.juncao ? `${textoDoRamo(git)}: junção parada` : `${textoDoRamo(git)}: ${contasDoRamo(git)}`;
+    },
+  };
+}
+
 export function montarGit(g: GanchosGit): GitDaTela {
   const api = window.api;
   const id = g.projetoId;
@@ -80,16 +125,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
   const estadoGit = (): EstadoGit | null => (estado?.repositorio ? estado : null);
 
   // ---------- o botão da barra e o ramo no rodapé ----------
-  const btn = botao('btn-icone tt-commit', '', ICONE_COMMIT);
-  btn.title = 'Commit';
-  btn.setAttribute('aria-label', 'Commit');
-  btn.setAttribute('aria-pressed', 'false');
-  btn.hidden = true;
-  const selo = el('span', 'tt-selo');
-  selo.setAttribute('aria-hidden', 'true'); // o número está no nome do botão
-  selo.hidden = true;
-  btn.append(selo);
-
+  const botaoCommit = montarBotaoCommit();
   const acoesRamo: AcoesRamo = {
     estado: estadoGit,
     puxar: () => { void puxar(); },
@@ -100,13 +136,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     criar: () => { void criar(); },
     juntar: () => { void juntar(); },
   };
-  const rodape = el('span', 'tt-ramo-lugar');
-  rodape.hidden = true;
-  const btnRamo = botao('tt-ramo', '', ICONE_RAMO);
-  const textoRamo = el('span', 'tt-ramo-texto');
-  btnRamo.append(textoRamo);
-  rodape.append(btnRamo);
-  const menuRodape = montarMenuRamo(btnRamo, acoesRamo, `${g.prefixo}-menu-ramo-rodape`, true);
+  const rodape = montarRamoDoRodape(acoesRamo, `${g.prefixo}-menu-ramo-rodape`);
 
   const painel = montarPainelCommit({
     prefixo: g.prefixo,
@@ -117,21 +147,8 @@ export function montarGit(g: GanchosGit): GitDaTela {
       puxar: () => { void puxar(); },
       enviar: () => { void enviar(); },
       cancelarRede,
-      commit: async (mensagem, caminhos, enviarDepois) => {
-        const r = await fazer('Fazendo o commit…', 'Commit', async () => (await salvarAntesDoCommit(id, 'commit')) ?? api.git.commit(id, mensagem, caminhos));
-        if (!r) return false;
-        if (enviarDepois) void enviar();
-        return true;
-      },
-      sugerir: async (caminhos) => {
-        let r: Resp<{ ia: 'claude' | 'codex'; mensagem: string }>;
-        limparErro(); // o erro da sugestão de antes não fica junto da nova
-        try { r = await api.git.sugerir(id, caminhos); } catch { r = { ok: false, erro: 'Não foi possível pedir a sugestão à IA.' }; }
-        if (!vivo) return null;
-        if (!r.ok && r.codigo === 'cancelado') { situacao('Sugestão parada.', true); return null; }
-        if (!r.ok) { erro('Sugerir a mensagem', r.erro, r.detalhe); return null; }
-        return { mensagem: r.dados.mensagem, ia: NOME_IA[r.dados.ia] };
-      },
+      commit: fazerCommit,
+      sugerir: pedirSugestao,
       cancelarSugestao: () => { api.git.cancelarSugestao(id).catch(() => {}); },
       resolver: () => { void resolver(); },
       desfazer: () => { void desfazer(); },
@@ -148,17 +165,8 @@ export function montarGit(g: GanchosGit): GitDaTela {
     const antes = estado;
     estado = e;
     const git = estadoGit();
-    btn.hidden = git === null;
-    const n = git?.mudancas.length ?? 0;
-    selo.textContent = n > 99 ? '99+' : String(n);
-    selo.hidden = n === 0;
-    btn.setAttribute('aria-label', git?.cortado ? `Commit, mais de ${n.toLocaleString('pt-BR')} arquivos mudados` : rotuloDoBotao(n));
-    rodape.hidden = git === null;
-    if (git) {
-      textoRamo.textContent = textoDoRamo(git);
-      btnRamo.setAttribute('aria-label', rotuloDoRamo(git));
-      btnRamo.title = git.juncao ? `${textoDoRamo(git)}: junção parada` : `${textoDoRamo(git)}: ${contasDoRamo(git)}`;
-    }
+    botaoCommit.pintar(git);
+    rodape.pintar(git);
     painel.pintar(git);
     if (erroDeLer !== null) limparErro(); // o estado chegou
     if (git?.juncao && !(antes?.repositorio && antes.juncao)) lerAgente();
@@ -166,7 +174,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
   }
   /** Não deu para ler: o botão aparece (o painel é onde se vê o porquê) e o que está à vista pode ser velho. */
   function falhouAoLer(texto: string, detalhe?: string): void {
-    if (estado === null) btn.hidden = false; // sem saber se é do git; a pasta que não é continua sem ele
+    if (estado === null) botaoCommit.el.hidden = false; // sem saber se é do git; a pasta que não é continua sem ele
     if (!painel.aberto()) return;
     const qual = `${texto}\n${detalhe ?? ''}`;
     if (qual === erroDeLer || (erroDeLer === null && painel.temErro())) return; // já visto, ou há o erro de uma ação
@@ -237,6 +245,21 @@ export function montarGit(g: GanchosGit): GitDaTela {
   /** A junção parou com conflito: o painel aparece, para a pessoa ver o que fazer. */
   function seParou(): void { if (estadoGit()?.juncao) g.alternarPainel(true, false); }
 
+  async function fazerCommit(mensagem: string, caminhos: string[], enviarDepois: boolean): Promise<boolean> {
+    const r = await fazer('Fazendo o commit…', 'Commit', async () => (await salvarAntesDoCommit(id, 'commit')) ?? api.git.commit(id, mensagem, caminhos));
+    if (!r) return false;
+    if (enviarDepois) void enviar();
+    return true;
+  }
+  async function pedirSugestao(caminhos: string[]): Promise<{ mensagem: string; ia: string } | null> {
+    let r: Resp<{ ia: 'claude' | 'codex'; mensagem: string }>;
+    limparErro(); // o erro da sugestão de antes não fica junto da nova
+    try { r = await api.git.sugerir(id, caminhos); } catch { r = { ok: false, erro: 'Não foi possível pedir a sugestão à IA.' }; }
+    if (!vivo) return null;
+    if (!r.ok && r.codigo === 'cancelado') { situacao('Sugestão parada.', true); return null; }
+    if (!r.ok) { erro('Sugerir a mensagem', r.erro, r.detalhe); return null; }
+    return { mensagem: r.dados.mensagem, ia: NOME_IA[r.dados.ia] };
+  }
   async function buscar(auto: boolean): Promise<void> {
     ultimaBusca = Date.now();
     const r = await fazer('Buscando novidades…', 'Buscar novidades', async () => {
@@ -272,7 +295,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
       // Sem "origin" e com mais de um servidor, a pessoa escolhe; a escolha (ou a confirmação) diz o nome dele.
       let remoto = remotoPadrao(e.remotos);
       if (remoto === null) {
-        remoto = await escolherRamo({
+        remoto = await escolherDaLista({
           titulo: 'Publicar o ramo', sim: 'Publicar', opcoes: e.remotos.map((v) => ({ valor: v, rotulo: v })),
           texto: `O projeto tem ${e.remotos.length} servidores e nenhum se chama origin. Em qual publicar o ramo ${e.ramo}?`,
         });
@@ -306,7 +329,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     const { atual, locais, soNoServidor } = r.dados;
     const opcoes = [...locais.filter((x) => x !== atual).map((v) => ({ valor: v, rotulo: v })), ...soNoServidor.map((v) => ({ valor: v, rotulo: `${v} (só no servidor)` }))];
     if (opcoes.length === 0) { situacao('Não há outro ramo para trocar. Crie um em "Criar ramo…".', true); return; }
-    const escolha = await escolherRamo({
+    const escolha = await escolherDaLista({
       titulo: 'Trocar de ramo', sim: 'Trocar', opcoes,
       texto: `Agora em ${atual ?? 'nenhum ramo'}. Os arquivos do projeto passam a ser os do ramo escolhido.`,
     });
@@ -327,7 +350,7 @@ export function montarGit(g: GanchosGit): GitDaTela {
     const { atual, locais, remotos } = r.dados;
     const opcoes = [...locais.filter((x) => x !== atual).map((v) => ({ valor: v, rotulo: v })), ...remotos.map((v) => ({ valor: v, rotulo: `${v} (do servidor)` }))];
     if (opcoes.length === 0) { situacao('Não há outro ramo para juntar.', true); return; }
-    const escolha = await escolherRamo({
+    const escolha = await escolherDaLista({
       titulo: `Juntar outro ramo em ${atual ?? atualAgora}`, sim: 'Juntar', opcoes,
       texto: `O que o ramo escolhido tem e ${atual ?? atualAgora} não tem entra em ${atual ?? atualAgora}. Se as mesmas linhas mudaram dos dois lados, a junção para e o painel Commit mostra os conflitos.`,
     });
@@ -386,10 +409,10 @@ export function montarGit(g: GanchosGit): GitDaTela {
   reler(true);
 
   return {
-    botao: btn,
+    botao: botaoCommit.el,
     painel,
-    rodape,
-    menuRodape,
+    rodape: rodape.el,
+    menuRodape: rodape.menu,
     estado: () => estado,
     reler,
     aoAbrir() {

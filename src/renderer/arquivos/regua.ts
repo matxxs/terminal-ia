@@ -5,15 +5,24 @@
 import { el } from '../componentes/dom.ts';
 import { faixasDaRegua, polegarDaRegua, topoPeloArraste, topoPeloTrilho, type MedidasRolagem, type TipoLinha } from './linhas-logica.ts';
 
+interface Faixa { tipo: string; inicio: number; tamanho: number }
+
 export interface Regua {
   el: HTMLElement;
   /** As marcas: o tipo de cada linha do texto rolado, com `altura` px por linha e `margem` px de respiro em cima e embaixo. */
   marcar(linhas: readonly { tipo: TipoLinha }[], g: { altura: number; margem: number }): void;
   /** As marcas já em faixas (a classe e a fração do trilho): as partes de cada ramo num arquivo com conflito. */
-  marcarFaixas(faixas: readonly { tipo: string; inicio: number; tamanho: number }[]): void;
+  marcarFaixas(faixas: readonly Faixa[]): void;
   /** O polegar acompanha a rolagem (já pinta sozinho ao rolar e ao mudar de tamanho; chame ao aparecer). */
   pintar(): void;
   destruir(): void;
+}
+
+function criarMarca(f: Faixa): HTMLElement {
+  const s = el('span', f.tipo);
+  s.style.top = `min(${(f.inicio * 100).toFixed(4)}%, 100% - 3px)`; // a marca mínima (3 px) do fim não passa do trilho
+  s.style.height = `${(f.tamanho * 100).toFixed(4)}%`;
+  return s;
 }
 
 /** A régua de `rolagem` (o elemento que rola na vertical); `linha`: px que a roda anda por linha. */
@@ -34,7 +43,7 @@ export function montarRegua(rolagem: HTMLElement, linha: number): Regua {
     polegar.style.height = `${p.tamanho}px`;
     polegar.style.transform = `translateY(${p.inicio}px)`;
   }
-  regua.addEventListener('pointerdown', (e) => {
+  function aoPegar(e: PointerEvent): void {
     if (e.button !== 0 || arraste) return;
     const m = medidas();
     const p = polegarDaRegua(m);
@@ -46,7 +55,8 @@ export function montarRegua(rolagem: HTMLElement, linha: number): Regua {
     regua.setPointerCapture(e.pointerId);
     polegar.classList.add('arrastando');
     pintar();
-  });
+  }
+  regua.addEventListener('pointerdown', aoPegar);
   regua.addEventListener('pointermove', (e) => {
     if (arraste?.id === e.pointerId) rolagem.scrollTop = topoPeloArraste(arraste.topo, e.clientY - arraste.y, arraste.m);
   });
@@ -66,13 +76,8 @@ export function montarRegua(rolagem: HTMLElement, linha: number): Regua {
   tamanhos.observe(regua); // a altura do trilho
   tamanhos.observe(rolagem); // a barra horizontal que aparece depois (linha comprida desenhada aos poucos) muda a parte à vista
 
-  function marcarFaixas(faixas: readonly { tipo: string; inicio: number; tamanho: number }[]): void {
-    marcas.replaceChildren(...faixas.map((f) => {
-      const s = el('span', f.tipo);
-      s.style.top = `min(${(f.inicio * 100).toFixed(4)}%, 100% - 3px)`; // a marca mínima (3 px) do fim não passa do trilho
-      s.style.height = `${(f.tamanho * 100).toFixed(4)}%`;
-      return s;
-    }));
+  function marcarFaixas(faixas: readonly Faixa[]): void {
+    marcas.replaceChildren(...faixas.map(criarMarca));
     pintar();
   }
 

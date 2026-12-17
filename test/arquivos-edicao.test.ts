@@ -252,6 +252,16 @@ test('trocaQueDesfaz: com todas as linhas apagadas (texto vazio), as do commit v
   assert.equal(trocaQueDesfaz('', '', { linha: 0, novas: 0, antigas: [] }), null, 'nada a desfazer');
 });
 
+test('trocaQueDesfaz nas bordas: nada a desfazer, trecho no fim sem quebra e texto posto encostado nele', () => {
+  assert.equal(trocaQueDesfaz('a\nb\n', 'a\nb\n', { linha: 1, novas: 1, antigas: ['b'] }), null, 'as linhas já são as do commit');
+  const noFim = { linha: 1, novas: 1, antigas: [] }; // a última linha, nova e sem quebra: ela leva a quebra da de cima
+  assert.deepEqual(trocaQueDesfaz('a\nnovo', 'a\nnovo', noFim), { inicio: 1, fim: 6, texto: '' });
+  assert.equal(trocaQueDesfaz('a\nnovo', 'ax\nnovo', noFim), null, 'mexido na quebra que sairia');
+  assert.equal(trocaQueDesfaz('a\nnovo', 'a\nx\nnovo', noFim), null);
+  assert.equal(trocaQueDesfaz('a\nB', 'a\nB\nc', { linha: 1, novas: 1, antigas: ['b'] }), null, 'linha posta depois da última, que não tinha quebra');
+  assert.equal(trocaQueDesfaz('a\nB\nc\n', 'a\nx\n\nc\n', { linha: 1, novas: 1, antigas: ['b'] }), null, 'trocar a linha dele não é pôr uma antes');
+});
+
 test('trocaQueDesfaz ao acaso: desfazer cada trecho dá o texto de agora com aquele trecho como no commit, e anda junto com uma linha posta antes', () => {
   // mulberry32: um gerador de verdade (o LCG com `% n` repete nos bits de baixo e dava só 5 casos)
   let semente = 0x9e3779b9;

@@ -1,0 +1,87 @@
+// Contas das IAs (mais de um login do Claude e do Codex): o que o main e a tela usam. Nada de login passa por aqui; o e-mail e o plano
+// (SituacaoConta) só vão do main para a tela, e nenhum dos dois os guarda.
+import type { Resp } from './api.ts';
+import type { TipoCli } from './eventos.ts';
+import { limparNome } from './nome-terminal.ts';
+
+export type IaDaTela = Exclude<TipoCli, 'comum'>;
+export const IAS_DA_TELA: readonly IaDaTela[] = ['claude', 'codex', 'gemini', 'opencode'];
+export type IaComConta = 'claude' | 'codex';
+/** Por IA, contando a Principal. */
+export const MAX_CONTAS = 4;
+export const TAM_NOME_CONTA = 30;
+/** Conta extra: UUID v4 minúsculo. Só ele vira nome de pasta. */
+export const ID_CONTA_EXTRA = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const MODELO = /^[A-Za-z0-9._:/[\]][A-Za-z0-9._:/[\]-]{0,99}$/;
+
+/** Os níveis de esforço, do menor para o maior, escritos como as IAs escrevem. */
+export const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type Esforco = (typeof ESFORCOS)[number];
+/** No Codex, quando não se sabe o que o modelo aceita: o padrão dele ou um modelo digitado. */
+export const ESFORCOS_SEM_SABER: readonly Esforco[] = ['low', 'medium', 'high'];
+/** Um modelo que dá para escolher sem digitar, com os níveis de esforço que ele aceita. */
+export interface ModeloIa { nome: string; esforcos: readonly Esforco[] }
+
+/** O id da Principal é o nome da IA ('claude'). `modelo` e `esforco` null: o padrão da IA. */
+export interface Conta { id: string; ia: IaDaTela; nome: string; modelo: string | null; esforco: Esforco | null }
+
+/** 'desconhecida': não deu para conferir (demorou, a versão da IA não tem o comando, resposta que o app não entende). */
+export type Conexao = 'conectada' | 'falta-entrar' | 'desconhecida';
+/**
+ * `email` e `plano`: só no Claude, se ele disser. `mesmaQue`: o nome de outra conta do Claude, acima desta na lista, com o mesmo e-mail e
+ * a mesma organização.
+ */
+export interface SituacaoConta { contaId: string; conexao: Conexao; email: string | null; plano: string | null; mesmaQue: string | null }
+/** Canais contas:*. Nenhum abre terminal nem faz login: isso é terminais.criar com { entrar }. */
+export interface ApiContas {
+  /**
+   * Todas, com a IA instalada ou não: na ordem da tela, a Principal primeiro em cada IA. Na hora; versao e situacao perguntam à IA, e cada
+   * uma pode levar até 10 s.
+   */
+  listar(): Promise<Resp<Conta[]>>;
+  /** null: a IA não está instalada ou não disse. */
+  versao(ia: IaDaTela): Promise<Resp<string | null>>;
+  situacao(id: string): Promise<Resp<SituacaoConta>>;
+  criar(nova: { ia: IaComConta; nome: string }): Promise<Resp<Conta>>;
+  renomear(id: string, nome: string): Promise<Resp<Conta>>;
+  /** null: o padrão da IA. O esforço que o modelo novo não aceita volta junto ao padrão: está na conta devolvida. */
+  modelo(id: string, modelo: string | null): Promise<Resp<Conta>>;
+  /** null: o padrão da IA. Recusa o nível que o modelo da conta não aceita (esforcosAceitos). */
+  esforco(id: string, esforco: Esforco | null): Promise<Resp<Conta>>;
+  /** Os que dá para escolher sem digitar; vazio: não deu para saber. */
+  modelos(ia: IaDaTela): Promise<Resp<ModeloIa[]>>;
+  /** Sai do login desta conta com o comando da própria IA. */
+  sair(id: string): Promise<Resp<null>>;
+}
+/** Os nomes curtos que o Claude Code aceita em --model: cada um é sempre o modelo mais novo da família. */
+export const MODELOS_DO_CLAUDE: readonly string[] = ['opus', 'sonnet', 'haiku', 'fable'];
+
+export const temContas = (ia: string): ia is IaComConta => ia === 'claude' || ia === 'codex';
+/**
+ * O id da conta extra; null: a Principal. Ela tem duas formas, null na aba (terminais.conta) e o nome da IA na tabela de contas e na tela:
+ * quem recebe uma conta passa por aqui. Um id que não vale fica como veio, para ser recusado, e nunca vira a Principal.
+ */
+export const contaExtra = (ia: TipoCli, id: string | null): string | null => (id === ia ? null : id);
+export const ehIaDaTela = (v: unknown): v is IaDaTela => (IAS_DA_TELA as readonly unknown[]).includes(v);
+/** O formato de um id de conta, extra ou Principal; não diz se ela existe. */
+export const ehIdDeConta = (v: unknown): v is string => ehIaDaTela(v) || (typeof v === 'string' && ID_CONTA_EXTRA.test(v));
+export const ehPrincipal = (c: Pick<Conta, 'id' | 'ia'>): boolean => contaExtra(c.ia, c.id) === null;
+
+export const ehEsforco = (v: unknown): v is Esforco => (ESFORCOS as readonly unknown[]).includes(v);
+/** Os níveis que dá para escolher com este modelo (null: o padrão da IA). `lista`: os modelos que a IA informou. */
+export function esforcosAceitos(ia: IaDaTela, modelo: string | null, lista: readonly ModeloIa[]): readonly Esforco[] {
+  if (ia === 'claude') return ESFORCOS;
+  return ia === 'codex' ? lista.find((m) => m.nome === modelo)?.esforcos ?? ESFORCOS_SEM_SABER : [];
+}
+
+/** Sem espaços nas pontas e com espaços internos juntos; null: vazio, longo demais ou com caractere de controle. */
+export function lerNomeDeConta(bruto: unknown): string | null {
+  if (typeof bruto !== 'string' || /\p{Cc}/u.test(bruto)) return null;
+  const nome = limparNome(bruto)?.normalize('NFC') ?? null;
+  return nome === null || Array.from(nome).length > TAM_NOME_CONTA ? null : nome;
+}
+
+/** 1 a 100 de letras, números e . _ : / [ ] -, sem começar por '-': vai como argumento da CLI. */
+export function modeloValido(v: unknown): v is string {
+  return typeof v === 'string' && MODELO.test(v);
+}

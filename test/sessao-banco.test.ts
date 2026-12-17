@@ -17,23 +17,22 @@ function arquivoTemp(t: TestContext): string {
 }
 const versaoDe = (db: DatabaseSync): number => Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
 
-test('banco da versão 4 vai para a 5: coluna conversa, nula, sem perder as abas', (t) => {
+test('banco da versão 4 vai para a atual: coluna conversa, nula, sem perder as abas', (t) => {
   const arq = arquivoTemp(t);
   const b = new Banco(arq);
   const p = b.adicionarProjeto('C:\\dev\\x', 1);
   b.criarTerminal({ id: 't1', projetoId: p.id, tipo: 'claude', titulo: '1 · Claude Code' }, 5);
   b.fechar();
   const cru = new DatabaseSync(arq);
-  cru.exec('ALTER TABLE terminais DROP COLUMN conversa; PRAGMA user_version = 4;'); // o arquivo como a versão 4 o deixa
+  cru.exec('ALTER TABLE terminais DROP COLUMN conta; ALTER TABLE terminais DROP COLUMN conversa; PRAGMA user_version = 4;'); // o arquivo como a versão 4 o deixa
   cru.close();
   const c = new Banco(arq);
-  assert.equal(VERSAO_SCHEMA, 5);
-  assert.deepEqual(c.listarTerminais(p.id), [{ id: 't1', projetoId: p.id, tipo: 'claude', titulo: '1 · Claude Code', criadoEm: 5, nome: null }]);
+  assert.deepEqual(c.listarTerminais(p.id), [{ id: 't1', projetoId: p.id, tipo: 'claude', titulo: '1 · Claude Code', criadoEm: 5, nome: null, conta: null }]);
   assert.equal(c.obterConversa('t1'), null);
   c.fechar();
   const v = new DatabaseSync(arq);
-  assert.equal(versaoDe(v), 5);
-  assert.equal((v.prepare('PRAGMA table_info(terminais)').all() as { name: string }[]).map((x) => x.name).at(-1), 'conversa');
+  assert.equal(versaoDe(v), VERSAO_SCHEMA);
+  assert.deepEqual((v.prepare('PRAGMA table_info(terminais)').all() as { name: string }[]).map((x) => x.name).slice(-2), ['conversa', 'conta']);
   v.close();
 });
 
@@ -91,12 +90,12 @@ test('substituirTerminal: a linha nova toma o lugar da antiga (projeto, tipo, t�
   const p = b.adicionarProjeto('C:\\dev\\x', 1);
   // mesmo criado_em nas três: a posição vem do rowid e a linha nova precisa ficar onde a antiga estava
   b.criarTerminal({ id: 'a', projetoId: p.id, tipo: 'claude', titulo: '1 · Claude Code' }, 7);
-  b.criarTerminal({ id: 'b', projetoId: p.id, tipo: 'claude', titulo: '2 · Claude Code' }, 7);
+  b.criarTerminal({ id: 'b', projetoId: p.id, tipo: 'claude', titulo: '2 · Claude Code', conta: K2 }, 7);
   b.criarTerminal({ id: 'c', projetoId: p.id, tipo: 'claude', titulo: '3 · Claude Code' }, 7);
   b.gravarConversa('b', K1);
   b.renomearTerminal('b', 'Conversa velha');
   b.gravarEvento({ tipo: 'terminal.estado', terminalId: 'b', estado: 'encerrado', ts: 1 });
-  assert.deepEqual(b.substituirTerminal('b', 'b2'), { id: 'b2', projetoId: p.id, tipo: 'claude', titulo: '2 · Claude Code', criadoEm: 7, nome: null });
+  assert.deepEqual(b.substituirTerminal('b', 'b2'), { id: 'b2', projetoId: p.id, tipo: 'claude', titulo: '2 · Claude Code', criadoEm: 7, nome: null, conta: K2 });
   assert.deepEqual(b.listarTerminais(p.id).map((x) => x.id), ['a', 'b2', 'c']);
   assert.equal(b.obterTerminal('b'), null);
   assert.equal(b.obterTerminal('b2')?.nome, null);
@@ -110,7 +109,7 @@ test('substituirTerminal: a linha nova toma o lugar da antiga (projeto, tipo, t�
 test('substituirTerminal leva toda coluna da linha, menos id, nome e conversa', () => {
   const b = new Banco(':memory:');
   const p = b.adicionarProjeto('C:\\dev\\x', 1);
-  b.criarTerminal({ id: 'a', projetoId: p.id, tipo: 'claude', titulo: '1 · Claude Code' }, 3);
+  b.criarTerminal({ id: 'a', projetoId: p.id, tipo: 'claude', titulo: '1 · Claude Code', conta: K2 }, 3);
   b.gravarConversa('a', K1);
   const cru = (b as unknown as { db: DatabaseSync }).db;
   const antes = cru.prepare('SELECT * FROM terminais WHERE id = ?').get('a') as Record<string, unknown>;

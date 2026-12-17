@@ -14,8 +14,8 @@ export interface OpcoesMenu {
   aoAbrir?: () => void;
 }
 
-/** Devolve o menu, que vai no DOM logo depois do botão. Item com aria-disabled recebe o foco, mas não fecha o menu. */
-export function montarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[], opcoes: OpcoesMenu): HTMLElement {
+/** O popover com os textos e a lista de itens, já ligado ao botão que o abre; ainda sem ouvir nada. */
+function criarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[], opcoes: OpcoesMenu): { menu: HTMLElement; lista: HTMLElement } {
   const menu = el('div', 'menu');
   menu.id = opcoes.id;
   menu.popover = 'auto';
@@ -34,10 +34,26 @@ export function montarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[],
   botao.setAttribute('aria-haspopup', 'menu');
   botao.setAttribute('aria-expanded', 'false');
   botao.popoverTargetElement = menu;
+  return { menu, lista };
+}
 
-  const desativado = (i: HTMLElement): boolean => i.getAttribute('aria-disabled') === 'true';
+const desativado = (i: HTMLElement): boolean => i.getAttribute('aria-disabled') === 'true';
+
+/** Devolve o menu, que vai no DOM logo depois do botão. Item com aria-disabled recebe o foco, mas não fecha o menu. */
+export function montarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[], opcoes: OpcoesMenu): HTMLElement {
+  const { menu, lista } = criarMenu(botao, itens, opcoes);
   const visiveis = (): HTMLButtonElement[] => itens.filter((i) => !i.hidden);
   let peloFim = false;
+  const aoAbrirOuFechar = (e: ToggleEvent): void => {
+    const abrir = e.newState === 'open';
+    botao.setAttribute('aria-expanded', String(abrir));
+    if (!abrir) return;
+    opcoes.aoAbrir?.();
+    const livres = visiveis().filter((i) => !desativado(i));
+    const primeiro = peloFim ? livres.at(-1) : livres[0];
+    peloFim = false;
+    for (const i of itens) i.autofocus = i === primeiro; // o popover leva o foco a ele ao aparecer
+  };
 
   // Com o menu aberto, apertar o mouse no botão levaria o foco a ele: o menu fecharia ali (focusout), e o clique o reabriria.
   botao.addEventListener('mousedown', (e) => { if (menu.matches(':popover-open')) e.preventDefault(); });
@@ -49,16 +65,7 @@ export function montarMenu(botao: HTMLButtonElement, itens: HTMLButtonElement[],
     peloFim = e.key === 'ArrowUp';
     menu.showPopover({ source: botao });
   });
-  menu.addEventListener('beforetoggle', (e) => {
-    const abrir = e.newState === 'open';
-    botao.setAttribute('aria-expanded', String(abrir));
-    if (!abrir) return;
-    opcoes.aoAbrir?.();
-    const livres = visiveis().filter((i) => !desativado(i));
-    const primeiro = peloFim ? livres.at(-1) : livres[0];
-    peloFim = false;
-    for (const i of itens) i.autofocus = i === primeiro; // o popover leva o foco a ele ao aparecer
-  });
+  menu.addEventListener('beforetoggle', aoAbrirOuFechar);
   lista.addEventListener('keydown', (e) => {
     if (e.key === 'Tab') { menu.hidePopover(); return; } // o foco volta ao botão, e o Tab segue dali
     const alvos = visiveis();

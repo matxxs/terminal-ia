@@ -8,9 +8,10 @@ import { Banco } from '../src/main/db.ts';
 import { ARGUMENTOS_AVULSOS, montarComando } from '../src/main/chat/comando.ts';
 import { ARGUMENTOS_AVULSOS_CODEX, montarComandoCodex } from '../src/main/chat/comando-codex.ts';
 import { ServicoChat } from '../src/main/chat/servico.ts';
-import { criarServicoGit, limparSugestao, montarPedidoDeMensagem } from '../src/main/git/servico.ts';
+import { limparSugestao, montarPedidoDeMensagem } from '../src/main/git/pedidos-ia.ts';
+import { criarServicoGit } from '../src/main/git/servico.ts';
 import type { Resp } from '../src/shared/api.ts';
-import { LIMITE_SUGESTAO } from '../src/shared/git.ts';
+import { LIMITE_SUGESTAO, MAX_MENSAGEM } from '../src/shared/git.ts';
 import type { IaChat } from '../src/shared/chat.ts';
 import { JEITOS, espera, montarCena } from './apoio/chat.ts';
 import type { Jeito, Programa } from './apoio/chat.ts';
@@ -230,4 +231,14 @@ test('pedido da mensagem: exige português do Brasil, qualquer que seja o idioma
   assert.match(p, /mesmo que o diff, os\s+nomes dos arquivos ou os commits recentes estejam em outro idioma/);
   assert.doesNotMatch(p, /Siga o idioma/);
   assert.match(p, /72 caracteres/, 'o resto do formato continua');
+});
+
+test('a sugestão da IA sem cerca de código nem aspas em volta, até o limite da mensagem', () => {
+  assert.equal(limparSugestao('  feat: preço à vista\n\nO porquê.  \n'), 'feat: preço à vista\n\nO porquê.');
+  assert.equal(limparSugestao('```text\nfix: soma\n```'), 'fix: soma');
+  assert.equal(limparSugestao('```\n"fix: soma"\n```\n'), 'fix: soma');
+  assert.equal(limparSugestao('“fix: soma”'), 'fix: soma');
+  assert.equal(limparSugestao('"Salvar" vira "Gravar"'), '"Salvar" vira "Gravar"', 'não são um par em volta do texto: ficam');
+  for (const igual of ['fix: usa `x`', 'veja:\n```\ncódigo\n```', '"', '']) assert.equal(limparSugestao(igual), igual);
+  assert.equal(limparSugestao('a'.repeat(MAX_MENSAGEM + 5)).length, MAX_MENSAGEM);
 });

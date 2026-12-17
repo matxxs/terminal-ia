@@ -494,6 +494,24 @@ test('vigia: o arquivo aberto de uma pasta escondida (pelo painel Commit) avisa 
   }
 });
 
+test('arquivo aberto com dois nomes (o Windows não diferencia maiúsculas): fechar uma aba deixa a outra salvar; fechar as duas, não', { skip: process.platform !== 'win32' }, async () => {
+  const { s } = servico();
+  escrever('docs/dois.txt', 'um\n');
+  const salvar = async (texto: string): Promise<Resp<unknown>> => {
+    const versao = createHash('sha256').update(readFileSync(path.join(proj, 'docs/dois.txt'))).digest('hex');
+    return s.gravar(1, 'docs/dois.txt', texto, versao, { lida: 'ASCII', escolha: null });
+  };
+  try {
+    for (const nome of ['docs/dois.txt', 'DOCS/Dois.txt']) assert.ok((await s.ler(1, nome)).ok);
+    s.esquecerArquivo(1, 'DOCS/Dois.txt');
+    assert.ok((await salvar('dois\n')).ok);
+    s.esquecerArquivo(1, 'docs/dois.txt');
+    assert.deepEqual(await salvar('três\n'), { ok: false, erro: 'Esse arquivo não está aberto no app.' });
+  } finally {
+    rmSync(path.join(proj, 'docs/dois.txt'), { force: true });
+  }
+});
+
 test('vigia: a página que some e o projeto que sai do app param a vigia; a que falha avisa a tela e é tentada de novo', async () => {
   const v = vigiaFalsa();
   const { s } = servico({ observar: v.observar, esperaMs: 20, retentarMs: 40 });

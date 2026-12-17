@@ -2,7 +2,7 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { criarServicoSubagentes, type OpcoesServico } from '../src/main/subagentes/servico.ts';
 import { ObservadorFila } from '../src/main/subagentes/fila.ts';
@@ -164,7 +164,8 @@ test('a captura das conversas que não começa, ou que não vale para um Claude,
   const casos: { extra: Partial<OpcoesServico>; comando?: string; linha: RegExp }[] = [
     { extra: { nodeDisponivel: false }, linha: /^as conversas do Claude não ficam guardadas - Node\.js não encontrado no PATH\.$/ },
     { extra: { nodeDisponivel: false, ligado: () => false }, linha: /^as conversas do Claude não ficam guardadas - Node\.js/ },
-    { extra: { raizProjetos: 'relativa' }, linha: /^as conversas do Claude não ficam guardadas - A pasta de projetos/ },
+    // Só a Principal: as contas extras têm a pasta delas, e guardam.
+    { extra: { raizProjetos: 'relativa' }, linha: /^as conversas do Claude na conta Principal não ficam guardadas - A pasta de projetos/ },
     { extra: { fonteHook: join(tmpdir(), 'nao-existe-hook-xyz.cjs') }, linha: /^as conversas do Claude não ficam guardadas - Não foi possível preparar os hooks/ },
     { extra: { shimAceitaArgumentos: false }, comando: 'C:\\x\\claude.cmd', linha: /^a conversa deste Claude não fica guardada - .*não aceita argumentos/ },
   ];
@@ -489,6 +490,55 @@ test('pasta de projetos relativa ou de rede: indisponível com motivo (todo sina
       assert.match(m.servico.estado().motivo ?? '', /pasta de projetos/);
       assert.equal(m.servico.extrasClaude({ terminalId: 't1', comando: 'claude.exe', cwd: m.tmp }), null);
       assert.ok(m.logs.some((l) => /pasta de projetos/.test(l)));
+    } finally { m.limpar(); }
+  }
+});
+
+// Contas: cada terminal responde pela pasta da conta dele, e o estado é o do último Claude aberto (a tela o lê ao criar a aba).
+const NA_REDE = '\\\\servidor\\dados\\projects';
+const CONVERSA = '11111111-1111-4111-8111-111111111111';
+/** Um Claude que abre pelo app, guarda a conversa e começa um subagente. Devolve o arquivo de --settings, ou null. */
+async function abrirClaude(m: ReturnType<typeof montar>, conversas: string[], id: string, raiz: string): Promise<string | null> {
+  const e = m.servico.extrasClaude({ terminalId: id, comando: 'claude.exe', cwd: m.tmp });
+  if (!e) return null;
+  appendFileSync(m.fila(id), JSON.stringify({ evento: 'SessionStart', ts: Date.now(), session_id: CONVERSA, transcript_path: projeto(raiz, CONVERSA) }) + '\n');
+  appendFileSync(m.fila(id), linhaFila('SubagentStart', raiz, 's1', `a-${id}`));
+  await esperar(() => conversas.includes(id));
+  return basename(e.args[1]!);
+}
+
+test('Principal na rede, conta extra no disco: a extra tem a conversa guardada e o painel; a Principal continua sem eles, com o motivo', async () => {
+  const conversas: string[] = [];
+  const extra = mkdtempSync(join(tmpdir(), 'conta extra '));
+  const raizExtra = join(extra, 'projects');
+  const m = montar({ raizProjetos: NA_REDE, raizDoTerminal: (id) => (id === 't-extra' ? raizExtra : NA_REDE), aoConversa: (id) => { conversas.push(id); } });
+  try {
+    transcriptDe(raizExtra, 's1', 'a-t-extra', []);
+    assert.match(m.servico.estado().motivo ?? '', /pasta de projetos/);
+    assert.equal(await abrirClaude(m, conversas, 't-extra', raizExtra), 'claude-settings.json');
+    assert.deepEqual([m.servico.estado().disponivel, m.servico.estado().motivo], [true, null]);
+    await esperar(() => doAgente(m, 'a-t-extra').length > 0);
+    assert.equal(await abrirClaude(m, conversas, 't-principal', NA_REDE), null);
+    assert.match(m.servico.estado().motivo ?? '', /pasta de projetos/);
+    assert.deepEqual(conversas, ['t-extra']);
+  } finally { m.limpar(); rmSync(extra, { recursive: true, force: true }); }
+});
+
+test('conta extra na rede, ou que não dá para saber qual é: sem painel e com o motivo, mas com a conversa guardada; a Principal não muda', async () => {
+  const semSaber = (): string => { throw new Error('conta que não vale'); };
+  for (const raizDaExtra of [() => NA_REDE, semSaber]) {
+    const conversas: string[] = [];
+    const retomada: string[] = [];
+    const m = montar({ aoConversa: (id) => { conversas.push(id); }, logRetomada: (l) => { retomada.push(l); }, raizDoTerminal: (id) => (id === 't-extra' ? raizDaExtra() : m.raiz) });
+    try {
+      assert.equal(m.servico.estado().disponivel, true);
+      assert.equal(await abrirClaude(m, conversas, 't-extra', NA_REDE), 'claude-sessao.json');
+      assert.equal(m.servico.estado().disponivel, false);
+      assert.match(m.servico.estado().motivo ?? '', /pasta de projetos/);
+      assert.ok(m.logs.some((l) => /neste lançamento - A pasta de projetos/.test(l)), m.logs.join('\n'));
+      assert.equal(await abrirClaude(m, conversas, 't-principal', m.raiz), 'claude-settings.json');
+      assert.equal(m.servico.estado().disponivel, true);
+      assert.deepEqual([conversas, retomada, doAgente(m, 'a-t-extra')], [['t-extra', 't-principal'], [], []]);
     } finally { m.limpar(); }
   }
 });

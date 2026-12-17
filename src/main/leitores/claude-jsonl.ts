@@ -1,10 +1,4 @@
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import type { Evento } from '../../shared/eventos.ts';
-
-export function pastaDeSessoes(cwd: string, home: string = homedir()): string {
-  return join(home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
-}
 
 const EDICOES = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
 const AGENTES = ['Task', 'Agent'];

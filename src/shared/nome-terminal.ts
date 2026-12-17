@@ -7,6 +7,9 @@ export const ROTULO_CLI: Record<TipoCli, string> = {
   claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal',
 };
 
+/** Na tela "CLIs e modelos", o nome do programa: só o do Gemini é diferente. */
+export const NOME_DA_CLI: Record<TipoCli, string> = { ...ROTULO_CLI, gemini: 'Gemini CLI' };
+
 /** O nome vem da própria CLI, e não do usuário: sem renomear, na tela e no main. */
 export function nomeAutomatico(tipo: TipoCli): boolean {
   return tipo === 'claude';

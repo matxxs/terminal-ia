@@ -1,8 +1,14 @@
 // Lógica pura (sem DOM) do Chat: testada em test/chat-logica.test.ts. O estado das conversas está em chat-estado.ts.
+import type { Resp } from '../../shared/api.ts';
 import { MAX_PERGUNTA, MAX_TITULO_CONVERSA, NOME_IA, iaDaMensagem } from '../../shared/chat.ts';
 import type { AtividadeChat, IaChat, MensagemChat } from '../../shared/chat.ts';
 import { temTextoVisivel } from '../../shared/nome.ts';
 import { limparNome } from '../../shared/nome-terminal.ts';
+
+/** Faz um pedido ao main. Se a chamada nem chegou a responder, é uma recusa como as outras, com `falha` no lugar do motivo. */
+export async function pedir<T>(fn: () => Promise<Resp<T>>, falha: string): Promise<Resp<T>> {
+  try { return await fn(); } catch { return { ok: false, erro: falha }; }
+}
 
 export interface GrupoHistorico<T> { nome: string; conversas: T[] }
 

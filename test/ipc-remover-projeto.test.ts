@@ -23,7 +23,7 @@ const banco = {
 const pty = { fechar: (id: string) => { passos.push(`fechar ${id}`); if (falharFechar) throw new Error('x'); } };
 const pagina = {};
 let janela: unknown = { isDestroyed: () => false, webContents: pagina };
-registrarIpc(banco as never, pty as never, {} as never, () => janela as never, null);
+registrarIpc(banco as never, pty as never, {} as never, {} as never, () => janela as never, null);
 const remover = (sender: unknown, ...a: unknown[]): unknown => canais.get('projeto:remover')!({ sender }, ...a);
 
 test('projeto:remover: lista os terminais, apaga a pasta do banco e só então fecha os terminais dela', () => {

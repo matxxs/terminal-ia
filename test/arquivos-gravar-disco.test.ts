@@ -12,7 +12,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { LIMITE_BYTES } from '../src/shared/arquivos.ts';
-import { MUDOU, gravarNoLugar } from '../src/main/arquivos/gravar.ts';
+import { MUDOU, gravarNoLugar } from '../src/main/arquivos/gravar-no-lugar.ts';
 import { criarServicoArquivos } from '../src/main/arquivos/servico.ts';
 import { ehBinario } from '../src/main/arquivos/texto.ts';
 

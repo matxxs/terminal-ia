@@ -2,9 +2,14 @@
 // pausada que retoma, a falha do banco e o que vai para a página.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
+import fsp from 'node:fs/promises';
+import { registerHooks, syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { Banco } from '../src/main/db.ts';
+import { criarServicoContas } from '../src/main/contas/servico.ts';
 import type { OpcoesCriar } from '../src/main/pty-manager.ts';
+import type { CliInfo } from '../src/shared/api.ts';
 
 type Tratador = (e: { sender: unknown }, ...a: unknown[]) => unknown;
 const canais = new Map<string, Tratador>();
@@ -24,8 +29,11 @@ banco.gravarConversa('t1', K1);
 const criados: OpcoesCriar[] = [];
 const estados: Record<string, string | null> = { t1: 'ocupado', t2: null };
 const tocados: unknown[][] = []; // o que fechar, escrever e redimensionar fizeram
+/** O que a pergunta ao Codex sobre a tela cheia faz, antes de ele abrir. */
+let antesDoCodex = async (): Promise<void> => {};
 const g = {
   criar: (o: OpcoesCriar) => { criados.push(o); }, existe: (id: string) => criados.some((o) => o.id === id), estaVivo: () => false,
+  prepararCodex: () => antesDoCodex(),
   fechar: (id: string) => { tocados.push(['fechar', id]); },
   escrever: (id: string, dados: string) => { tocados.push(['escrever', id, dados]); },
   redimensionar: (id: string, cols: number, rows: number) => { tocados.push(['redimensionar', id, cols, rows]); },
@@ -34,7 +42,7 @@ const g = {
 };
 const pagina = {};
 let janela: unknown = { isDestroyed: () => false, webContents: pagina };
-registrarIpc(banco, g as never, { atualizado: (t: unknown) => t } as never, () => janela as never, null);
+registrarIpc(banco, g as never, criarServicoContas(banco, 'C:\\sem-conta-extra'), { atualizado: (t: unknown) => t } as never, () => janela as never, null);
 const pedir = (canal: string, sender: unknown, ...a: unknown[]): unknown => canais.get(canal)!({ sender }, ...a);
 
 test('terminal:criar, terminal:listar e config:salvar recusam outra página', async () => {
@@ -42,6 +50,14 @@ test('terminal:criar, terminal:listar e config:salvar recusam outra página', as
   assert.deepEqual(pedir('terminal:listar', {}, projeto.id), []);
   assert.deepEqual(pedir('config:salvar', {}, 'tema', 'x'), { ok: false, erro: 'Janela inválida.' });
   assert.deepEqual(criados, []);
+});
+
+test('cli:detectar com o disco sem responder: as quatro voltam em dúvida, e as telas não dizem "não encontrada"', async (t) => {
+  t.mock.method(fsp, 'stat', () => new Promise(() => {}));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const clis = await pedir('cli:detectar', pagina) as CliInfo[];
+  assert.deepEqual(clis.map((c) => [c.tipo, c.caminho, c.emDuvida]), ['claude', 'codex', 'gemini', 'opencode'].map((ia) => [ia, null, true]));
 });
 
 test('terminal:fechar, renomear, escrever e redimensionar recusam outra página e a janela que não existe, sem tocar em nada', () => {
@@ -113,17 +129,6 @@ test('config:salvar: terminais.historico só aceita 5.000, 10.000, 20.000 ou 50.
   assert.equal(banco.obterConfig('terminais.historico', null), 20000);
 });
 
-test('config:salvar: codex.telaCheia só aceita booleano', () => {
-  for (const ruim of ['true', 'false', 1, 0, null]) {
-    assert.deepEqual(pedir('config:salvar', pagina, 'codex.telaCheia', ruim), { ok: false, erro: 'Escolha ligado ou desligado.' }, String(ruim));
-    assert.equal(banco.obterConfig('codex.telaCheia', null), null);
-  }
-  assert.deepEqual(pedir('config:salvar', pagina, 'codex.telaCheia', true), { ok: true, dados: null });
-  assert.equal(banco.obterConfig('codex.telaCheia', null), true);
-  assert.deepEqual(pedir('config:salvar', pagina, 'codex.telaCheia', false), { ok: true, dados: null });
-  assert.equal(banco.obterConfig('codex.telaCheia', null), false);
-});
-
 test('criarCallbacks: terminal:pronto e terminal:retomada-falhou vão para a página', () => {
   const enviados: unknown[][] = [];
   const cb = criarCallbacks(banco, () => ({ isDestroyed: () => false, webContents: { send: (...a: unknown[]) => { enviados.push(a); } } }) as never);
@@ -138,4 +143,25 @@ test('terminal:estado devolve só o estado (sem a saída guardada): null antes d
   assert.equal(await pedir('terminal:estado', pagina, 't2'), null);
   assert.equal(await pedir('terminal:estado', pagina, 'sumiu'), 'encerrado');
   for (const ruim of [7, null, { id: 't1' }]) assert.equal(await pedir('terminal:estado', pagina, ruim), 'encerrado', JSON.stringify(ruim));
+});
+
+test('terminal:criar: o Codex novo só abre depois de perguntar a ele sobre a tela cheia; o Claude e o login do Codex não perguntam', async (t) => {
+  const pasta = await fsp.mkdtemp(path.join(tmpdir(), 'codex tela '));
+  t.after(() => fsp.rm(pasta, { recursive: true, force: true }));
+  const outro = banco.adicionarProjeto(pasta, 2);
+  let vezes = 0;
+  let soltar = (): void => {};
+  antesDoCodex = () => { vezes++; return new Promise<void>((r) => { soltar = r; }); };
+  t.after(() => { antesDoCodex = async () => {}; });
+  const antes = criados.length;
+  const pedido = pedir('terminal:criar', pagina, outro.id, 'codex') as Promise<{ ok: boolean }>;
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([vezes, criados.length], [1, antes], 'espera a resposta');
+  soltar();
+  const r = await pedido;
+  assert.equal(r.ok, true, JSON.stringify(r));
+  for (const [tipo, ...opcao] of [['claude'], ['codex', { entrar: 'codex' }]] as const) {
+    assert.equal((await pedir('terminal:criar', pagina, outro.id, tipo, ...opcao) as { ok: boolean }).ok, true, tipo);
+  }
+  assert.deepEqual([vezes, criados.slice(antes).map((o) => [o.tipo, o.entrar ?? false])], [1, [['codex', false], ['claude', false], ['codex', true]]]);
 });

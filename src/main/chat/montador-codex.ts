@@ -44,14 +44,7 @@ export class MontadorCodex {
       case 'ferramenta':
         this.firmar();
         return this.mudar({ tipo: 'pensando' });
-      case 'reconexao':
-        if (i.semConexao) {
-          if (this.semStream) this.ultimoSinal = Date.now();
-          this.semStream = false;
-        }
-        if (i.motivo !== '') this.ultimoErro = i.motivo;
-        this.mensagens = this.mensagens.filter((m) => m.firme);
-        return [...this.refazer(), ...this.mudar({ tipo: 'pensando' })];
+      case 'reconexao': return this.tentarDeNovo(i);
       case 'erro':
         if (i.mensagem !== '') this.ultimoErro = i.mensagem;
         return [];
@@ -61,12 +54,25 @@ export class MontadorCodex {
         if (i.transporte === true && !this.semStream) { this.semStream = true; this.ultimoSinal = Date.now(); }
         return [];
       case 'inicio-turno': return [];
-      case 'fim': {
-        const ok = i.ok && this.texto.trim() !== '';
-        this.fim = { ok, categoria: null, mensagem: ok ? null : (i.mensagem ?? this.ultimoErro), status: null, renovaEm: null, recusada: false, demorou: false };
-        return [];
-      }
+      case 'fim': return this.terminar(i);
     }
+  }
+
+  /** "Reconnecting": o Codex vai refazer o pedido do começo (os prazos estão em semStream). */
+  private tentarDeNovo(i: Extract<ItemCodex, { tipo: 'reconexao' }>): Mudanca[] {
+    if (i.semConexao) {
+      if (this.semStream) this.ultimoSinal = Date.now();
+      this.semStream = false;
+    }
+    if (i.motivo !== '') this.ultimoErro = i.motivo;
+    this.mensagens = this.mensagens.filter((m) => m.firme);
+    return [...this.refazer(), ...this.mudar({ tipo: 'pensando' })];
+  }
+
+  private terminar(i: Extract<ItemCodex, { tipo: 'fim' }>): Mudanca[] {
+    const ok = i.ok && this.texto.trim() !== '';
+    this.fim = { ok, categoria: null, mensagem: ok ? null : (i.mensagem ?? this.ultimoErro), status: null, renovaEm: null, recusada: false, demorou: false };
+    return [];
   }
 
   /** Como a resposta termina quando o Chat desiste de esperar: com o motivo da última tentativa, se houve. */

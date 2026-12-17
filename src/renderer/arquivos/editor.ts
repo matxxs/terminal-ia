@@ -7,24 +7,25 @@
 // Configurações › Atalhos) e F7 vão à mudança (ou ao conflito) anterior e à próxima, sem dar a volta. À direita, a régua
 // (regua.ts) é a única barra vertical: o polegar e as marcas, como lendo. "Desfazer este trecho", como o "Revert Change" do
 // VS Code, aparece ao lado do trecho sob o mouse (ou o visitado com F7): é uma edição como as outras (um passo do Ctrl+Z, e
-// o arquivo fica não salvo); nunca nas partes de um conflito.
+// o arquivo fica não salvo); nunca nas partes de um conflito. As partes fixas são montadas em editor-corpo.ts; a busca
+// (Ctrl+F) é editor-busca.ts.
 import type { Trecho } from '../../shared/arquivos.ts';
 import { lerTecla, mesmaCombinacao } from '../../shared/atalhos.ts';
 import { trechosDaDiferenca } from '../../shared/diff-linhas.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { el } from '../componentes/dom.ts';
-import { ICONES, botao, rotular } from '../componentes/pecas.ts';
 import { faixasDoConflito, marcarConflitos, type Conflitos, type NomesConflito } from '../git/conflito-logica.ts';
-import { ICONE_DESFAZER } from './desfazer-ui.ts';
 import {
-  achar, escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, linhaDoPos, marcasDaMargem, moverAchados, posDoLugar, substituir,
-  teclasDoEditor, tiposDaRegua, trechoDaLinha, trechoParaIr, trocaQueDesfaz, trocarNasLinhas, unidadeDeRecuo, type MarcaMargem,
+  escaparHtml, faixaDaPalavra, indentar, jeitoDeTrocar, linhaDoPos, marcasDaMargem, posDoLugar, substituir,
+  tiposDaRegua, trechoDaLinha, trechoParaIr, trocaQueDesfaz, trocarNasLinhas, unidadeDeRecuo, type MarcaMargem,
   type TrocaNoTexto,
 } from './edicao-logica.ts';
+import { montarBusca } from './editor-busca.ts';
+import { montarCorpo, montarDica } from './editor-corpo.ts';
+import { vigiarPassosNativos } from './editor-passos.ts';
 import { diferenca, tipoDoInput, type Historico, type Selecao, type TipoMudanca, type Troca } from './historico.ts';
 import { trechoVizinho } from './linhas-logica.ts';
-import { montarRegua } from './regua.ts';
 import { colorir, type Linguagem, type Pedaco } from './sintaxe.ts';
 
 const ALTURA = 21; // px de cada linha: o line-height do textarea e das linhas da camada (.ed-texto, .ed-l)
@@ -32,13 +33,8 @@ const MARGEM = 10; // px acima da primeira linha (padding-top do textarea)
 const RECUO_TEXTO = 4; // px à esquerda da primeira coluna (padding-left do textarea e das linhas da camada)
 const SOBRA = 6; // linhas desenhadas a mais, acima e abaixo do que está à vista
 const TAB = 4;
-const ICONE_CIMA = 'M6 15l6-6 6 6';
-const ICONE_BAIXO = 'M6 9l6 6 6-6';
 const CLASSE_SX = { '': '', k: 'sx-k', s: 'sx-s', c: 'sx-c', n: 'sx-n', t: 'sx-t' } as const;
 const CLASSE_MARCA: Record<MarcaMargem, string> = { '': '', '+': ' nova', '~': ' alterada', '−': ' apagada' };
-/** Os input em que o Ctrl+Z é o desfazer do navegador (os de texto). */
-const CAMPOS_DE_TEXTO = new Set(['text', 'search', 'url', 'tel', 'email', 'password', 'number']);
-let contador = 0;
 
 export interface OpcoesEditor {
   nome: string;
@@ -111,77 +107,20 @@ export function montarEditor(o: OpcoesEditor): Editor {
   let timerMouse: ReturnType<typeof setTimeout> | undefined;
   let cf: Conflitos | null = null; // as partes de cada ramo, enquanto o texto tem marcas de conflito
   let marcas: MarcaMargem[] = [];
-  let achados: [number, number][] = [];
-  let achadoAtual = -1;
-  let posAtual = -1; // onde começa o achado atual (anda junto com o texto, para a busca refeita ficar nele)
-  let inicioDaBusca = 0;
   let linhaCursor = 0;
   let larguraChar = 0;
   let quadro = 0;
   let timerCores: ReturnType<typeof setTimeout> | undefined;
   let timerMarcas: ReturnType<typeof setTimeout> | undefined;
-  let timerBusca: ReturnType<typeof setTimeout> | undefined;
-  let buscaPorRefazer = false; // editou com a busca aberta: os achados andaram junto, e a busca se refaz na pausa
   let limite = ''; // o último "Primeira/Última mudança" avisado: a tecla segurada não o repete
   let vivo = true;
   const recuo = unidadeDeRecuo(o.texto.split('\n'));
 
   const raiz = el('div', 'ed');
-  // busca (Ctrl+F)
-  const busca = el('div', 'ed-busca');
-  busca.setAttribute('role', 'search');
-  busca.hidden = true;
-  const campo = el('input', 'ed-busca-campo');
-  campo.type = 'text';
-  campo.spellcheck = false;
-  campo.placeholder = 'Procurar no arquivo';
-  campo.setAttribute('aria-label', 'Procurar no arquivo');
-  const conta = el('p', 'ed-busca-conta');
-  conta.setAttribute('aria-live', 'polite');
-  const btnAnterior = botao('btn-icone', '', ICONE_CIMA);
-  rotular(btnAnterior, 'Anterior (Shift+Enter)');
-  const btnProximo = botao('btn-icone', '', ICONE_BAIXO);
-  rotular(btnProximo, 'Próximo (Enter)');
-  const btnFechar = botao('btn-icone', '', ICONES.fechar);
-  rotular(btnFechar, 'Fechar a busca (Esc)');
-  busca.append(campo, conta, btnAnterior, btnProximo, btnFechar);
-
-  const corpo = el('div', 'ed-corpo');
-  const margem = el('div', 'ed-margem');
-  margem.setAttribute('aria-hidden', 'true');
-  const numeros = el('div', 'ed-camada');
-  margem.append(numeros);
-  const area = el('div', 'ed-area');
-  const espelho = el('div', 'ed-espelho');
-  espelho.setAttribute('aria-hidden', 'true');
-  const camada = el('div', 'ed-camada');
-  const medida = el('span', 'ed-medida', 'M'.repeat(40));
-  espelho.append(camada, medida);
-  const ta = el('textarea', 'ed-texto');
-  ta.wrap = 'off';
-  ta.spellcheck = false;
-  for (const [k, v] of [['autocapitalize', 'off'], ['autocomplete', 'off'], ['autocorrect', 'off']]) ta.setAttribute(k!, v!);
-  ta.setAttribute('aria-label', `Texto de ${o.nome}, editando`);
-  const dica = el('p', 'so-leitor');
-  dica.id = `ed-dica-${++contador}`;
-  ta.setAttribute('aria-describedby', dica.id);
-  /** A dica e o aria-keyshortcuts com as teclas de mudança em vigor (Configurações › Atalhos). */
-  function pintarTeclas(): void {
-    const mapa = atalhos.mapa();
-    const t = teclasDoEditor(mapa['arquivo.mudancaAnterior'], mapa['arquivo.proximaMudanca']);
-    dica.textContent = t.dica;
-    ta.setAttribute('aria-keyshortcuts', t.aria);
-  }
-  pintarTeclas();
-  const pararTeclas = atalhos.aoMudar(pintarTeclas);
-  // "Desfazer este trecho": antes do texto, para o Tab chegar nele vindo de cima (F6 e Tab), já que no texto o Tab é recuo
-  const btnTrecho = botao('aq-desfazer ed-desfazer', 'Desfazer este trecho', ICONE_DESFAZER);
-  btnTrecho.title = 'Volta estas linhas ao último commit (Ctrl+Z traz de volta)';
-  btnTrecho.hidden = true;
-  area.append(espelho, btnTrecho, ta);
-  const regua = montarRegua(ta, ALTURA); // a barra vertical do texto: o textarea só mostra a horizontal
-  corpo.append(margem, area, regua.el);
-  raiz.append(busca, corpo, dica);
+  const { corpo, margem, numeros, camada, medida, ta, btnTrecho, regua } = montarCorpo(o.nome, ALTURA);
+  const dica = montarDica(ta);
+  const busca = montarBusca(ta, revelar, agendar); // Ctrl+F
+  raiz.append(busca.el, corpo, dica.el);
 
   // ---------- o texto em linhas ----------
   function relinhar(texto: string): void {
@@ -229,21 +168,12 @@ export function montarEditor(o: OpcoesEditor): Editor {
 
   // ---------- desenho: só as linhas à vista ----------
   function agendar(): void { if (!quadro && vivo) quadro = requestAnimationFrame(desenhar); }
-  function realcesDa(i: number): [number, number, boolean][] {
-    if (achados.length === 0) return [];
-    const ini = inicios[i]!, fim = ini + linhas[i]!.length;
-    let a = 0, b = achados.length;
-    while (a < b) { const m = (a + b) >> 1; if (achados[m]![1] <= ini) a = m + 1; else b = m; }
-    const r: [number, number, boolean][] = [];
-    for (let k = a; k < achados.length && achados[k]![0] < fim; k++) r.push([achados[k]![0] - ini, achados[k]![1] - ini, k === achadoAtual]);
-    return r;
-  }
   function linhaDaCamada(i: number): HTMLElement {
     const d = el('div', `ed-l${classeDa(i)}${i === linhaCursor ? ' ed-atual' : ''}`);
     d.style.top = `${MARGEM + i * ALTURA}px`;
     const texto = linhas[i]!;
     const pedacos: readonly Pedaco[] = coloridas[i] === texto ? cores[i] ?? [['', texto]] : [['', texto]];
-    const realces = realcesDa(i);
+    const realces = busca.realces(inicios[i]!, inicios[i]! + texto.length);
     let pos = 0;
     for (const [classe, parte] of pedacos) {
       for (let k = 0; k < parte.length;) {
@@ -264,8 +194,8 @@ export function montarEditor(o: OpcoesEditor): Editor {
   function desenhar(): void {
     quadro = 0;
     if (!vivo) return;
-    reporRolagem();
-    guardarRolagem();
+    passos.reporRolagem();
+    passos.guardarRolagem();
     const topo = ta.scrollTop;
     const primeira = Math.max(0, Math.floor((topo - MARGEM) / ALTURA) - SOBRA);
     const ultima = Math.min(linhas.length - 1, Math.ceil((topo - MARGEM + Math.max(ta.clientHeight, 600)) / ALTURA) + SOBRA);
@@ -370,15 +300,11 @@ export function montarEditor(o: OpcoesEditor): Editor {
   // o passo no desfazer do arquivo (historico.ts): Ctrl+Z, Ctrl+Y e Ctrl+Shift+Z o percorrem. O que o editor faz (Tab,
   // Ctrl+Backspace e Ctrl+Delete como no VS Code, o próprio Ctrl+Z) também passa pelo navegador (trocar). Arrastar e soltar
   // texto não edita: a janela recusa todo soltar (app.ts, dragover e drop), para um arquivo solto não a navegar.
-  // O navegador guarda esses passos na pilha de desfazer dele, uma só para a página: o editor recusa o desfazer dela
-  // (beforeinput historyUndo), e o Chromium manda o desfazer ao dono do passo de cima, então o Ctrl+Z da mensagem do commit,
-  // da busca e de todo outro campo pararia nos passos do editor. Por isso, quando um Ctrl+Z ou Ctrl+Y vai para outro campo e
-  // o editor deixou passos ali, ele os solta (soltarPassosNativos).
+  // O navegador guarda esses passos na pilha de desfazer dele, uma só para a página: editor-passos.ts.
   const h = o.historico;
   let selAntes: Selecao | null = null; // a seleção antes da mudança que o navegador está fazendo (beforeinput)
   let tipoDaVez: TipoMudanca | null = null; // o passo da mudança que o editor pediu ao navegador (Ctrl+Backspace, Ctrl+Delete)
   let calado = false; // a mudança é uma troca do editor (trocar): quem a pediu registra o passo e atualiza
-  let passosNativos = false; // o navegador guardou passos deste textarea na pilha de desfazer da página
   const selecao = (): Selecao => [ta.selectionStart, ta.selectionEnd];
   function registrar(tipo: TipoMudanca): void {
     h.registrar(ta.value, selAntes, selecao(), tipo);
@@ -399,7 +325,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     substituir(cores, r.linha, r.saiu, Array.from({ length: r.entrou }, (): Pedaco[] => []));
     substituir(coloridas, r.linha, r.saiu, new Array<null>(r.entrou).fill(null));
     if (marcas.length) substituir(marcas, r.linha, r.saiu, new Array<MarcaMargem>(r.entrou).fill(''));
-    if (achados.length) moverBusca(d);
+    busca.mover(d);
     o.aoMudar(texto);
     linhaCursor = -1; // as linhas andaram: a do cursor se refaz
     aoMoverCursor();
@@ -407,11 +333,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     timerCores = setTimeout(colorirAgora, linhas.length > 5000 ? 400 : 120);
     clearTimeout(timerMarcas);
     timerMarcas = setTimeout(marcarAgora, linhas.length > 5000 ? 400 : 150);
-    if (!busca.hidden) {
-      buscaPorRefazer = true;
-      clearTimeout(timerBusca);
-      timerBusca = setTimeout(recontar, linhas.length > 5000 ? 400 : 150);
-    }
+    busca.refazerNaPausa(linhas.length > 5000 ? 400 : 150);
   }
 
   /**
@@ -505,7 +427,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     if (!e.isComposing) selAntes = selecao(); // compondo: a do começo da composição (compositionstart)
   });
   ta.addEventListener('input', (e) => {
-    passosNativos = true;
+    passos.deixou();
     if (calado) return;
     // compondo (IME): o passo entra quando a composição acaba. No Windows, a tecla de acento (´ ~ ^) não compõe: só a tecla
     // seguinte escreve, num insertText comum (chat-logica.ts: acentoDepoisDaTecla).
@@ -517,43 +439,9 @@ export function montarEditor(o: OpcoesEditor): Editor {
   ta.addEventListener('compositionstart', () => { selAntes = selecao(); });
   ta.addEventListener('compositionend', () => { registrar('digitar'); });
 
-  // ---------- o Ctrl+Z dos outros campos ----------
-  // Tirar o textarea da página faz o Chromium esquecer os passos dele na pilha de desfazer (sondado no Electron 43; escondê-lo
-  // não basta). Pô-lo de volta no mesmo lugar mantém o texto e a seleção; a rolagem volta por aqui. Custa redesenhar o
-  // textarea uma vez (uns 70 ms com 5.000 linhas à vista, 0,3 s com 20.000; escondido, nada), e só quando um Ctrl+Z ou Ctrl+Y
-  // vai para outro campo de texto depois de o editor deixar passos: nunca a cada tecla.
-  let rolagem: [number, number] = [0, 0]; // a última rolagem com o texto à vista
-  let rolagemPendente: [number, number] | null = null;
-  function reporRolagem(): void {
-    if (!rolagemPendente || ta.clientHeight === 0) return; // escondido: ao aparecer (desenhar)
-    [ta.scrollTop, ta.scrollLeft] = rolagemPendente;
-    rolagemPendente = null;
-  }
-  function soltarPassosNativos(): void {
-    passosNativos = false;
-    const pai = ta.parentNode;
-    if (!pai || !ta.isConnected) return; // fora da página, o Chromium já os esqueceu
-    const proximo = ta.nextSibling;
-    rolagemPendente ??= ta.clientHeight > 0 ? [ta.scrollTop, ta.scrollLeft] : rolagem;
-    ta.remove();
-    pai.insertBefore(ta, proximo);
-    reporRolagem();
-  }
-  const aoTeclarNaPagina = (e: KeyboardEvent): void => {
-    if (!passosNativos || !e.ctrlKey || e.altKey || e.metaKey) return;
-    const k = e.key.toLowerCase();
-    if (k !== 'z' && k !== 'y' && e.keyCode !== 90 && e.keyCode !== 89) return;
-    const alvo = e.target;
-    // o texto de um editor (este ou o de outra aba) tem o Ctrl+Z dele; o do terminal vai para o programa
-    if (!(alvo instanceof HTMLElement) || alvo.matches('.ed-texto') || alvo.closest('.xterm')) return;
-    if (alvo.isContentEditable || alvo instanceof HTMLTextAreaElement || (alvo instanceof HTMLInputElement && CAMPOS_DE_TEXTO.has(alvo.type))) soltarPassosNativos();
-  };
-  window.addEventListener('keydown', aoTeclarNaPagina, true); // antes de o navegador desfazer
-
-  /** Guarda a rolagem enquanto o texto está à vista (escondido, ele não a diz). */
-  function guardarRolagem(): void { if (ta.clientHeight > 0 && !rolagemPendente) rolagem = [ta.scrollTop, ta.scrollLeft]; }
-  ta.addEventListener('scroll', () => { guardarRolagem(); agendar(); }, { passive: true });
-  ta.addEventListener('blur', guardarRolagem); // a aba vai esconder o texto: o evento de rolagem pode não ter vindo ainda
+  const passos = vigiarPassosNativos(ta);
+  ta.addEventListener('scroll', () => { passos.guardarRolagem(); agendar(); }, { passive: true });
+  ta.addEventListener('blur', passos.guardarRolagem); // a aba vai esconder o texto: o evento de rolagem pode não ter vindo ainda
   // a margem dos números não rola sozinha: a roda sobre ela rola o texto, como sobre a régua (Ctrl+roda segue o caminho dela)
   margem.addEventListener('wheel', (e) => {
     if (e.ctrlKey) return;
@@ -585,7 +473,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
     }
     // as teclas de mudança (Ctrl+↑/↓ por padrão): nos campos, o despachante de atalhos deixa Ctrl+setas para eles, então é
     // aqui que elas viram "mudança"; outra tecla escolhida em Configurações › Atalhos chega pelo despachante (irParaMudanca).
-    // Tecla que este editor usa (Ctrl+←, Ctrl+Z, Tab, letras…) não pode ser escolhida (shared/atalhos.ts: usoNoEditor)
+    // Tecla que este editor usa (Ctrl+←, Ctrl+Z, Tab, letras…) não pode ser escolhida (shared/teclas-uso.ts: usoNoEditor)
     const l = lerTecla(e);
     if (l.tipo !== 'combinacao') return;
     // Ctrl+Z desfaz, Ctrl+Y e Ctrl+Shift+Z refazem: o histórico deste arquivo, nunca o do navegador (só leitura: nada)
@@ -603,86 +491,8 @@ export function montarEditor(o: OpcoesEditor): Editor {
   raiz.addEventListener('keydown', (e) => {
     if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return;
     const k = e.key.toLowerCase();
-    if (k === 's') { e.preventDefault(); o.aoSalvar(); } else if (k === 'f') { e.preventDefault(); abrirBusca(); }
+    if (k === 's') { e.preventDefault(); o.aoSalvar(); } else if (k === 'f') { e.preventDefault(); busca.abrir(); }
   });
-
-  // ---------- busca ----------
-  // Só abrir a busca, digitar nela, Enter, Shift+Enter e os botões vão ao achado (o selecionam). Editar com ela aberta a
-  // refaz na pausa, sem mexer no cursor nem na seleção: senão a tecla seguinte trocaria o achado selecionado.
-  function abrirBusca(): void {
-    const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
-    if (sel && !sel.includes('\n')) campo.value = sel;
-    inicioDaBusca = ta.selectionStart;
-    busca.hidden = false;
-    campo.focus();
-    campo.select();
-    buscar(true);
-  }
-  /** Refaz os achados, fica no atual (ou no primeiro depois dele) e diz a conta; não seleciona nada. */
-  function recontar(): void {
-    clearTimeout(timerBusca);
-    buscaPorRefazer = false;
-    achados = achar(ta.value, campo.value);
-    if (achados.length === 0) {
-      achadoAtual = -1;
-      conta.textContent = campo.value ? 'Nada encontrado' : '';
-    } else {
-      const k = posAtual < 0 ? -1 : achados.findIndex(([a]) => a >= posAtual);
-      achadoAtual = k < 0 ? achados.length - 1 : k;
-      conta.textContent = `${achadoAtual + 1} de ${achados.length}`;
-    }
-    agendar();
-  }
-  /** Depois de editar: os achados andam junto com o texto até a busca se refazer. */
-  function moverBusca(d: { inicio: number; antes: string; depois: string }): void {
-    const fimAntigo = d.inicio + d.antes.length;
-    if (posAtual >= fimAntigo) posAtual += d.depois.length - d.antes.length;
-    else if (posAtual > d.inicio) posAtual = d.inicio;
-    achados = moverAchados(achados, d);
-    const k = achados.findIndex(([a]) => a >= posAtual);
-    achadoAtual = achados.length === 0 ? -1 : k < 0 ? achados.length - 1 : k;
-  }
-  function buscar(doComeco: boolean): void {
-    if (doComeco) posAtual = -1;
-    recontar();
-    if (achados.length === 0) return;
-    if (doComeco) {
-      const k = achados.findIndex(([a]) => a >= inicioDaBusca);
-      achadoAtual = k < 0 ? 0 : k;
-    }
-    mostrarAchado();
-  }
-  function mostrarAchado(): void {
-    const [a, b] = achados[achadoAtual]!;
-    posAtual = a;
-    ta.setSelectionRange(a, b);
-    revelar(a);
-    conta.textContent = `${achadoAtual + 1} de ${achados.length}`;
-  }
-  function andar(passo: 1 | -1): void {
-    if (buscaPorRefazer) recontar(); // uma edição ainda por contar
-    if (achados.length === 0) return;
-    achadoAtual = (achadoAtual + passo + achados.length) % achados.length;
-    mostrarAchado();
-  }
-  function fecharBusca(): void {
-    clearTimeout(timerBusca);
-    buscaPorRefazer = false;
-    busca.hidden = true;
-    achados = [];
-    achadoAtual = -1;
-    posAtual = -1;
-    agendar();
-    ta.focus();
-  }
-  campo.addEventListener('input', () => { buscar(true); });
-  campo.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); andar(e.shiftKey ? -1 : 1); }
-    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fecharBusca(); }
-  });
-  btnAnterior.addEventListener('click', () => { andar(-1); });
-  btnProximo.addEventListener('click', () => { andar(1); });
-  btnFechar.addEventListener('click', fecharBusca);
 
   // ---------- começo ----------
   ta.value = o.texto;
@@ -711,7 +521,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
         const yl = MARGEM + l * ALTURA;
         const fora = yl < ta.scrollTop || yl + ALTURA > ta.scrollTop + ta.clientHeight || cx < ta.scrollLeft || cx + larguraChar > ta.scrollLeft + ta.clientWidth;
         if (fora) revelar(pos); // só se o cursor não ficou à vista: senão o texto não sai do lugar
-      } else rolagemPendente = [topo, esquerda];
+      } else passos.rolarAoAparecer(topo, esquerda);
       aoMoverCursor();
       agendar();
     },
@@ -729,7 +539,7 @@ export function montarEditor(o: OpcoesEditor): Editor {
       relinhar(t);
       colorirAgora();
       marcarAgora();
-      if (!busca.hidden) recontar();
+      busca.refazer();
     },
     definirReferencia(r, d) {
       // a cada releitura ela vem de novo, quase sempre igual: aí o botão fica
@@ -752,13 +562,13 @@ export function montarEditor(o: OpcoesEditor): Editor {
       clearTimeout(timerCores);
       clearTimeout(timerMarcas);
       clearTimeout(timerMouse);
-      clearTimeout(timerBusca);
+      busca.destruir();
       if (quadro) cancelAnimationFrame(quadro);
-      window.removeEventListener('keydown', aoTeclarNaPagina, true);
+      passos.destruir();
       document.removeEventListener('selectionchange', aoSelecionar);
       tamanho.disconnect();
       regua.destruir();
-      pararTeclas();
+      dica.destruir();
     },
   };
 }

@@ -6,7 +6,7 @@ import { el } from '../componentes/dom.ts';
 
 const AJUDA = 'Vazio: o pedido padrão vai para a IA do Chat. Preenchido (ex.: /altis-git-merge): o comando vai na frente do pedido.';
 
-export function blocoComandoAgente(): HTMLElement {
+function criarFormulario(): { bloco: HTMLElement; form: HTMLFormElement; entrada: HTMLInputElement; mostrarErro: (msg: string) => void } {
   const bloco = el('section', 'ap-cartao cf-bloco');
   bloco.setAttribute('aria-labelledby', 'cf-agente-t');
   const h3 = el('h3', 'cf-bloco-t', 'Conflito de git');
@@ -40,7 +40,11 @@ export function blocoComandoAgente(): HTMLElement {
   };
   const mostrarErro = (msg: string): void => { if (erro.textContent !== msg) erro.textContent = msg; descrever(msg !== ''); };
   descrever(false);
+  return { bloco, form, entrada, mostrarErro };
+}
 
+export function blocoComandoAgente(): HTMLElement {
+  const { bloco, form, entrada, mostrarErro } = criarFormulario();
   void window.api.config.obter<unknown>(CHAVE_COMANDO_AGENTE, '').then(
     (v) => { if (entrada.value === '') entrada.value = comandoDoAgente(v); },
     () => {},

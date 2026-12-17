@@ -1,7 +1,7 @@
 // A árvore do painel Arquivos, sem DOM: as linhas visíveis (pastas abertas, carregadas sob demanda) e o que cada tecla
 // faz, como numa árvore do Windows (APG treeview). Testado em test/arquivos-arvore.test.ts. Tudo aqui é linear no número de
 // linhas: uma pasta com milhares de arquivos não pode travar a janela (e os terminais, que estão nela).
-import type { ListaPasta, MarcaGit, MudadosDaPasta } from '../../shared/arquivos.ts';
+import type { ListaAlterados, ListaPasta, MarcaGit, MudadosDaPasta, ResultadoFiltro } from '../../shared/arquivos.ts';
 import { ordenarEntradas, semAcento } from '../../shared/arquivos.ts';
 
 export interface LinhaArvore {
@@ -19,6 +19,11 @@ export interface LinhaArvore {
   posicao: number;
   irmaos: number;
 }
+
+/** `achada`: pasta da lista de resultados da busca (plana): clicar nela a mostra aberta na árvore. */
+export interface Linha extends LinhaArvore { sub?: string; achada?: true }
+/** O que a busca (ou "Só alterados") mostra no lugar da árvore da pasta. */
+export interface ResultadoDaBusca { itens: Linha[]; incompleto: boolean; soLimite?: true }
 
 export const juntarCaminho = (pasta: string, nome: string): string => (pasta ? `${pasta}/${nome}` : nome);
 export const pastaDe = (caminho: string): string => caminho.split('/').slice(0, -1).join('/');
@@ -166,4 +171,35 @@ export function arvoreDeAlterados(
   };
   descer('', 1);
   return r;
+}
+
+/** Os achados da busca como linhas de uma lista plana: o nome e, ao lado, a pasta onde está. */
+export function linhasDaBusca(itens: ResultadoFiltro['itens']): Linha[] {
+  return itens.map((i, k) => {
+    const nome = i.caminho.split('/').at(-1)!;
+    const sub = pastaDe(i.caminho);
+    return {
+      caminho: i.caminho, nome, nivel: 1, pasta: i.pasta === true, aberta: false, marca: i.marca, carregando: false, posicao: k + 1, irmaos: itens.length,
+      ...(sub ? { sub } : {}), ...(i.pasta ? { achada: true as const } : {}),
+    };
+  });
+}
+
+/** A nota da busca por `filtro`: nada achado, ou por que pode haver mais do que a lista mostra; '': nada a dizer. */
+export function textoDaBusca(r: ResultadoDaBusca, filtro: string): string {
+  const t = filtro.trim();
+  const n = r.itens.length;
+  if (n === 0) return r.incompleto ? `A procura parou antes de olhar todas as pastas e não achou “${t}” até ali.` : `Nada com “${t}” no nome.`;
+  if (r.soLimite) return `Mostrando os primeiros ${n} resultados.`;
+  if (r.incompleto) return `Mostrando ${n} ${n === 1 ? 'resultado' : 'resultados'}. A procura parou antes de olhar todas as pastas.`;
+  return '';
+}
+
+/** A nota de "Só alterados" (`r`: o que a árvore dele mostra); '': nada a dizer. */
+export function textoDosAlterados(alterados: ListaAlterados | null, r: ResultadoDaBusca | null, filtro: string): string {
+  if (!alterados) return 'Carregando…';
+  if (alterados.git === 'demorou') return 'O git demorou para responder. Tente de novo daqui a pouco.'; // não se sabe o que mudou
+  const t = filtro.trim();
+  if (!r || r.itens.length === 0) return t ? `Nenhum arquivo mudado com “${t}” no nome.` : 'Nenhum arquivo mudado.';
+  return r.incompleto ? `Mostrando os primeiros ${milhar(alterados.itens.length)} arquivos mudados.` : '';
 }

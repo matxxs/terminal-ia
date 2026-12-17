@@ -9,7 +9,8 @@ import type { Resp } from '../src/shared/api.ts';
 import type { Codificacao, EscolhaAscii, LeituraArquivo, PedacoDesfazer } from '../src/shared/arquivos.ts';
 import { LIMITE_BYTES } from '../src/shared/arquivos.ts';
 import type { ExecutorGit } from '../src/main/arquivos/git-status.ts';
-import { MUDOU, bytesNovos, desfazerNasLinhas, formatoParaAscii, gravarNoLugar, interpretar, juntarTexto, semPerda } from '../src/main/arquivos/gravar.ts';
+import { bytesNovos, desfazerNasLinhas, formatoParaAscii, interpretar, juntarTexto, semPerda } from '../src/main/arquivos/gravar.ts';
+import { MUDOU, gravarNoLugar } from '../src/main/arquivos/gravar-no-lugar.ts';
 import { registrarIpcArquivos } from '../src/main/arquivos/ipc.ts';
 import { criarServicoArquivos } from '../src/main/arquivos/servico.ts';
 

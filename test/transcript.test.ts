@@ -16,6 +16,8 @@ test('raizProjetosClaude respeita CLAUDE_CONFIG_DIR', () => {
   assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: path.join('x', 'cfg') }, 'h'), path.join('x', 'cfg', 'projects'));
   assert.equal(raizProjetosClaude({}, 'h'), path.join('h', '.claude', 'projects'));
   assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: '  ' }, 'h'), path.join('h', '.claude', 'projects'));
+  assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: path.join('x', 'cfg') }, 'h', null), path.join('x', 'cfg', 'projects'));
+  assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: path.join('x', 'cfg') }, 'h', path.join('contas', 'claude-1')), path.join('contas', 'claude-1', 'projects'), 'a da conta extra do terminal vale mais');
 });
 
 test('pastaProjetoClaude codifica o cwd como o Claude', () => {

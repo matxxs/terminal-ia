@@ -26,6 +26,70 @@ export async function salvarConfig(chave: string, valor: unknown): Promise<boole
 type Aba = 'explorar' | 'instalados' | 'criar';
 const ABAS: readonly Aba[] = ['explorar', 'instalados', 'criar'];
 
+function criarCabeca(aoImportar: (f: File) => Promise<void>): HTMLElement {
+  const h2 = el('h2', undefined, 'Tema');
+  h2.id = 'ap-titulo';
+  const textos = el('div', 'tela-textos');
+  textos.append(h2, el('p', 'tela-sub', 'Escolha o visual do app. Baixe temas da biblioteca, importe um arquivo ou crie o seu.'));
+  const arquivo = el('input');
+  arquivo.type = 'file';
+  arquivo.accept = '.json,application/json';
+  arquivo.hidden = true;
+  arquivo.addEventListener('change', () => {
+    const f = arquivo.files?.[0];
+    if (f) void aoImportar(f).finally(() => { arquivo.value = ''; });
+  });
+  const importar = botao('btn ap-importar', '', () => { arquivo.click(); });
+  importar.append(icone(ICONE_BAIXAR), 'Importar arquivo de tema…');
+  const cabeca = el('header', 'tela-cabeca');
+  cabeca.append(textos, importar, arquivo);
+  return cabeca;
+}
+
+/** Os botões das três abas, com as setas do teclado. O nome e a marca de cada um são de `rotularAbas`. */
+function criarAbas(atual: () => Aba, abrir: (a: Aba) => Promise<unknown>): { lista: HTMLElement; abas: Record<Aba, HTMLButtonElement> } {
+  const lista = el('div', 'ap-abas');
+  lista.setAttribute('role', 'tablist');
+  lista.setAttribute('aria-label', 'Temas');
+  const abas = Object.fromEntries(ABAS.map((a) => {
+    const b = botao('ap-aba', '', () => { void abrir(a); });
+    b.id = `ap-aba-${a}`;
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-controls', a === 'criar' ? 'ap-painel-criar' : 'ap-painel-temas');
+    lista.append(b);
+    return [a, b];
+  })) as Record<Aba, HTMLButtonElement>;
+  lista.addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
+    ev.preventDefault();
+    const i = indiceDaTecla(ev.key, ABAS.indexOf(atual()), ABAS.length)!;
+    void abrir(ABAS[i]!).then(() => abas[atual()].focus());
+  });
+  return { lista, abas };
+}
+
+function criarPainel(id: string): HTMLElement {
+  const p = el('div', 'ap-painel');
+  p.id = id;
+  p.setAttribute('role', 'tabpanel');
+  return p;
+}
+
+/** Por que o arquivo não pôde ser importado; a lista vazia tira os erros da tela. */
+function criarErros(): { erros: HTMLElement; mostrarErros: (lista: readonly string[]) => void } {
+  const erros = el('div', 'ap-erros');
+  erros.setAttribute('role', 'alert');
+  return {
+    erros,
+    mostrarErros(lista) {
+      if (lista.length === 0) { erros.replaceChildren(); return; }
+      const ul = el('ul');
+      ul.append(...lista.map((e) => el('li', undefined, e)));
+      erros.replaceChildren(el('p', 'ap-erros-t', 'Não foi possível importar o tema:'), ul);
+    },
+  };
+}
+
 /** Devolve a limpeza da tela (solta a pergunta ao sair). */
 export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): () => void {
   let aba: Aba = 'explorar';
@@ -47,49 +111,12 @@ export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): () =
 
   const secao = el('section', 'ap');
   secao.setAttribute('aria-labelledby', 'ap-titulo');
-  const h2 = el('h2', undefined, 'Tema');
-  h2.id = 'ap-titulo';
-  const textos = el('div', 'tela-textos');
-  textos.append(h2, el('p', 'tela-sub', 'Escolha o visual do app. Baixe temas da biblioteca, importe um arquivo ou crie o seu.'));
-  const arquivo = el('input');
-  arquivo.type = 'file';
-  arquivo.accept = '.json,application/json';
-  arquivo.hidden = true;
-  const importar = botao('btn ap-importar', '', () => { arquivo.click(); });
-  importar.append(icone(ICONE_BAIXAR), 'Importar arquivo de tema…');
-  const cabeca = el('header', 'tela-cabeca');
-  cabeca.append(textos, importar, arquivo);
-
-  const lista = el('div', 'ap-abas');
-  lista.setAttribute('role', 'tablist');
-  lista.setAttribute('aria-label', 'Temas');
-  const abas = Object.fromEntries(ABAS.map((a) => {
-    const b = botao('ap-aba', '', () => { void abrirAba(a); });
-    b.id = `ap-aba-${a}`;
-    b.setAttribute('role', 'tab');
-    b.setAttribute('aria-controls', a === 'criar' ? 'ap-painel-criar' : 'ap-painel-temas');
-    lista.append(b);
-    return [a, b];
-  })) as Record<Aba, HTMLButtonElement>;
-  lista.addEventListener('keydown', (ev) => {
-    if (ev.ctrlKey || ev.altKey || ev.metaKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return;
-    ev.preventDefault();
-    const i = indiceDaTecla(ev.key, ABAS.indexOf(aba), ABAS.length)!;
-    void abrirAba(ABAS[i]!).then(() => abas[aba].focus());
-  });
-
-  const erros = el('div', 'ap-erros');
-  erros.setAttribute('role', 'alert');
-  const painel = (id: string): HTMLElement => {
-    const p = el('div', 'ap-painel');
-    p.id = id;
-    p.setAttribute('role', 'tabpanel');
-    return p;
-  };
-  const painelTemas = painel('ap-painel-temas');
-  const painelCriar = painel('ap-painel-criar');
+  const { lista, abas } = criarAbas(() => aba, abrirAba);
+  const { erros, mostrarErros } = criarErros();
+  const painelTemas = criarPainel('ap-painel-temas');
+  const painelCriar = criarPainel('ap-painel-criar');
   painelCriar.setAttribute('aria-labelledby', abas.criar.id);
-  secao.append(cabeca, lista, erros, painelTemas, painelCriar);
+  secao.append(criarCabeca((f) => importarArquivo(f)), lista, erros, painelTemas, painelCriar);
   raiz.replaceChildren(secao);
 
   const biblioteca = montarBiblioteca(painelTemas, temas, (t) => { void abrirAba('criar', t).then(() => editor?.focar()); });
@@ -145,13 +172,6 @@ export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): () =
     return true;
   }
 
-  function mostrarErros(lista: readonly string[]): void {
-    if (lista.length === 0) { erros.replaceChildren(); return; }
-    const ul = el('ul');
-    ul.append(...lista.map((e) => el('li', undefined, e)));
-    erros.replaceChildren(el('p', 'ap-erros-t', 'Não foi possível importar o tema:'), ul);
-  }
-
   const importarArquivo = (f: File): Promise<void> => temas.exclusivo(async () => {
     mostrarErros([]);
     if (f.size > LIMITE_IMPORTACAO) { mostrarErros(['O arquivo passa de 64 KB. Um arquivo de tema é bem menor que isso.']); return; }
@@ -167,11 +187,6 @@ export function montarAparencia(raiz: HTMLElement, ctx: ContextoAparencia): () =
     mostrarAba('instalados');
     biblioteca.destacar(lido.tema.id);
   });
-  arquivo.addEventListener('change', () => {
-    const f = arquivo.files?.[0];
-    if (f) void importarArquivo(f).finally(() => { arquivo.value = ''; });
-  });
-
   mostrarAba('explorar');
   return () => guardarSaida(null);
 }

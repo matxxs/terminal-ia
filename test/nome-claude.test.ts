@@ -88,7 +88,7 @@ function montar(t: { mock: { timers: { enable(o: { apis: ['setTimeout'] }): void
   return { nomes, gravados, avisos, nomesAvisados, falha, passar };
 }
 const reg = (id: string, nome: string | null = null, tipo: TipoCli = 'claude'): TerminalReg =>
-  ({ id, projetoId: 1, tipo, titulo: '1 · Claude Code', criadoEm: 1, nome });
+  ({ id, projetoId: 1, tipo, titulo: '1 · Claude Code', criadoEm: 1, nome, conta: null });
 
 test('nome novo: uma gravação e um evento válido; o símbolo girando não repete nada', (t) => {
   const { nomes, gravados, avisos, passar } = montar(t);

@@ -17,10 +17,10 @@ const esperar = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
 /**
  * `pausada`: aba de IA que o main listou com conversa guardada e sem processo (ao reabrir o app); ela não tem estado.
- * `temConversa`: há conversa guardada, com o processo rodando.
+ * `temConversa`: há conversa guardada, com o processo rodando. `conta`: o id da conta extra; null: a Principal.
  */
-const term = (n, tipo, { estado = 'ocioso', nome = null, projetoId = 1, pausada = false, temConversa = pausada } = {}) =>
-  ({ id: `t${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome, criadoEm: n, estado: pausada ? null : estado, temConversa, ...(pausada ? { pausada: true } : {}) });
+const term = (n, tipo, { estado = 'ocioso', nome = null, projetoId = 1, pausada = false, temConversa = pausada, conta = null } = {}) =>
+  ({ id: `t${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome, criadoEm: n, conta, estado: pausada ? null : estado, temConversa, ...(pausada ? { pausada: true } : {}) });
 const projeto = (id, nome) => ({ id, caminho: `C:\\projetos\\${nome}`, nome, ultimoUso: 1 });
 
 const aba = (id) => `#ct-${id}-aba`;
@@ -42,16 +42,16 @@ function usaTransferencia(keyCode, modifiers) {
 }
 
 async function abrir(terminais, {
-  projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], tema = 'grafite', demoras = {}, largura = 1280,
+  projetos = [projeto(1, 'exemplo')], instaladas = ['claude', 'codex', 'gemini', 'opencode'], emDuvida = [], tema = 'grafite', demoras = {}, largura = 1280,
   altura = 800, config = {}, xterms = null, lembrar = false, chat = {}, desenhar = false, arquivos = {}, atualizacao = {}, importadas = 0, git = {},
-  guardarXterms = false,
+  guardarXterms = false, contas = {},
 } = {}) {
   // desenhar: todos os quadros, como numa janela à vista, para medir tempo. A oculta desenha um por segundo, e a página espera por ele.
   const w = new BrowserWindow({
     width: largura, height: altura, useContentSize: true, show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload-falso.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, offscreen: desenhar,
-      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, demoras, lembrar, chat, arquivos, atualizacao, importadas, git, guardarXterms, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
+      additionalArguments: ['--cenario=' + encodeURIComponent(JSON.stringify({ projetos, terminais, instaladas, emDuvida, demoras, lembrar, chat, arquivos, atualizacao, importadas, git, guardarXterms, contas, config: { 'usuario.nome': 'Teste', tema, ...config } }))],
     },
   });
   const pagina = w.webContents;

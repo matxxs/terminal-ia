@@ -25,7 +25,7 @@ contextBridge.executeInMainWorld({
   },
 });
 
-const { projetos, terminais, instaladas, demoras, chat, config, lembrar, arquivos = {}, atualizacao = {}, importadas = 0, git: gits = {}, guardarXterms = false } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
+const { projetos, terminais, instaladas, emDuvida = [], demoras, chat, config, lembrar, arquivos = {}, atualizacao = {}, importadas = 0, git: gits = {}, guardarXterms = false, contas = {} } = JSON.parse(decodeURIComponent(process.argv.find((a) => a.startsWith('--cenario=')).slice(10)));
 // guardarXterms: os xterms da página ficam em window.xterms, para o teste usar o que o app não oferece (selecionar tudo, selecionar
 // por programa, limpar) e ler o que o xterm guarda. O Terminal dele põe o miolo em this._core ao nascer: é ali que ele se apresenta.
 if (guardarXterms) {
@@ -43,7 +43,7 @@ if (guardarXterms) {
   });
 }
 const NOMES = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini', opencode: 'OpenCode', comum: 'Terminal' };
-const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], abrirNoExplorador: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [], atualizacao: [], git: [], alterados: [], reproduzir: [], estadoTerminal: [] };
+const pedidos = { redimensionar: [], escrever: [], fechar: [], criar: [], renomear: [], salvar: [], colar: 0, escolher: 0, cpu: [], dispensar: [], chat: [], chatIa: [], remover: [], adm: [], vigiar: [], mostrarNaPasta: [], abrirNoExplorador: [], ler: [], listarEsperando: [], gravar: [], desfazer: [], trazerDeVolta: [], naoSalvos: [], podeSair: 0, esquecer: [], atualizacao: [], git: [], alterados: [], reproduzir: [], estadoTerminal: [], contas: [] };
 const esperas = { adm: 0, detectar: 0, escolher: 0, listar: 0, criar: 0, fechar: 0, salvar: 0, subagentes: 0, procurar: 0, ...demoras };
 const ok = (dados) => ({ ok: true, dados });
 const ouvintes = { dados: new Set(), eventos: new Set(), subagentes: new Set(), cpu: new Set(), chat: new Set(), arquivos: new Set(), pronto: new Set(), retomadaFalhou: new Set(), rede: new Set() };
@@ -586,8 +586,63 @@ const apiAtualizacao = {
   aoEvento: (cb) => { ouvintesAtualizacao.add(cb); return () => { ouvintesAtualizacao.delete(cb); }; },
 };
 
+// Contas das IAs (tela "CLIs e modelos"), como o main as devolve. `contas.extras`: as adicionadas, depois da Principal de cada IA;
+// `contas.situacoes`: por id (sem nada: falta entrar); `contas.modelos`: os do Codex (nome, ou { nome, esforcos }); `contas.escolhidos`: o
+// modelo de cada Principal; `contas.caminhos`: onde cada IA instalada foi achada (sem nada: C:\<ia>.cmd).
+// demorar('situacao:<id>', ms) e demorar('versao:<ia>', ms) valem para as próximas leituras; falhar('contas.<canal>'): responde com erro.
+const { extras = [], situacoes = {}, versoes = {}, modelos: modelosDoCodex = ['gpt-5.1-codex', 'gpt-5.1'], escolhidos = {}, caminhos = {} } = contas;
+const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const listaDoCodex = () => modelosDoCodex.map((m) => (typeof m === 'string' ? { nome: m, esforcos: ['low', 'medium', 'high'] } : m));
+const aceitos = (c, modelo) => (c.ia === 'claude' ? ESFORCOS : c.ia === 'codex' ? listaDoCodex().find((m) => m.nome === modelo)?.esforcos ?? ['low', 'medium', 'high'] : []);
+const listaDeContas = ['claude', 'codex', 'gemini', 'opencode'].flatMap((ia) =>
+  [{ id: ia, ia, nome: 'Principal', modelo: escolhidos[ia] ?? null, esforco: null }, ...extras.filter((c) => c.ia === ia).map((c) => ({ modelo: null, esforco: null, ...c }))]);
+const acharConta = (id) => listaDeContas.find((c) => c.id === id);
+const canalDeContas = (nome, fazer) => async (...args) => {
+  pedidos.contas.push([nome, ...args]);
+  const resposta = fazer(...args); // a da hora do pedido
+  for (const qual of [nome, `${nome}:${args[0]}`]) if (esperas[qual]) await demora(qual);
+  return falhas.has(`contas.${nome}`) ? erro : resposta;
+};
+const nomeRepetido = (ia, nome, id) => listaDeContas.some((c) => c.ia === ia && c.id !== id && c.nome.toLocaleLowerCase() === nome.trim().toLocaleLowerCase());
+const REPETIDO = { ok: false, erro: 'Já existe uma conta com esse nome.' };
+const apiContas = {
+  listar: canalDeContas('listar', () => ok(structuredClone(['claude', 'codex', 'gemini', 'opencode'].flatMap((ia) => listaDeContas.filter((c) => c.ia === ia))))),
+  versao: canalDeContas('versao', (ia) => ok(instaladas.includes(ia) ? versoes[ia] ?? '1.2.3' : null)),
+  situacao: canalDeContas('situacao', (id) => ok({ contaId: id, conexao: 'falta-entrar', email: null, plano: null, mesmaQue: null, ...situacoes[id] })),
+  criar: canalDeContas('criar', ({ ia, nome }) => {
+    if (nomeRepetido(ia, nome)) return REPETIDO;
+    const c = { id: `00000000-0000-4000-8000-${String(listaDeContas.length).padStart(12, '0')}`, ia, nome: nome.trim(), modelo: null, esforco: null };
+    listaDeContas.push(c);
+    return ok({ ...c });
+  }),
+  renomear: canalDeContas('renomear', (id, nome) => {
+    const c = acharConta(id);
+    if (nomeRepetido(c.ia, nome, id)) return REPETIDO;
+    c.nome = nome.trim();
+    return ok({ ...c });
+  }),
+  // Como o main: o esforço que o modelo novo não aceita volta ao padrão; o que o modelo da conta não aceita é recusado.
+  modelo: canalDeContas('modelo', (id, modelo) => {
+    if (falhas.has('contas.modelo')) return erro;
+    const c = acharConta(id);
+    c.modelo = modelo;
+    if (c.esforco !== null && !aceitos(c, modelo).includes(c.esforco)) c.esforco = null;
+    return ok({ ...c });
+  }),
+  esforco: canalDeContas('esforco', (id, esforco) => {
+    const c = acharConta(id);
+    if (falhas.has('contas.esforco') || (esforco !== null && !aceitos(c, c.modelo).includes(esforco))) return erro;
+    c.esforco = esforco;
+    return ok({ ...c });
+  }),
+  modelos: canalDeContas('modelos', (ia) => ok(ia === 'claude' ? ['opus', 'sonnet', 'haiku', 'fable'].map((nome) => ({ nome, esforcos: ESFORCOS }))
+    : ia === 'codex' ? listaDoCodex() : [])),
+  sair: canalDeContas('sair', (id) => { if (!falhas.has('contas.sair')) situacoes[id] = { conexao: 'falta-entrar' }; return ok(null); }),
+};
+
 contextBridge.exposeInMainWorld('api', {
   atualizacao: apiAtualizacao,
+  contas: apiContas,
   importacao: { pendente: async () => { const n = pastasImportadas; pastasImportadas = 0; return ok(n); } },
   arquivos: apiArquivos,
   git: apiGit,
@@ -633,7 +688,7 @@ contextBridge.exposeInMainWorld('api', {
   clis: {
     detectar: async () => {
       await demora('detectar');
-      return Object.keys(NOMES).filter((t) => t !== 'comum').map((t) => ({ tipo: t, nome: NOMES[t], caminho: instaladas.includes(t) ? `C:\\${t}.cmd` : null }));
+      return Object.keys(NOMES).filter((t) => t !== 'comum').map((t) => ({ tipo: t, nome: NOMES[t], caminho: instaladas.includes(t) ? caminhos[t] ?? `C:\\${t}.cmd` : null, emDuvida: emDuvida.includes(t) }));
     },
   },
   caminhoDoArquivo: () => '',
@@ -672,7 +727,9 @@ contextBridge.exposeInMainWorld('api', {
       await demora('criar');
       if (falhas.has('criar')) return { ok: false, erro: 'Pasta não encontrada.', codigo: 'inexistente' };
       const n = 1 + Math.max(0, ...terminais.filter((t) => t.projetoId === projetoId).map((t) => parseInt(t.titulo, 10)));
-      const t = { id: `p${projetoId}n${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome: null, criadoEm: Date.now(), estado: 'ocioso' };
+      // { entrar }: a aba do login de uma conta, com o nome dela.
+      const deLogin = opcao?.entrar === undefined ? {} : { nome: `Entrar · ${acharConta(opcao.entrar).nome}`, conta: opcao.entrar === tipo ? null : opcao.entrar };
+      const t = { id: `p${projetoId}n${n}`, projetoId, tipo, titulo: `${n} · ${NOMES[tipo]}`, nome: null, conta: null, criadoEm: Date.now(), estado: 'ocioso', ...deLogin };
       terminais.push(t);
       return ok(registro(t));
     },
@@ -734,6 +791,9 @@ function encerrarSub(terminalId, agentId, motivo = 'fim') {
 }
 contextBridge.exposeInMainWorld('falso', {
   pedidos: () => structuredClone(pedidos),
+  /** A situação de uma conta daqui em diante, e a IA instalada ou retirada com o app aberto. */
+  conta: (id, situacao) => { situacoes[id] = situacao; },
+  instalar: (ia, sim) => { const i = instaladas.indexOf(ia); if (sim && i < 0) instaladas.push(ia); else if (!sim && i >= 0) instaladas.splice(i, 1); },
   assinaturas: () => Object.values(ouvintes).reduce((n, o) => n + o.size, 0),
   demorar: (qual, ms) => { esperas[qual] = ms; },
   chat: {

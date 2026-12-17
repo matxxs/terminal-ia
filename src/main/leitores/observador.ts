@@ -3,12 +3,14 @@ import { join } from 'node:path';
 import chokidar from 'chokidar';
 import type { FSWatcher } from 'chokidar';
 import type { Evento } from '../../shared/eventos.ts';
-import { interpretarLinha, pastaDeSessoes } from './claude-jsonl.ts';
+import { pastaProjetoClaude } from '../subagentes/transcript.ts';
+import { interpretarLinha } from './claude-jsonl.ts';
 
 interface Opcoes {
   terminalId: string;
   cwd: string;
-  home?: string;
+  /** Onde a conta deste terminal guarda as conversas (raizProjetosClaude). */
+  raiz: string;
   aoEvento: (e: Evento) => void;
   intervaloMs?: number; // espera pela pasta de sessões (padrão 5000)
 }
@@ -32,7 +34,7 @@ export class ObservadorSessoes {
     if (this.watcher || this.timer) return;
     this.parado = false;
     this.inicioEm = Date.now();
-    const pasta = pastaDeSessoes(this.opcoes.cwd, this.opcoes.home);
+    const pasta = pastaProjetoClaude(this.opcoes.raiz, this.opcoes.cwd);
     if (existsSync(pasta)) {
       this.observar(pasta, true);
       return;

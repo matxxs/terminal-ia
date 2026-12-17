@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { trechosDaDiferenca, trechosDeArquivoNovo } from '../src/shared/diff-linhas.ts';
 import {
-  avisosDaLeitura, faixasDaRegua, leitorDe, montarVista, partesDoTitulo, polegarDaRegua, tamanho, textoDoRodape, textoDosTrechos, topoPeloArraste,
+  avisosDaLeitura, faixasDaRegua, leitorDe, linhasDoTexto, montarVista, partesDoTitulo, polegarDaRegua, tamanho, textoDoRodape, textoDosTrechos, topoPeloArraste,
   topoPeloTrilho, trechoVizinho, type Vista,
 } from '../src/renderer/arquivos/linhas-logica.ts';
 
@@ -122,4 +122,11 @@ test('textos: trechos, rodapé, tamanhos, avisos de arquivo grande e caminho do 
   assert.deepEqual(avisosDaLeitura({ ...base, cortado: null, git: 'nao' }, 3), []);
   assert.deepEqual(partesDoTitulo('src/Vendas/uPedido.pas'), { pastas: ['src', 'Vendas'], nome: 'uPedido.pas' });
   assert.deepEqual(partesDoTitulo('README.md'), { pastas: [], nome: 'README.md' });
+});
+
+test('linhas do texto lido: CRLF, LF e CR valem como quebra, e a do fim não é uma linha a mais', () => {
+  assert.deepEqual(linhasDoTexto('a\r\nção\n\rb'), ['a', 'ção', '', 'b']);
+  assert.deepEqual(linhasDoTexto('a\r\nb\r\n'), ['a', 'b']);
+  assert.deepEqual(linhasDoTexto('a\n\n'), ['a', ''], 'só a última quebra');
+  assert.deepEqual([linhasDoTexto(''), linhasDoTexto('\n')], [[], ['']]);
 });

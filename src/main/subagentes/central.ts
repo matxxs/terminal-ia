@@ -10,6 +10,8 @@ import { caminhoTranscriptSubagente } from './transcript.ts';
 // A resposta com listarAtivos() não entra nessa ordem: quem a recebe compara `entregues` com o `inicio` de cada trecho.
 export interface OpcoesCentral {
   raizProjetos: string;
+  /** A pasta das conversas da conta deste terminal: o registro do subagente tem de estar nela. Ausente: raizProjetos para todos. */
+  raizDoTerminal?: (terminalId: string) => string;
   aoEvento: (e: Evento) => void;
   aoDados: (d: DadosSubagente) => void;
   aoDescartar?: (motivo: string) => void;
@@ -125,24 +127,36 @@ export class CentralSubagentes {
     }
   }
 
-  private iniciar(s: Extract<SinalSubagente, { tipo: 'inicio' }>): void {
-    const est = this.estado(s.terminalId);
+  /** O início de uma execução que ainda não tem painel. Os que chegam fora de ordem ou de uma execução em curso não abrem outro. */
+  private ehExecucaoNova(est: EstadoTerminal, s: Extract<SinalSubagente, { tipo: 'inicio' }>): boolean {
     const ativo = est.ativos.get(s.agentId);
     if (ativo) {
-      if (s.ts <= ativo.ultimoSinal || ativo.fechando) return;
+      if (s.ts <= ativo.ultimoSinal || ativo.fechando) return false;
       if (ativo.dispensado) this.fechar(est, ativo, 'fim'); // painel escondido: a execução dele acabou, e esta abre outro
       else { // nenhum painel novo; só deixa de valer o fim que estava para ser confirmado
         ativo.ultimoSinal = s.ts;
         try { ativo.leitor.recomecar(s.ts); } catch (e) { this.descartar(`falha ao recomeçar o leitor do subagente: ${mensagem(e)}`); }
-        return;
+        return false;
       }
     }
     const anterior = est.finalizados.get(s.agentId);
-    if (anterior) {
-      if (s.ts <= anterior.hora) return; // o início da execução que já terminou
-      if (anterior.semInicio && s.ts - anterior.hora < ATRASO_HOOK_MS) { anterior.hora = s.ts; anterior.semInicio = false; return; }
-    }
-    const arquivo = caminhoTranscriptSubagente(s.transcriptPath, s.sessionId, s.agentId, this.o.raizProjetos, this.o.plataforma ?? process.platform);
+    if (!anterior) return true;
+    if (s.ts <= anterior.hora) return false; // o início da execução que já terminou
+    if (anterior.semInicio && s.ts - anterior.hora < ATRASO_HOOK_MS) { anterior.hora = s.ts; anterior.semInicio = false; return false; }
+    return true;
+  }
+
+  /** A pasta das conversas deste terminal. Sem saber qual é, vazia: nenhum caminho fica dentro dela, e a de outra conta não entra no lugar. */
+  raizDe(terminalId: string): string {
+    try { return this.o.raizDoTerminal ? this.o.raizDoTerminal(terminalId) : this.o.raizProjetos; } catch { return ''; }
+  }
+
+  private iniciar(s: Extract<SinalSubagente, { tipo: 'inicio' }>): void {
+    const est = this.estado(s.terminalId);
+    if (!this.ehExecucaoNova(est, s)) return;
+    const anterior = est.finalizados.get(s.agentId);
+    const raiz = this.raizDe(s.terminalId);
+    const arquivo = caminhoTranscriptSubagente(s.transcriptPath, s.sessionId, s.agentId, raiz, this.o.plataforma ?? process.platform);
     if (!arquivo) { this.descartar('transcript fora da pasta de projetos do Claude'); return; }
     // Execução nova de um agente já visto: o painel mostra o texto daqui em diante, e só vale a prova de fim mais nova que o início.
     // Na primeira, nada existia no disco antes dela, e o hook pode ter atrasado.
@@ -152,7 +166,7 @@ export class CentralSubagentes {
     let a: Ativo | undefined;
     const opcoes: OpcoesLeitor = {
       arquivo,
-      raiz: this.o.raizProjetos,
+      raiz,
       intervaloMs: this.o.intervaloLeitorMs,
       desde,
       aPartirDe,
@@ -177,9 +191,12 @@ export class CentralSubagentes {
       agentType: s.agentType, transcriptPath: arquivo, ts: s.ts,
     }), 'aoEvento');
     // O callback pode ter fechado este agente, o terminal ou a central inteira.
-    if (a.fechando || a.dispensado) return;
+    if (!a.fechando && !a.dispensado) this.ligarLeitor(a);
+  }
+
+  private ligarLeitor(a: Ativo): void {
     a.leitorIniciado = true;
-    try { leitor.iniciar(); } catch (e) {
+    try { a.leitor.iniciar(); } catch (e) {
       this.descartar(`falha ao iniciar o leitor do subagente: ${mensagem(e)}`);
       a.leitorIniciado = false;
       this.pararLeitor(a);

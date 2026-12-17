@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analisar, criarLeitor, enderecoSeguro, textoPlano, type Bloco, type Trecho } from '../src/renderer/componentes/markdown.ts';
+import { lerTrechos } from '../src/renderer/componentes/markdown-trechos.ts';
 import { conferirTempo, cronometrar } from './apoio-tempo.ts';
 
 /** Forma curta, para comparar: **forte**, _ênfase_, `código`, [texto|endereço|destino à vista], ⏎. */
@@ -96,6 +97,32 @@ test('tabela: a barra dentro de código não separa células, e o que sobra fica
   assert.deepEqual(linha('| `a | b` |'), ['`a', 'b`'], 'com o número certo de células, vale a regra do Markdown');
 });
 
+test('onde cada bloco acaba: o que vem colado entra nele ou começa outro', () => {
+  assert.deepEqual(ler('> a\n>\nfora'), [{ cit: ['a'] }, 'fora'], 'depois de uma linha vazia da citação, o texto é de fora');
+  assert.deepEqual(ler('> a\n# b'), [{ cit: ['a'] }, { h1: 'b' }]);
+  assert.deepEqual(ler('a | b\n--|--\n1 | 2\n# t'), [{ tab: [['a', 'b'], ['1', '2']], col: 'esquerda,esquerda' }, { h1: 't' }], 'tabela sem barra nas pontas');
+  assert.deepEqual(ler('- a\n* * *\n- b'), [{ ul: [['a']] }, '———', { ul: [['b']] }]);
+  assert.deepEqual(ler('  ```\n    a\n  b\n ```'), [{ cod: '', texto: '  a\nb', fechado: true }], 'sai só o recuo da cerca');
+  const item = { cod: '', texto: '# sem recuo', fechado: true };
+  assert.deepEqual(ler('- a\n  ```\n# sem recuo\n  ```\n- b'), [{ ul: [['a', item], ['b']] }], 'o código do item vai até a cerca fechar');
+  assert.deepEqual(ler('- ```\n# sem recuo\n  ```\n- b'), [{ ul: [[item], ['b']] }]);
+});
+
+test('citação e item vazios: aparecem no texto pronto e esperam no que ainda chega', () => {
+  assert.deepEqual(ler('>'), [{ cit: [] }]);
+  assert.deepEqual(ler('-\n- b'), [{ ul: [[], ['b']] }]);
+  assert.deepEqual(chegando('> -'), []);
+  assert.deepEqual(chegando('- > -'), []);
+  assert.deepEqual(chegando('- a\n- > -'), [{ ul: [['a']] }]);
+  assert.deepEqual(chegando('# a **b'), [{ h1: 'a **b**' }], 'a marca aberta do título também já aparece como vai ficar');
+});
+
+test('listas e citações umas dentro das outras: do oitavo nível em diante, as marcas são texto', () => {
+  const dentro = (t: unknown, n: number): unknown => (n === 0 ? t : dentro((t as [{ ul?: [unknown[]]; cit?: unknown[] }])[0].ul?.[0] ?? (t as [{ cit: unknown[] }])[0].cit, n - 1));
+  assert.deepEqual(dentro(ler(`${'- '.repeat(10)}a`), 8), ['- - a']);
+  assert.deepEqual(dentro(ler(`${'>'.repeat(10)} a`), 8), ['>> a']);
+});
+
 test('links: só http e https, com o destino à vista quando o texto não o mostra', () => {
   assert.deepEqual(ler('[Git](https://git-scm.com/docs "Docs") e <https://a.com/x> e https://b.com/y_(z).'),
     ['[Git|https://git-scm.com/docs|git-scm.com] e [https://a.com/x|https://a.com/x|] e [https://b.com/y_(z)|https://b.com/y_(z)|].']);
@@ -106,6 +133,46 @@ test('links: só http e https, com o destino à vista quando o texto não o most
   }
   assert.deepEqual(ler('[a](javascript:alert(1))'), ['[a](javascript:alert(1))'], 'o que não é link continua à vista, inteiro');
   assert.deepEqual(ler('a[0](b) [x] [y][z]'), ['a[0](b) [x] [y][z]']);
+});
+
+/** Cada texto e como ele fica, numa tabela. */
+const conferirCasos = (como: (t: string) => unknown, casos: readonly (readonly [string, string])[]): void => {
+  for (const [t, esperado] of casos) assert.deepEqual(como(t), [esperado], JSON.stringify(t));
+};
+
+test('negrito e itálico: quem abre e quem fecha depende dos vizinhos, como no CommonMark', () => {
+  conferirCasos(ler, [
+    ['a*"b"*', 'a*"b"*'], ['*"b"*a', '*"b"*a'], ['a *"b"* c', 'a _"b"_ c'], // colada numa palavra e num sinal, não abre (ou não fecha)
+    ['a__b__', 'a__b__'], ['__a__b', '__a__b'], ['(a)__b__', '(a)**b**'], ['__b__(a)', '**b**(a)'], // o _ não abre nem fecha no meio de uma palavra
+    ['*a**b*', '_a**b_'], ['***a***b', '_**a**_b'], // a soma das duas marcas múltipla de 3
+    ['*a __b* c__', '_a __b_ c__'], // o que ficou sem par dentro de um par não casa mais com o que vem depois
+  ]);
+  const fundo = (ts: Trecho[]): number => Math.max(0, ...ts.map((t) => (t.tipo === 'forte' || t.tipo === 'enfase' ? 1 + fundo(t.filhos) : 0)));
+  const dez = lerTrechos(`${'*'.repeat(20)}x${'*'.repeat(20)}`, false);
+  assert.deepEqual([fundo(dez), textoPlano([{ tipo: 'paragrafo', trechos: dez }])], [6, 'x'], 'daí em diante as marcas somem e o texto continua');
+});
+
+test('código no meio do texto: a quebra vira espaço, e um espaço de cada lado sai se sobra conteúdo', () => {
+  conferirCasos(ler, [['``a\nb``', '`a b`'], ['` a `', '`a`'], ['`  a `', '` a`'], ['`   `', '`   `'], ['a ``b` c', 'a ``b` c']]);
+  conferirCasos(chegando, [['a ``b', 'a `b`'], ['a ```b', 'a ```b'], ['`a\nb', '`a⏎b']]);
+});
+
+test('link: o que não é um fica inteiro à vista, e dentro de um link não há outro', () => {
+  conferirCasos(ler, [
+    ['[](https://a.com)', '[https://a.com/|https://a.com/|]'], ['xhttps://a.com', 'xhttps://a.com'],
+    ['https://u@b.com/https://a.com', 'https://u@b.com/https://a.com'], // o de dentro não vira link sozinho
+    ['[a https://b.com](https://c.com)', '[a https://b.com|https://c.com/|c.com]'], ['[a <https://b.com>](https://c.com)', '[a <https://b.com>|https://c.com/|c.com]'],
+    ['[![x](https://b.com/i.png)](https://c.com)', '[![x](https://b.com/i.png)|https://c.com/|c.com]'],
+  ]);
+  conferirCasos(chegando, [
+    ['[ ]', '[ ]'], ['[ x', '[ x'], ['[a\nb', '[a⏎b'], ['[a [b', '[a b'], ['[a](relativo', '[a](relativo'], ['[a](https://u@b.com) b', '[a](https://u@b.com) b'],
+    ['[a **b](h', 'a **b'], // o texto do link já está inteiro: a marca sem par dele não abre
+    ['**a *b _c', '**a _b _c__'], // só as duas últimas marcas sem par ficam abertas até o fim
+  ]);
+});
+
+test('quebra de linha no meio do texto: os espaços de antes e de depois dela saem', () => {
+  assert.equal(curto(lerTrechos('a  \n \tb \\\nc', false)), 'a⏎b \\⏎c');
 });
 
 test('imagem da resposta não é carregada: vira um link com o destino', () => {

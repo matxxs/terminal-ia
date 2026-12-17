@@ -179,6 +179,28 @@ test('main: cada terminal vai com a pasta dele (perguntada uma vez enquanto vive
   assert.equal(LEITURAS_NA_MEDIA, 3);
 });
 
+test('main: pasta que não dá para saber (erro ou valor que não é número inteiro) deixa o terminal sem pasta, e é perguntada de novo', () => {
+  let deps: DepsServico | null = null;
+  const respostas: unknown[] = [];
+  registrarCpu({
+    ipcMain: { handle: () => {} }, gerenciador: { processos: () => [{ id: 't', pid: 5 }] }, janela: () => null,
+    projetoDe: () => {
+      const r = respostas.shift();
+      if (r instanceof Error) throw r;
+      return r as number;
+    },
+    fabricarServico: (d) => { deps = d; return { ligar: () => {}, parar: () => {} }; },
+  });
+  const d = deps as unknown as DepsServico;
+  for (const r of [new Error('banco fechado'), undefined, 1.5, NaN, '1', null]) {
+    respostas.push(r);
+    assert.deepEqual(d.terminais(), [{ id: 't', pid: 5 }], String(r));
+  }
+  respostas.push(0);
+  assert.deepEqual(d.terminais(), [{ id: 't', pid: 5, projeto: 0 }]);
+  assert.deepEqual(d.terminais(), [{ id: 't', pid: 5, projeto: 0 }]);
+});
+
 test('main: sem projetoDe a lista de terminais é a de sempre, e a memória padrão vem do Windows', () => {
   let deps: DepsServico | null = null;
   registrarCpu({ ipcMain: { handle: () => {} }, gerenciador: { processos: () => [{ id: 't', pid: 5 }] }, janela: () => null,

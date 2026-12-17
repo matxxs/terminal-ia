@@ -5,6 +5,7 @@
 // FAKE_PAINEL_ABERTO existe (o teste o cria ao receber "iniciado"), ou depois de 20 s. Com FAKE_SEM_FIM, o processo sai nesse
 // ponto sem nenhum hook (na saída, o SessionEnd real se perdeu em 5 de 5 vezes). Com FAKE_PASSOS, anota nesse arquivo
 // a hora de cada passo: num arquivo, e não na saída, para valer mesmo que a saída do terminal seja o que parou.
+// Com FAKE_RAIZ_DA_CONTA, os registros vão para CLAUDE_CONFIG_DIR, como no Claude: só em teste que define essa pasta.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,10 +14,25 @@ const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.a
 const passo = (nome, quando = Date.now()) => { if (process.env.FAKE_PASSOS) fs.appendFileSync(process.env.FAKE_PASSOS, `${Math.round(quando)} ${nome}\n`); };
 passo('processo criado', performance.timeOrigin);
 passo(`argumentos ${JSON.stringify(process.argv.slice(2))} variável ${JSON.stringify(process.env.TERMINAL_IA_TERMINAL_ID ?? null)}`);
+passo(`conta ${JSON.stringify({ terminal: process.env.TERMINAL_IA_TERMINAL_ID, pasta: process.env.CLAUDE_CONFIG_DIR ?? null, chave: process.env.ANTHROPIC_API_KEY ?? null })}`);
+// O login de mentira: entrar e sair mudam um arquivo na pasta da conta (na Principal, ao lado da pasta de projetos), e a situação o lê. Como
+// um programa qualquer, o login põe um título na janela, e aqui ele tem o e-mail.
+if (process.argv[2] === 'auth') {
+  const pasta = process.env.CLAUDE_CONFIG_DIR ?? path.dirname(process.env.FAKE_RAIZ_PROJETOS);
+  const arquivo = path.join(pasta, 'login-de-mentira.json');
+  const pedido = process.argv[3];
+  if (pedido === 'login') {
+    fs.writeFileSync(arquivo, JSON.stringify({ loggedIn: true, email: 'ana@exemplo.com', orgId: 'org-secreta', subscriptionType: 'max' }));
+    process.stdout.write('\x1b]0;ana@exemplo.com\x07Login concluído\r\n');
+  } else if (pedido === 'logout') fs.rmSync(arquivo, { force: true });
+  else if (process.env.FAKE_LEITURA_PRESA) { passo(`presa ${process.pid}`); setTimeout(() => {}, 30_000); } // uma leitura que não acaba
+  else process.stdout.write(fs.existsSync(arquivo) ? fs.readFileSync(arquivo, 'utf8') : '{"loggedIn":false}');
+  return;
+}
 // Conversas que voltam ao reabrir o app: outro Claude falso, que finge abrir, retomar e trocar de conversa.
 if (process.env.FAKE_MODO === 'sessao') { require('./claude-sessao.cjs'); return; }
 const settings = JSON.parse(fs.readFileSync(arg('--settings'), 'utf8'));
-const raiz = process.env.FAKE_RAIZ_PROJETOS;
+const raiz = process.env.FAKE_RAIZ_DA_CONTA ? path.join(process.env.CLAUDE_CONFIG_DIR, 'projects') : process.env.FAKE_RAIZ_PROJETOS;
 const fx = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, n), 'utf8'));
 const inicio = fx('hook-subagent-start.json');
 const sid = inicio.session_id;

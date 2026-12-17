@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ObservadorSessoes } from '../src/main/leitores/observador.ts';
-import { pastaDeSessoes } from '../src/main/leitores/claude-jsonl.ts';
+import { pastaProjetoClaude, raizProjetosClaude } from '../src/main/subagentes/transcript.ts';
 import type { Evento } from '../src/shared/eventos.ts';
 
 const CWD = 'C:\\proj\\x';
@@ -22,11 +22,12 @@ const caminhos = (ev: Evento[]) => ev.flatMap((e) => (e.tipo === 'arquivo.altera
 
 async function cenario(fn: (c: { home: string; pasta: string; ev: Evento[]; mk: (extra?: (e: Evento) => void) => ObservadorSessoes }) => Promise<void>) {
   const home = mkdtempSync(join(tmpdir(), 'obs-'));
-  const pasta = pastaDeSessoes(CWD, home);
+  const raiz = raizProjetosClaude({}, home);
+  const pasta = pastaProjetoClaude(raiz, CWD);
   const ev: Evento[] = [];
   const obs: ObservadorSessoes[] = [];
   const mk = (extra?: (e: Evento) => void) => {
-    const o = new ObservadorSessoes({ terminalId: 't', cwd: CWD, home, intervaloMs: 100, aoEvento: (e) => { extra?.(e); ev.push(e); } });
+    const o = new ObservadorSessoes({ terminalId: 't', cwd: CWD, raiz, intervaloMs: 100, aoEvento: (e) => { extra?.(e); ev.push(e); } });
     obs.push(o);
     return o;
   };

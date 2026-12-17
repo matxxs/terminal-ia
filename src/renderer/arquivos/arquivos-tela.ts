@@ -1,22 +1,20 @@
 // O painel Arquivos, o painel Commit e as abas de leitura de uma tela de terminais (telas/terminais.ts): os botões da
 // barra, os painéis (um ou outro, no mesmo lugar), as abas de arquivo e a vigia da pasta. O que fica aberto vale até fechar
 // o app (nada disto é salvo, nem vira registro de terminal); só o painel aberto de cada projeto é lembrado entre
-// aberturas, nas chaves `arquivos.painel` e `commit.painel`. O git do painel Commit fica em ../git/git-tela.ts.
+// aberturas (painel-lembrado.ts). O git do painel Commit fica em ../git/git-tela.ts.
 import type { TerminalReg } from '../../main/db.ts';
 import type { MudancaArquivos } from '../../shared/arquivos.ts';
 import type { EstadoRepo } from '../../shared/git.ts';
-import { avisar } from '../componentes/avisos.ts';
 import type { AbaArquivo } from '../componentes/barra-abas.ts';
 import { botao, rotular } from '../componentes/pecas.ts';
 import { montarGit } from '../git/git-tela.ts';
 import { aoMudarEdicoes, edicaoDe, esquecerEdicao, esquecerEdicoesDoProjeto, esquecerEscolha, naoSalvo, podeFechar } from './edicoes.ts';
 import { esquecerHistorico, esquecerHistoricosDoProjeto } from './historico.ts';
 import { montarPainel } from './painel.ts';
+import { comPaineisLidos, esquecerPainel, lembrarPainel, painelLembrado, type QualPainel } from './painel-lembrado.ts';
 import { comoAbrir, estadoDaAba, type EstadoAba } from './previa-logica.ts';
 import { montarVistaArquivo, type VistaArquivo } from './vista-arquivo.ts';
 
-export const CHAVE_PAINEL = 'arquivos.painel';
-export const CHAVE_COMMIT = 'commit.painel';
 /** O botão: um painel entrando pela direita. */
 const ICONE_PAINEL = 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16';
 
@@ -26,35 +24,14 @@ interface Memoria { caminhos: string[]; vista: string | null; pastas: Set<string
  * pré-visualização (as outras abas são fixas).
  */
 const memorias = new Map<number, Memoria>();
-type QualPainel = 'arquivos' | 'commit';
-const CHAVES: Readonly<Record<QualPainel, string>> = { arquivos: CHAVE_PAINEL, commit: CHAVE_COMMIT };
-const FALHA_SALVAR: Readonly<Record<QualPainel, string>> = {
-  arquivos: 'Não foi possível salvar se o painel Arquivos fica aberto ou fechado. Vale só até fechar o app.',
-  commit: 'Não foi possível salvar se o painel Commit fica aberto ou fechado. Vale só até fechar o app.',
-};
-/** Projetos com cada painel aberto (config); null: ainda não lido. */
-let comPainel: Record<QualPainel, Set<number>> | null = null;
-let lendo: Promise<void> | null = null;
 let contador = 0;
-
-const ids = (v: unknown): Set<number> => new Set(Array.isArray(v) ? v.filter((x): x is number => Number.isSafeInteger(x)) : []);
-function lerComPainel(): Promise<void> {
-  const ler = (chave: string): Promise<Set<number>> => window.api.config.obter<unknown>(chave, []).then(ids, () => new Set<number>());
-  lendo ??= Promise.all([ler(CHAVE_PAINEL), ler(CHAVE_COMMIT)]).then(([arquivos, commit]) => { comPainel = { arquivos, commit }; });
-  return lendo;
-}
-function salvarComPainel(qual: QualPainel): void {
-  if (!comPainel) return;
-  const falhou = (): void => { avisar(FALHA_SALVAR[qual], 'erro'); };
-  window.api.config.salvar(CHAVES[qual], [...comPainel[qual]]).then((r) => { if (!r.ok) falhou(); }, falhou);
-}
 
 /** O projeto saiu do app: as abas de arquivo dele e o painel lembrado vão junto. */
 export function esquecerArquivos(id: number): void {
   memorias.delete(id);
   esquecerEdicoesDoProjeto(id); // quem tira o projeto já perguntou (podeFecharProjeto)
   esquecerHistoricosDoProjeto(id);
-  for (const qual of ['arquivos', 'commit'] as const) if (comPainel?.[qual].delete(id)) salvarComPainel(qual);
+  esquecerPainel(id);
 }
 
 export interface GanchosArquivos {
@@ -261,14 +238,7 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
     if (qual === 'commit') git.painel.abrir(); else git.painel.fechar();
     btn.setAttribute('aria-pressed', String(qual === 'arquivos'));
     git.botao.setAttribute('aria-pressed', String(qual === 'commit'));
-    if (comPainel) {
-      for (const q of ['arquivos', 'commit'] as const) {
-        const aberto = qual === q;
-        if (comPainel[q].has(g.projetoId) === aberto) continue;
-        if (aberto) comPainel[q].add(g.projetoId); else comPainel[q].delete(g.projetoId);
-        salvarComPainel(q);
-      }
-    }
+    lembrarPainel(g.projetoId, qual);
     vigiar();
     if (qual === 'commit' && !commitAntes) git.aoAbrir();
   }
@@ -322,15 +292,13 @@ export function montarArquivos(g: GanchosArquivos): ArquivosDaTela {
   }
   if (emVista !== null) { velhas.delete(emVista); void vistas.get(emVista)!.carregar(); }
   vigiar();
-  const aplicarPainel = (): void => {
-    if (!vivo || !comPainel) return;
-    if (comPainel.commit.has(g.projetoId)) abrirPainel('commit');
-    else if (comPainel.arquivos.has(g.projetoId)) abrirPainel('arquivos');
-  };
-  const pronto = comPainel ? Promise.resolve(aplicarPainel()) : lerComPainel().then(aplicarPainel);
+  const pronto = comPaineisLidos(() => {
+    const lembrado = vivo ? painelLembrado(g.projetoId) : null;
+    if (lembrado) abrirPainel(lembrado);
+  });
   sincronizar();
 
-  const painelAberto = (): 'arquivos' | 'commit' | null => (painel.aberto() ? 'arquivos' : git.painel.aberto() ? 'commit' : null);
+  const painelAberto = (): QualPainel | null => (painel.aberto() ? 'arquivos' : git.painel.aberto() ? 'commit' : null);
   return {
     botao: btn,
     painel: painel.el,

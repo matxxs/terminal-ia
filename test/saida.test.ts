@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { acabarNoQuit, criarSaida } from '../src/main/saida.ts';
+import { acabarNoQuit, criarEncerramento, criarSaida } from '../src/main/saida.ts';
 
 /** O app.quit() do fim só vem depois que o Electron acabou de segurar o pedido. */
 const depoisDoPedido = async (): Promise<void> => { for (let i = 0; i < 3; i++) await new Promise((r) => { setImmediate(r); }); };
@@ -103,6 +103,22 @@ test('durante a espera vale o último pedido da pessoa: sair ou abrir', async ()
   }
 });
 
+test('"Reiniciar agora" e a saída que vem depois esperam as IAs uma vez só; se o app não saiu, a próxima saída espera de novo', async () => {
+  let vezes = 0;
+  const esperando: (() => void)[] = [];
+  const terminar = (): void => { for (const r of esperando) r(); };
+  const e = criarEncerramento(() => { vezes++; return [Promise.reject(new Error('x')), new Promise<void>((r) => { esperando.push(r); }), undefined]; });
+  const acabou = async (p: Promise<void>): Promise<boolean> => { let sim = false; void p.then(() => { sim = true; }); await depoisDoPedido(); return sim; };
+  const primeira = e.encerrar();
+  assert.deepEqual([await acabou(primeira), await acabou(e.encerrar())], [false, false], 'no meio: espera o mesmo fim');
+  terminar();
+  await primeira;
+  assert.deepEqual([await acabou(e.encerrar()), vezes], [true, 1], 'já feito: não espera outra vez');
+  e.retomar();
+  assert.deepEqual([await acabou(e.encerrar()), vezes], [false, 2]);
+  terminar();
+});
+
 /** O app do Electron de mentira: cada pedido passa pelo will-quit e, se ninguém o segurou, pelo quit, na mesma hora. */
 function montarFim(o: { plataforma?: NodeJS.Platform; gravando?: boolean; semIcone?: boolean } = {}) {
   const feito: string[] = [];
@@ -171,11 +187,14 @@ test('o main usa a regra: will-quit passa por ela, e quem abre a janela pergunta
   // As vigias do painel Arquivos param primeiro: não leem nada do banco nem dos terminais.
   assert.match(main, /depois: \[\(\) => arquivos\?\.parar\(\), \(\) => cpu\?\.parar\(\), \(\) => gerenciador\?\.encerrarTodos\(\), \(\) => subagentes\?\.parar\(\), \(\) => \{ banco\?\.fechar\(\); banco = null; \},\s+\(\) => acabarNoQuit\(/);
   assert.match(main, /gravando: \(\) => arquivos\?\.gravando\(\) === true \|\| painelGit\?\.gravando\(\) === true,/);
+  // As leituras das contas são esperadas junto com o Chat, antes de tudo: sem isso, a IA aberta por um atalho .cmd ficaria viva sem o app.
+  assert.match(main, /const encerramento = criarEncerramento\(\(\) => \[chat\?\.encerrar\(\), ias\?\.parar\(\)\]\);/);
+  assert.match(main, /chat: \(\) => chat && encerramento,/);
   assert.match(main, /app\.on\('second-instance', abrir\);/);
   // Sair pela bandeja é só mais um pedido: nada é encerrado antes do Chat, nem duas vezes.
   assert.match(main, /criarBandeja\(marca\.nome, abrir, \(\) => \{ saindo = true; app\.quit\(\); \}\);/);
   assert.equal(main.match(/encerrarTodos\(/g)?.length, 1, 'os terminais só fecham num passo da saída');
-  assert.equal(main.match(/\.parar\(\)/g)?.length, 3, 'Arquivos, CPU e subagentes param só na saída');
+  assert.equal(main.match(/\.parar\(\)/g)?.length, 4, 'as IAs, Arquivos, CPU e subagentes param só na saída');
   assert.doesNotMatch(main, /\bapp\.exit\((?!1\))/, 'nenhuma saída pula os passos');
   assert.match(main, /if \(!saida\.reabrir\(\) && gerenciador\) mostrar\(gerenciador\);/);
 });

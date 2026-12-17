@@ -216,13 +216,13 @@ test('instalação que falha depois do Chat encerrar: avisa para o Chat voltar (
   assert.deepEqual(r.a.estado().situacao, { fase: 'pronta', versao: '0.2.1' });
 });
 
-test('main.ts liga o aviso de instalação que falhou ao retomar() do Chat, o mesmo que o encerrar() antes do instalador; e a saída marcada volta atrás', async () => {
+test('main.ts liga o aviso de instalação que falhou ao retomar() do Chat e das leituras das contas, os mesmos que o encerrar() antes do instalador; e a saída marcada volta atrás', async () => {
   const { readFileSync } = await import('node:fs');
   const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /aoFalharInstalacao: \(\) => \{ c\.retomar\(\); g\.marcarSaidaDoApp\(false\); \},/);
-  assert.match(main, /\(\) => \{ g\.marcarSaidaDoApp\(true\); return c\.encerrar\(\); \}\);/);
+  assert.match(main, /aoFalharInstalacao: \(\) => \{ encerramento\.retomar\(\); c\.retomar\(\); leitor\.retomar\(\); g\.marcarSaidaDoApp\(false\); \},/);
+  assert.match(main, /\(\) => \{ g\.marcarSaidaDoApp\(true\); return encerramento\.encerrar\(\); \}\);/);
   // A saída só é marcada no 6º argumento, que roda depois da guarda dos arquivos não salvos (o 5º) deixar a instalação seguir.
-  assert.match(main, /registrarIpcAtualizacao\(ipcMain, atualizador, \(\) => win, \(\) => g\.quantosVivos\(\), \(continuar, quantos\) => \{ naoSalvos\.definir\(quantos\); return naoSalvos\.segurar\(continuar\); \}, \(\) => \{ g\.marcarSaidaDoApp\(true\); return c\.encerrar\(\); \}\);/);
+  assert.match(main, /registrarIpcAtualizacao\(ipcMain, atualizador, \(\) => win, \(\) => g\.quantosVivos\(\), \(continuar, quantos\) => \{ naoSalvos\.definir\(quantos\); return naoSalvos\.segurar\(continuar\); \}, \(\) => \{ g\.marcarSaidaDoApp\(true\); return encerramento\.encerrar\(\); \}\);/);
 });
 
 // ---- canais

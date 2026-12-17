@@ -535,7 +535,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     segurarFoco(); // se ele estava numa opção da tela sem terminais, ela acabou de sumir
   }
 
-  /** Terminal que o main já criou por outro caminho (o painel Commit, em "Corrigir com agente"): entra e fica à vista. */
+  /** Terminal que o main já criou por outro caminho ("Corrigir com agente" no painel Commit, o login de uma conta): entra e fica à vista. */
   function receberTerminal(reg: TerminalReg): void {
     if (reg.tipo === 'claude') subagentes.aposCriar(reg.id);
     if (!montada) { avisarQuantidade(); return; }
@@ -598,6 +598,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       if (arq.vista() !== null) arq.focar();
       else if (t) t.focar(); else if (carregado || listaFalhou) focarSemTerminais(); else { focarAoCarregar = true; raiz.focus(); }
     },
+    receber: receberTerminal,
     situacao: () => {
       const t = naVista();
       const [comFoco, ...aoLado] = comTexto();

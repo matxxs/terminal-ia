@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ListaPasta } from '../src/shared/arquivos.ts';
 import {
-  acaoDaTecla, avisosDeCorte, fecharPasta, indiceDoCaminho, linhasVisiveis, pastasVisiveis,
+  acaoDaTecla, avisosDeCorte, fecharPasta, indiceDoCaminho, linhasDaBusca, linhasVisiveis, pastasVisiveis, textoDaBusca, textoDosAlterados, type ResultadoDaBusca,
 } from '../src/renderer/arquivos/arvore-logica.ts';
 
 const lista = (...nomes: string[]): ListaPasta => ({
@@ -79,4 +79,36 @@ test('árvore com o teclado: setas, Home, End, Enter e espaço como numa árvore
   assert.equal(indiceDoCaminho(l, 'src/main.pas'), 2);
   assert.equal(indiceDoCaminho(l, 'src/Vendas/sumiu.pas'), 1, 'sumiu: a pasta dele');
   assert.equal(indiceDoCaminho(l, 'outra/coisa'), 0);
+});
+
+test('busca: os achados viram uma lista plana, com a pasta de cada um ao lado do nome; a pasta achada é marcada', () => {
+  const l = linhasDaBusca([{ caminho: 'src/Vendas', marca: null, pasta: true }, { caminho: 'src/Vendas/uPedido.pas', marca: 'M' }, { caminho: 'README.md', marca: null }]);
+  const comum = { nivel: 1, aberta: false, carregando: false, irmaos: 3 };
+  assert.deepEqual(l, [
+    { ...comum, caminho: 'src/Vendas', nome: 'Vendas', pasta: true, marca: null, posicao: 1, sub: 'src', achada: true },
+    { ...comum, caminho: 'src/Vendas/uPedido.pas', nome: 'uPedido.pas', pasta: false, marca: 'M', posicao: 2, sub: 'src/Vendas' },
+    { ...comum, caminho: 'README.md', nome: 'README.md', pasta: false, marca: null, posicao: 3 },
+  ]);
+});
+
+const achados = (n: number, incompleto = false, soLimite?: true): ResultadoDaBusca => ({
+  itens: linhasDaBusca(Array.from({ length: n }, (_v, i) => ({ caminho: `a${i}`, marca: null }))), incompleto, ...(soLimite ? { soLimite } : {}),
+});
+
+test('nota da busca: nada achado, parou antes do fim, só os primeiros; com a lista completa, nada a dizer', () => {
+  assert.deepEqual([achados(0), achados(0, true), achados(1, true), achados(4, true), achados(200, true, true), achados(4)].map((r) => textoDaBusca(r, ' ped ')), [
+    'Nada com “ped” no nome.', 'A procura parou antes de olhar todas as pastas e não achou “ped” até ali.',
+    'Mostrando 1 resultado. A procura parou antes de olhar todas as pastas.', 'Mostrando 4 resultados. A procura parou antes de olhar todas as pastas.',
+    'Mostrando os primeiros 200 resultados.', '',
+  ]);
+});
+
+test('nota de "Só alterados": carregando, git que demorou, nada mudado (com e sem filtro) e lista cortada', () => {
+  const alterados = (n: number, git: 'sim' | 'demorou' = 'sim') => ({ itens: Array.from({ length: n }, (_v, i) => ({ caminho: `a${i}`, marca: 'M' as const })), cortado: false, pastas: {}, git });
+  assert.equal(textoDosAlterados(null, null, ''), 'Carregando…');
+  assert.equal(textoDosAlterados(alterados(0, 'demorou'), achados(0), 'x'), 'O git demorou para responder. Tente de novo daqui a pouco.');
+  assert.equal(textoDosAlterados(alterados(0), achados(0), '  '), 'Nenhum arquivo mudado.');
+  assert.equal(textoDosAlterados(alterados(3), achados(0), 'x '), 'Nenhum arquivo mudado com “x” no nome.');
+  assert.equal(textoDosAlterados(alterados(5000), achados(5100, true), ''), 'Mostrando os primeiros 5.000 arquivos mudados.');
+  assert.equal(textoDosAlterados(alterados(3), achados(4), ''), '');
 });

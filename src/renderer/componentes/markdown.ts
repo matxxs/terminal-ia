@@ -132,116 +132,132 @@ function soMarca(l: string): boolean {
   return l.length <= 200 && /^(?:#{1,6}|\+|\d{1,9}[.)]?|[>\s]+|`+|~+|[-*_\s]+|[-|:\s]+)$/.test(l.trim());
 }
 
+/** Um bloco e a linha depois dele. `bloco` null: ainda não há o que mostrar. */
+interface Lido { bloco: Bloco | null; fim: number }
+
+function lerCodigo(l: readonly string[], i: number, cerca: Cerca, aberto: boolean): Lido {
+  let fim = i + 1;
+  while (fim < l.length && !fechaCerca(l[fim]!, cerca)) fim++;
+  const texto = l.slice(i + 1, fim).map((x) => x.slice(Math.min(recuoDe(x), cerca.recuo))).join('\n');
+  return { bloco: { tipo: 'codigo', linguagem: cerca.linguagem, texto, fechado: !aberto || fim < l.length }, fim: fim + 1 };
+}
+
+function lerCitacao(l: readonly string[], i: number, nivel: number, aberto: boolean): Lido {
+  const dentro: string[] = [];
+  for (; i < l.length && !vazia(l[i]!); i++) {
+    if (ehCitacao(l[i]!)) dentro.push(l[i]!.replace(/^ {0,3}> ?/, ''));
+    else if (vazia(dentro.at(-1)!) || comecaBloco(l, i)) break;
+    else dentro.push(l[i]!);
+  }
+  const chegando = aberto && i >= l.length; // o texto que acaba aqui ainda pode continuar
+  const blocos = lerBlocos(dentro, nivel + 1, chegando);
+  return { bloco: blocos.length > 0 || !chegando ? { tipo: 'citacao', blocos } : null, fim: i };
+}
+
+/** `i`: a linha do cabeçalho; a de baixo é a separadora. */
+function lerTabela(l: readonly string[], i: number, colunas: Alinhamento[], incompleta: boolean): Lido {
+  const cabeca = l[i]!;
+  const comBarra = cabeca.trimStart().startsWith('|');
+  const linhas: Trecho[][][] = [];
+  for (i += 2; i < l.length && !vazia(l[i]!); i++) {
+    if (comBarra ? !l[i]!.trimStart().startsWith('|') : comecaBloco(l, i)) break;
+    if (incompleta && i === l.length - 1) { i++; break; } // a linha da tabela entra inteira, quando acabar
+    linhas.push(celulasDaLinha(l[i]!, colunas.length).map((c) => lerTrechos(c, false)));
+  }
+  return { bloco: { tipo: 'tabela', colunas, cabeca: celulas(cabeca).map((c) => lerTrechos(c, false)), linhas }, fim: i };
+}
+
+function lerParagrafo(l: readonly string[], i: number, aberto: boolean): Lido {
+  const paragrafo = [l[i]!.trim()];
+  for (i++; i < l.length && !vazia(l[i]!) && !comecaBloco(l, i); i++) paragrafo.push(l[i]!.trim());
+  const chegando = aberto && i >= l.length;
+  // Linha com cara de cabeçalho de tabela: só aparece quando a seguinte disser o que ela é.
+  if (chegando && paragrafo.at(-1)!.startsWith('|')) paragrafo.pop();
+  return { bloco: paragrafo.length > 0 ? { tipo: 'paragrafo', trechos: lerTrechos(paragrafo.join('\n'), chegando) } : null, fim: i };
+}
+
+/** O bloco que começa na linha `i`, que não é vazia. `incompleta`: a última linha ainda não acabou. */
+function lerBloco(l: readonly string[], i: number, nivel: number, aberto: boolean, incompleta: boolean): Lido {
+  const linha = l[i]!;
+  const cerca = lerCerca(linha);
+  if (cerca) {
+    if (incompleta && i === l.length - 1) return { bloco: null, fim: l.length }; // a linguagem ainda está chegando
+    return lerCodigo(l, i, cerca, aberto);
+  }
+  const titulo = lerTitulo(linha);
+  if (titulo) return { bloco: { tipo: 'titulo', nivel: titulo.nivel, trechos: lerTrechos(titulo.texto, incompleta && i === l.length - 1) }, fim: i + 1 };
+  if (ehRegra(linha)) return { bloco: { tipo: 'regra' }, fim: i + 1 };
+  if (nivel < MAX_NIVEL && ehCitacao(linha)) return lerCitacao(l, i, nivel, aberto);
+  const marcador = nivel < MAX_NIVEL ? lerMarcador(linha) : null;
+  if (marcador) return lerLista(l, i, marcador, nivel, aberto);
+  const colunas = colunasDe(linha, l[i + 1]);
+  if (colunas && !(incompleta && i + 1 === l.length - 1)) return lerTabela(l, i, colunas, incompleta);
+  return lerParagrafo(l, i, aberto);
+}
+
 /**
  * `l` já sem o recuo e as marcas dos blocos de fora. `aoBloco`: chamado com a linha em que cada bloco deste nível começa.
  */
-function lerBlocos(todas: readonly string[], nivel: number, aberto: boolean, aoBloco?: (linha: number) => void): Bloco[] {
-  let l = todas;
+function lerBlocos(l: readonly string[], nivel: number, aberto: boolean, aoBloco?: (linha: number) => void): Bloco[] {
   let incompleta = aberto; // a última linha ainda não acabou
   if (aberto && l.length > 0 && (vazia(l.at(-1)!) || soMarca(l.at(-1)!))) { l = l.slice(0, -1); incompleta = false; }
   const blocos: Bloco[] = [];
-  const por = (linha: number, b: Bloco): void => { blocos.push(b); aoBloco?.(linha); };
-  /** O texto que acaba aqui ainda pode continuar? */
-  const chegando = (depois: number): boolean => aberto && depois >= l.length;
-
   for (let i = 0; i < l.length;) {
-    const linha = l[i]!;
-    const de = i;
-    if (vazia(linha)) { i++; continue; }
-
-    const cerca = lerCerca(linha);
-    if (cerca) {
-      if (incompleta && i === l.length - 1) break; // a linguagem ainda está chegando
-      let fim = i + 1;
-      while (fim < l.length && !fechaCerca(l[fim]!, cerca)) fim++;
-      const texto = l.slice(i + 1, fim).map((x) => x.slice(Math.min(recuoDe(x), cerca.recuo))).join('\n');
-      por(de, { tipo: 'codigo', linguagem: cerca.linguagem, texto, fechado: !aberto || fim < l.length });
-      i = fim + 1;
-      continue;
-    }
-    const titulo = lerTitulo(linha);
-    if (titulo) {
-      i++;
-      por(de, { tipo: 'titulo', nivel: titulo.nivel, trechos: lerTrechos(titulo.texto, incompleta && i >= l.length) });
-      continue;
-    }
-    if (ehRegra(linha)) { por(de, { tipo: 'regra' }); i++; continue; }
-
-    if (nivel < MAX_NIVEL && ehCitacao(linha)) {
-      const dentro: string[] = [];
-      for (; i < l.length && !vazia(l[i]!); i++) {
-        if (ehCitacao(l[i]!)) dentro.push(l[i]!.replace(/^ {0,3}> ?/, ''));
-        else if (vazia(dentro.at(-1)!) || comecaBloco(l, i)) break;
-        else dentro.push(l[i]!);
-      }
-      const filhos = lerBlocos(dentro, nivel + 1, chegando(i));
-      if (filhos.length > 0 || !chegando(i)) por(de, { tipo: 'citacao', blocos: filhos });
-      continue;
-    }
-    const marcador = nivel < MAX_NIVEL ? lerMarcador(linha) : null;
-    if (marcador) {
-      const lista = lerLista(l, i, marcador, nivel, aberto);
-      i = lista.fim;
-      if (lista.itens.length > 0) por(de, { tipo: 'lista', ordenada: marcador.ordenada, inicio: marcador.numero, itens: lista.itens });
-      continue;
-    }
-
-    const colunas = colunasDe(linha, l[i + 1]);
-    if (colunas && !(incompleta && i + 1 === l.length - 1)) {
-      const comBarra = linha.trimStart().startsWith('|');
-      const linhas: Trecho[][][] = [];
-      for (i += 2; i < l.length && !vazia(l[i]!); i++) {
-        if (comBarra ? !l[i]!.trimStart().startsWith('|') : comecaBloco(l, i)) break;
-        if (incompleta && i === l.length - 1) { i++; break; } // a linha da tabela entra inteira, quando acabar
-        linhas.push(celulasDaLinha(l[i]!, colunas.length).map((c) => lerTrechos(c, false)));
-      }
-      por(de, { tipo: 'tabela', colunas, cabeca: celulas(linha).map((c) => lerTrechos(c, false)), linhas });
-      continue;
-    }
-
-    const paragrafo = [linha.trim()];
-    for (i++; i < l.length && !vazia(l[i]!) && !comecaBloco(l, i); i++) paragrafo.push(l[i]!.trim());
-    // Linha com cara de cabeçalho de tabela: só aparece quando a seguinte disser o que ela é.
-    if (chegando(i) && todas.length - (de + paragrafo.length) <= 1 && paragrafo.at(-1)!.startsWith('|')) paragrafo.pop();
-    if (paragrafo.length > 0) por(de, { tipo: 'paragrafo', trechos: lerTrechos(paragrafo.join('\n'), chegando(i)) });
+    if (vazia(l[i]!)) { i++; continue; }
+    const { bloco, fim } = lerBloco(l, i, nivel, aberto, incompleta);
+    if (bloco) { blocos.push(bloco); aoBloco?.(i); }
+    i = fim;
   }
   return blocos;
 }
 
-function lerLista(l: readonly string[], i: number, primeiro: Marcador, nivel: number, aberto: boolean): { itens: Bloco[][]; fim: number } {
+/** A primeira linha que não é vazia, de `k` em diante. */
+function proximaCheia(l: readonly string[], k: number): number {
+  while (k < l.length && vazia(l[k]!)) k++;
+  return k;
+}
+
+/** As linhas do item que começa em `i`, já sem o recuo dele, e a linha depois dele. `base`: o recuo da lista. */
+function linhasDoItem(l: readonly string[], i: number, m: Marcador, base: number): { dentro: string[]; fim: number } {
+  const dentro = [l[i]!.slice(m.conteudo)];
+  let cerca = lerCerca(dentro[0]!);
+  for (i++; i < l.length;) {
+    const linha = l[i]!;
+    const recuo = recuoDe(linha);
+    const semRecuo = linha.slice(Math.min(recuo, m.conteudo));
+    if (cerca) { // o código do item vai até a cerca fechar, mesmo sem recuo
+      if (fechaCerca(semRecuo, cerca)) cerca = null;
+    } else if (vazia(linha)) {
+      const k = proximaCheia(l, i);
+      if (k >= l.length || recuoDe(l[k]!) < base + 2) break;
+      dentro.push('');
+      i = k;
+      continue;
+    } else if (recuo >= base + 2) {
+      cerca = lerCerca(semRecuo);
+    } else if (vazia(dentro.at(-1)!) || lerMarcador(linha) || comecaBloco(l, i)) break;
+    dentro.push(semRecuo);
+    i++;
+  }
+  return { dentro, fim: i };
+}
+
+function lerLista(l: readonly string[], i: number, primeiro: Marcador, nivel: number, aberto: boolean): Lido {
   const itens: Bloco[][] = [];
   const base = primeiro.recuo;
-  const proximaCheia = (k: number): number => { while (k < l.length && vazia(l[k]!)) k++; return k; };
   let m: Marcador | null = primeiro;
   while (m) {
-    const dentro = [l[i]!.slice(m.conteudo)];
-    let cerca = lerCerca(dentro[0]!);
-    for (i++; i < l.length;) {
-      const linha = l[i]!;
-      const recuo = recuoDe(linha);
-      const semRecuo = linha.slice(Math.min(recuo, m.conteudo));
-      if (cerca) { // o código do item vai até a cerca fechar, mesmo sem recuo
-        if (fechaCerca(semRecuo, cerca)) cerca = null;
-      } else if (vazia(linha)) {
-        const k = proximaCheia(i);
-        if (k >= l.length || recuoDe(l[k]!) < base + 2) break;
-        dentro.push('');
-        i = k;
-        continue;
-      } else if (recuo >= base + 2) {
-        cerca = lerCerca(semRecuo);
-      } else if (vazia(dentro.at(-1)!) || lerMarcador(linha) || comecaBloco(l, i)) break;
-      dentro.push(semRecuo);
-      i++;
-    }
-    const filhos = lerBlocos(dentro, nivel + 1, aberto && i >= l.length);
-    if (filhos.length > 0 || !(aberto && i >= l.length)) itens.push(filhos);
-    const k = proximaCheia(i);
+    const { dentro, fim } = linhasDoItem(l, i, m, base);
+    i = fim;
+    const chegando = aberto && i >= l.length;
+    const filhos = lerBlocos(dentro, nivel + 1, chegando);
+    if (filhos.length > 0 || !chegando) itens.push(filhos);
+    const k = proximaCheia(l, i);
     const seguinte: Marcador | null = k < l.length && !ehRegra(l[k]!) ? lerMarcador(l[k]!) : null;
     m = seguinte && seguinte.ordenada === primeiro.ordenada && seguinte.recuo < base + 2 ? seguinte : null;
     if (m) i = k;
   }
-  return { itens, fim: i };
+  return { bloco: itens.length > 0 ? { tipo: 'lista', ordenada: primeiro.ordenada, inicio: primeiro.numero, itens } : null, fim: i };
 }
 
 /** Uma linha que termina em \r pode ser metade de um \r\n: as duas formas dão o mesmo número de linhas. */

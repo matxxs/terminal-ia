@@ -1,6 +1,7 @@
 import type { DadosSubagente, EstadoSubagentes, EstadoTerminal, Evento, TipoCli } from './eventos.ts';
 import type { Projeto, TerminalReg } from '../main/db.ts';
 import type { ApiChat, ApiIasChat } from './chat.ts';
+import type { ApiContas } from './contas.ts';
 import type { OpcaoCriar, TerminalLista } from './retomada.ts';
 import type { Codificacao, FormatoGravar, LeituraArquivo, ListaAlterados, ListaPasta, MudancaArquivos, PedacoDesfazer, ResultadoFiltro } from './arquivos.ts';
 import type { Quebra } from './codificar.ts';
@@ -17,7 +18,8 @@ export type CodigoErro = 'inexistente' | 'cancelado' | 'mudou' | 'codificacao';
 export interface Gravado { versao: string; codificacao: Codificacao; quebra: Quebra | null }
 /** `detalhe`: o texto original de quem falhou (o git), para mostrar abaixo do resumo em `erro`. */
 export type Resp<T> = { ok: true; dados: T } | { ok: false; erro: string; codigo?: CodigoErro; detalhe?: string };
-export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null }
+/** `emDuvida`: não foi achada, mas uma pasta do PATH não respondeu, e ela pode estar lá. */
+export interface CliInfo { tipo: TipoCli; nome: string; caminho: string | null; emDuvida: boolean }
 /**
  * Texto recente e estado do terminal, lidos no mesmo instante no main. `estado`: último emitido
  * (null se ainda não houve nenhum); terminal sem PTY (ex.: app reaberto) vem como 'encerrado'.
@@ -51,10 +53,13 @@ export interface Api {
               /** Ramo git atual (SHA curto se destacado); null se a pasta não é repositório git. */
               ramo(id: number): Promise<Resp<string | null>> };
   clis: { detectar(): Promise<CliInfo[]> };
+  /** A tela "CLIs e modelos": as contas de cada IA, a situação e o modelo delas. */
+  contas: ApiContas;
   terminais: { /**
-                * Sem opção: terminal novo. `retomar`: a conversa guardada da aba pausada (o main lê o código no banco; a tela nunca o
-                * tem). `substituir`: "Começar uma nova" no lugar da aba cuja conversa não voltou; devolve a aba nova (outro id, mesmo
-                * título e lugar).
+                * Sem opção: terminal novo, na conta Principal. `conta`: terminal novo nesta conta. `entrar`: uma aba só com o
+                * login desta conta, no comando da própria IA; ela encerra quando ele acaba. `retomar`: a conversa guardada da aba pausada (o
+                * main lê o código no banco; a tela nunca o tem). `substituir`: "Começar uma nova" no lugar da aba cuja conversa não
+                * voltou; devolve a aba nova (outro id, mesmo título e lugar).
                 */
                criar(projetoId: number, tipo: TipoCli, opcao?: OpcaoCriar): Promise<Resp<TerminalReg>>;
                /** `pausada`: aba de IA com conversa guardada e sem processo nesta execução do app; abrir a aba a retoma. Rejeita se o banco não responder. */

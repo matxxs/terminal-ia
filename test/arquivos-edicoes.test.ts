@@ -272,6 +272,68 @@ test('"mudou" com o disco igual ao que a aba leu, lido do mesmo jeito: salva de 
   assert.deepEqual([disco, f.texto, f.mudouNoDisco], ['a\n', 'a\nc\n', false]);
 });
 
+/** Os textos da janela à vista: o parágrafo do alto, as duas versões lado a lado e os botões. */
+function duasVersoesNaJanela(): { frase: string; versoes: string[]; botoes: string[] } {
+  const [frase, versoes] = pagina['modal-corpo']!.filhos[0]!.filhos as [Elemento, Elemento];
+  const pres: string[] = [];
+  const andar = (x: Elemento): void => { if (x.className === 'ed-versao-linhas') pres.push(x.textContent); x.filhos.forEach(andar); };
+  andar(versoes);
+  return { frase: frase.textContent, versoes: pres, botoes: pagina['modal-acoes']!.filhos.map((x) => x.textContent) };
+}
+
+test('outro programa gravou o arquivo: "Ficar com a do disco" troca o texto e o formato, e nada é gravado', async () => {
+  const e = nova('a\nb\n');
+  e.texto = 'a\nminha\n';
+  disco = 'a\nde lá\n';
+  codDisco = 'Windows-1252';
+  const g0 = e.geracao;
+  const p = m.salvarResolvendo(e);
+  await ate(() => janela() === 'O arquivo mudou no disco');
+  assert.deepEqual(duasVersoesNaJanela(), {
+    frase: `Outro programa (uma IA, por exemplo) gravou x${n}.txt depois que você abriu. Nada foi gravado por cima: escolha qual versão fica.`,
+    versoes: ['de lá', 'minha'], botoes: ['Voltar', 'Ficar com a do disco', 'Gravar a minha por cima'],
+  });
+  await responder('O arquivo mudou no disco', 'Ficar com a do disco');
+  assert.equal(await p, true);
+  assert.deepEqual([e.texto, e.base.texto, e.base.versao, e.codificacao, e.mudouNoDisco, e.geracao], ['a\nde lá\n', 'a\nde lá\n', h('a\nde lá\n'), 'Windows-1252', false, g0 + 1]);
+  assert.deepEqual([gravados.length, disco, avisados, janela()], [0, 'a\nde lá\n', [], null]);
+});
+
+test('outro programa gravou o arquivo: "Gravar a minha por cima" pede confirmação; o não volta às duas versões; mudou de novo, mostra as de agora', async () => {
+  const e = nova('a\n');
+  e.texto = 'minha\n';
+  disco = 'de lá\n';
+  const p = m.salvarResolvendo(e);
+  await responder('O arquivo mudou no disco', 'Gravar a minha por cima');
+  await responder('Gravar a sua versão por cima?', 'Cancelar');
+  await ate(() => janela() === 'O arquivo mudou no disco');
+  assert.deepEqual([gravados.length, disco], [0, 'de lá\n']);
+  await responder('O arquivo mudou no disco', 'Gravar a minha por cima');
+  await ate(() => janela() === 'Gravar a sua versão por cima?');
+  disco = 'de lá, outra vez\n'; // gravado enquanto a pessoa decidia
+  await responder('Gravar a sua versão por cima?', 'Gravar por cima');
+  await ate(() => janela() === 'O arquivo mudou no disco');
+  assert.deepEqual([duasVersoesNaJanela().versoes, gravados.length, disco], [['de lá, outra vez', 'minha'], 0, 'de lá, outra vez\n']);
+  await responder('O arquivo mudou no disco', 'Gravar a minha por cima');
+  await responder('Gravar a sua versão por cima?', 'Gravar por cima');
+  assert.equal(await p, true);
+  assert.deepEqual([disco, e.base.texto, e.mudouNoDisco, gravados.at(-1)!.versao, avisados], ['minha\n', 'minha\n', false, h('de lá, outra vez\n'), []]);
+});
+
+test('o disco igual, lido de outro jeito: a janela diz os dois formatos; chamada de novo com a janela aberta, não abre outra', async () => {
+  const e = nova('a\n');
+  e.texto = 'minha\n';
+  codDisco = 'Windows-1252';
+  const p = m.resolverConflito(e);
+  await ate(() => janela() === 'O arquivo mudou no disco');
+  assert.equal(duasVersoesNaJanela().frase,
+    `x${n}.txt não mudou no disco, mas o app agora o lê como Windows-1252, e você editou o texto lido como UTF-8. Nada foi gravado: escolha qual versão fica.`);
+  assert.equal(await m.resolverConflito(e), 'voltar');
+  assert.equal(janela(), 'O arquivo mudou no disco');
+  await responder('O arquivo mudou no disco', 'Voltar');
+  assert.deepEqual([await p, e.texto, e.codificacao, gravados.length, e.resolvendo], ['voltar', 'minha\n', 'UTF-8', 0, false]);
+});
+
 test('sair: o main pede de novo enquanto a página libera (algo ficou sem salvar no meio): a página pergunta de novo, depois', async () => {
   m.esquecerEdicoesDoProjeto(1);
   m.instalarSaida();

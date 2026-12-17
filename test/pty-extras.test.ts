@@ -20,7 +20,9 @@ function ptyFalso() {
 function montar(
   extras: ((c: ContextoLancamento) => ExtrasLancamento | null) | undefined,
   resolver: (t: TipoCli) => string | null = (t) => (t === 'comum' ? 'cmd.exe' : `${t}.cmd`),
-  codexTelaCheia: () => unknown = () => true, // os testes antigos não olham a opção: tela cheia, argumentos como antes
+  // Os testes antigos não olham a tela cheia: com o Codex que não aceita a opção (e prepararCodex antes), argumentos como antes.
+  perguntarAoCodex: () => Promise<boolean | null> = async () => false,
+  prazoDoCodex?: number,
 ) {
   const chamadas: { arquivo: string; args: string[]; env: Record<string, string | undefined> }[] = [];
   const encerrados: string[] = [];
@@ -34,7 +36,8 @@ function montar(
       return f.pty;
     }) as never,
     extrasClaude: extras,
-    codexTelaCheia,
+    codexSemTelaCheia: perguntarAoCodex,
+    ...(prazoDoCodex === undefined ? {} : { prazoDoCodex }),
     aoTerminalEncerrado: (id) => { encerrados.push(id); },
   });
   return { g, chamadas, encerrados, falsos };
@@ -42,9 +45,10 @@ function montar(
 const criar = (g: GerenciadorPty, id: string, tipo: TipoCli) => g.criar({ id, tipo, cwd: tmpdir(), cols: 80, rows: 24 });
 const ciclo = () => new Promise((r) => setImmediate(r));
 
-test('só o claude recebe argumentos e variáveis extras, com o contexto do lançamento', () => {
+test('só o claude recebe argumentos e variáveis extras, com o contexto do lançamento', async () => {
   const ctxs: ContextoLancamento[] = [];
   const m = montar((c) => { ctxs.push(c); return { args: ['--settings', 'C:/x y/s.json'], env: { TERMINAL_IA_TERMINAL_ID: c.terminalId } }; });
+  await m.g.prepararCodex();
   try {
     criar(m.g, 'c1', 'claude');
     criar(m.g, 'x1', 'codex');
@@ -265,8 +269,9 @@ test('extras, aviso de fim e nome da conversa juntos: ao sair sozinho, ao fechar
   } finally { g.encerrarTodos(); }
 });
 
-test('pedido inicial (Corrigir com agente): vai como último argumento do Claude e do Codex, depois dos extras', () => {
+test('pedido inicial (Corrigir com agente): vai como último argumento do Claude e do Codex, depois dos extras', async () => {
   const m = montar(() => ({ args: ['--settings', 'C:/x y/s.json'], env: {} }), (t) => (t === 'comum' ? 'cmd.exe' : `C:/bin/${t}.exe`));
+  await m.g.prepararCodex();
   const pedido = 'Resolva os conflitos da junção de feature/desconto em main. Arquivos com conflito: src/a b.ts, c&d.ts. Não faça commit.';
   try {
     m.g.criar({ id: 'c1', tipo: 'claude', cwd: tmpdir(), cols: 80, rows: 24, pedido });
@@ -276,8 +281,9 @@ test('pedido inicial (Corrigir com agente): vai como último argumento do Claude
   } finally { m.g.encerrarTodos(); }
 });
 
-test('pedido inicial num .cmd: a linha já vem com aspas; pedido que o cmd.exe estragaria não vai', () => {
+test('pedido inicial num .cmd: a linha já vem com aspas; pedido que o cmd.exe estragaria não vai', async () => {
   const m = montar(undefined);
+  await m.g.prepararCodex();
   try {
     m.g.criar({ id: 'x1', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'Junte a & b. Não faça commit.' });
     m.g.criar({ id: 'x2', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'Use 100% "aspas"' });
@@ -285,9 +291,9 @@ test('pedido inicial num .cmd: a linha já vem com aspas; pedido que o cmd.exe e
   } finally { m.g.encerrarTodos(); }
 });
 
-test('Codex sem tela cheia (padrão): --no-alt-screen antes do pedido, que continua o último argumento; Claude e comum não recebem', () => {
-  let valor: unknown = undefined;
-  const m = montar(undefined, (t) => (t === 'comum' ? 'cmd.exe' : `C:/bin/${t}.exe`), () => valor);
+test('Codex que aceita: sem tela cheia, --no-alt-screen antes do pedido, que continua o último argumento; Claude e comum não recebem', async () => {
+  const m = montar(undefined, (t) => (t === 'comum' ? 'cmd.exe' : `C:/bin/${t}.exe`), async () => true);
+  await m.g.prepararCodex();
   const pedido = 'Resolva os conflitos. Não faça commit.';
   try {
     m.g.criar({ id: 'x1', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24 });
@@ -299,15 +305,51 @@ test('Codex sem tela cheia (padrão): --no-alt-screen antes do pedido, que conti
   } finally { m.g.encerrarTodos(); }
 });
 
-test('Codex com tela cheia ligada: argumentos como antes; valor inválido conta como desligado; vale a cada abertura', () => {
-  let valor: unknown = true;
-  const m = montar(undefined, (t) => `C:/bin/${t}.exe`, () => valor);
+test('Codex: só a primeira pergunta segura o terminal, até o prazo; sem resposta, os próximos perguntam de novo sem esperar; a resposta que chega depois vale para os próximos', async () => {
+  const PRAZO = 300;
+  const respostas: ('demora' | 'erro' | boolean)[] = ['demora', 'erro', false];
+  let vezes = 0;
+  let soltar: (r: boolean | null) => void = () => {};
+  const perguntar = (): Promise<boolean | null> => {
+    vezes++;
+    const r = respostas.shift();
+    if (r === 'erro') return Promise.reject(new Error('x'));
+    if (r === 'demora') return new Promise((resolver) => { soltar = resolver; });
+    return Promise.resolve(r ?? null);
+  };
+  const m = montar(undefined, (t) => `C:/bin/${t}.exe`, perguntar, PRAZO);
+  /** Quanto o Codex esperou para abrir, em ms. */
+  const abrir = async (id: string): Promise<number> => {
+    const desde = Date.now();
+    await m.g.prepararCodex();
+    m.g.criar({ id, tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'oi' });
+    await ciclo(); // a resposta, se veio, já vale
+    return Date.now() - desde;
+  };
   try {
-    m.g.criar({ id: 'x1', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, pedido: 'oi' });
-    valor = 'sim';
-    m.g.criar({ id: 'x2', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24 });
-    valor = false;
-    m.g.criar({ id: 'x3', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24 });
-    assert.deepEqual(m.chamadas.map((c) => c.args), [['oi'], ['--no-alt-screen'], ['--no-alt-screen']]);
+    const esperas = [await abrir('x1'), await abrir('x2')]; // a primeira pergunta demora além do prazo: as duas esperam por ela
+    soltar(null); // e acaba sem resposta
+    await ciclo();
+    esperas.push(await abrir('x3'), await abrir('x4')); // perguntam de novo (falha; depois, não aceita), sem esperar
+    esperas.push(await abrir('x5'), await abrir('x6'));
+    assert.deepEqual([vezes, esperas.map((ms) => ms >= PRAZO - 20)], [3, [true, true, false, false, false, false]]);
+    const COM = ['--no-alt-screen', 'oi'];
+    assert.deepEqual(m.chamadas.map((c) => c.args), [COM, COM, COM, COM, ['oi'], ['oi']], 'quem abriu antes de a resposta chegar ficou sem tela cheia');
+  } finally { m.g.encerrarTodos(); }
+});
+
+test('Codex: as abas que abrem juntas esperam a mesma pergunta; o login nunca leva a opção', async () => {
+  let vezes = 0;
+  let soltar: (r: boolean | null) => void = () => {};
+  const m = montar(undefined, (t) => `C:/bin/${t}.exe`, () => { vezes++; return new Promise((r) => { soltar = r; }); });
+  try {
+    const juntas = Promise.all([m.g.prepararCodex(), m.g.prepararCodex()]).then(() => {
+      for (const id of ['x1', 'x2']) m.g.criar({ id, tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24 });
+    });
+    await ciclo(); // a pergunta começa num passo seguinte
+    soltar(true);
+    await juntas;
+    m.g.criar({ id: 'e1', tipo: 'codex', cwd: tmpdir(), cols: 80, rows: 24, entrar: true });
+    assert.deepEqual([vezes, m.chamadas.map((c) => c.args)], [1, [['--no-alt-screen'], ['--no-alt-screen'], ['login']]]);
   } finally { m.g.encerrarTodos(); }
 });

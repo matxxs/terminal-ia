@@ -4,7 +4,7 @@
 // reproduzido de novo. A tela só é desmontada quando o projeto é fechado ou sai do app. Trocar, abrir ou fechar um lado nunca
 // remonta o outro nem o tira do lugar no DOM: os terminais dele continuam com a rolagem, a seleção e o foco. As regras estão em
 // lados-logica.ts.
-import type { Projeto } from '../../main/db.ts';
+import type { Projeto, TerminalReg } from '../../main/db.ts';
 import type { ControleTerminais } from '../atalhos-acoes.ts';
 import { el, trocarConteudo } from '../componentes/dom.ts';
 import { montarDivisoria } from '../componentes/divisoria.ts';
@@ -42,6 +42,8 @@ export interface TelaLados {
   guardar(): void;
   /** O projeto foi fechado ou saiu do app: a tela dele é desmontada (à vista, no próximo pintar, para o foco ir ao lado que fica). */
   fechar(id: number): void;
+  /** Aba que o main já criou por outro caminho: vai para a tela do projeto dela, à vista ou guardada. false: ela não está montada. */
+  receber(reg: TerminalReg): boolean;
 }
 
 interface Lado {
@@ -213,6 +215,10 @@ export function montarLados(raiz: HTMLElement, g: GanchosLados): TelaLados {
     fechar(id) {
       if (!lados.has(id)) return;
       if (mostrando && g.vista().ids.includes(id)) fechando.add(id); else desmontar(id);
+    },
+    receber(reg) {
+      lados.get(reg.projetoId)?.controle.receber(reg);
+      return lados.has(reg.projetoId);
     },
   };
 }

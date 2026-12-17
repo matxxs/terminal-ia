@@ -30,6 +30,8 @@
   --tenue: #7f879a;
   --acento-suave: color-mix(in srgb, var(--acento) 23%, transparent);
   --acento-forte: color-mix(in srgb, var(--acento) 36%, transparent);
+  --verde-suave: #25463c;
+  --amarelo-suave: #49402a;
   --azul: #6ea8fe;
   --magenta: #c084fc;
   /* aba de leitura de arquivo (calculadas em tema-codigo.ts; aqui, as do Clássico): sintaxe e mudanças desde o último commit */

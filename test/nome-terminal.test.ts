@@ -86,10 +86,10 @@ test('nomeAutomatico: só o Claude dá o próprio nome', () => {
   assert.deepEqual(TIPOS_CLI.filter(nomeAutomatico), ['claude']);
 });
 
-test('toda tela usa os mesmos nomes de CLI: Início, menu "Novo terminal" e detecção', () => {
+test('toda tela usa os mesmos nomes de CLI: Início, menu "Novo terminal" e detecção', async () => {
   for (const c of modeloClis([])) assert.equal(c.nome, ROTULO_CLI[c.tipo]);
   for (const o of opcoesNovoTerminal([])) assert.equal(o.nome, ROTULO_CLI[o.tipo]);
-  for (const c of detectarClis({ PATH: '' })) assert.equal(c.nome, ROTULO_CLI[c.tipo]);
+  for (const c of await detectarClis({ PATH: '' })) assert.equal(c.nome, ROTULO_CLI[c.tipo]);
 });
 
 test('nenhum outro arquivo de src escreve o nome de uma CLI à mão', () => {

@@ -403,6 +403,24 @@ const testes = {
     assert.deepEqual(await j.caixa('#tt-menu-novo'), m);
   },
 
+  async '"+" com uma pasta do PATH sem responder: a IA em dúvida diz que não deu para conferir e pode ser aberta; a ausente, não'(abre) {
+    const j = await abre([term(1, 'claude')], { instaladas: ['claude'], emDuvida: ['codex'] });
+    await j.clicar(MAIS);
+    assert.deepEqual((await j.menu()).slice(0, 4), ['Claude Code', 'Codex, não deu para conferir', 'Gemini, não encontrada', 'OpenCode, não encontrada']);
+    await j.clicar('#tt-menu-novo .op:nth-child(2)');
+    await j.ate(`window.falso.pedidos().criar.length === 1`, 'pediu o Codex');
+    assert.deepEqual((await j.pedidos()).criar, [[1, 'codex']]);
+  },
+
+  async 'Início com uma pasta do PATH sem responder: mostra a IA achada, e das outras diz que não deu para conferir'(abre) {
+    const j = await abre([], { instaladas: ['claude'], emDuvida: ['codex', 'gemini'] });
+    await j.clicar('[data-foco="nav-inicio"]');
+    const clis = () => j.js(`[...document.querySelectorAll('.bv-cli')].map((c) => [...c.querySelectorAll('.bv-cli-nome, .bv-situacao, .bv-instrucao')].map((x) => x.textContent))`);
+    await j.ate(`document.querySelectorAll('.bv-cli').length === 4`, 'as quatro');
+    assert.deepEqual(await clis(), [['Claude Code', '✓ encontrada'], ['Codex', '? não deu para conferir', 'Uma pasta do PATH não respondeu'],
+      ['Gemini', '? não deu para conferir', 'Uma pasta do PATH não respondeu'], ['OpenCode', '✕ não encontrada', 'Instale a CLI e reabra o app']]);
+  },
+
   async '"⋯": caminho da pasta, renomear o terminal à vista (menos no Claude) e fechar o projeto'(abre) {
     const j = await abre([term(1, 'claude'), term(2, 'codex')]);
     await j.clicar(PROJETO);
@@ -580,7 +598,7 @@ const testes = {
 };
 
 Object.assign(testes, require('./temas.cjs'), require('./cpu.cjs'), require('./atalhos.cjs'), require('./subagentes.cjs'), require('./chat.cjs'), require('./chat-ias.cjs'), require('./lados.cjs'),
-  require('./medidor.cjs'), require('./pastas.cjs'), require('./configuracoes.cjs'), require('./arquivos.cjs'), require('./adm.cjs'), require('./edicao.cjs'),
+  require('./medidor.cjs'), require('./pastas.cjs'), require('./configuracoes.cjs'), require('./clis.cjs'), require('./arquivos.cjs'), require('./adm.cjs'), require('./edicao.cjs'),
   require('./atualizacao.cjs'), require('./git.cjs'), require('./retomada.cjs'), require('./guardadas.cjs'), require('./listagens.cjs'), require('./rolagem.cjs'));
 
 app.whenReady().then(async () => {

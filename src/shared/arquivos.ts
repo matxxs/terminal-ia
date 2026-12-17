@@ -185,7 +185,7 @@ export function ordenarEntradas<T extends { nome: string; pasta: boolean }>(entr
 
 // ---------- editar e desfazer ----------
 
-/** No erro de gravar, quando nem o que o arquivo tinha voltou (main/arquivos/gravar.ts): a tela dá a esse aviso tempo de ser lido. */
+/** No erro de gravar, quando nem o que o arquivo tinha voltou (main/arquivos/gravar-no-lugar.ts): a tela dá a esse aviso tempo de ser lido. */
 export const INCOMPLETO = 'O arquivo pode ter ficado incompleto';
 
 /** Um trecho como veio na leitura e, dele, as linhas a desfazer (null: todas). A "unidade" `u` do trecho: para u menor que

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Banco, VERSAO_SCHEMA } from '../src/main/db.ts';
+import { SCHEMA_CHAT } from '../src/main/chat/historico.ts';
 
 test('config usa padrão e persiste JSON', () => {
   const b = new Banco(':memory:');
@@ -109,7 +110,7 @@ test('migração grava user_version = VERSAO_SCHEMA no arquivo', () => {
   const { arq, limpar } = arquivoTemp();
   try {
     new Banco(arq).fechar();
-    assert.equal(VERSAO_SCHEMA, 5);
+    assert.equal(VERSAO_SCHEMA, 6);
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
   } finally { limpar(); }
 });
@@ -194,12 +195,12 @@ test('arquivo na versão 1 sobe para a atual com a coluna nome, sem perder dados
     cru.close();
     const b = new Banco(arq);
     assert.equal(b.obterConfig('usuario.nome', ''), 'Ana');
-    assert.deepEqual(b.listarTerminais(1), [{ id: 't1', projetoId: 1, tipo: 'claude', titulo: '1 · Claude Code', criadoEm: 5, nome: null }]);
+    assert.deepEqual(b.listarTerminais(1), [{ id: 't1', projetoId: 1, tipo: 'claude', titulo: '1 · Claude Code', criadoEm: 5, nome: null, conta: null }]);
     assert.equal(b.listarEventos('t1').length, 1);
     assert.equal(b.renomearTerminal('t1', 'revisor')?.nome, 'revisor');
     b.fechar();
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
-    assert.deepEqual(colunas(arq, 'terminais'), ['id', 'projeto_id', 'tipo', 'titulo', 'criado_em', 'nome', 'conversa']);
+    assert.deepEqual(colunas(arq, 'terminais'), ['id', 'projeto_id', 'tipo', 'titulo', 'criado_em', 'nome', 'conversa', 'conta']);
     const c = new Banco(arq); // reabrir não migra de novo
     assert.equal(c.listarTerminais(1)[0]!.nome, 'revisor');
     c.fechar();
@@ -245,6 +246,63 @@ test('falha na migração 2 depois do ALTER e antes do COMMIT desfaz a coluna e 
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
   } finally { limpar(); }
 });
+
+// O que cada versão acrescentou ao arquivo da anterior, com dados.
+const PASSOS = [
+  `${SCHEMA_V1}${DADOS_V1}`,
+  "ALTER TABLE terminais ADD COLUMN nome TEXT; UPDATE terminais SET nome = 'api';",
+  `${SCHEMA_CHAT}
+  INSERT INTO chat_conversas VALUES('a', 'Antiga', 1, 2);
+  INSERT INTO chat_mensagens(id, conversa_id, papel, texto, estado, erro, criada_em) VALUES('r1', 'a', 'claude', 'olá', 'completa', NULL, 2);`,
+  "ALTER TABLE chat_mensagens ADD COLUMN ia TEXT; UPDATE chat_mensagens SET ia = 'codex';",
+  "ALTER TABLE terminais ADD COLUMN conversa TEXT; UPDATE terminais SET conversa = '11111111-1111-4111-8111-111111111111';",
+];
+interface Conteudo { versao: number; esquema: Record<string, unknown>[]; linhas: Record<string, Record<string, unknown>[]> }
+function conteudo(arq: string): Conteudo {
+  const versao = versaoDe(arq);
+  const db = new DatabaseSync(arq);
+  try {
+    const esquema = db.prepare('SELECT type, name, sql FROM sqlite_master ORDER BY rowid').all();
+    const tabelas = esquema.filter((m) => m.type === 'table').map((m) => String(m.name));
+    return { versao, esquema, linhas: Object.fromEntries(tabelas.map((n) => [n, db.prepare(`SELECT * FROM "${n}"`).all()])) };
+  } finally { db.close(); }
+}
+
+for (const versao of [1, 2, 3, 4, 5]) {
+  test(`banco na versão ${versao}: falha em qualquer comando deixa o arquivo como estava, e a abertura seguinte migra sem perder nada`, (t) => {
+    const { arq, limpar } = arquivoTemp();
+    try {
+      const cru = new DatabaseSync(arq);
+      cru.exec(`${PASSOS.slice(0, versao).join('\n')} PRAGMA user_version = ${versao};`);
+      cru.close();
+      const antes = conteudo(arq);
+      const { exec, prepare } = DatabaseSync.prototype;
+      let faltam = Infinity; // comandos que ainda rodam antes da falha
+      const contar = (sql: string): void => { if (sql !== 'ROLLBACK' && faltam-- <= 0) throw new Error('disco cheio'); };
+      t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) { contar(sql); exec.call(this, sql); });
+      t.mock.method(DatabaseSync.prototype, 'prepare', function (this: DatabaseSync, sql: string) { contar(sql); return prepare.call(this, sql); });
+      const migrou = (n: number): boolean => {
+        faltam = n;
+        try {
+          new Banco(arq).fechar();
+          return true;
+        } catch (e) {
+          assert.match(String(e), /disco cheio/);
+          return false;
+        } finally { faltam = Infinity; }
+      };
+      let falhas = 0;
+      while (!migrou(falhas)) assert.deepEqual(conteudo(arq), antes, `depois da falha no comando ${falhas++}`);
+      assert.equal(falhas, [18, 16, 15, 13, 11][versao - 1]);
+      const depois = conteudo(arq);
+      assert.equal(depois.versao, VERSAO_SCHEMA);
+      for (const [tabela, linhas] of Object.entries(antes.linhas)) {
+        const novas: Record<string, null> = tabela === 'terminais' ? { nome: null, conversa: null, conta: null } : tabela === 'chat_mensagens' ? { ia: null } : {};
+        assert.deepEqual(depois.linhas[tabela]!.map((l) => ({ ...l })), linhas.map((l) => ({ ...novas, ...l })), tabela);
+      }
+    } finally { limpar(); }
+  });
+}
 
 test('renomearTerminal grava e limpa o nome; terminal inexistente devolve null', () => {
   const b = new Banco(':memory:');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { TerminalReg } from '../src/main/db.ts';
 import { modeloAbas, rotuloDaAba, type Retomada } from '../src/renderer/telas/abas-logica.ts';
 
-const reg = (id: string, n: number, nome: string | null): TerminalReg => ({ id, projetoId: 1, tipo: 'claude', titulo: `${n} · Claude Code`, criadoEm: n, nome });
+const reg = (id: string, n: number, nome: string | null): TerminalReg => ({ id, projetoId: 1, tipo: 'claude', titulo: `${n} · Claude Code`, criadoEm: n, nome, conta: null });
 
 test('rótulo da aba: pausada, retomando ou sem a conversa de volta, no lugar do status', () => {
   const retomadas: Record<string, Retomada> = { a: 'pausada', b: 'retomando', c: 'falhou' };

@@ -5,7 +5,7 @@ import type { EstadoTerminal, Evento, TipoCli } from '../../shared/eventos.ts';
 import { eventoValido } from '../../shared/eventos.ts';
 import { ROTULO_CLI } from '../../shared/nome-terminal.ts';
 import { temStatus } from './abas-logica.ts';
-import { modeloClis } from './boas-vindas-modelo.ts';
+import { EM_DUVIDA, modeloClis } from './boas-vindas-modelo.ts';
 
 export interface Transicao { id: string; anterior: EstadoTerminal | null; novo: EstadoTerminal }
 
@@ -132,16 +132,16 @@ export function colaDoNavegador(e: { keyCode: number; ctrlKey: boolean; shiftKey
   return e.keyCode === 86 && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
 }
 
-export interface OpcaoTerminal { tipo: TipoCli; nome: string; disponivel: boolean; situacao: 'não encontrada' | null }
+export interface OpcaoTerminal { tipo: TipoCli; nome: string; disponivel: boolean; situacao: string | null }
 
 /**
- * `detectadas` null: a procura pelas CLIs não terminou. Todas podem ser escolhidas; se a CLI não existir, o próprio
- * terminal diz que não iniciou e por quê.
+ * `detectadas` null: a procura pelas CLIs não terminou. Todas podem ser escolhidas, como a que ficou em dúvida; se a CLI não
+ * existir, o próprio terminal diz que não iniciou e por quê.
  */
 export function opcoesNovoTerminal(detectadas: CliInfo[] | null): OpcaoTerminal[] {
   const clis = modeloClis(detectadas ?? []).map((c): OpcaoTerminal => {
-    const disponivel = detectadas === null || c.encontrada;
-    return { tipo: c.tipo, nome: c.nome, disponivel, situacao: disponivel ? null : 'não encontrada' };
+    const semNota = detectadas === null || c.encontrada;
+    return { tipo: c.tipo, nome: c.nome, disponivel: semNota || c.situacao === EM_DUVIDA, situacao: semNota ? null : c.situacao };
   });
   return [...clis, { tipo: 'comum', nome: ROTULO_CLI.comum, disponivel: true, situacao: null }];
 }

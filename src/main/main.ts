@@ -4,7 +4,6 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CHAVE_PAINEIS, paineisLigados } from '../shared/opcao-paineis.ts';
-import { CHAVE_CODEX_TELA_CHEIA } from '../shared/opcao-codex.ts';
 import { TEMA_PADRAO } from '../shared/temas.ts';
 import { acharNoPath } from './clis.ts';
 import { Banco } from './db.ts';
@@ -12,12 +11,15 @@ import { mensagemFalhaInicio, tituloFalhaInicio } from './falha-inicio.ts';
 import { identidade } from './identidade.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
+import { registrarIpcContas } from './contas/contas-ipc.ts';
+import { criarServicoContas } from './contas/servico.ts';
+import { criarLeitorDeIas, type LeitorDeIas } from './contas/situacao.ts';
 import { criarCallbacks, criarTerminal, registrarIpc } from './ipc.ts';
 import { criarRodarGit, type RodarGit } from './git/executor.ts';
 import { registrarIpcGit } from './git/ipc.ts';
 import { criarServicoGit, type ServicoGit } from './git/servico.ts';
 import { criarBandeja } from './bandeja.ts';
-import { acabarNoQuit, criarSaida } from './saida.ts';
+import { acabarNoQuit, criarEncerramento, criarSaida } from './saida.ts';
 import { registrarIpcChat, registrarIpcIasChat } from './chat/ipc.ts';
 import { CHAVE_IA_CHAT, iaDoChat } from '../shared/chat.ts';
 import { CHAVE_COMANDO_AGENTE, comandoDoAgente } from '../shared/git.ts';
@@ -57,10 +59,13 @@ const naoSalvos = criarGuardaNaoSalvos(() => {
   return true;
 });
 
-/** Vazia se o sistema não diz qual é a pasta da pessoa (homedir() lança): só os painéis de subagente ficam indisponíveis. */
-function raizDoClaude(): string {
+/**
+ * As conversas do Claude na conta extra desta pasta, ou na Principal (null). Vazia se o sistema não diz qual é a pasta da pessoa
+ * (homedir() lança): só os painéis de subagente ficam indisponíveis.
+ */
+function raizDoClaude(pastaConta: string | null): string {
   try {
-    return raizProjetosClaude(process.env, homedir());
+    return raizProjetosClaude(process.env, homedir(), pastaConta);
   } catch {
     return '';
   }
@@ -129,10 +134,13 @@ if (!app.requestSingleInstanceLock()) {
   let chat: ServicoChat | null = null; // só na instância única: ao iniciar ele dá por paradas as respostas em andamento
   let arquivos: ServicoArquivos | null = null; // as vigias das pastas dos projetos
   let painelGit: ServicoGit | null = null;
+  let ias: LeitorDeIas | null = null; // as perguntas às IAs sobre as contas
+  /** O Chat e as leituras das contas. */
+  const encerramento = criarEncerramento(() => [chat?.encerrar(), ias?.parar()]);
   // Todo pedido de saída passa por aqui. Nesta ordem: fechar os terminais encerra os subagentes deles, o que ainda vai
   // para o banco e apaga as filas.
   const saida = criarSaida({
-    chat: () => chat,
+    chat: () => chat && encerramento,
     depois: [() => arquivos?.parar(), () => cpu?.parar(), () => gerenciador?.encerrarTodos(), () => subagentes?.parar(), () => { banco?.fechar(); banco = null; },
       () => acabarNoQuit({
         app, plataforma: process.platform, gravando: () => arquivos?.gravando() === true || painelGit?.gravando() === true,
@@ -162,11 +170,12 @@ if (!app.requestSingleInstanceLock()) {
     let importadas = importarPastas01(b, path.join(app.getPath('appData'), 'terminal-ia', 'terminal-ia.db'), Date.now(),
       (m) => console.warn(`[importacao] ${m}`))?.importadas ?? 0;
     const cb = criarCallbacks(b, () => win);
+    const contas = criarServicoContas(b, app.getPath('userData'));
     const nomes = new NomesDoClaude({ gravar: (id, nome) => { b.renomearTerminal(id, nome); }, avisar: cb.aoEvento });
     // Painéis de subagente do Claude: se algo faltar (ex.: node fora do PATH), o app segue sem eles.
     const sub = criarServicoSubagentes({
       pastaUserData: app.getPath('userData'), fonteHook: path.join(__dirname, 'hook.cjs'),
-      raizProjetos: raizDoClaude(),
+      raizProjetos: raizDoClaude(null), raizDoTerminal: (id) => raizDoClaude(contas.pastaDoTerminal(id)),
       nodeDisponivel: acharNoPath('node', process.env, process.platform) !== null,
       ligado: () => paineisLigados(b.obterConfig<unknown>(CHAVE_PAINEIS, true)),
       aoEvento: cb.aoEvento, aoDados: cb.aoDadosSubagente, log: (m) => console.warn(`[subagentes] ${m}`),
@@ -177,7 +186,9 @@ if (!app.requestSingleInstanceLock()) {
     });
     subagentes = sub;
     const g = new GerenciadorPty(cb.aoEvento, cb.aoDados, {
-      nomes, extrasClaude: sub.extrasClaude, codexTelaCheia: () => b.obterConfig<unknown>(CHAVE_CODEX_TELA_CHEIA, false), aoTerminalEncerrado: sub.aoTerminalEncerrado,
+      nomes, extrasClaude: sub.extrasClaude, aoTerminalEncerrado: sub.aoTerminalEncerrado,
+      // A pergunta vai pelo leitor das IAs: o mesmo ambiente do terminal, numa pasta do app, e encerrada se o app sair no meio.
+      codexSemTelaCheia: () => ias?.codexSemTelaCheia() ?? Promise.resolve(null),
       // A IA terminou dentro da aba com o app aberto (código 0): a conversa dela não volta mais.
       aoSairSozinho: (id) => { b.gravarConversa(id, null); },
       aoPronto: cb.aoPronto, aoRetomadaFalhou: cb.aoRetomadaFalhou,
@@ -196,8 +207,12 @@ if (!app.requestSingleInstanceLock()) {
       pastaCopias: path.join(app.getPath('userData'), 'copias-ao-salvar'),
     });
     arquivos = arq;
-    registrarIpc(b, g, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
+    registrarIpc(b, g, contas, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
     registrarIpcArquivos(ipcMain, arq, () => win, naoSalvos);
+    const leitor = criarLeitorDeIas(b.contas, { raiz: app.getPath('userData') });
+    ias = leitor;
+    void g.prepararCodex(); // já ao abrir: o primeiro Codex não espera a ajuda dele (sem o Codex instalado, nada abre)
+    registrarIpcContas(ipcMain, b.contas, leitor, () => win);
     registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
     // Painel Commit e menu do ramo: o mesmo git do PATH, com o login da pessoa; a sugestão e o "Resolver" usam a IA do Chat.
     let rodarGit: RodarGit | null | undefined;
@@ -216,7 +231,7 @@ if (!app.requestSingleInstanceLock()) {
     registrarIpcGit(ipcMain, servicoGit, () => win, {
       iaDoChat: () => iaDoChat(b.obterConfig<unknown>(CHAVE_IA_CHAT, 'claude')),
       comandoAgente: () => comandoDoAgente(b.obterConfig<unknown>(CHAVE_COMANDO_AGENTE, '')),
-      abrirTerminal: (id, tipo, pedido) => criarTerminal(b, g, id, tipo, pedido),
+      abrirTerminal: (id, tipo, pedido) => criarTerminal(b, g, contas, id, tipo, { pedido }),
     });
     cpu = registrarCpu({ ipcMain, gerenciador: g, janela: () => win as unknown as JanelaCpu | null,
       projetoDe: (id) => b.obterTerminal(id)?.projetoId ?? null });
@@ -234,15 +249,15 @@ if (!app.requestSingleInstanceLock()) {
       carregar: () => require('electron-updater').autoUpdater,
       enviar: (e) => { const w = win; if (w && !w.isDestroyed()) w.webContents.send('atualizacao:evento', e); },
       log: criarLogEmArquivo(path.join(app.getPath('userData'), 'logs', 'atualizacao.log')),
-      // O instalador que falhou depois de o Chat encerrar: ele volta sem reabrir o app, e o app não está mais saindo (a IA que
-      // termina sozinha volta a apagar a conversa).
-      aoFalharInstalacao: () => { c.retomar(); g.marcarSaidaDoApp(false); },
+      // O instalador que falhou depois de o Chat e as leituras das contas encerrarem: eles voltam sem reabrir o app, e o app não está
+      // mais saindo (a IA que termina sozinha volta a apagar a conversa).
+      aoFalharInstalacao: () => { encerramento.retomar(); c.retomar(); leitor.retomar(); g.marcarSaidaDoApp(false); },
     });
     // O 5º argumento são as guardas da saída: com arquivo editado e não salvo, a página pergunta antes ("Salvar as alterações
     // em…?"), e só depois de liberar o instalador abre (ele fecha o app à força). O 6º, depois das guardas e antes do
     // instalador: marca a saída do app (o fim dos terminais é do instalador, e a conversa de cada aba fica guardada) e encerra
-    // o Chat (com o limite de tempo dele), para o taskkill não o cortar.
-    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar, quantos) => { naoSalvos.definir(quantos); return naoSalvos.segurar(continuar); }, () => { g.marcarSaidaDoApp(true); return c.encerrar(); });
+    // o Chat (com o limite de tempo dele), para o taskkill não o cortar, e as leituras das contas.
+    registrarIpcAtualizacao(ipcMain, atualizador, () => win, () => g.quantosVivos(), (continuar, quantos) => { naoSalvos.definir(quantos); return naoSalvos.segurar(continuar); }, () => { g.marcarSaidaDoApp(true); return encerramento.encerrar(); });
     bandeja = criarBandeja(marca.nome, abrir, () => { saindo = true; app.quit(); });
     win = criarJanela(g);
     atualizador.iniciar();

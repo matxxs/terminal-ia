@@ -38,7 +38,7 @@ function botaoIcone(d: string, rotulo: string, dica: string, foco: string): HTML
 
 const mesmaOrdem = (a: readonly Projeto[], b: readonly Projeto[]): boolean => a.length === b.length && a.every((p, i) => p.id === b[i]!.id);
 
-export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas {
+function criarTela(): { secao: HTMLElement; lista: HTMLElement; vazio: HTMLElement; porNome: HTMLButtonElement } {
   const secao = el('section', 'og');
   secao.setAttribute('aria-labelledby', 'og-titulo');
   const h1 = el('h1', undefined, 'Organizar pastas');
@@ -55,6 +55,44 @@ export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas
   // Vale com a barra aberta (o "+" ao lado de PASTAS) e recolhida (o "+" depois das pastas).
   const vazio = el('p', 'og-vazio', 'Nenhuma pasta no app. Para abrir uma, use o "+" do menu (Abrir pasta…).');
   secao.append(cabeca, lista, vazio);
+  return { secao, lista, vazio, porNome };
+}
+
+/** A linha de uma pasta, com os botões e o teclado; o ⠿ (`alca`) só é desenhado aqui. */
+function criarLinha(p: Projeto, aoMover: (passo: -1 | 1) => void, aoRemover: () => void): { li: HTMLElement; alca: HTMLElement } {
+  const li = el('li', 'og-linha');
+  li.dataset.id = String(p.id);
+  const alca = el('span', 'og-alca');
+  alca.setAttribute('aria-hidden', 'true'); // pelo teclado, os botões e Alt+setas fazem o mesmo
+  alca.title = 'Arraste para mudar a ordem';
+  alca.append(icone(ICONES.alca));
+  const nome = el('span', 'og-nome', p.nome);
+  nome.id = `og-nome-${p.id}`;
+  const textos = el('span', 'og-textos');
+  textos.append(nome, el('span', 'og-caminho', p.caminho));
+  const subir = botaoIcone(ICONES.subir, `Subir ${p.nome}`, 'Subir (Alt+↑)', `og-subir-${p.id}`);
+  subir.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp');
+  const descer = botaoIcone(ICONES.descer, `Descer ${p.nome}`, 'Descer (Alt+↓)', `og-descer-${p.id}`);
+  descer.setAttribute('aria-keyshortcuts', 'Alt+ArrowDown');
+  subir.addEventListener('click', () => { aoMover(-1); });
+  descer.addEventListener('click', () => { aoMover(1); });
+  const tirar = el('button', 'btn og-remover', 'Remover do app…');
+  tirar.type = 'button';
+  tirar.id = `og-remover-${p.id}`;
+  tirar.dataset.foco = tirar.id;
+  tirar.setAttribute('aria-labelledby', `${tirar.id} ${nome.id}`); // "Remover do app… aurora-studio"
+  tirar.addEventListener('click', aoRemover);
+  li.append(alca, textos, subir, descer, tirar);
+  li.addEventListener('keydown', (e) => {
+    if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    aoMover(e.key === 'ArrowUp' ? -1 : 1);
+  });
+  return { li, alca };
+}
+
+export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas {
+  const { secao, lista, vazio, porNome } = criarTela();
   trocarConteudo(raiz, secao);
 
   let montada = true;
@@ -95,36 +133,20 @@ export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas
     });
   }
 
-  function linha(p: Projeto): HTMLElement {
-    const li = el('li', 'og-linha');
-    li.dataset.id = String(p.id);
-    const alca = el('span', 'og-alca');
-    alca.setAttribute('aria-hidden', 'true'); // pelo teclado, os botões e Alt+setas fazem o mesmo
-    alca.title = 'Arraste para mudar a ordem';
-    alca.append(icone(ICONES.alca));
-    const nome = el('span', 'og-nome', p.nome);
-    nome.id = `og-nome-${p.id}`;
-    const textos = el('span', 'og-textos');
-    textos.append(nome, el('span', 'og-caminho', p.caminho));
-    const subir = botaoIcone(ICONES.subir, `Subir ${p.nome}`, 'Subir (Alt+↑)', `og-subir-${p.id}`);
-    subir.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp');
-    const descer = botaoIcone(ICONES.descer, `Descer ${p.nome}`, 'Descer (Alt+↓)', `og-descer-${p.id}`);
-    descer.setAttribute('aria-keyshortcuts', 'Alt+ArrowDown');
-    subir.addEventListener('click', () => { mover(p.id, -1); });
-    descer.addEventListener('click', () => { mover(p.id, 1); });
-    const tirar = el('button', 'btn og-remover', 'Remover do app…');
-    tirar.type = 'button';
-    tirar.id = `og-remover-${p.id}`;
-    tirar.dataset.foco = tirar.id;
-    tirar.setAttribute('aria-labelledby', `${tirar.id} ${nome.id}`); // "Remover do app… aurora-studio"
-    tirar.addEventListener('click', () => { void remover(p.id); });
-    li.append(alca, textos, subir, descer, tirar);
+  /** A ordem, na tela, segue o ponteiro que está na altura `y`. */
+  function arrastarAte(li: HTMLElement, y: number): void {
+    const linhas = [...lista.children] as HTMLElement[];
+    const de = linhas.indexOf(li);
+    const meios = linhas.map((l) => { const r = l.getBoundingClientRect(); return r.top + r.height / 2; });
+    const para = destinoDoArraste(meios, de, y);
+    if (para === de) return;
+    if (para > de) li.before(...linhas.slice(de + 1, para + 1));
+    else li.after(...linhas.slice(para, de));
+    marcarPontas();
+  }
 
-    li.addEventListener('keydown', (e) => {
-      if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-      e.preventDefault();
-      mover(p.id, e.key === 'ArrowUp' ? -1 : 1);
-    });
+  function linha(p: Projeto): HTMLElement {
+    const { li, alca } = criarLinha(p, (passo) => { mover(p.id, passo); }, () => { void remover(p.id); });
     alca.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || arrasto) return;
       e.preventDefault();
@@ -132,17 +154,7 @@ export function montarPastas(raiz: HTMLElement, ctx: ContextoPastas): TelaPastas
       arrasto = { linha: li, alca, ponteiro: e.pointerId };
       li.classList.add('og-arrastando');
     });
-    alca.addEventListener('pointermove', (e) => {
-      if (arrasto?.linha !== li) return;
-      const linhas = [...lista.children] as HTMLElement[];
-      const de = linhas.indexOf(li);
-      const meios = linhas.map((l) => { const r = l.getBoundingClientRect(); return r.top + r.height / 2; });
-      const para = destinoDoArraste(meios, de, e.clientY);
-      if (para === de) return;
-      if (para > de) li.before(...linhas.slice(de + 1, para + 1));
-      else li.after(...linhas.slice(para, de));
-      marcarPontas();
-    });
+    alca.addEventListener('pointermove', (e) => { if (arrasto?.linha === li) arrastarAte(li, e.clientY); });
     alca.addEventListener('pointerup', () => { soltar(true); });
     alca.addEventListener('pointercancel', () => { soltar(false); });
     alca.addEventListener('lostpointercapture', () => { soltar(false); }); // depois do pointerup, já não há arrasto

@@ -6,6 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Banco, type TerminalReg } from '../src/main/db.ts';
+import { criarServicoContas } from '../src/main/contas/servico.ts';
 import type { OpcoesCriar } from '../src/main/pty-manager.ts';
 import { configRecusada, criarTerminal, lerOpcao, listarTerminais, tratarCriarTerminal } from '../src/main/terminais-ipc.ts';
 import type { TipoCli } from '../src/shared/eventos.ts';
@@ -14,6 +15,8 @@ const K1 = '11111111-1111-4111-8111-111111111111';
 const K2 = '22222222-2222-4222-8222-222222222222';
 const pagina = {};
 const janela = { isDestroyed: () => false, webContents: pagina };
+/** Na conta Principal, sem modelo (as contas: contas-terminais.test.ts). */
+const PRINCIPAL = { pastaConta: null, modelo: null, esforco: null };
 
 function montar(pasta = 'C:\\dev\\x') {
   const b = new Banco(':memory:');
@@ -32,9 +35,11 @@ function montar(pasta = 'C:\\dev\\x') {
     fechar: (id: string) => { fechados.push(id); existem.delete(id); vivos.delete(id); },
     existe: (id: string) => existem.has(id),
     estaVivo: (id: string) => vivos.has(id),
+    prepararCodex: async () => {},
   };
-  const criar = (...args: unknown[]) => tratarCriarTerminal(b, g as never, janela, pagina, args);
-  return { b, p, q, novo, criados, fechados, existem, vivos, g, criar };
+  const contas = criarServicoContas(b, 'C:\\sem-conta-extra');
+  const criar = (...args: unknown[]) => tratarCriarTerminal(b, g as never, contas, janela, pagina, args);
+  return { b, contas, p, q, novo, criados, fechados, existem, vivos, g, criar };
 }
 
 /** Uma pasta de projeto que existe. */
@@ -59,7 +64,7 @@ test('terminal:criar sem opção: terminal novo, como antes', async (t) => {
   const m = montar(pasta);
   const r = await m.criar(m.p.id, 'claude');
   assert.ok(r.ok, JSON.stringify(r));
-  assert.deepEqual(m.criados, [{ id: r.dados.id, tipo: 'claude', cwd: pasta, cols: 80, rows: 24 }]);
+  assert.deepEqual(m.criados, [{ id: r.dados.id, tipo: 'claude', cwd: pasta, cols: 80, rows: 24, ...PRINCIPAL }]);
   assert.equal(m.b.obterTerminal(r.dados.id)?.titulo, '1 · Claude Code');
 });
 
@@ -69,7 +74,7 @@ test('terminal novo com a pasta do projeto sumida: avisa e não cria a aba, em t
   m.novo('a', 'claude', 1, K1);
   const antes = m.b.listarTerminais(m.p.id);
   const recusa = { ok: false, erro: 'Pasta não encontrada.', codigo: 'inexistente' };
-  const agente = () => criarTerminal(m.b, m.g as never, m.p.id, 'claude', 'corrija o conflito');
+  const agente = () => criarTerminal(m.b, m.g as never, m.contas, m.p.id, 'claude', { pedido: 'corrija o conflito' });
   rmSync(pasta, { recursive: true });
   for (const tipo of ['claude', 'codex', 'comum'] as const) assert.deepEqual(await m.criar(m.p.id, tipo), recusa, tipo);
   assert.deepEqual(await agente(), recusa);
@@ -83,7 +88,7 @@ test('terminal novo com a pasta do projeto sumida: avisa e não cria a aba, em t
   const r = await agente();
   assert.ok(r.ok, JSON.stringify(r));
   assert.deepEqual([m.criados.at(-1), m.b.listarTerminais(m.p.id).map((x) => x.titulo)],
-    [{ id: r.dados.id, tipo: 'claude', cwd: pasta, cols: 80, rows: 24, pedido: 'corrija o conflito' }, ['1 · x', '2 · Claude Code']]);
+    [{ id: r.dados.id, tipo: 'claude', cwd: pasta, cols: 80, rows: 24, pedido: 'corrija o conflito', ...PRINCIPAL }, ['1 · x', '2 · Claude Code']]);
 });
 
 test('terminal novo numa pasta de rede que demora: a conferência não prende o app, e nada abre se o projeto saiu do app nesse meio', async (t) => {
@@ -113,7 +118,7 @@ test('retomar: abre com o código guardado no banco; recusa sem conversa, já ab
   m.novo('x1', 'codex', 3);
   m.novo('o1', 'claude', 4, K2, m.q.id);
   assert.deepEqual(await m.criar(m.p.id, 'claude', { retomar: 'c1' }), { ok: true, dados: m.b.obterTerminal('c1') });
-  assert.deepEqual(m.criados, [{ id: 'c1', tipo: 'claude', cwd: 'C:\\dev\\x', cols: 80, rows: 24, retomar: K1 }]);
+  assert.deepEqual(m.criados, [{ id: 'c1', tipo: 'claude', cwd: 'C:\\dev\\x', cols: 80, rows: 24, retomar: K1, pastaConta: null }]);
   assert.deepEqual(await m.criar(m.p.id, 'claude', { retomar: 'c1' }), { ok: false, erro: 'Este terminal já está aberto.' });
   assert.deepEqual(await m.criar(m.p.id, 'claude', { retomar: 'c2' }), { ok: false, erro: 'Esta aba não tem conversa para retomar.' });
   assert.deepEqual(await m.criar(m.p.id, 'codex', { retomar: 'x1' }), { ok: false, erro: 'Este terminal não retoma conversas.' });
@@ -136,9 +141,9 @@ test('substituir ("Começar uma nova"): só com o processo parado; fecha o antig
   const r = await m.criar(m.p.id, 'claude', { substituir: 'b' });
   assert.ok(r.ok, JSON.stringify(r));
   assert.notEqual(r.dados.id, 'b');
-  assert.deepEqual({ ...r.dados, id: 'novo' }, { id: 'novo', projetoId: m.p.id, tipo: 'claude', titulo: '2 · x', criadoEm: 2, nome: null });
+  assert.deepEqual({ ...r.dados, id: 'novo' }, { id: 'novo', projetoId: m.p.id, tipo: 'claude', titulo: '2 · x', criadoEm: 2, nome: null, conta: null });
   assert.deepEqual(m.fechados, ['b']);
-  assert.deepEqual(m.criados.at(-1), { id: r.dados.id, tipo: 'claude', cwd: pasta, cols: 80, rows: 24 });
+  assert.deepEqual(m.criados.at(-1), { id: r.dados.id, tipo: 'claude', cwd: pasta, cols: 80, rows: 24, ...PRINCIPAL });
   assert.deepEqual(m.b.listarTerminais(m.p.id).map((t) => t.id), ['a', r.dados.id, 'c']);
   assert.equal(m.b.obterTerminal('b'), null);
   assert.deepEqual(await m.criar(m.p.id, 'claude', { substituir: 'b' }), { ok: false, erro: 'Terminal não encontrado.' });
@@ -163,7 +168,7 @@ test('substituir com a pasta do projeto fora do ar (pendrive, unidade de rede): 
 
 test('pedido inválido: outra página, janela fechada, argumentos a mais ou de tipo errado; nada abre', async () => {
   const m = montar();
-  const criar = (j: unknown, s: unknown, ...a: unknown[]) => tratarCriarTerminal(m.b, m.g as never, j as never, s, a);
+  const criar = (j: unknown, s: unknown, ...a: unknown[]) => tratarCriarTerminal(m.b, m.g as never, m.contas, j as never, s, a);
   assert.deepEqual(await criar(janela, {}, m.p.id, 'claude'), { ok: false, erro: 'Janela inválida.' });
   assert.deepEqual(await criar({ isDestroyed: () => true, webContents: pagina }, pagina, m.p.id, 'claude'), { ok: false, erro: 'Janela inválida.' });
   assert.deepEqual(await criar(null, pagina, m.p.id, 'claude'), { ok: false, erro: 'Janela inválida.' });

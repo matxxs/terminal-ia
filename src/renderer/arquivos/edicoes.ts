@@ -344,6 +344,28 @@ function duasVersoes(disco: string, minha: string): HTMLElement {
   return caixa;
 }
 
+/** "O arquivo mudou no disco": mostra as duas versões e pergunta qual fica. Só pergunta: quem muda a edição é quem chamou. */
+async function perguntarVersao(e: Edicao, disco: Texto, mesmaVersao: boolean): Promise<'disco' | 'minha' | 'voltar'> {
+  let r: 'disco' | 'minha' | 'voltar' = 'voltar';
+  const corpo = el('div', 'ed-conflito');
+  corpo.append(
+    el('p', 'confirmar-texto', mesmaVersao
+      ? `${e.nome} não mudou no disco, mas o app agora o lê como ${disco.codificacao}, e você editou o texto lido como ${e.codificacao}. Nada foi gravado: escolha qual versão fica.`
+      : `Outro programa (uma IA, por exemplo) gravou ${e.nome} depois que você abriu. Nada foi gravado por cima: escolha qual versão fica.`),
+    duasVersoes(comBarraN(disco.texto), e.texto),
+  );
+  await abrirModal({
+    titulo: 'O arquivo mudou no disco',
+    corpo,
+    acoes: [
+      { rotulo: 'Voltar', aoClicar: () => {} },
+      { rotulo: 'Ficar com a do disco', aoClicar: () => { r = 'disco'; } },
+      { rotulo: 'Gravar a minha por cima', aoClicar: () => { r = 'minha'; } },
+    ],
+  });
+  return r;
+}
+
 /**
  * O arquivo mudou no disco depois de aberto: mostra as duas versões, com "Ficar com a do disco" e "Gravar a minha por cima"
  * (que pede confirmação). 'voltar': nada mudou e a edição continua. Nunca volta calado: toda saída é uma janela ou um aviso
@@ -382,23 +404,7 @@ export async function resolverConflito(e: Edicao): Promise<'disco' | 'minha' | '
           : `${e.nome} no disco é o que você abriu: não há versões para escolher.`, naoSalvo(e) ? 'erro' : 'info');
         return 'voltar';
       }
-      let escolha: 'disco' | 'minha' | 'voltar' = 'voltar';
-      const corpo = el('div', 'ed-conflito');
-      corpo.append(
-        el('p', 'confirmar-texto', mesmaVersao
-          ? `${e.nome} não mudou no disco, mas o app agora o lê como ${disco.codificacao}, e você editou o texto lido como ${e.codificacao}. Nada foi gravado: escolha qual versão fica.`
-          : `Outro programa (uma IA, por exemplo) gravou ${e.nome} depois que você abriu. Nada foi gravado por cima: escolha qual versão fica.`),
-        duasVersoes(comBarraN(disco.texto), e.texto),
-      );
-      await abrirModal({
-        titulo: 'O arquivo mudou no disco',
-        corpo,
-        acoes: [
-          { rotulo: 'Voltar', aoClicar: () => {} },
-          { rotulo: 'Ficar com a do disco', aoClicar: () => { escolha = 'disco'; } },
-          { rotulo: 'Gravar a minha por cima', aoClicar: () => { escolha = 'minha'; } },
-        ],
-      });
+      const escolha = await perguntarVersao(e, disco, mesmaVersao);
       if (escolha === 'voltar') return 'voltar';
       if (escolha === 'disco') {
         const texto = comBarraN(disco.texto);

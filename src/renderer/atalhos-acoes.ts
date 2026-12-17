@@ -1,6 +1,7 @@
 // O que cada atalho faz, conforme a tela aberta, a aba à vista e o foco. Lógica pura: quem executa é o app.ts e a tela de
 // terminais.
 import { ACOES, type IdAcao } from '../shared/atalhos.ts';
+import type { TerminalReg } from '../main/db.ts';
 import type { TipoCli } from '../shared/eventos.ts';
 import { nomeAutomatico } from '../shared/nome-terminal.ts';
 import type { RegistroAtalhos } from './atalhos-registro.ts';
@@ -47,6 +48,8 @@ export interface ControleTerminais {
   fazer: Record<EfeitoTerminais, (repetida: boolean) => void>;
   /** Foco no terminal à vista ou, sem terminais, no que abre um; com a lista ainda carregando, assim que ela chegar. */
   focar(): void;
+  /** Aba que o main já criou por outro caminho (o login de uma conta): entra no fim e fica à vista. */
+  receber(reg: TerminalReg): void;
 }
 
 /** null: o atalho não se aplica, e a tecla segue o caminho normal. */

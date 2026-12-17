@@ -135,14 +135,23 @@ test('notaDoEstado explica só terminal encerrado ou indisponível', () => {
 
 test('opcoesNovoTerminal: quatro CLIs na ordem fixa, ausentes indisponíveis, terminal comum sempre disponível no fim', () => {
   const o = opcoesNovoTerminal([
-    { tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c' },
-    { tipo: 'gemini', nome: 'Gemini', caminho: null },
+    { tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c', emDuvida: false },
+    { tipo: 'gemini', nome: 'Gemini', caminho: null, emDuvida: false },
   ]);
   assert.deepEqual(o.map((x) => x.tipo), ['claude', 'codex', 'gemini', 'opencode', 'comum']);
   assert.deepEqual(o.map((x) => x.disponivel), [true, false, false, false, true]);
   assert.equal(o[1]!.situacao, 'não encontrada');
   assert.equal(o[0]!.situacao, null);
   assert.equal(o[4]!.nome, 'Terminal');
+});
+
+test('opcoesNovoTerminal com a procura incompleta: a que ficou em dúvida pode ser escolhida e diz que não deu para conferir', () => {
+  const o = opcoesNovoTerminal([
+    { tipo: 'claude', nome: 'Claude Code', caminho: 'C:/c', emDuvida: false },
+    { tipo: 'codex', nome: 'Codex', caminho: null, emDuvida: true },
+    { tipo: 'gemini', nome: 'Gemini', caminho: null, emDuvida: false },
+  ]);
+  assert.deepEqual(o.slice(0, 3).map((x) => [x.disponivel, x.situacao]), [[true, null], [true, 'não deu para conferir'], [false, 'não encontrada']]);
 });
 
 test('opcoesNovoTerminal antes de a procura pelas CLIs terminar: todas podem ser escolhidas', () => {
