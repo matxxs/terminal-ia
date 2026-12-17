@@ -525,12 +525,39 @@ const cenarios = {
     const [parte, xterm, coluna] = [await j.caixa('#ct-t1-corpo'), await j.caixa('#ct-t1-corpo .ct-xterm-caixa'), await j.caixa('#ct-t1-corpo .sa')];
     assert.ok(coluna.y >= xterm.baixo - 1 && coluna.x >= parte.x - 1 && coluna.direita <= parte.direita + 1, JSON.stringify([parte, xterm, coluna]));
     const onde = () => j.js(`(() => { const a = document.activeElement; const p = a.closest('.sa-painel'); const c = a.closest('.ct-corpo');
-      return p ? p.id.split(':')[2] : c ? 'terminal ' + c.id.slice(3, -6) : a.matches('.ab-aba') ? 'aba ' + a.id.slice(3, -4) : a.tagName; })()`);
+      return p ? p.id.split(':')[2] : a.closest('.ct-faixa') ? 'faixa ' + c.id.slice(3, -6) : c ? 'terminal ' + c.id.slice(3, -6) : a.matches('.ab-aba') ? 'aba ' + a.id.slice(3, -4) : a.tagName; })()`);
     const caminho = [];
-    for (let i = 0; i < 3; i++) { await j.tecla('F6'); caminho.push(await onde()); }
-    assert.deepEqual(caminho, ['a', 'aba t1', 'terminal t1']);
+    for (let i = 0; i < 4; i++) { await j.tecla('F6'); caminho.push(await onde()); }
+    assert.deepEqual(caminho, ['faixa t1', 'a', 'aba t1', 'terminal t1']);
     assert.equal(await comFoco(j), 't1');
   },
+  async 'grade: F6 e Shift+F6 levam ao Recolher de qualquer parte (terminal, Recolher, painéis, aba); Enter recolhe, sem a CLI saber; sem a grade o F6 não para na faixa'(abre) {
+    const j = await abre(comuns(3), { config: LIGADA });
+    await j.clicar(TELA('t1'));
+    await j.tecla('Tab', ['control']); // para a 2ª parte
+    assert.equal(await comFoco(j), 't2');
+    const onde = () => j.js(`(() => { const a = document.activeElement; return a.closest('.ct-faixa') ? a.getAttribute('aria-label') : a.matches('.ab-aba') ? 'aba' : a.closest('.ct-corpo') ? 'terminal' : a.tagName; })()`);
+    await j.tecla('F6');
+    assert.equal(await onde(), 'Recolher Terminal #2');
+    await j.tecla('F6');
+    assert.equal(await onde(), 'aba');
+    await j.tecla('F6', ['shift']);
+    assert.equal(await onde(), 'Recolher Terminal #2', 'Shift+F6 da aba volta à faixa');
+    await j.tecla('Enter');
+    assert.deepEqual([await recolhidos(j), (await forma(j)).linhas.flat()], [['t2'], ['t1', 't3']], 'o terminal sai da grade');
+    assert.deepEqual((await j.pedidos()).escrever, [], 'o Enter não chega à CLI');
+    await semSobra(j);
+  },
+
+  async 'grade: com a grade desligada, o F6 não passa pela faixa'(abre) {
+    const j = await abre(comuns(2));
+    await j.clicar(TELA('t1'));
+    const onde = () => j.js(`(() => { const a = document.activeElement; return a.closest('.ct-faixa') ? 'faixa' : a.matches('.ab-aba') ? 'aba' : a.closest('.ct-corpo') ? 'terminal' : a.tagName; })()`);
+    const caminho = [];
+    for (let i = 0; i < 3; i++) { await j.tecla('F6'); caminho.push(await onde()); }
+    assert.deepEqual(caminho, ['aba', 'terminal', 'aba']);
+  },
+
   async 'grade: Recolher tira o terminal da grade; a aba diz "recolhido" (no texto e no nome) e o foco vai para o usado mais recentemente que ficou'(abre) {
     const j = await abre(comuns(4), { ...GRANDE, config: LIGADA });
     await j.clicar(TELA('t2'));

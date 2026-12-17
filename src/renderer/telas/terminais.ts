@@ -786,7 +786,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (arq.vista() !== null) { if (arq.contem(ativo)) barra.focar(); else arq.focar(); return; }
     const t = naVista();
     if (!t) { focarSemTerminais(); return; }
-    const destino = subagentes.aoF6(t, passo === -1);
+    const destino = subagentes.aoF6(t, passo === -1); // 'faixa' e 'painel': o foco já foi para lá
     if (destino === 'terminal') t.focar(); else if (destino === 'aba') barra.focar();
   };
   const andar = (passo: 1 | -1): void => { mostrar(abaVizinha(todasAbas(), abaVista()!, passo), true, true); };

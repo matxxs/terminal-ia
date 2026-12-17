@@ -69,6 +69,19 @@ test('F6: terminal → painéis à vista → aba; Shift+F6 ao contrário', () =>
   for (const voltando of [false, true]) assert.deepEqual(volta([], voltando), ['terminal', 'aba', 'terminal']);
 });
 
+test('F6 com a faixa da grade: terminal → Recolher → painéis → aba; sem a faixa, nada muda', () => {
+  const volta = (paineis: string[], voltando: boolean, inicio = 'terminal') => {
+    const r = [inicio];
+    for (let i = 0; i < paineis.length + 3; i++) r.push(destinoF6(paineis, r.at(-1)!, voltando, true));
+    return r;
+  };
+  assert.deepEqual(volta(['sub:a'], false), ['terminal', 'faixa', 'sub:a', 'aba', 'terminal']);
+  assert.deepEqual(volta(['sub:a'], true), ['terminal', 'aba', 'sub:a', 'faixa', 'terminal']);
+  assert.deepEqual(volta([], false), ['terminal', 'faixa', 'aba', 'terminal']);
+  assert.equal(destinoF6(['sub:a'], 'mais', true, true), 'sub:a');
+  assert.equal(destinoF6(['sub:a'], 'faixa', false), 'terminal', 'sem o quarto argumento a faixa não existe: conta como a aba, como qualquer outro lugar');
+});
+
 test('F6 no botão "+N subagentes", que vem depois dos painéis, e num painel que já saiu da vista', () => {
   assert.equal(destinoF6(['sub:a', 'sub:b'], 'mais', false), 'aba');
   assert.equal(destinoF6(['sub:a', 'sub:b'], 'mais', true), 'sub:b');

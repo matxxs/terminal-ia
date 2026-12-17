@@ -25,7 +25,7 @@ export interface SubagentesDaTela {
   painelComFoco(): PainelSubagente | undefined;
   paineisAVista(corpo: CorpoTerminal): PainelSubagente[];
   /** "Sair do terminal" (F6) com esse terminal à vista. Se o destino é um painel, leva o foco a ele. */
-  aoF6(corpo: CorpoTerminal, voltando: boolean): 'terminal' | 'aba' | 'painel';
+  aoF6(corpo: CorpoTerminal, voltando: boolean): 'terminal' | 'aba' | 'painel' | 'faixa';
   /** A aba vai fechar: os painéis dela também. */
   fecharTerminal(terminalId: string): void;
   destruir(): void;
@@ -143,9 +143,11 @@ export function montarSubagentes(
       const paineis = paineisAVista(t);
       const ativo = document.activeElement;
       const noPainel = paineis.find((p) => p.el.contains(ativo));
-      const atual = noPainel?.id ?? (coluna?.focoNoMais() ? 'mais' : t.el.contains(ativo) ? 'terminal' : 'aba');
-      const destino = destinoF6(paineis.map((p) => p.id), atual, voltando);
+      const comFaixa = t.temFaixa();
+      const atual = noPainel?.id ?? (coluna?.focoNoMais() ? 'mais' : t.focoNaFaixa() ? 'faixa' : t.el.contains(ativo) ? 'terminal' : 'aba');
+      const destino = destinoF6(paineis.map((p) => p.id), atual, voltando, comFaixa);
       if (destino === 'terminal' || destino === 'aba') return destino;
+      if (destino === 'faixa') { t.focarFaixa(); return 'faixa'; }
       paineis.find((p) => p.id === destino)!.focar();
       return 'painel';
     },

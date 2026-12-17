@@ -88,6 +88,12 @@ export interface CorpoTerminal {
   pausar(v: boolean, depois?: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
   focar(): void;
+  /** Na grade: a faixa da parte tem botões (grade ligada). Sem a grade, está escondida e não é parada do F6. */
+  temFaixa(): boolean;
+  /** O foco está num botão da faixa. */
+  focoNaFaixa(): boolean;
+  /** Foco no botão Recolher da faixa (parada do F6 entre o terminal e os painéis). */
+  focarFaixa(): void;
   /** Com painéis de subagente ao lado, "Sair do terminal" passa por eles antes da aba: muda a dica falada. */
   definirPaineis(v: boolean): void;
   /** Com algum texto: arrastar ou dar um clique duplo no vazio também marca, mas não há o que copiar. */
@@ -594,6 +600,9 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (!term || term.textarea !== document.activeElement) pintarDica();
     },
     focar: focarCorpo,
+    temFaixa: () => naGrade,
+    focoNaFaixa: () => naGrade && faixa.contains(document.activeElement),
+    focarFaixa() { if (naGrade) btnRecolher.focus(); },
     temSelecao,
     copiar() { if (term && copiarTexto(term.getSelection())) term.clearSelection(); },
     limparSelecao() { term?.clearSelection(); },
