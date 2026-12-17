@@ -34,6 +34,8 @@ export type Conexao = 'conectada' | 'falta-entrar' | 'desconhecida';
 export interface SituacaoConta { contaId: string; conexao: Conexao; email: string | null; plano: string | null; mesmaQue: string | null }
 /** Uma pasta que não usa a Principal nesta IA. `conta`: o id da conta extra. */
 export interface ContaDaPasta { projetoId: number; ia: IaComConta; conta: string }
+/** O id da conta em que o Chat abre em cada IA; o da Principal ('claude') quando não há escolha. */
+export type ContasDoChat = Record<IaComConta, string>;
 /** Canais contas:*. Nenhum abre terminal nem faz login: isso é terminais.criar com { entrar }. */
 export interface ApiContas {
   /**
@@ -58,6 +60,9 @@ export interface ApiContas {
   dasPastas(): Promise<Resp<ContaDaPasta[]>>;
   /** Os terminais novos da pasta nesta IA abrem nesta conta; a Principal desfaz a escolha. Os que já estão abertos ficam onde estão. */
   definirDaPasta(projetoId: number, ia: IaComConta, contaId: string): Promise<Resp<null>>;
+  doChat(): Promise<Resp<ContasDoChat>>;
+  /** Uma conta por IA: as próximas perguntas do Chat nesta IA vão para esta conta, com o modelo e o esforço dela. A Principal desfaz. */
+  definirDoChat(ia: IaComConta, contaId: string): Promise<Resp<null>>;
 }
 /** Os nomes curtos que o Claude Code aceita em --model: cada um é sempre o modelo mais novo da família. */
 export const MODELOS_DO_CLAUDE: readonly string[] = ['opus', 'sonnet', 'haiku', 'fable'];

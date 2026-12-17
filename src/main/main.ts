@@ -12,6 +12,7 @@ import { identidade } from './identidade.ts';
 import { GerenciadorPty } from './pty-manager.ts';
 import { NomesDoClaude } from './nome-claude.ts';
 import { registrarIpcContas } from './contas/contas-ipc.ts';
+import { pastaDaConta } from './contas/pasta.ts';
 import { criarServicoContas } from './contas/servico.ts';
 import { criarLeitorDeIas, type LeitorDeIas } from './contas/situacao.ts';
 import { criarCallbacks, criarTerminal, registrarIpc } from './ipc.ts';
@@ -239,6 +240,11 @@ if (!app.requestSingleInstanceLock()) {
       historico: b.chat, pasta: path.join(app.getPath('userData'), 'chat'), emitir: cb.aoEventoChat,
       pastaCodex: path.join(app.getPath('userData'), 'chat-codex'),
       escolha: { ler: () => iaDoChat(b.obterConfig<unknown>(CHAVE_IA_CHAT, 'claude')), gravar: (ia) => { b.salvarConfig(CHAVE_IA_CHAT, ia); } },
+      conta: (ia) => {
+        const conta = b.contas.obter(b.contas.doChat(ia));
+        if (!conta || conta.ia !== ia) throw new Error('Conta do Chat inválida'); // o Chat recusa: nunca vira a Principal
+        return { pasta: pastaDaConta(app.getPath('userData'), conta), nome: conta.nome, modelo: conta.modelo, esforco: conta.esforco };
+      },
     });
     chat = c;
     registrarIpcChat(ipcMain, c, (url) => shell.openExternal(url), () => win);

@@ -23,7 +23,7 @@ function gravar<T>(fazer: () => T | null): Resp<T> {
 }
 
 export function registrarIpcContas(
-  ipc: ReceptorIpc, contas: Pick<BancoContas, 'listar' | 'obter' | 'criar' | 'renomear' | 'definirModelo' | 'definirEsforco' | 'dasPastas' | 'definirDoProjeto'>, leitor: LeitorDeIas, janela: () => JanelaChat | null,
+  ipc: ReceptorIpc, contas: Pick<BancoContas, 'listar' | 'obter' | 'criar' | 'renomear' | 'definirModelo' | 'definirEsforco' | 'dasPastas' | 'definirDoProjeto' | 'dosChats' | 'definirDoChat'>, leitor: LeitorDeIas, janela: () => JanelaChat | null,
 ): void {
   const canal = canais(ipc, 'contas', janela);
 
@@ -59,6 +59,11 @@ export function registrarIpcContas(
   canal('definirDaPasta', 'Não deu para gravar a conta da pasta.', (projetoId, ia, id, ...mais) => {
     if (typeof projetoId !== 'number' || !Number.isInteger(projetoId) || typeof ia !== 'string' || !temContas(ia) || !ehIdDeConta(id) || mais.length > 0) return INVALIDO;
     return contas.definirDoProjeto(projetoId, ia, id) ? ok(null) : falha('Esta conta ou esta pasta não existe mais.');
+  });
+  canal('doChat', 'Não deu para ler a conta do Chat.', (...args) => (args.length === 0 ? ok(contas.dosChats()) : INVALIDO));
+  canal('definirDoChat', 'Não deu para gravar a conta do Chat.', (ia, id, ...mais) => {
+    if (typeof ia !== 'string' || !temContas(ia) || !ehIdDeConta(id) || mais.length > 0) return INVALIDO;
+    return contas.definirDoChat(ia, id) ? ok(null) : SUMIU;
   });
   canal('sair', 'Não deu para sair desta conta. Tente de novo.', async (id) => {
     if (!ehIdDeConta(id)) return INVALIDO;

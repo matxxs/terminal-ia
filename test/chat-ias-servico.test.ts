@@ -10,6 +10,11 @@ import { Banco } from '../src/main/db.ts';
 import { ServicoChat } from '../src/main/chat/servico.ts';
 import type { OpcoesChat } from '../src/main/chat/servico.ts';
 import type { FimProcesso, ProcessoDoChat } from '../src/main/chat/processo.ts';
+import type { Comando } from '../src/main/chat/comando.ts';
+import { motorClaude, motorCodex, NA_PRINCIPAL, type ContaDoChat } from '../src/main/chat/motor.ts';
+import type { FimResposta } from '../src/main/chat/montador.ts';
+import { ERRO_CONTA_DO_CHAT } from '../src/main/chat/servico.ts';
+import { ERRO_LOGIN } from '../src/main/chat/erros.ts';
 import type { ItemClaude } from '../src/main/chat/protocolo.ts';
 import type { ItemCodex } from '../src/main/chat/protocolo-codex.ts';
 import { ERRO_SEM_CLAUDE } from '../src/main/chat/erros.ts';
@@ -23,6 +28,8 @@ const TEMPOS_TESTE = { ocioso: 60_000, parar: 60, gravar: 20, fechar: 50, silenc
 /** Processo na memória, de qualquer IA: o teste dita o que ela responde e quando sai. */
 class Simulado<I> implements ProcessoDoChat {
   perguntas: { pergunta: string; contexto: string | null }[] = [];
+  /** Como ele foi aberto: o programa, os argumentos e o ambiente. */
+  readonly comando: Comando | undefined;
   interrupcoes = 0;
   encerrados = 0;
   vivo = true;
@@ -30,9 +37,10 @@ class Simulado<I> implements ProcessoDoChat {
   readonly ia: IaChat;
   private o: { aoItem: (i: I) => void; aoFim: (f: FimProcesso) => void };
   private resolver: () => void = () => {};
-  constructor(ia: IaChat, o: { aoItem: (i: I) => void; aoFim: (f: FimProcesso) => void }) {
+  constructor(ia: IaChat, o: { aoItem: (i: I) => void; aoFim: (f: FimProcesso) => void; comando?: Comando }) {
     this.ia = ia;
     this.o = o;
+    this.comando = o.comando;
     this.terminou = new Promise((r) => { this.resolver = r; });
   }
   perguntar(pergunta: string, contexto: string | null): void { this.perguntas.push({ pergunta, contexto }); }
@@ -156,6 +164,72 @@ test('trocar de IA no meio da conversa: a outra recebe a conversa inteira e cont
   assert.deepEqual(quem(dados(c.s.abrir(e.conversa.id)).mensagens).map((m) => m.slice(1, 3)), [
     ['-', 'um'], ['claude', 'R(um)'], ['-', 'dois'], ['codex', 'R(dois)'], ['-', 'três'], ['claude', 'R(três)'],
   ]);
+});
+
+test('a conta de cada IA no Chat: a pasta, o modelo e o esforço dela; trocar de conta no meio da conversa leva a conversa a um processo novo', async (t) => {
+  const contas: Record<IaChat, ContaDoChat> = { claude: NA_PRINCIPAL, codex: NA_PRINCIPAL }; // como o app, sem nada marcado
+  const c = montar(t, { env: { PATH: process.env.PATH, ANTHROPIC_API_KEY: 'chave', CODEX_HOME: 'C:\\fora', OPENAI_API_KEY: 'chave' }, conta: (ia) => contas[ia] });
+  const pasta = (ia: string) => path.join(c.base, 'contas', `${ia}-x`);
+  const ver = (p: Simulado<ItemClaude | ItemCodex>) => {
+    const { args, env } = p.comando!;
+    const de = (op: string) => (args.includes(op) ? args[args.indexOf(op) + 1] : null);
+    return { config: env.CLAUDE_CONFIG_DIR ?? null, home: env.CODEX_HOME ?? null, chave: env.ANTHROPIC_API_KEY ?? env.OPENAI_API_KEY ?? null, modelo: de('--model'), esforco: de('--effort') };
+  };
+  c.escolher('claude');
+  const e = await c.enviar(null, 'um');
+  const p0 = await c.proc(0);
+  assert.deepEqual(ver(p0), { config: null, home: 'C:\\fora', chave: 'chave', modelo: null, esforco: null }, 'sem conta escolhida, como antes');
+  c.claudeResponde(p0, 'R(um)');
+  contas.claude = { pasta: pasta('claude'), nome: 'Trabalho', modelo: 'haiku', esforco: 'low' };
+  await c.enviar(e.conversa.id, 'dois');
+  const p1 = await c.proc(1);
+  assert.equal(p0.encerrados, 1, 'o processo da Principal não viu o que a outra conta vai responder');
+  assert.deepEqual(ver(p1), { config: pasta('claude'), home: null, chave: null, modelo: 'haiku', esforco: 'low' }, 'as chaves e pastas de fora não passam na frente do login da conta');
+  assert.match(p1.perguntas[0]!.contexto!, /"texto":"um"\}\n\{"autor":"claude","texto":"R\(um\)"\}/);
+  c.claudeResponde(p1, 'R(dois)');
+  await c.enviar(e.conversa.id, 'três');
+  await c.proc(1, 2);
+  assert.equal(c.procs.length, 2, 'a mesma conta continua no mesmo processo');
+  c.claudeResponde(p1, 'R(três)');
+  contas.codex = { pasta: pasta('codex'), nome: 'Pessoal', modelo: 'gpt-5.2', esforco: 'high' };
+  c.escolher('codex');
+  await c.enviar(e.conversa.id, 'quatro');
+  const p2 = await c.proc(2);
+  const { config, home, chave } = ver(p2); // pelo codex.cmd, os argumentos vão numa linha só: o modelo e o esforço são vistos nela
+  assert.deepEqual({ config, home, chave }, { config: null, home: pasta('codex'), chave: null });
+  assert.ok(p2.comando!.args.at(-1)!.endsWith(' -c "cli_auth_credentials_store=file" --model gpt-5.2 -c "model_reasoning_effort=high" -"'),
+    'o codex.cmd recebe tudo numa linha só, e antes do "-" da pergunta pela entrada');
+  assert.equal(p2.comando!.env.CODEX_SQLITE_HOME, path.join(c.base, 'dados', 'chat-codex'));
+});
+
+test('a mensagem do commit vai na conta do Chat; a Principal com modelo leva o modelo; a conta que não deu para ler recusa, sem abrir nada', async (t) => {
+  let conta: () => ContaDoChat = () => ({ ...NA_PRINCIPAL, modelo: 'opus', esforco: 'max' });
+  const c = montar(t, { conta: () => conta() });
+  c.escolher('claude');
+  const args = (n: number) => { const a = c.procs[n]!.comando!.args; return [a[a.indexOf('--model') + 1], a[a.indexOf('--effort') + 1], c.procs[n]!.comando!.env.CLAUDE_CONFIG_DIR ?? null]; };
+  const r1 = c.s.perguntarAvulso('as mudanças');
+  c.claudeResponde(await c.proc(0), 'feat: um');
+  assert.deepEqual([await r1, args(0)], [{ ok: true, dados: { ia: 'claude', texto: 'feat: um' } }, ['opus', 'max', null]]);
+  const trabalho = path.join(c.base, 'contas', 'claude-x');
+  conta = () => ({ pasta: trabalho, nome: 'Trabalho', modelo: 'sonnet', esforco: null });
+  const r2 = c.s.perguntarAvulso('as mudanças');
+  c.claudeResponde(await c.proc(1), 'feat: dois');
+  assert.deepEqual([(await r2).ok, args(1).slice(0, 1), args(1)[2]], [true, ['sonnet'], trabalho]);
+  conta = () => { throw new Error('banco'); };
+  assert.deepEqual(await c.s.perguntarAvulso('as mudanças'), { ok: false, erro: ERRO_CONTA_DO_CHAT });
+  assert.deepEqual(await c.s.enviar(null, 'oi'), { ok: false, erro: ERRO_CONTA_DO_CHAT });
+  assert.equal(c.procs.length, 2, 'nada abre na Principal no lugar dela');
+});
+
+test('conta extra sem login: o aviso manda entrar pela tela "CLIs e modelos", e não por um terminal, que entraria em outra conta', () => {
+  const extra: ContaDoChat = { pasta: 'C:\\dados\\contas\\x', nome: 'Trabalho', modelo: null, esforco: null };
+  const fim401 = { ok: false, categoria: null, mensagem: null, status: 401, renovaEm: null, recusada: false, demorou: false, resposta: null } as unknown as FimResposta;
+  assert.equal(motorClaude({}).explicar(fim401), ERRO_LOGIN);
+  assert.equal(motorClaude({}, {}, extra).explicar(fim401), 'Entre na conta Trabalho do Claude Code: em "CLIs e modelos", abra "Gerenciar" no cartão dela e use "Entrar".');
+  const saida = { opcaoDesconhecida: false, aviso: 'Error: not logged in' };
+  assert.equal(motorCodex({}, 'C:\\d', {}, { ...extra, nome: 'Pessoal' }).erroDaSaida(saida), 'Entre na conta Pessoal do Codex: em "CLIs e modelos", abra "Gerenciar" no cartão dela e use "Entrar".');
+  assert.equal(motorCodex({}, 'C:\\d', {}, extra).naConta({ ...extra, nome: 'Casa' }).erroDaSaida(saida), 'Entre na conta Casa do Codex: em "CLIs e modelos", abra "Gerenciar" no cartão dela e use "Entrar".');
+  assert.notEqual(motorCodex({}, 'C:\\d').erroDaSaida(saida), motorCodex({}, 'C:\\d', {}, extra).erroDaSaida(saida), 'na Principal, o texto de sempre');
 });
 
 test('Parar o Codex: mata o processo na hora, e a resposta fica parada, sem o que ele não entregou', async (t) => {

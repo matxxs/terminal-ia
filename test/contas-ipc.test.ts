@@ -11,7 +11,7 @@ import type { Resp } from '../src/shared/api.ts';
 import { conectada, montarIas } from './apoio/contas.ts';
 
 type Handler = (e: { sender: unknown }, ...args: unknown[]) => unknown;
-const CANAIS = ['listar', 'versao', 'situacao', 'criar', 'renomear', 'modelo', 'esforco', 'modelos', 'sair', 'dasPastas', 'definirDaPasta'];
+const CANAIS = ['listar', 'versao', 'situacao', 'criar', 'renomear', 'modelo', 'esforco', 'modelos', 'sair', 'dasPastas', 'definirDaPasta', 'doChat', 'definirDoChat'];
 
 function montar(t: TestContext, trocar: (l: LeitorDeIas) => Partial<LeitorDeIas> = () => ({})) {
   const ias = montarIas(t, 'exe');
@@ -92,6 +92,24 @@ test('a conta de cada pasta: grava, lê e volta à Principal; pedido fora do for
   assert.equal(erro(await pedir('dasPastas', p)), 'Pedido inválido.');
   assert.equal(dados(await pedir('definirDaPasta', p, 'claude', 'claude')), null);
   assert.deepEqual(dados(await pedir('dasPastas')), []);
+  assert.deepEqual(ias.chamadas(), []);
+});
+
+test('a conta do Chat: grava, lê e volta à Principal; pedido fora do formato ou conta de outra IA, recusados', async (t) => {
+  const { pedir, ias } = montar(t);
+  const a = dados(await pedir<Conta>('criar', { ia: 'claude', nome: 'Trabalho' })).id;
+  assert.deepEqual(dados(await pedir('doChat')), { claude: 'claude', codex: 'codex' });
+  assert.equal(dados(await pedir('definirDoChat', 'claude', a)), null);
+  assert.deepEqual(dados(await pedir('doChat')), { claude: a, codex: 'codex' });
+  for (const [ia, id] of [['codex', a], ['claude', randomUUID()], ['claude', 'codex']]) {
+    assert.equal(erro(await pedir('definirDoChat', ia, id)), 'Esta conta não existe mais.', `${ia} ${id}`);
+  }
+  for (const args of [['gemini', 'gemini'], ['comum', a], ['claude', '../x'], ['claude', a, 'mais'], ['claude'], [1, a]]) {
+    assert.equal(erro(await pedir('definirDoChat', ...args)), 'Pedido inválido.', JSON.stringify(args));
+  }
+  assert.equal(erro(await pedir('doChat', 'claude')), 'Pedido inválido.');
+  assert.equal(dados(await pedir('definirDoChat', 'claude', 'claude')), null);
+  assert.deepEqual(dados(await pedir('doChat')), { claude: 'claude', codex: 'codex' });
   assert.deepEqual(ias.chamadas(), []);
 });
 

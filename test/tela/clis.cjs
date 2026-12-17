@@ -72,8 +72,9 @@ const comFoco = (j) => j.js(`(() => { const e = document.activeElement; const po
   return por ? por.split(' ').map((i) => document.getElementById(i).textContent).join(' ') : e.labels?.[0]?.textContent ?? e.getAttribute('aria-label') ?? e.textContent.trim(); })()`);
 /** Caixas do que está nos cartões, para ver se algo mudou de lugar ou de tamanho. */
 const medidas = (j) => j.js(`[...document.querySelectorAll('.cl-cartao, .cl-topo, .cl-caminho, .cl-quem, .cl-acao, #cl-adicionar')].map((e) => { const b = e.getBoundingClientRect(); return [e.className, b.x, b.y, b.width, b.height]; })`);
+/** A caixa de marcar conta pelo rótulo, que também a marca. */
 const pequenos = (j) => j.js(`[...document.querySelectorAll('.cf :is(button, input, select)')].filter((e) => e.checkVisibility())
-  .map((e) => { const b = e.getBoundingClientRect(); return [e.id || e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, l, a]) => l < 32 || a < 32)`);
+  .map((e) => { const b = (e.type === 'checkbox' ? e.closest('label') : e).getBoundingClientRect(); return [e.id || e.className, Math.round(b.width), Math.round(b.height)]; }).filter(([, l, a]) => l < 32 || a < 32)`);
 /** O que passa da largura: a área, ou uma peça fora do cartão dela ou por cima da vizinha no topo do cartão. */
 const transborda = (j) => j.js(`(() => { const r = []; const p = document.getElementById('principal');
   if (p.scrollWidth > p.clientWidth) r.push('principal ' + p.scrollWidth + ' > ' + p.clientWidth);
@@ -127,6 +128,41 @@ const testes = {
     }
   },
 
+  async 'CLIs: "Usar no chat": uma conta por IA, só com duas ou mais; desmarcar volta à Principal, a Principal não fica sem marca e a falha volta ao que valia'(abre) {
+    const caixas = (j) => j.js(`[...document.querySelectorAll('.cl-cartao')].map((c) => { const l = c.querySelector('.cl-chat'); return [c.dataset.conta, l.checkVisibility() ? l.querySelector('input').checked : null]; })`);
+    const so = await pronta(abre);
+    assert.deepEqual((await caixas(so)).map(([, v]) => v), [null, null, null, null], 'com uma conta só em cada IA, não há o que escolher');
+    so.fechar();
+    const j = await pronta(abre, { contas: { extras: [conta(TRABALHO, 'Trabalho'), conta(NO_CODEX, 'Pessoal', 'codex')], chat: { codex: NO_CODEX } } });
+    assert.deepEqual(await caixas(j), [['claude', true], [TRABALHO, false], ['codex', false], [NO_CODEX, true], ['gemini', null], ['opencode', null]]);
+    await j.js(`document.getElementById('cl-chat-${TRABALHO}').focus()`);
+    assert.equal(await comFoco(j), 'Usar no chat Claude Code · Trabalho');
+    await j.tecla(' ');
+    await j.ate(`document.getElementById('cl-chat-${TRABALHO}').checked && !document.getElementById('cl-chat-claude').checked`, 'Trabalho marcada');
+    assert.deepEqual(await chamadas(j, 'definirDoChat'), [['claude', TRABALHO]]);
+    // A Principal marcada não desmarca: o Chat sempre usa uma conta.
+    await j.clicar('#cl-chat-codex');
+    await j.clicar('#cl-chat-codex');
+    await j.ate(`document.querySelectorAll('.aviso').length > 0`, 'aviso');
+    assert.deepEqual([(await caixas(j)).slice(2, 4), (await chamadas(j, 'definirDoChat')).slice(1), (await j.avisos()).at(-1)],
+      [[['codex', true], [NO_CODEX, false]], [['codex', 'codex']], 'O Chat do Codex sempre usa uma conta. Para trocar, marque "Usar no chat" em outra.']);
+    // Desmarcar a extra devolve o Chat à Principal.
+    await j.clicar(`#cl-chat-${TRABALHO}`);
+    await j.ate(`document.getElementById('cl-chat-claude').checked`, 'Principal de volta');
+    assert.deepEqual((await chamadas(j, 'definirDoChat')).at(-1), ['claude', 'claude']);
+    // Sem gravar, a caixa volta ao que vale e a falha é avisada.
+    await j.falhar('contas.definirDoChat');
+    await j.clicar(`#cl-chat-${NO_CODEX}`);
+    await j.ate(`!document.getElementById('cl-chat-${NO_CODEX}').checked && document.getElementById('cl-chat-codex').checked`, 'volta');
+    assert.equal((await j.avisos()).at(-1), 'Falhou.');
+    // A escolha que gravou é a que a tela lê de novo.
+    await j.falhar('contas.definirDoChat', false);
+    await j.clicar(`#cl-chat-${NO_CODEX}`);
+    await j.ate(`document.getElementById('cl-chat-${NO_CODEX}').checked`, 'Pessoal marcada');
+    await j.clicar('#cl-atualizar'); await lida(j);
+    assert.deepEqual(await caixas(j), [['claude', true], [TRABALHO, false], ['codex', false], [NO_CODEX, true], ['gemini', null], ['opencode', null]]);
+  },
+
   async 'CLIs: os cartões aparecem na hora, sem esperar a procura das IAs; o que chega depois não muda nada de lugar'(abre) {
     const demoras = { detectar: 800, versao: 900, situacao: 700, modelos: 800 };
     const contas = { ...CHEIO, situacoes: { ...CHEIO.situacoes, [FAMILIA]: conectada('outra@exemplo.com.br') } }; // o aviso de conta repetida ocupa uma linha a mais
@@ -172,11 +208,11 @@ const testes = {
     assert.equal((await cartao(j, 'claude'))[1], 'Falta entrar');
     await esperar(1000);
     assert.equal((await cartao(j, 'claude'))[1], 'Falta entrar', 'a resposta antiga não vale');
-    // Todas as contas e todas as IAs instaladas são lidas de novo, e o foco fica no botão.
+    // Todas as contas, a do Chat e todas as IAs instaladas são lidas de novo, e o foco fica no botão.
     const n = (await j.pedidos()).contas.length;
     await j.clicar('#cl-atualizar'); await lida(j);
     assert.deepEqual((await j.pedidos()).contas.slice(n).map((c) => c.join(' ')).sort(),
-      ['listar', 'modelos claude', 'modelos codex', 'situacao claude', 'situacao codex', 'versao claude', 'versao codex', 'versao gemini', 'versao opencode']);
+      ['doChat', 'listar', 'modelos claude', 'modelos codex', 'situacao claude', 'situacao codex', 'versao claude', 'versao codex', 'versao gemini', 'versao opencode']);
     assert.deepEqual([await comFoco(j), await j.avisos()], ['Atualizar', []]);
   },
 

@@ -654,7 +654,11 @@ body:has(:where(#principal > :not(.tt-guardada)) .ed) #avisos { bottom: 104px; }
 .cl-fica { flex: none; white-space: pre; } /* o " · plano" começa com espaço */
 .cl-mesma { margin: 0; color: var(--amarelo); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .cl-mesma:empty, .cl-abaixo:empty { display: none; }
-.cl-acao { align-self: flex-start; min-height: 34px; margin-top: 4px; font-size: var(--fs-sm); }
+.cl-rodape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 4px; }
+.cl-acao { min-height: 34px; font-size: var(--fs-sm); }
+/* "Usar no chat": ao lado do botão, com a caixa das opções de Configurações (.cf-opcao); some com uma conta só na IA. */
+.cl-chat { gap: 8px; font-size: var(--fs-sm); }
+.cl-chat[hidden] { display: none; }
 /* "+ Adicionar conta": tracejado, como o "Abrir pasta..." da barra lateral. */
 .cl-adicionar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 146px; padding: 16px; border: 1px dashed var(--borda-campo); border-radius: 12px; background: transparent; color: var(--texto); font: inherit; font-weight: 600; cursor: pointer; }
 .cl-adicionar:hover { background: var(--lateral-hover); }

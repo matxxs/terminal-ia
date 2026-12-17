@@ -590,8 +590,8 @@ const apiAtualizacao = {
 // `contas.situacoes`: por id (sem nada: falta entrar); `contas.modelos`: os do Codex (nome, ou { nome, esforcos }); `contas.escolhidos`: o
 // modelo de cada Principal; `contas.caminhos`: onde cada IA instalada foi achada (sem nada: C:\<ia>.cmd).
 // demorar('situacao:<id>', ms) e demorar('versao:<ia>', ms) valem para as próximas leituras; falhar('contas.<canal>'): responde com erro.
-// `contas.pastas`: [{ projetoId, ia, conta }], as pastas que não usam a Principal.
-const { extras = [], situacoes = {}, versoes = {}, modelos: modelosDoCodex = ['gpt-5.1-codex', 'gpt-5.1'], escolhidos = {}, caminhos = {}, pastas: dasPastas = [] } = contas;
+// `contas.pastas`: [{ projetoId, ia, conta }], as pastas que não usam a Principal. `contas.chat`: { claude?, codex? }, a conta do Chat.
+const { extras = [], situacoes = {}, versoes = {}, modelos: modelosDoCodex = ['gpt-5.1-codex', 'gpt-5.1'], escolhidos = {}, caminhos = {}, pastas: dasPastas = [], chat: doChat = {} } = contas;
 const contaDaPasta = (projetoId, ia) => dasPastas.find((p) => p.projetoId === projetoId && p.ia === ia)?.conta ?? ia;
 const ESFORCOS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const listaDoCodex = () => modelosDoCodex.map((m) => (typeof m === 'string' ? { nome: m, esforcos: ['low', 'medium', 'high'] } : m));
@@ -648,6 +648,13 @@ const apiContas = {
     const i = dasPastas.findIndex((p) => p.projetoId === projetoId && p.ia === ia);
     if (i >= 0) dasPastas.splice(i, 1);
     if (id !== ia) dasPastas.push({ projetoId, ia, conta: id });
+    return ok(null);
+  }),
+  doChat: canalDeContas('doChat', () => ok({ claude: doChat.claude ?? 'claude', codex: doChat.codex ?? 'codex' })),
+  definirDoChat: canalDeContas('definirDoChat', (ia, id) => {
+    if (acharConta(id)?.ia !== ia) return { ok: false, erro: 'Esta conta não existe mais.' };
+    if (falhas.has('contas.definirDoChat')) return erro;
+    if (id === ia) delete doChat[ia]; else doChat[ia] = id;
     return ok(null);
   }),
 };

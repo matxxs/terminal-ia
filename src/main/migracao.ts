@@ -2,10 +2,10 @@
 import { rmSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 import { SCHEMA_CHAT } from './chat/historico.ts';
-import { SCHEMA_CONTA_DA_PASTA, SCHEMA_CONTAS } from './contas/banco-contas.ts';
+import { SCHEMA_CONTA_DA_PASTA, SCHEMA_CONTA_DO_CHAT, SCHEMA_CONTAS } from './contas/banco-contas.ts';
 import { emTransacao } from './transacao.ts';
 
-export const VERSAO_SCHEMA = 7;
+export const VERSAO_SCHEMA = 8;
 
 const COLUNAS_TERMINAIS = 'PRAGMA table_info(terminais)';
 const COLUNAS_MENSAGENS = 'PRAGMA table_info(chat_mensagens)';
@@ -112,6 +112,7 @@ function migrarDesde(db: DatabaseSync, versao: number): void {
     if (versao < 5) acrescentarConversa(db);
     if (versao < 6) acrescentarContas(db);
     if (versao < 7) acrescentarContaDaPasta(db);
+    if (versao < 8) db.exec(SCHEMA_CONTA_DO_CHAT);
     db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
   });
 }

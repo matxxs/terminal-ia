@@ -1,4 +1,4 @@
-// As contas no banco: limite, nome repetido, a Principal que não sai e a escolhida em cada pasta.
+// As contas no banco: limite, nome repetido, a Principal que não sai, a escolhida em cada pasta e a do Chat.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -145,6 +145,26 @@ test('a conta que sai devolve a pasta à Principal; a pasta que sai leva a escol
   b.removerProjeto(q);
   assert.equal((cru.prepare('SELECT COUNT(*) AS n FROM projeto_contas').get() as { n: number }).n, 0);
   assert.ok(c.obter(d), 'a conta continua');
+});
+
+test('conta do Chat: uma por IA, sem escolha a Principal; a Principal apaga a escolha; a conta que sai devolve o Chat à Principal', (t) => {
+  const { c, nova, cru } = montar(t);
+  const [a, d, x] = [nova('claude', 'Trabalho'), nova('claude', 'Pessoal'), nova('codex', 'Trabalho')];
+  assert.deepEqual(c.dosChats(), { claude: 'claude', codex: 'codex' });
+  assert.equal(c.definirDoChat('claude', a), true);
+  assert.equal(c.definirDoChat('codex', x), true);
+  assert.equal(c.definirDoChat('claude', d), true, 'marcar outra troca a escolha');
+  assert.deepEqual(c.dosChats(), { claude: d, codex: x });
+  for (const [ia, id, porque] of [['claude', x, 'conta de outra IA'], ['claude', 'codex', 'a Principal de outra IA'], ['claude', randomUUID(), 'conta que não existe']] as const) {
+    assert.equal(c.definirDoChat(ia, id), false, porque);
+  }
+  assert.equal(c.doChat('claude'), d, 'a escolha recusada não troca a que valia');
+  assert.equal(c.definirDoChat('claude', 'claude'), true);
+  assert.equal(c.doChat('claude'), 'claude');
+  assert.equal((cru.prepare('SELECT COUNT(*) AS n FROM chat_contas').get() as { n: number }).n, 1);
+  c.remover(x);
+  assert.deepEqual(c.dosChats(), { claude: 'claude', codex: 'codex' });
+  assert.equal((cru.prepare('SELECT COUNT(*) AS n FROM chat_contas').get() as { n: number }).n, 0);
 });
 
 test('terminal guarda a conta; apagar a conta não passa a aba para a Principal; "Começar uma nova" mantém a conta', (t) => {

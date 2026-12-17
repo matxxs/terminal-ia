@@ -12,7 +12,7 @@ import { montarContexto } from './contexto.ts';
 import { ERRO_GENERICO } from './erros.ts';
 import { tituloDaPergunta } from './historico.ts';
 import type { ConversaReg, HistoricoChat } from './historico.ts';
-import { motorClaude, motorCodex } from './motor.ts';
+import { motorClaude, motorCodex, type ContaDoChat } from './motor.ts';
 import type { ItemDoChat, MontadorDoChat, Motor, TrocasClaude, TrocasCodex } from './motor.ts';
 import type { FimProcesso, ProcessoDoChat } from './processo.ts';
 
@@ -38,6 +38,7 @@ interface Tempos {
   saida: number;
 }
 const TEMPOS: Tempos = { ocioso: 5 * 60_000, parar: 3_000, gravar: 2_000, fechar: 2_000, silencio: 60_000, pesquisa: 90_000, semStream: 300_000, saida: 10_000 };
+export const ERRO_CONTA_DO_CHAT = 'Não deu para ler a conta do Chat, escolhida em "CLIs e modelos". Tente de novo.';
 /** Relógio de silêncio que toca com este atraso: o computador dormiu. */
 const ATRASO_DE_SONO = 5_000;
 
@@ -48,6 +49,11 @@ export interface OpcoesChat extends TrocasClaude {
   emitir: (e: EventoChat) => void;
   /** Quem responde, escolhido em Configurações: lido a cada pergunta. Sem isto, o Claude. */
   escolha?: { ler(): IaChat; gravar(ia: IaChat): void };
+  /**
+   * A conta de cada IA, escolhida em CLIs e modelos: lida a cada pergunta. Sem isto, ou null, a Principal com o padrão da IA. Se
+   * lançar, a pergunta é recusada: a conta que não deu para ler nunca vira a Principal.
+   */
+  conta?: (ia: IaChat) => ContaDoChat | null;
   /** Onde o Codex grava os bancos dele (CODEX_SQLITE_HOME). Sem isto, ao lado da pasta de trabalho. */
   pastaCodex?: string;
   /** Daqui para baixo, só os testes mudam (os do Claude vêm de TrocasClaude). */
@@ -107,6 +113,8 @@ type Verificacao = { caminho: string } | { motivo: string; situacao: SituacaoIa 
 export class ServicoChat {
   private o: OpcoesChat;
   private motores: Record<IaChat, Motor>;
+  /** O motor de cada IA na conta de agora: o mesmo objeto enquanto ela não muda (naConta). */
+  private nasContas = new Map<IaChat, { chave: string; motor: Motor }>();
   private tempos: Tempos;
   private ativas = new Map<string, Ativa>();
   private vivos = new Set<ProcessoDoChat>();
@@ -165,11 +173,33 @@ export class ServicoChat {
   }
 
   private escolhido(): Motor {
+    let base: Motor;
     try {
-      return this.motores[iaDoChat(this.o.escolha?.ler())];
+      base = this.motores[iaDoChat(this.o.escolha?.ler())];
     } catch {
-      return this.motores.claude; // banco que não lê: o padrão
+      base = this.motores.claude; // banco que não lê: o padrão
     }
+    return this.naConta(base);
+  }
+
+  /**
+   * O motor na conta escolhida para esta IA. O mesmo objeto enquanto a conta, o modelo e o esforço não mudam: a conversa segue no
+   * processo aberto; com outro, ela vai inteira, como contexto, para um processo novo (comecar), como na troca de IA.
+   */
+  private naConta(base: Motor): Motor {
+    let c: ContaDoChat | null;
+    try {
+      c = this.o.conta?.(base.ia) ?? null;
+    } catch {
+      return { ...base, recusa: ERRO_CONTA_DO_CHAT };
+    }
+    if (c === null || (c.pasta === null && c.modelo === null && c.esforco === null)) return base;
+    const chave = JSON.stringify([c.pasta, c.nome, c.modelo, c.esforco]);
+    const guardado = this.nasContas.get(base.ia);
+    if (guardado?.chave === chave) return guardado.motor;
+    const motor = base.naConta(c);
+    this.nasContas.set(base.ia, { chave, motor });
+    return motor;
   }
 
   private async situacao(ia: IaChat): Promise<OpcaoIa> {
@@ -408,7 +438,8 @@ export class ServicoChat {
 
   private comecar(c: ConversaReg, pergunta: MensagemChat, resposta: MensagemChat, anteriores: MensagemChat[], motor: Motor, caminho: string): EnvioChat {
     const a: Ativa = this.ativas.get(c.id) ?? { conversa: c, turno: null, processo: null, motor: null, relogioOcioso: null, uso: 0 };
-    // O processo vivo de outra IA não viu as respostas desta: a conversa vai inteira, como contexto, para um processo novo.
+    // O processo vivo de outra IA, ou de outra conta, não viu as respostas desta: a conversa vai inteira, como contexto, para um
+    // processo novo.
     if (a.processo && a.motor !== motor) this.soltar(a);
     const t: Turno = { resposta, motor, montador: motor.novoMontador(), enviada: false, repetir: null, parar: false, relogioParar: null, relogioGravar: null, relogioSilencio: null, previsto: Infinity };
     this.ativas.set(c.id, a);
@@ -562,6 +593,7 @@ export class ServicoChat {
   /** Programa e versão. A versão boa é lembrada enquanto o arquivo não muda; a ruim é lida de novo, porque a pessoa pode atualizar. */
   private async verificar(m: Motor): Promise<Verificacao> {
     if (this.saindo) return { motivo: SAINDO.erro, situacao: 'ilegivel' };
+    if (m.recusa !== undefined) return { motivo: m.recusa, situacao: 'ilegivel' };
     const caminho = m.achar(m.env);
     if (!caminho) return { motivo: m.erros.semPrograma, situacao: 'ausente' };
     const s = statSync(caminho, { throwIfNoEntry: false });
