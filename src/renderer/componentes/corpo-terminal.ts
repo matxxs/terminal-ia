@@ -1,5 +1,6 @@
 // Corpo de um terminal, abaixo da barra de abas: o xterm, a nota de terminal parado, renomear e fechar. Todos ficam
-// empilhados na mesma área; fora da vista o terminal continua vivo, do mesmo tamanho e recebendo a saída, sem desenhá-la.
+// empilhados na mesma área (com a grade ligada, cada um na sua parte); fora da vista o terminal continua vivo, do mesmo tamanho e
+// recebendo a saída, sem desenhá-la.
 // O xterm é carregado com import() dentro de montarCorpo: este módulo continua carregável em Node.
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
@@ -15,7 +16,8 @@ import { avisar } from './avisos.ts';
 import { copiarTexto } from './copiar.ts';
 import { idDaAba, idDoCorpo } from './barra-abas.ts';
 import { botao } from './pecas.ts';
-import type { Retomada } from '../telas/abas-logica.ts';
+import { logoCli } from './logo-cli.ts';
+import { situacaoDaAba, temStatus, type Aba, type Retomada } from '../telas/abas-logica.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import { opcaoHistorico } from '../opcao-historico.ts';
@@ -42,6 +44,15 @@ export interface GanchosCorpo {
   aoComecarNova?: () => void;
 }
 
+/** Na grade (Parâmetros › "Dividir a tela…"): o lugar do terminal e o que a faixa dele mostra. */
+export interface ParteDoCorpo {
+  /** O `grid-area` da parte (telas/grade-logica.ts, areaDaParte). */
+  area: string;
+  aba: Aba;
+  /** É o terminal com o foco: a faixa fica destacada. */
+  foco: boolean;
+}
+
 export interface CorpoTerminal {
   el: HTMLElement;
   /** Onde fica o xterm; a coluna de subagentes entra nela, ao lado dele. */
@@ -57,9 +68,14 @@ export interface CorpoTerminal {
   /** Fora da vista: invisível e inerte (sem teclado, clique, Tab nem leitor de tela), com o mesmo tamanho. */
   definirAVista(v: boolean): void;
   /**
-   * A tela do projeto foi guardada (telas/lados.ts): o terminal segue recebendo a saída, mas não se mede nem manda tamanho
-   * ao PTY, a não ser a primeira vez, se ainda não tinha tamanho. Ao voltar, ajusta-se na hora ao tamanho de agora (a janela
-   * pode ter mudado enquanto isso).
+   * Grade ligada: o lugar do terminal, com a faixa do nome em cima; vale também para o que não cabe e está fora da vista.
+   * null, sem a grade: o corpo ocupa a área toda, sem faixa, e volta a ser o painel da aba.
+   */
+  definirParte(p: ParteDoCorpo | null): void;
+  /**
+   * A tela do projeto foi guardada (telas/lados.ts), ou o terminal não cabe na grade: ele segue recebendo a saída, mas não se
+   * mede nem manda tamanho ao PTY, a não ser a primeira vez, se ainda não tinha tamanho. Ao voltar, ajusta-se na hora ao tamanho
+   * de agora (a janela, ou a grade, pode ter mudado enquanto isso).
    */
   pausar(v: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
@@ -116,7 +132,9 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let pendentes: string[] = [];
   let ultimoTamanho: Tamanho | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let pausado = false; // a tela do projeto está guardada
+  let pausado = false; // a tela do projeto está guardada, ou o terminal não cabe na grade
+  let naGrade = false; // o último definirParte deu um lugar a ele
+  let areaMedida = ''; // o tamanho da área na última medida
   let medido = false; // já saiu dos 80x24 com que o xterm nasce
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
@@ -151,7 +169,74 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   const linha = document.createElement('div');
   linha.className = 'ct-linha';
   linha.append(caixaXterm);
-  el.append(nota, linha);
+  // Na grade, em cima de cada parte: o nome e o sinal da aba (sem a grade, escondida). A faixa não é botão nem parada do Tab:
+  // clicar nela, como em qualquer ponto da parte, leva o teclado ao terminal (o mousedown do corpo, mais abaixo). O que se repinta
+  // fica em `faixaInfo`; os botões da parte ficam ao lado dele.
+  const faixa = document.createElement('div');
+  faixa.className = 'ct-faixa';
+  faixa.hidden = true;
+  const faixaInfo = document.createElement('div');
+  faixaInfo.className = 'ct-faixa-info';
+  faixa.append(faixaInfo);
+  let faixaPintada = '';
+  el.append(faixa, nota, linha);
+  /** Refeita só quando o texto, a conta ou o sinal muda: o clique nela passa por aqui (o foco muda) e não pode perder o alvo. */
+  const pintarFaixa = (aba: Aba): void => {
+    const situacao = situacaoDaAba(aba);
+    const sinal = aba.retomada === 'pausada' ? 'pausada' : aba.estado ?? 'nenhum';
+    const chave = JSON.stringify([aba.titulo, aba.texto, aba.tipo, aba.conta, situacao, sinal]);
+    if (chave === faixaPintada) return;
+    faixaPintada = chave;
+    const nome = document.createElement('span');
+    nome.className = 'ct-faixa-nome';
+    nome.textContent = `${aba.texto.inicio}${aba.texto.nome}${aba.texto.numero}`;
+    const partes: HTMLElement[] = [logoCli(aba.tipo, 'ab-logo')];
+    if (temStatus(aba.tipo)) {
+      const status = document.createElement('span');
+      status.className = 'ab-status'; // o mesmo sinal da aba (forma e cor, app.css)
+      status.dataset.estado = sinal;
+      partes.push(status);
+    }
+    partes.push(nome);
+    if (aba.conta !== null) {
+      const conta = document.createElement('span');
+      conta.className = 'ab-conta'; // como na aba: só com duas ou mais contas daquela IA
+      conta.dir = 'auto';
+      conta.textContent = aba.conta;
+      partes.push(conta);
+    }
+    if (situacao !== null) {
+      const leitor = document.createElement('span');
+      leitor.className = 'so-leitor';
+      leitor.textContent = `, ${situacao}`;
+      partes.push(leitor);
+    }
+    faixaInfo.replaceChildren(...partes);
+  };
+  const definirParte = (p: ParteDoCorpo | null): void => {
+    if (p === null) {
+      if (!naGrade) return;
+      naGrade = false;
+      faixaPintada = '';
+      faixa.hidden = true;
+      faixaInfo.replaceChildren();
+      delete faixa.dataset.foco;
+      el.style.gridArea = '';
+      el.setAttribute('role', 'tabpanel');
+      el.setAttribute('aria-labelledby', idDaAba(t.id));
+      el.removeAttribute('aria-label');
+      return;
+    }
+    naGrade = true;
+    el.style.gridArea = p.area;
+    // A parte é um grupo com o nome do terminal (no lugar do painel da aba, que é o que se vê sem a grade).
+    el.setAttribute('role', 'group');
+    el.removeAttribute('aria-labelledby');
+    el.setAttribute('aria-label', p.aba.titulo);
+    faixa.hidden = false;
+    if (p.foco) faixa.dataset.foco = ''; else delete faixa.dataset.foco;
+    pintarFaixa(p.aba);
+  };
   // Conversa que volta ao reabrir o app: a capa cobre o xterm enquanto a CLI redesenha; o aviso, quando ela não volta. Os dois
   // ficam por cima do corpo, que não muda de tamanho: o PTY nunca é redimensionado por eles. A capa nunca mostra o comando.
   const capa = document.createElement('div');
@@ -272,6 +357,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     if (area.clientWidth === 0 || area.clientHeight === 0) return; // sem espaço na tela: nunca manda tamanho 0
     try { fit.fit(); } catch { return; }
     medido = true;
+    areaMedida = `${area.clientWidth}x${area.clientHeight}`;
     // A nota acima do xterm tira linhas dele, mas o processo já não existe; pausada, ele ainda não existe.
     if (!aceitaEntrada(estadoAtual) || retomada === 'pausada') return;
     const novo = { cols: term.cols, rows: term.rows };
@@ -285,7 +371,9 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     if (parado()) return;
     timer = setTimeout(() => { timer = null; if (segurando) esperandoAjuste.add(agendarAjuste); else ajustar(); }, ATRASO_AJUSTE_MS);
   };
-  const observador = new ResizeObserver(() => agendarAjuste());
+  // O primeiro aviso do observador chega depois da primeira medida, com a área que ela já mediu: medir de novo só mandaria ao PTY
+  // um tamanho a mais, porque o xterm ainda acerta a medida da célula.
+  const observador = new ResizeObserver(() => { if (term && areaMedida === `${area.clientWidth}x${area.clientHeight}`) return; agendarAjuste(); });
   observador.observe(area);
   const aoTema = (): void => { if (term) term.options.theme = temaAtual(); };
   document.addEventListener(EVENTO_TEMA, aoTema);
@@ -449,6 +537,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (vivo && term) term.write(dados); else pendentes.push(dados);
     },
     definirAVista(v) { definirInerte(el, !v); },
+    definirParte,
     pausar(v) {
       if (pausado === v || destruido) return;
       pausado = v;

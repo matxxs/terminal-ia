@@ -342,6 +342,20 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
    e não encostar na caixa. O resto da pausa está em componentes/xterm-pausa.ts, que põe .ct-pausa no elemento do xterm (o do
    terminal e o de cada painel de subagente) só quando esse resto funciona: sem ele, o terminal continua desenhando. */
 .ct-corpo[inert] .ct-pausa, .tt[inert] .ct-pausa { clip-path: polygon(-9px -9px, -8px -9px, -8px -8px); }
+/* Grade (Parâmetros › "Dividir a tela entre os terminais do projeto"): 6 colunas, para cada linha ter 1, 2 ou 3 partes iguais.
+   Quantas linhas e onde fica cada parte vêm de telas/grade-logica.ts. Quem não cabe fica no lugar da primeira, fora da vista pelas
+   regras acima. A linha entre as partes é a sombra de 1px de cada uma, no vão; a da beirada fica cortada. */
+.tt-pilha.tt-grade { --grade-linhas: 1; grid-template: repeat(var(--grade-linhas), minmax(0, 1fr)) / repeat(6, minmax(0, 1fr)); gap: 1px; overflow: clip; }
+.tt-grade > .ct-corpo { background: var(--painel); box-shadow: 0 0 0 1px var(--borda); }
+.tt-grade .ct-corpo > :is(.ct-capa, .ct-retomada) { top: 34px; } /* a faixa fica à vista em cima da capa e do aviso */
+/* A faixa de cada parte: o nome, o sinal e a conta da aba (e, à direita, os botões da parte). A com o foco não se distingue só pela
+   cor: tem a barra em cima e o negrito. 34px: cabem os botões de 32px e a linha de baixo. */
+.ct-faixa { flex: none; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 1px 0 10px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--suave); font-size: var(--fs-sm); white-space: nowrap; }
+.ct-faixa[data-foco] { background: var(--acento-suave); box-shadow: inset 0 3px var(--acento-texto); color: var(--texto); }
+.ct-faixa-info { flex: 1; min-width: 0; display: flex; align-items: center; }
+.ct-faixa-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.ct-faixa[data-foco] .ct-faixa-nome { font-weight: 600; }
+.ct-faixa[data-foco] .ab-conta { color: var(--texto); } /* sobre a mancha de acento, só --texto */
 .ct-linha { flex: 1; min-height: 0; display: flex; }
 /* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
 .ct-xterm-caixa { flex: 1; min-width: 0; min-height: 0; padding: 4px 2px 2px 8px; overflow: hidden; background: var(--fundo); contain: size; }

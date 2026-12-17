@@ -71,11 +71,11 @@ function corDoTexto(seletor: string): keyof Tema {
 }
 
 // tema-derivado.test.ts prova que --texto é legível sobre a mancha de acento em qualquer tema aceito.
-test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso", linha aberta dos atalhos, achado da busca) só vai --texto', () => {
+test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso", linha aberta dos atalhos, achado da busca, faixa da parte com o foco) só vai --texto', () => {
   for (const s of ['.bv-zona p', '.pilula:has(:checked)', '.ap-selo-uso', '.at-aberta :is(.ap-selo, .at-nota, .at-mais, .at-sem)', '.ed-achado',
-    '.ed-achado-atual', '.ed-achado > span']) assert.equal(corDoTexto(s), 'texto', s);
+    '.ed-achado-atual', '.ed-achado > span', '.ct-faixa[data-foco]']) assert.equal(corDoTexto(s), 'texto', s);
   const manchas = [...ler('app.css').matchAll(/([^{}\n]+) \{[^}]*background: var\(--acento-(?:suave|forte)\)/g)].map((m) => m[1]!.trim());
-  assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.at-aberta', '.bv-zona', '.bv-zona-sobre', '.ed-achado', '.ed-achado-atual', '.pilula:has(:checked)']);
+  assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.at-aberta', '.bv-zona', '.bv-zona-sobre', '.ct-faixa[data-foco]', '.ed-achado', '.ed-achado-atual', '.pilula:has(:checked)']);
 });
 
 test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre a cor de borda (que não tem mínimo)', () => {

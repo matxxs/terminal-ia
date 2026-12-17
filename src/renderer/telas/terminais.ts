@@ -1,4 +1,5 @@
-// Tela de terminais do projeto: uma barra com uma aba por terminal, o terminal à vista na área toda e um rodapé fino.
+// Tela de terminais do projeto: uma barra com uma aba por terminal, o terminal à vista na área toda (com a grade ligada, os
+// terminais do projeto dividindo a área, telas/grade-logica.ts) e um rodapé fino.
 // Os PTYs vivem no main: desmontar a tela só solta os xterm, nunca mata terminais. Quem a monta (telas/lados.ts) a guarda
 // enquanto outro projeto ou outra tela do app está à vista: ela segue recebendo a saída, mas não fala nem pede nada ao main.
 import type { Projeto, TerminalReg } from '../../main/db.ts';
@@ -23,7 +24,9 @@ import { montarOpcoes } from '../componentes/opcoes-terminal.ts';
 import { botao, ICONES, rotular } from '../componentes/pecas.ts';
 import { irPara } from '../roteador.ts';
 import { esquecerArquivos, montarArquivos } from '../arquivos/arquivos-tela.ts';
+import { opcaoGrade } from '../opcao-grade.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
+import { areaDaParte, montarGrade, ordemDeUso, type Area } from './grade-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
 import { contasDoApp } from '../contas-estado.ts';
 import { abrirContasDaPasta, podeEscolherConta } from './contas-da-pasta.ts';
@@ -91,12 +94,15 @@ function falhasGlobais(): Map<string, string | null> {
 
 /** Terminal à vista em cada projeto, até fechar o app. */
 const vistos = new Map<number, string>();
+/** Os terminais de cada projeto, do usado mais recentemente ao mais antigo (grade-logica.ts, ordemDeUso), até fechar o app. */
+const usos = new Map<number, string[]>();
 /** A aba ativa gravada (terminais.ativo), para não gravar de novo a mesma. undefined: ainda não lida nesta página. */
 let ativoGravado: string | null | undefined;
 
 /** O projeto saiu do app: o que esta página lembrava dele e dos terminais dele vai junto. */
 export function esquecerProjeto(id: number, terminais: readonly string[]): void {
   vistos.delete(id);
+  usos.delete(id);
   esquecerArquivos(id);
   for (const t of terminais) { registro?.esquecer(t); falhas?.delete(t); }
 }
@@ -140,6 +146,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   const substituindo = new Set<string>(); // "Começar uma nova" em andamento, por aba
   let passando: string | null = null; // a aba pausada que o teclado acabou de mostrar: retoma se ficar à vista
   let timerPassando: ReturnType<typeof setTimeout> | undefined;
+  const grade = opcaoGrade.ligada();
+  let emGrade: string[] = []; // com a grade, os terminais à vista, na ordem das abas
 
   /** Com duas ou mais contas daquela IA, a aba diz em qual está; a do login ("Entrar · Trabalho") já diz no próprio nome. */
   const contaDaAba = (t: TerminalReg): string | null => {
@@ -208,6 +216,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     },
   });
   const pilha = el('div', 'tt-pilha');
+  pilha.classList.toggle('tt-grade', grade);
+  const areaDaPilha = (): Area => ({ largura: pilha.clientWidth, altura: pilha.clientHeight });
   const arq = montarArquivos({
     projetoId: projeto.id, prefixo: lugar.prefixo, colocar: (e) => { pilha.append(e); }, mostrar: (id, f) => { mostrar(id, f); },
     aoMudarAbas: () => { atualizar(); },
@@ -276,6 +286,21 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     });
   }
 
+  // Grade: clicar em qualquer ponto de uma parte (a faixa, o terminal, um painel), ou pôr o foco nela, faz dela a com o foco: a
+  // faixa destacada, a aba ativa e o terminal gravado em terminais.ativo. Na captura, antes de o corpo levar o foco ao xterm
+  // (ou, coberto pela capa, à aba, que já será a dele).
+  const tocarParte = (alvo: EventTarget | null): void => {
+    if (!grade) return;
+    const corpo = alvo instanceof Element ? alvo.closest('.ct-corpo') : null;
+    const id = [...terminais].find(([, t]) => t.el === corpo)?.[0];
+    if (id === undefined || id === vista()) return;
+    pararDeEsperar();
+    vistos.set(projeto.id, id);
+    atualizar();
+  };
+  pilha.addEventListener('mousedown', (e) => { if (e.button === 0) tocarParte(e.target); }, true);
+  pilha.addEventListener('focusin', (e) => { tocarParte(e.target); });
+
   secao.append(titulo, faixa, area, rodape, arq.menuRamo); // o menu do ramo do rodapé fica fora dele (git-tela.ts)
   lugar.colocar(secao);
 
@@ -322,18 +347,38 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const id = vista();
     const arquivo = arq.vista();
     if (id !== null) vistos.set(projeto.id, id);
-    for (const a of abas) {
-      const t = terminais.get(a.id)!;
-      t.definirAVista(arquivo === null && a.id === id);
-      t.definirTitulo(a.titulo);
-    }
-    subagentes.definirTitulos(abas);
-    barra.pintar(abas, arquivo ?? id, arq.abas());
-    cpuRodape.pintar();
+    // Antes da conta da grade: escondida, a pilha mede 0x0.
     vazio.hidden = !(carregado || listaFalhou) || abas.length > 0 || arquivo !== null;
     cartao.hidden = listaFalhou;
     cartaoFalha.hidden = !listaFalhou;
     pilha.hidden = abas.length === 0 && arquivo === null; // só abas de arquivo escondidas: o cartão ocupa a área toda
+    // A ordem de uso é guardada também sem a grade (ligada depois, ela começa pelos usados de verdade), mas só com a lista dos
+    // terminais carregada: antes não há nenhum, e a ordem lembrada se perderia.
+    const ids = abas.map((a) => a.id);
+    const uso = ordemDeUso(ids, usos.get(projeto.id) ?? [], id);
+    if (carregado) usos.set(projeto.id, uso);
+    const g = grade ? montarGrade(ids, uso, areaDaPilha()) : null;
+    emGrade = g?.partes.map((p) => p.id) ?? [];
+    if (g) pilha.style.setProperty('--grade-linhas', String(Math.max(1, g.linhas)));
+    const partes = new Map(g?.partes.map((p): [string, string] => [p.id, areaDaParte(p)]));
+    // Todos no lugar antes de medir e de mostrar. Quem não está na grade fica, fora da vista, no lugar da primeira parte: havendo
+    // alguém de fora, as partes são todas iguais, e ele já fica do tamanho que terá ao entrar. Sem parte nenhuma, a área toda.
+    const fora = partes.get(emGrade[0] ?? '') ?? '1 / 1 / -1 / -1';
+    for (const a of abas) {
+      const t = terminais.get(a.id)!;
+      t.definirTitulo(a.titulo);
+      t.definirParte(g ? { area: partes.get(a.id) ?? fora, aba: a, foco: a.id === id } : null);
+    }
+    // Quem entra se mede (pausar) e aparece (definirAVista) na mesma tarefa: o primeiro quadro já sai certo.
+    for (const a of abas) {
+      const t = terminais.get(a.id)!;
+      const dentro = g ? partes.has(a.id) : a.id === id;
+      t.pausar(guardada || (g !== null && !dentro));
+      t.definirAVista(arquivo === null && dentro);
+    }
+    subagentes.definirTitulos(abas);
+    barra.pintar(abas, arquivo ?? id, arq.abas());
+    cpuRodape.pintar();
     if (!carregado && abas.length === 0) {
       if (listaFalhou) total.hidden = trabalhando.hidden = pedindo.hidden = true; // nem "Carregando" nem uma conta
       return;

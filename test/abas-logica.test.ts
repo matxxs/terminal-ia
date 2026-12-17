@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  abaVizinha, contagensDoRodape, modeloAbas, restoDasAbas, rotuloDaAba, temStatus, vistaAposFechar, vistaLembrada,
+  abaVizinha, contagensDoRodape, modeloAbas, restoDasAbas, rotuloDaAba, situacaoDaAba, temStatus, vistaAposFechar, vistaLembrada,
 } from '../src/renderer/telas/abas-logica.ts';
 import type { TerminalReg } from '../src/main/db.ts';
 import { TIPOS_CLI, type EstadoTerminal, type TipoCli } from '../src/shared/eventos.ts';
@@ -85,6 +85,16 @@ test('rotuloDaAba: nome completo e status; o terminal comum, só o nome', () => 
   assert.equal(rotulo(claude, 'pergunta'), 'Claude Code - Corrigir login, Precisa da sua resposta');
   assert.equal(rotulo(claude, null), 'Claude Code - Corrigir login, Sem status ainda');
   for (const e of ['ocupado', 'ocioso', 'pergunta', 'encerrado', 'indisponivel', null] as const) assert.equal(rotulo(reg('t', 'comum', 1), e), 'Terminal');
+});
+
+test('situacaoDaAba: o que a aba (e a faixa da grade) diz depois do nome; o terminal comum não tem', () => {
+  const de = (t: TerminalReg, e: EstadoTerminal | null): string | null => situacaoDaAba(abas([t], e)[0]!);
+  const claude = reg('a', 'claude', 2, 'Corrigir login');
+  assert.equal(de(claude, 'ocioso'), 'Aguardando');
+  assert.equal(de(claude, 'pergunta'), 'Precisa da sua resposta');
+  assert.equal(de(claude, null), 'Sem status ainda');
+  assert.equal(de(reg('t', 'comum', 1), 'ocupado'), null);
+  assert.equal(situacaoDaAba({ ...abas([claude], null)[0]!, retomada: 'pausada' }), 'pausada, retoma ao abrir');
 });
 
 test('vistaLembrada: a última à vista no projeto, se ainda existe; senão o terminal criado por último', () => {

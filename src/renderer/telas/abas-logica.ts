@@ -46,11 +46,17 @@ export function modeloAbas(
 
 const TEXTO_RETOMADA = { pausada: 'pausada, retoma ao abrir', retomando: 'retomando a conversa', falhou: 'não deu para retomar' } as const;
 
+/** O que a aba diz depois do nome ("Aguardando", "pausada, retoma ao abrir"); null: o terminal comum, que não tem status. */
+export function situacaoDaAba(a: Aba): string | null {
+  if (a.retomada !== null) return TEXTO_RETOMADA[a.retomada];
+  return temStatus(a.tipo) ? (a.estado ? textoDoEstado(a.estado) : TEXTO_SEM_ESTADO) : null;
+}
+
 /** "Claude Code - Corrigir login, conta Trabalho, Aguardando": nome acessível e dica da aba, onde o status é só um sinal. */
 export function rotuloDaAba(a: Aba): string {
   const nome = a.conta === null ? a.titulo : `${a.titulo}, conta ${a.conta}`;
-  if (a.retomada !== null) return `${nome}, ${TEXTO_RETOMADA[a.retomada]}`;
-  return temStatus(a.tipo) ? `${nome}, ${a.estado ? textoDoEstado(a.estado) : TEXTO_SEM_ESTADO}` : nome;
+  const situacao = situacaoDaAba(a);
+  return situacao === null ? nome : `${nome}, ${situacao}`;
 }
 
 /** Terminal à vista ao abrir o projeto: o último que esteve, se ainda existe; senão o criado por último. */
