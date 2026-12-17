@@ -714,6 +714,60 @@ const cenarios = {
     assert.deepEqual((await j.pedidos()).escrever, [['t2', '\r']]);
   },
 
+  async 'grade: recolher e expandir: desligar a grade desfaz os dois; ligar de novo começa pela grade inteira, com o foco onde estava'(abre) {
+    const j = await abre(comuns(4), { ...GRANDE, config: LIGADA });
+    await j.clicar(TELA('t1'));
+    await j.clicar(RECOLHER('t3'));
+    await j.clicar(EXPANDIR('t2'));
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j)], [[['t2']], ['t3']]);
+    const trocar = async () => {
+      await j.configuracoes('parametros');
+      await j.js(`document.getElementById('cf-grade').scrollIntoView({ block: 'center' })`);
+      await j.clicar('label:has(#cf-grade)');
+      await j.clicar('[data-foco="nav-terminais"]');
+      await j.assentar();
+    };
+    await trocar(); // desligada
+    assert.deepEqual([await j.vista(), await recolhidos(j), await j.rotulo('t3')], ['t2', [], 'Terminal #3']);
+    assert.equal(await j.js(`[...document.querySelectorAll('.ct-faixa button, .tt-recolher-todos')].some((b) => b.checkVisibility())`), false, 'sem a grade, nenhum botão');
+    await trocar(); // ligada de novo
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j)], [[['t1', 't2'], ['t3', 't4']], [], 't2']);
+  },
+
+  async 'grade: recolher e expandir: reabrir o app não guarda nenhum dos dois; a grade volta inteira, com o foco no terminal ativo'(abre) {
+    const j = await abre(comuns(3), { ...GRANDE, lembrar: true });
+    await j.configuracoes('parametros');
+    await j.js(`document.getElementById('cf-grade').scrollIntoView({ block: 'center' })`);
+    await j.clicar('label:has(#cf-grade)');
+    await j.clicar('[data-foco="nav-terminais"]');
+    await j.assentar();
+    await j.clicar(TELA('t2'));
+    await j.ate(`window.falso.pedidos().salvar.some(([k, v]) => k === 'terminais.ativo' && v === 't2')`, 't2 gravado como ativo');
+    await j.clicar(RECOLHER('t1'));
+    await j.clicar(EXPANDIR('t2'));
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j)], [[['t2']], ['t1']]);
+    const pronta = new Promise((r) => { j.pagina.once('did-finish-load', r); });
+    j.pagina.reload();
+    await pronta;
+    await j.ate(`document.querySelectorAll('.xterm-screen').length === 3 && !document.querySelector('.tt-rodape').textContent.includes('Carregando')`, 'de volta');
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j)], [[['t1', 't2'], ['t3']], [], 't2']);
+  },
+
+  async 'grade: recolher e expandir: dois projetos lado a lado, cada um com os seus recolhidos, o seu expandido e o seu "Recolher todos"'(abre) {
+    const j = await abre([...comuns(3), ...[4, 5, 6].map(doOutro)], { ...GRANDE, projetos, config: LADOS, xterms: 6 });
+    const formas = async () => [(await forma(j, LADO(0))).linhas, (await forma(j, LADO(1))).linhas];
+    const marcados = async () => [await recolhidos(j, LADO(0)), await recolhidos(j, LADO(1))];
+    assert.deepEqual(await formas(), [[['t1', 't2'], ['t3']], [['t4', 't5'], ['t6']]]);
+    await j.clicar(RECOLHER('t1'));
+    await j.clicar(EXPANDIR('t5'));
+    assert.deepEqual([await formas(), await marcados()], [[[['t2', 't3']], [['t5']]], [['t1'], []]]);
+    await j.clicar(`${LADO(1)} .tt-recolher-todos`);
+    assert.deepEqual([await formas(), await marcados()], [[[['t2', 't3']], []], [['t1'], ['t4', 't5', 't6']]]);
+    assert.deepEqual(await j.js(`[${JSON.stringify(LADO(0))}, ${JSON.stringify(LADO(1))}].map((l) => document.querySelector(l + ' .tt-recolher-todos').textContent)`),
+      ['Recolher todos', 'Mostrar todos']);
+  },
+
   async 'grade: faixas, botões da faixa e a marca "recolhido" com contraste AA nos 13 temas, texto de 12px ou mais e alvos de 32px'(abre) {
     for (const tema of TEMAS) {
       const j = await abre([term(1, 'claude'), term(2, 'comum'), term(3, 'codex')], { tema, config: LIGADA }); // 1280x800: [2, 1]

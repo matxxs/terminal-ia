@@ -964,6 +964,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   // Salvar em Parâmetros vale na hora, também com a tela guardada: ela se refaz já, e os PTYs recebem o tamanho quando aparecer.
   const pararGrade = opcaoGrade.aoMudar((ligada) => {
     grade = ligada;
+    if (!ligada) recolha = SEM_RECOLHA; // desligar desfaz o recolher e o expandir: ligada de novo, a grade volta inteira
     pilha.classList.toggle('tt-grade', ligada);
     atualizar();
   });
