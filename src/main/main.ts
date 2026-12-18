@@ -28,7 +28,7 @@ import { ServicoChat } from './chat/servico.ts';
 import { registrarCpu } from './cpu/ipc-cpu.ts';
 import type { JanelaCpu } from './cpu/ipc-cpu.ts';
 import { criarServicoSubagentes, type ServicoSubagentes } from './subagentes/servico.ts';
-import { raizProjetosClaude } from './subagentes/transcript.ts';
+import { pastaClaudeDoUsuario, raizProjetosClaude } from './subagentes/transcript.ts';
 import { acharGit, criarExecutorGit, type ExecutorGit } from './arquivos/git-status.ts';
 import { registrarIpcArquivos } from './arquivos/ipc.ts';
 import { CANAL_ANTES_DE_SAIR, aoFimDaSessao, aoPaginaImpedir, criarGuardaNaoSalvos } from './arquivos/nao-salvos.ts';
@@ -71,6 +71,9 @@ function raizDoClaude(pastaConta: string | null): string {
     return '';
   }
 }
+
+/** Os atalhos das contas extras do Claude levam a esta .claude, a da Principal. Lança se o sistema não diz qual é a pasta da pessoa. */
+const claudeDoUsuario = (): string => pastaClaudeDoUsuario(process.env, homedir());
 
 function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   const w = new BrowserWindow({
@@ -171,7 +174,7 @@ if (!app.requestSingleInstanceLock()) {
     let importadas = importarPastas01(b, path.join(app.getPath('appData'), 'terminal-ia', 'terminal-ia.db'), Date.now(),
       (m) => console.warn(`[importacao] ${m}`))?.importadas ?? 0;
     const cb = criarCallbacks(b, () => win);
-    const contas = criarServicoContas(b, app.getPath('userData'));
+    const contas = criarServicoContas(b, app.getPath('userData'), { origem: claudeDoUsuario, log: (m) => console.warn(`[contas] ${m}`) });
     const nomes = new NomesDoClaude({ gravar: (id, nome) => { b.renomearTerminal(id, nome); }, avisar: cb.aoEvento });
     // Painéis de subagente do Claude: se algo faltar (ex.: node fora do PATH), o app segue sem eles.
     const sub = criarServicoSubagentes({
@@ -210,10 +213,10 @@ if (!app.requestSingleInstanceLock()) {
     arquivos = arq;
     registrarIpc(b, g, contas, nomes, () => win, sub, (id) => { arq.esquecerProjeto(id); });
     registrarIpcArquivos(ipcMain, arq, () => win, naoSalvos);
-    const leitor = criarLeitorDeIas(b.contas, { raiz: app.getPath('userData') });
+    const leitor = criarLeitorDeIas(b.contas, { raiz: app.getPath('userData'), aoPreparar: (conta) => { contas.prepararClaude(conta); } });
     ias = leitor;
     void g.prepararCodex(); // já ao abrir: o primeiro Codex não espera a ajuda dele (sem o Codex instalado, nada abre)
-    registrarIpcContas(ipcMain, b.contas, leitor, () => win);
+    registrarIpcContas(ipcMain, b.contas, leitor, () => win, { raiz: app.getPath('userData'), origem: claudeDoUsuario });
     registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
     // Painel Commit e menu do ramo: o mesmo git do PATH, com o login da pessoa; a sugestão e o "Resolver" usam a IA do Chat.
     let rodarGit: RodarGit | null | undefined;
@@ -243,6 +246,7 @@ if (!app.requestSingleInstanceLock()) {
       conta: (ia) => {
         const conta = b.contas.obter(b.contas.doChat(ia));
         if (!conta || conta.ia !== ia) throw new Error('Conta do Chat inválida'); // o Chat recusa: nunca vira a Principal
+        contas.prepararClaude(conta);
         return { pasta: pastaDaConta(app.getPath('userData'), conta), nome: conta.nome, modelo: conta.modelo, esforco: conta.esforco };
       },
     });

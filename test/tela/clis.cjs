@@ -82,6 +82,12 @@ const transborda = (j) => j.js(`(() => { const r = []; const p = document.getEle
     for (const e of c.querySelectorAll('*')) { if (e.parentElement.closest('.cl-titulo')) continue; /* cortado com reticências pelo título */ const b = e.getBoundingClientRect(); if (b.width && (b.right > k.right + 0.5 || b.x < k.x - 0.5)) r.push(e.className + ' fora do cartão'); }
     const [a, b] = [...c.querySelector('.cl-topo').children].map((e) => e.getBoundingClientRect()); if (a.right > b.x + 0.5) r.push('título por cima do selo'); }
   return r; })()`);
+/** A caixa "Usar meus agentes…" da janela "Gerenciar", à vista. */
+const CAIXA_CLAUDE_VISTA = `!!document.querySelector('#modal #cl-claude')?.checkVisibility()`;
+/** A caixa da .claude como se lê: o texto, marcada, a ajuda e os avisos; null: não há caixa na janela. */
+const caixaClaude = (j) => j.js(`(() => { const c = document.querySelector('#modal #cl-claude'); if (!c) return null;
+  const avisos = [...document.querySelectorAll('#modal .cl-claude-aviso')].map((p) => (p.hasAttribute('data-erro') ? 'erro: ' : '') + p.textContent);
+  return { texto: c.labels[0].textContent, marcada: c.checked, ajuda: document.getElementById(c.getAttribute('aria-describedby')).textContent, avisos }; })()`);
 /** Quantos cartões cabem na primeira fileira. */
 const porFileira = (j) => j.js(`(() => { const t = [...document.querySelectorAll('.cl-grade > *')].map((c) => Math.round(c.getBoundingClientRect().top)); return t.filter((x) => x === t[0]).length; })()`);
 
@@ -163,6 +169,60 @@ const testes = {
     assert.deepEqual(await caixas(j), [['claude', true], [TRABALHO, false], ['codex', false], [NO_CODEX, true], ['gemini', null], ['opencode', null]]);
   },
 
+  async 'CLIs: "Usar meus agentes, skills e comandos da .claude": só no "Gerenciar" da conta extra do Claude; marcar grava e reabrir mostra marcada; a pasta própria é avisada; a falha volta ao que valia'(abre) {
+    const ORIGEM = 'C:\\Users\\Ana\\.claude';
+    const j = await pronta(abre, { contas: { extras: [conta(TRABALHO, 'Trabalho'), conta(FAMILIA, 'Família'), conta(NO_CODEX, 'Pessoal', 'codex')], claude: { origem: ORIGEM, conflitos: { [TRABALHO]: ['agents'] } } } });
+    // Na Principal (ela já usa a .claude) e no Codex, nem a caixa nem a leitura.
+    for (const id of ['claude', 'codex', NO_CODEX, 'gemini']) {
+      await abrirGerenciar(j, id);
+      await esperar(150);
+      assert.equal(await caixaClaude(j), null, id);
+      await j.tecla('Escape');
+    }
+    assert.deepEqual(await chamadas(j, 'claudeDoUsuario'), []);
+    // Na extra do Claude: desmarcada, com a pasta de verdade na ajuda.
+    await abrirGerenciar(j, TRABALHO);
+    await j.ate(CAIXA_CLAUDE_VISTA, 'caixa');
+    const AJUDA = `Os terminais novos desta conta passam a ver as pastas agents, skills e commands de ${ORIGEM}. O login e as conversas continuam separados.`;
+    assert.deepEqual(await caixaClaude(j), { texto: 'Usar meus agentes, skills e comandos da .claude', marcada: false, ajuda: AJUDA, avisos: [] });
+    // Marcar grava na hora; a pasta agents que a conta já tinha é avisada, uma linha por pasta.
+    await j.js(`document.querySelector('#cl-claude').focus()`);
+    assert.equal(await comFoco(j), 'Usar meus agentes, skills e comandos da .claude');
+    await j.tecla(' ');
+    await status(j, 'Salvo. Vale para os próximos terminais.');
+    assert.deepEqual([await chamadas(j, 'usarClaudeDoUsuario'), await caixaClaude(j)], [[[TRABALHO, true]], {
+      texto: 'Usar meus agentes, skills e comandos da .claude', marcada: true, ajuda: AJUDA, avisos: ['A conta já tem a pasta agents própria; ela não foi trocada.'] }]);
+    assert.deepEqual(await ruins(j, '#modal *'), []);
+    // Reabrir mostra o que está gravado.
+    await j.tecla('Escape');
+    await abrirGerenciar(j, TRABALHO);
+    await j.ate(CAIXA_CLAUDE_VISTA, 'caixa');
+    assert.deepEqual([(await caixaClaude(j)).marcada, (await caixaClaude(j)).avisos], [true, []]);
+    // Cada conta tem a sua: a outra extra continua desmarcada.
+    await j.tecla('Escape');
+    await abrirGerenciar(j, FAMILIA);
+    await j.ate(CAIXA_CLAUDE_VISTA, 'caixa');
+    assert.equal((await caixaClaude(j)).marcada, false);
+    // Sem conseguir ligar, a caixa volta ao que está gravado e diz por quê, embaixo dela.
+    await j.falhar('claude.ligar');
+    await j.clicar('#cl-claude');
+    await j.ate(`document.querySelector('#modal .cl-claude-aviso') !== null`, 'aviso da falha');
+    assert.deepEqual([(await caixaClaude(j)).marcada, (await caixaClaude(j)).avisos], [false, ['erro: Não deu para ligar skills: EPERM: operation not permitted.']]);
+    assert.deepEqual(await ruins(j, '#modal *'), []);
+    await j.falhar('claude.ligar', false);
+    // Desmarcar grava, e o aviso de antes some.
+    await j.tecla('Escape');
+    await abrirGerenciar(j, TRABALHO);
+    await j.ate(CAIXA_CLAUDE_VISTA, 'caixa');
+    await j.clicar('#cl-claude');
+    await status(j, 'Salvo. Vale para os próximos terminais.');
+    assert.deepEqual([(await chamadas(j, 'usarClaudeDoUsuario')).at(-1), (await caixaClaude(j)).avisos], [[TRABALHO, false], []]);
+    await j.tecla('Escape');
+    await abrirGerenciar(j, TRABALHO);
+    await j.ate(CAIXA_CLAUDE_VISTA, 'caixa');
+    assert.equal((await caixaClaude(j)).marcada, false);
+  },
+
   async 'CLIs: os cartões aparecem na hora, sem esperar a procura das IAs; o que chega depois não muda nada de lugar'(abre) {
     const demoras = { detectar: 800, versao: 900, situacao: 700, modelos: 800 };
     const contas = { ...CHEIO, situacoes: { ...CHEIO.situacoes, [FAMILIA]: conectada('outra@exemplo.com.br') } }; // o aviso de conta repetida ocupa uma linha a mais
@@ -226,9 +286,10 @@ const testes = {
     assert.deepEqual([g.titulo, g.nome, g.dados, g.login, g.aviso], ['Claude Code · Trabalho', 'Trabalho', ['1.2.3', 'Falta entrar'], ['Entrar', null], true]);
     assert.deepEqual([g.modelo, g.esforco], [['Padrão da IA', ['Padrão da IA', 'Opus', 'Sonnet', 'Haiku', 'Fable', 'Outro…']], ['Padrão da IA', ['Padrão da IA', 'Baixo', 'Médio', 'Alto', 'Muito alto', 'Máximo']]]);
     assert.equal(await comFoco(j), 'Nome');
+    await j.ate(CAIXA_CLAUDE_VISTA, 'caixa da .claude');
     const passos = [];
-    for (let i = 0; i < 5; i++) { await j.tecla('Tab'); passos.push(await comFoco(j)); }
-    assert.deepEqual(passos, ['Salvar nome', 'Entrar', 'Modelo', 'Esforço', 'Fechar']);
+    for (let i = 0; i < 6; i++) { await j.tecla('Tab'); passos.push(await comFoco(j)); }
+    assert.deepEqual(passos, ['Salvar nome', 'Entrar', 'Modelo', 'Esforço', 'Usar meus agentes, skills e comandos da .claude', 'Fechar']);
     await j.tecla('Tab');
     assert.equal(await comFoco(j), 'Nome', 'o foco não sai da janela');
     // Nome vazio: o motivo embaixo; repetido, o do main; o que foi digitado fica.
@@ -572,6 +633,31 @@ if (process.env.TELA_FOTOS) {
           await j.tecla('Escape');
         }
       }
+      j.fechar();
+    }
+  };
+  // A caixa da .claude marcada, ao lado do que a janela já tinha: sem aviso e com o aviso da pasta própria. TELA_SO="CLIs: fotos do".
+  testes['CLIs: fotos do "Gerenciar" da conta extra do Claude com a caixa da .claude marcada, em Grafite e em Claro'] = async (abre) => {
+    for (const tema of ['grafite', 'claro']) {
+      const contas = { ...DUAS, claude: { origem: 'C:\\Users\\Ana\\.claude', ligadas: [TRABALHO], conflitos: { [TRABALHO]: ['agents'] } } };
+      const j = await abre([term(1, 'claude')], { projetos, instaladas: ['claude', 'codex', 'gemini'], tema, largura: 1280, altura: 900, contas });
+      await abrirTela(j);
+      await lida(j);
+      await abrirGerenciar(j, TRABALHO);
+      await j.ate(CAIXA_CLAUDE_VISTA, 'caixa');
+      assert.equal((await caixaClaude(j)).marcada, true);
+      await j.js(`document.activeElement.blur()`);
+      await j.foto(`gerenciar-claude-marcada-${tema}`);
+      // Desmarca e marca de novo, com a pasta agents própria da conta: o aviso aparece embaixo da caixa.
+      await j.clicar('#cl-claude');
+      await status(j, 'Salvo. Vale para os próximos terminais.');
+      await j.js(`document.querySelector('#modal .cl-status').textContent = ''`);
+      await j.clicar('#cl-claude');
+      await status(j, 'Salvo. Vale para os próximos terminais.');
+      assert.deepEqual((await caixaClaude(j)).avisos, ['A conta já tem a pasta agents própria; ela não foi trocada.']);
+      assert.deepEqual(await ruins(j, '#modal *'), [], tema);
+      await j.js(`document.activeElement.blur()`);
+      await j.foto(`gerenciar-claude-marcada-com-aviso-${tema}`);
       j.fechar();
     }
   };

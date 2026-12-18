@@ -1,10 +1,12 @@
-// A janela "Gerenciar" de uma conta: o nome, a versão da IA, a situação, Entrar ou Sair, o modelo e o esforço. O que chega com ela aberta
-// (versão, situação, modelos) é pintado nela; o nome que a pessoa está digitando nunca é trocado.
-import { temContas, type Conta, type ModeloIa } from '../../shared/contas.ts';
+// A janela "Gerenciar" de uma conta: o nome, a versão da IA, a situação, Entrar ou Sair, o modelo e o esforço; na conta extra do Claude,
+// também a caixa da .claude da pessoa. O que chega com ela aberta (versão, situação, modelos) é pintado nela; o nome que a pessoa está
+// digitando nunca é trocado.
+import { ehExtraDoClaude, temContas, type Conta, type ModeloIa } from '../../shared/contas.ts';
 import { NOME_DA_CLI } from '../../shared/nome-terminal.ts';
 import { el } from '../componentes/dom.ts';
 import { umPorVez } from '../componentes/gravacao.ts';
 import { abrirModal, fecharModal } from '../componentes/modal.ts';
+import { montarClaudeDoUsuario } from './clis-claude.ts';
 import { AVISO_DO_NAVEGADOR, erroDoNome, procura, textoDaVersao, verCartao, type DadosDaConta } from './clis-logica.ts';
 import { montarEscolhas } from './clis-modelo.ts';
 
@@ -100,7 +102,9 @@ export function abrirGerenciar(id: string, painel: PainelDasContas): void {
   if (temContas(ia)) corpo.append(formNome);
   corpo.append(dados);
   if (temContas(ia)) corpo.append(mesma, blocoLogin);
-  corpo.append(escolhas.el, status);
+  corpo.append(escolhas.el);
+  if (ehExtraDoClaude(inicio.conta)) corpo.append(montarClaudeDoUsuario(id, () => aberta, dizer)); // a Principal já usa a .claude
+  corpo.append(status);
 
   let lista: readonly ModeloIa[] | null = null;
   function pintar(): void {

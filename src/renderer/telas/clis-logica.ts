@@ -2,7 +2,8 @@
 import type { CliInfo } from '../../shared/api.ts';
 import type { EstadoTerminal, TipoCli } from '../../shared/eventos.ts';
 import {
-  contaExtra, ehPrincipal, ESFORCOS, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas, type Conta, type Esforco, type IaComConta, type IaDaTela, type ModeloIa, type SituacaoConta,
+  contaExtra, ehPrincipal, ESFORCOS, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas, type AtalhoDaClaude, type Conta, type Esforco, type IaComConta,
+  type IaDaTela, type ModeloIa, type SituacaoConta,
 } from '../../shared/contas.ts';
 import { NOME_DA_CLI } from '../../shared/nome-terminal.ts';
 import { SEM_RESPOSTA } from './boas-vindas-modelo.ts';
@@ -180,3 +181,12 @@ export function perguntaSair(conta: Conta, terminais: number | null): { titulo: 
 }
 
 export const AVISO_DO_NAVEGADOR = 'O navegador pode entrar direto na conta que já está aberta nele. Para usar outra, saia dela no site ou copie o endereço para uma janela anônima.';
+
+/** A caixa da .claude da pessoa: só na conta extra do Claude (ehExtraDoClaude). */
+export const ROTULO_CLAUDE_DO_USUARIO = 'Usar meus agentes, skills e comandos da .claude';
+/** `origem`: a .claude da pessoa, como o main a encontrou. */
+export const ajudaDoClaudeDoUsuario = (origem: string): string =>
+  `Os terminais novos desta conta passam a ver as pastas agents, skills e commands de ${origem}. O login e as conversas continuam separados.`;
+/** Uma linha por pasta que a conta já tinha e que não foi trocada; a que falta na .claude da pessoa não precisa de aviso. */
+export const avisosDosAtalhos = (feitos: readonly AtalhoDaClaude[]): string[] =>
+  feitos.filter((f) => f.resultado === 'conflito').map((f) => `A conta já tem a pasta ${f.item} própria; ela não foi trocada.`);

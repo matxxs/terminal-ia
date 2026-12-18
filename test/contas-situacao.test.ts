@@ -189,6 +189,17 @@ test('pasta da conta que está lá e não pode ser lida: não deu para conferir,
   assert.deepEqual(ias.chamadas(), []);
 });
 
+test('a pasta da conta extra pronta passa pelo preparo antes de a IA abrir nela (os atalhos da .claude da pessoa); a Principal e a pasta apagada, não', async (t) => {
+  const ias = montarIas(t, 'exe');
+  const preparadas: string[] = [];
+  const { leitor, nova } = montar(t, ias, { aoPreparar: (c) => { preparadas.push(`${c.id} ${existsSync(pastaDaConta(ias.raiz, c)!)}`); } });
+  const [lida, apagada] = [nova('claude', 'Trabalho'), nova('claude', 'Apagada')];
+  mkdirSync(lida.pasta, { recursive: true });
+  for (const id of ['claude', lida.id, apagada.id]) await leitor.situacao(id);
+  assert.deepEqual(preparadas, [`${lida.id} true`]);
+  assert.equal(existsSync(apagada.pasta), false);
+});
+
 test('IA que não está instalada, conta que não existe e IA sem contas', async (t) => {
   const ias = montarIas(t, 'exe', []);
   const { leitor } = montar(t, ias);

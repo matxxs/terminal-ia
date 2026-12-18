@@ -167,6 +167,26 @@ test('conta do Chat: uma por IA, sem escolha a Principal; a Principal apaga a es
   assert.equal((cru.prepare('SELECT COUNT(*) AS n FROM chat_contas').get() as { n: number }).n, 0);
 });
 
+test('.claude da pessoa: desligada ao nascer; liga e desliga só na conta extra do Claude; a Principal e o Codex são recusados', (t) => {
+  const { c, nova, cru } = montar(t);
+  const [a, d, x] = [nova('claude', 'Trabalho'), nova('claude', 'Pessoal'), nova('codex', 'Trabalho')];
+  assert.deepEqual(c.listar().map((k) => c.usaClaudeDoUsuario(k.id)), [false, false, false, false, false, false, false]);
+  assert.equal(c.definirClaudeDoUsuario(a, true), true);
+  assert.deepEqual([c.usaClaudeDoUsuario(a), c.usaClaudeDoUsuario(d)], [true, false], 'só nesta conta');
+  assert.equal(c.renomear(a, 'Empresa')?.nome, 'Empresa');
+  assert.equal(c.usaClaudeDoUsuario(a), true, 'renomear não mexe na opção');
+  const SO_EXTRA = 'Esta opção é só das contas extras do Claude.';
+  for (const id of ['claude', 'codex', x, 'gemini', 'opencode']) assert.throws(() => c.definirClaudeDoUsuario(id, true), recusada(SO_EXTRA), id);
+  assert.deepEqual(['claude', 'codex', x].map((id) => c.usaClaudeDoUsuario(id)), [false, false, false]);
+  assert.equal(c.definirClaudeDoUsuario(randomUUID(), true), null, 'conta que não existe');
+  assert.equal(c.usaClaudeDoUsuario(randomUUID()), false);
+  assert.equal(c.definirClaudeDoUsuario(a, false), false);
+  assert.equal(c.usaClaudeDoUsuario(a), false);
+  cru.prepare('UPDATE contas SET compartilha_claude = 1 WHERE id = ?').run('codex');
+  assert.equal(c.usaClaudeDoUsuario('codex'), false, 'gravada por fora na Principal ou noutra IA, não vale');
+  assert.deepEqual(c.obter(a), { id: a, ia: 'claude', nome: 'Empresa', modelo: null, esforco: null }, 'a conta continua do mesmo jeito para quem a lê');
+});
+
 test('terminal guarda a conta; apagar a conta não passa a aba para a Principal; "Começar uma nova" mantém a conta', (t) => {
   const { b, c, nova } = montar(t);
   const p = b.adicionarProjeto('C:\\dev\\x', 1).id;

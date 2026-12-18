@@ -36,6 +36,17 @@ export interface SituacaoConta { contaId: string; conexao: Conexao; email: strin
 export interface ContaDaPasta { projetoId: number; ia: IaComConta; conta: string }
 /** O id da conta em que o Chat abre em cada IA; o da Principal ('claude') quando não há escolha. */
 export type ContasDoChat = Record<IaComConta, string>;
+/** As pastas da .claude da pessoa que uma conta extra do Claude pode usar, por atalho de pasta dentro da pasta dela. */
+export const ITENS_DA_CLAUDE = ['agents', 'skills', 'commands'] as const;
+export type ItemDaClaude = (typeof ITENS_DA_CLAUDE)[number];
+/**
+ * Ao ligar: 'ligado' (o atalho está lá), 'sem-origem' (a .claude não tem a pasta) ou 'conflito' (a conta já tem uma pasta, ou um atalho
+ * para outro lugar, com esse nome, e ela fica como está). Ao desligar: 'desligado' (o atalho saiu) ou 'intocado' (não era atalho do app).
+ */
+export type ResultadoDoAtalho = 'ligado' | 'sem-origem' | 'conflito' | 'desligado' | 'intocado';
+export interface AtalhoDaClaude { item: ItemDaClaude; resultado: ResultadoDoAtalho }
+/** `usar`: a conta usa as pastas da .claude da pessoa; `origem`: essa pasta (a que a Principal usa). */
+export interface ClaudeDoUsuario { usar: boolean; origem: string }
 /** Canais contas:*. Nenhum abre terminal nem faz login: isso é terminais.criar com { entrar }. */
 export interface ApiContas {
   /**
@@ -63,6 +74,13 @@ export interface ApiContas {
   doChat(): Promise<Resp<ContasDoChat>>;
   /** Uma conta por IA: as próximas perguntas do Chat nesta IA vão para esta conta, com o modelo e o esforço dela. A Principal desfaz. */
   definirDoChat(ia: IaComConta, contaId: string): Promise<Resp<null>>;
+  /** Só nas contas extras do Claude: se ela usa as pastas agents, skills e commands da .claude da pessoa, e onde fica essa .claude. */
+  claudeDoUsuario(id: string): Promise<Resp<ClaudeDoUsuario>>;
+  /**
+   * Liga (ou desliga) os atalhos na pasta da conta e grava a escolha; o que houve com cada pasta. Vale para os terminais novos. Só nas
+   * contas extras do Claude. Se um atalho não pôde ser criado ou tirado, nada é gravado.
+   */
+  usarClaudeDoUsuario(id: string, usar: boolean): Promise<Resp<AtalhoDaClaude[]>>;
 }
 /** Os nomes curtos que o Claude Code aceita em --model: cada um é sempre o modelo mais novo da família. */
 export const MODELOS_DO_CLAUDE: readonly string[] = ['opus', 'sonnet', 'haiku', 'fable'];
@@ -80,6 +98,8 @@ export const ehIaDaTela = (v: unknown): v is IaDaTela => (IAS_DA_TELA as readonl
 /** O formato de um id de conta, extra ou Principal; não diz se ela existe. */
 export const ehIdDeConta = (v: unknown): v is string => ehIaDaTela(v) || (typeof v === 'string' && ID_CONTA_EXTRA.test(v));
 export const ehPrincipal = (c: Pick<Conta, 'id' | 'ia'>): boolean => contaExtra(c.ia, c.id) === null;
+/** Só ela usa a .claude da pessoa por atalho: a Principal já usa a .claude, e as outras IAs não a leem. */
+export const ehExtraDoClaude = (c: Pick<Conta, 'id' | 'ia'>): boolean => c.ia === 'claude' && !ehPrincipal(c);
 
 export const ehEsforco = (v: unknown): v is Esforco => (ESFORCOS as readonly unknown[]).includes(v);
 /** Os níveis que dá para escolher com este modelo (null: o padrão da IA). `lista`: os modelos que a IA informou. */

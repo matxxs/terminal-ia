@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CliInfo } from '../src/shared/api.ts';
-import type { Conta, IaDaTela, SituacaoConta } from '../src/shared/contas.ts';
+import { ehExtraDoClaude, type Conta, type IaDaTela, type SituacaoConta } from '../src/shared/contas.ts';
 import {
-  abertosNaConta, AVISO_DO_NAVEGADOR, erroDoModelo, INSTALAR, ondeAdicionar, opcoesDeEsforco, opcoesDeModelo, partirCaminho, perguntaSair, porQueNaoAdicionar,
-  rotuloDoModelo, textoDaVersao, textoDoGravado, verCartao, type DadosDaConta,
+  abertosNaConta, ajudaDoClaudeDoUsuario, AVISO_DO_NAVEGADOR, avisosDosAtalhos, erroDoModelo, INSTALAR, ondeAdicionar, opcoesDeEsforco, opcoesDeModelo, partirCaminho,
+  perguntaSair, porQueNaoAdicionar, ROTULO_CLAUDE_DO_USUARIO, rotuloDoModelo, textoDaVersao, textoDoGravado, verCartao, type DadosDaConta,
 } from '../src/renderer/telas/clis-logica.ts';
 
 const situacao = (o: Partial<SituacaoConta>): SituacaoConta => ({ contaId: 'x', conexao: 'conectada', email: null, plano: null, mesmaQue: null, ...o });
@@ -149,4 +149,16 @@ test('sair: na Principal, vale também fora do app; com terminal aberto, diz qua
 
 test('entrar: o aviso do navegador, palavra por palavra', () => {
   assert.equal(AVISO_DO_NAVEGADOR, 'O navegador pode entrar direto na conta que já está aberta nele. Para usar outra, saia dela no site ou copie o endereço para uma janela anônima.');
+});
+
+test('.claude da pessoa: a caixa só na conta extra do Claude; o texto, a ajuda com a pasta de verdade e um aviso por pasta própria da conta', () => {
+  assert.deepEqual([conta('claude'), conta('claude', { id: 'x' }), conta('codex', { id: 'x' }), conta('codex'), conta('gemini'), conta('opencode')].map(ehExtraDoClaude),
+    [false, true, false, false, false, false]);
+  assert.equal(ROTULO_CLAUDE_DO_USUARIO, 'Usar meus agentes, skills e comandos da .claude');
+  assert.equal(ajudaDoClaudeDoUsuario('C:\\Users\\Ana\\.claude'),
+    'Os terminais novos desta conta passam a ver as pastas agents, skills e commands de C:\\Users\\Ana\\.claude. O login e as conversas continuam separados.');
+  assert.deepEqual(avisosDosAtalhos([{ item: 'agents', resultado: 'conflito' }, { item: 'skills', resultado: 'sem-origem' }, { item: 'commands', resultado: 'conflito' }]), [
+    'A conta já tem a pasta agents própria; ela não foi trocada.', 'A conta já tem a pasta commands própria; ela não foi trocada.',
+  ]);
+  assert.deepEqual(avisosDosAtalhos([{ item: 'agents', resultado: 'ligado' }, { item: 'skills', resultado: 'sem-origem' }, { item: 'commands', resultado: 'desligado' }]), []);
 });

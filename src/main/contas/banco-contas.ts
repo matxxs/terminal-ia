@@ -1,10 +1,10 @@
 // As contas de cada IA, a escolhida em cada pasta e a do Chat, no banco local. Nada de login, e-mail ou plano entra aqui.
 import type { DatabaseSync } from 'node:sqlite';
-import { ehEsforco, ehPrincipal, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
+import { ehEsforco, ehExtraDoClaude, ehPrincipal, IAS_DA_TELA, ID_CONTA_EXTRA, lerNomeDeConta, MAX_CONTAS, modeloValido, TAM_NOME_CONTA, temContas } from '../../shared/contas.ts';
 import type { Conta, ContaDaPasta, ContasDoChat, Esforco, IaComConta, IaDaTela } from '../../shared/contas.ts';
 import { emTransacao } from '../transacao.ts';
 
-/** Pode rodar de novo sobre uma migração interrompida. A coluna terminais.conta entra em migracao.ts. */
+/** Pode rodar de novo sobre uma migração interrompida. As colunas terminais.conta e contas.compartilha_claude entram em migracao.ts. */
 export const SCHEMA_CONTAS = `
   CREATE TABLE IF NOT EXISTS contas(
     id TEXT PRIMARY KEY,
@@ -36,6 +36,7 @@ export const SCHEMA_CONTA_DO_CHAT = `
 
 /** Pedido recusado: esta mensagem pode ir para a tela; a de um erro do banco, não. */
 export class ContaRecusada extends Error {}
+export const SO_EXTRA_DO_CLAUDE = 'Esta opção é só das contas extras do Claude.';
 
 interface Linha { id: string; ia: IaDaTela; nome: string; modelo: unknown; esforco: unknown }
 /** Modelo ou esforço gravado por fora do app e fora do formato vale como nenhum: eles vão como argumentos da CLI. */
@@ -119,6 +120,21 @@ export class BancoContas {
     if (esforco !== null && !ehEsforco(esforco)) throw new ContaRecusada('Nível de esforço inválido.');
     this.db.prepare('UPDATE contas SET esforco = ? WHERE id = ?').run(esforco, id);
     return this.obter(id);
+  }
+
+  /** Se esta conta usa as pastas agents, skills e commands da .claude da pessoa. Só a conta extra do Claude pode; as outras, não. */
+  usaClaudeDoUsuario(id: string): boolean {
+    const l = this.db.prepare('SELECT id, ia, compartilha_claude AS usa FROM contas WHERE id = ?').get(id) as { id: string; ia: IaDaTela; usa: unknown } | undefined;
+    return l !== undefined && ehExtraDoClaude(l) && Number(l.usa) === 1;
+  }
+
+  /** Devolve a escolha gravada. Null: a conta não existe. A Principal e as outras IAs: lança ContaRecusada. */
+  definirClaudeDoUsuario(id: string, usar: boolean): boolean | null {
+    const conta = this.obter(id);
+    if (!conta) return null;
+    if (!ehExtraDoClaude(conta)) throw new ContaRecusada(SO_EXTRA_DO_CLAUDE);
+    this.db.prepare('UPDATE contas SET compartilha_claude = ? WHERE id = ?').run(usar ? 1 : 0, id);
+    return usar;
   }
 
   /**

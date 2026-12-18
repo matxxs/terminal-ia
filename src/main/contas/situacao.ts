@@ -26,6 +26,8 @@ export interface OpcoesLeitor {
   limite?: number;
   /** Quanto parar() espera, em ms. */
   prazoSaida?: number;
+  /** Com a pasta da conta extra pronta, antes de a IA abrir nela (os atalhos da .claude da pessoa, servico.ts). Não deve lançar. */
+  aoPreparar?: (conta: Conta) => void;
 }
 export interface LeitorDeIas {
   versao(ia: IaDaTela): Promise<string | null>;
@@ -114,7 +116,9 @@ export function criarLeitorDeIas(contas: Pick<BancoContas, 'listar' | 'obter'>, 
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw e;
     }
-    return garantirPasta(o.raiz, conta); // um arquivo no lugar da pasta: lança
+    const pronta = garantirPasta(o.raiz, conta); // um arquivo no lugar da pasta: lança
+    o.aoPreparar?.(conta);
+    return pronta;
   }
 
   /** Depois da saída da conta que estiver em andamento. Se uma começou no meio, o que foi lido pode ser de antes dela: lê de novo. */

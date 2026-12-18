@@ -1,5 +1,5 @@
-// Banco nas versões 6, 7 e 8: as contas, depois a de cada pasta e a do Chat, entram num arquivo de qualquer versão anterior sem perder
-// nada, com uma cópia de segurança antes da 6.
+// Banco nas versões 6 a 9: as contas, depois a de cada pasta, a do Chat e a opção da .claude da pessoa, entram num arquivo de qualquer
+// versão anterior sem perder nada, com uma cópia de segurança antes da 6.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -51,7 +51,9 @@ function conteudo(arq: string): { versao: number; linhas: Record<string, Record<
     return { versao, linhas: Object.fromEntries(tabelas.map((n) => [n, db.prepare(`SELECT * FROM "${n}"`).all().map((l) => ({ ...l }))])) };
   } finally { db.close(); }
 }
-/** Nenhuma linha de antes sumiu nem mudou; as colunas novas vêm nulas. */
+/** O valor das colunas novas que não vêm nulas. */
+const PADRAO_DAS_NOVAS: Readonly<Record<string, unknown>> = { 'contas.compartilha_claude': 0 };
+/** Nenhuma linha de antes sumiu nem mudou; as colunas novas vêm nulas, ou com o padrão delas. */
 function conferirNadaPerdido(antes: ReturnType<typeof conteudo>, arq: string): void {
   const depois = conteudo(arq);
   assert.equal(depois.versao, VERSAO_SCHEMA);
@@ -59,19 +61,23 @@ function conferirNadaPerdido(antes: ReturnType<typeof conteudo>, arq: string): v
     const novas = depois.linhas[tabela]!;
     assert.equal(novas.length, linhas.length, tabela);
     linhas.forEach((l, i) => {
-      for (const [coluna, valor] of Object.entries(novas[i]!)) assert.deepEqual(valor, coluna in l ? l[coluna] : null, `${tabela}.${coluna}`);
+      for (const [coluna, valor] of Object.entries(novas[i]!)) {
+        assert.deepEqual(valor, coluna in l ? l[coluna] : PADRAO_DAS_NOVAS[`${tabela}.${coluna}`] ?? null, `${tabela}.${coluna}`);
+      }
     });
   }
 }
 
-test('arquivo novo: versão 8, as 4 Principais, nenhuma pasta nem o Chat fora da Principal e nenhuma cópia', (t) => {
+test('arquivo novo: versão 9, as 4 Principais, nenhuma pasta nem o Chat fora da Principal e nenhuma cópia', (t) => {
   const { arq, copia } = arquivo(t);
   const b = new Banco(arq);
-  assert.equal(VERSAO_SCHEMA, 8);
+  assert.equal(VERSAO_SCHEMA, 9);
   assert.deepEqual([b.contas.listar(), b.contas.dasPastas(), b.contas.dosChats()], [PRINCIPAIS, [], { claude: 'claude', codex: 'codex' }]);
+  assert.equal(b.contas.usaClaudeDoUsuario('claude'), false);
   b.fechar();
   const { versao, linhas } = conteudo(arq);
-  assert.equal(versao, 8);
+  assert.equal(versao, 9);
+  assert.deepEqual(linhas.contas!.map((l) => l.compartilha_claude), [0, 0, 0, 0]);
   assert.deepEqual(Object.keys(linhas).filter((n) => n.includes('conta')), ['chat_contas', 'contas', 'projeto_contas']);
   assert.equal(existsSync(copia), false);
 });
@@ -202,6 +208,57 @@ test('versão 7 para 8: ganha a conta do Chat, na Principal, sem perder a conta 
   const b2 = new Banco(arq);
   assert.equal(b2.contas.doChat('claude'), EXTRA, 'a escolha fica para a abertura seguinte');
   b2.fechar();
+});
+
+/** Um banco da 0.2.9 (versão 8), com uma conta extra do Claude escolhida na pasta e no Chat. `extra`: SQL antes do número da versão. */
+const daVersao8 = (extra = ''): string => `${daVersao(5)} ${CONTAS}
+    INSERT INTO contas VALUES('claude', 'claude', 'Principal', NULL, NULL, 0), ('codex', 'codex', 'Principal', NULL, NULL, 0), ('gemini', 'gemini', 'Principal', NULL, NULL, 0),
+      ('opencode', 'opencode', 'Principal', NULL, NULL, 0), ('${EXTRA}', 'claude', 'Trabalho', 'haiku', 'low', 1);
+    ALTER TABLE terminais ADD COLUMN conta TEXT; UPDATE terminais SET conta = '${EXTRA}' WHERE id = 't1';
+    CREATE TABLE projeto_contas(projeto_id INTEGER NOT NULL REFERENCES projetos(id) ON DELETE CASCADE, ia TEXT NOT NULL,
+      conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE, PRIMARY KEY(projeto_id, ia));
+    INSERT INTO projeto_contas VALUES(1, 'claude', '${EXTRA}');
+    CREATE TABLE chat_contas(ia TEXT PRIMARY KEY, conta_id TEXT NOT NULL REFERENCES contas(id) ON DELETE CASCADE);
+    INSERT INTO chat_contas VALUES('claude', '${EXTRA}'); ${extra} PRAGMA user_version = 8;`;
+
+test('versão 8 para 9: as contas ganham a opção da .claude da pessoa, desligada (0), sem perder nada; ligada, grava e fica', (t) => {
+  const { arq, copia } = arquivo(t, daVersao8());
+  const antes = conteudo(arq);
+  assert.equal('compartilha_claude' in antes.linhas.contas![0]!, false);
+  const b = new Banco(arq);
+  assert.deepEqual([b.contas.doProjeto(1, 'claude'), b.contas.doChat('claude'), b.contas.obter(EXTRA)?.modelo], [EXTRA, EXTRA, 'haiku']);
+  assert.deepEqual(b.contas.listar().map((c) => b.contas.usaClaudeDoUsuario(c.id)), [false, false, false, false, false]);
+  assert.equal(b.contas.definirClaudeDoUsuario(EXTRA, true), true);
+  b.fechar();
+  assert.equal(existsSync(copia), false);
+  assert.deepEqual(conteudo(arq).linhas.contas!.map((l) => [l.id, l.compartilha_claude]), [['claude', 0], ['codex', 0], ['gemini', 0], ['opencode', 0], [EXTRA, 1]]);
+  const b2 = new Banco(arq);
+  assert.equal(b2.contas.usaClaudeDoUsuario(EXTRA), true, 'a abertura seguinte não mexe na coluna');
+  b2.fechar();
+});
+
+test('versão 9 interrompida depois da coluna: a abertura seguinte não quebra nem perde a opção já gravada', (t) => {
+  const { arq } = arquivo(t, daVersao8(`ALTER TABLE contas ADD COLUMN compartilha_claude INTEGER NOT NULL DEFAULT 0;
+    UPDATE contas SET compartilha_claude = 1 WHERE id = '${EXTRA}';`));
+  const b = new Banco(arq);
+  assert.equal(b.contas.usaClaudeDoUsuario(EXTRA), true);
+  b.fechar();
+  assert.equal(conteudo(arq).versao, VERSAO_SCHEMA);
+});
+
+test('versão 8 para 9: tudo ou nada', (t) => {
+  const { arq } = arquivo(t, daVersao8());
+  const antes = conteudo(arq);
+  const { exec } = DatabaseSync.prototype;
+  t.mock.method(DatabaseSync.prototype, 'exec', function (this: DatabaseSync, sql: string) {
+    if (sql.startsWith('PRAGMA user_version =')) throw new Error('parou no meio');
+    exec.call(this, sql);
+  });
+  assert.throws(() => new Banco(arq), /parou no meio/);
+  assert.deepEqual(conteudo(arq), antes, 'sem a coluna nova');
+  t.mock.restoreAll();
+  new Banco(arq).fechar();
+  conferirNadaPerdido(antes, arq);
 });
 
 test('a cópia que falha não impede a migração, e a cópia pela metade não fica', (t) => {

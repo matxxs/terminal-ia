@@ -110,7 +110,7 @@ test('migração grava user_version = VERSAO_SCHEMA no arquivo', () => {
   const { arq, limpar } = arquivoTemp();
   try {
     new Banco(arq).fechar();
-    assert.equal(VERSAO_SCHEMA, 8);
+    assert.equal(VERSAO_SCHEMA, 9);
     assert.equal(versaoDe(arq), VERSAO_SCHEMA);
   } finally { limpar(); }
 });
@@ -293,7 +293,8 @@ for (const versao of [1, 2, 3, 4, 5]) {
       };
       let falhas = 0;
       while (!migrou(falhas)) assert.deepEqual(conteudo(arq), antes, `depois da falha no comando ${falhas++}`);
-      assert.equal(falhas, [20, 18, 17, 15, 13][versao - 1]); // a versão 8 acrescenta um: a tabela da conta do Chat
+      // A versão 8 acrescenta um: a tabela da conta do Chat. A 9, dois: a conferência da coluna e a coluna da .claude da pessoa.
+      assert.equal(falhas, [22, 20, 19, 17, 15][versao - 1]);
       const depois = conteudo(arq);
       assert.equal(depois.versao, VERSAO_SCHEMA);
       for (const [tabela, linhas] of Object.entries(antes.linhas)) {

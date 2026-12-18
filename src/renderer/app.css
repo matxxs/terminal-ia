@@ -686,6 +686,15 @@ body:has(:where(#principal > :not(.tt-guardada)) .ed) #avisos { bottom: 104px; }
 /* "Usar no chat": ao lado do botão, com a caixa das opções de Configurações (.cf-opcao); some com uma conta só na IA. */
 .cl-chat { gap: 8px; font-size: var(--fs-sm); }
 .cl-chat[hidden] { display: none; }
+/* "Usar meus agentes…" na janela "Gerenciar" da conta extra do Claude: a caixa do "Usar no chat", com a ajuda e os avisos embaixo do texto
+   (18px da caixa + 8px). O aviso da pasta própria da conta tem a cor do aviso de conta repetida; a falha, a do erro. */
+.cl-claude { display: flex; flex-direction: column; gap: 2px; }
+.cl-claude[hidden] { display: none; }
+.cl-claude .cf-opcao { gap: 8px; font-size: var(--fs-sm); }
+.cl-claude .cf-opcao-d, .cl-claude-aviso { margin: 0 0 0 26px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.cl-claude-avisos:empty { display: none; }
+.cl-claude-aviso { color: var(--amarelo); }
+.cl-claude-aviso[data-erro] { color: var(--vermelho); }
 /* "+ Adicionar conta": tracejado, como o "Abrir pasta..." da barra lateral. */
 .cl-adicionar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 146px; padding: 16px; border: 1px dashed var(--borda-campo); border-radius: 12px; background: transparent; color: var(--texto); font: inherit; font-weight: 600; cursor: pointer; }
 .cl-adicionar:hover { background: var(--lateral-hover); }

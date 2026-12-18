@@ -36,6 +36,8 @@ const api: Api = {
     definirDaPasta: (projetoId, ia, id) => ipcRenderer.invoke('contas:definirDaPasta', projetoId, ia, id),
     doChat: () => ipcRenderer.invoke('contas:doChat'),
     definirDoChat: (ia, id) => ipcRenderer.invoke('contas:definirDoChat', ia, id),
+    claudeDoUsuario: (id) => ipcRenderer.invoke('contas:claudeDoUsuario', id),
+    usarClaudeDoUsuario: (id, usar) => ipcRenderer.invoke('contas:usarClaudeDoUsuario', id, usar),
   },
   terminais: {
     criar: (projetoId, tipo, opcao) => (opcao === undefined

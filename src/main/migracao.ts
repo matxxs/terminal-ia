@@ -5,12 +5,12 @@ import { SCHEMA_CHAT } from './chat/historico.ts';
 import { SCHEMA_CONTA_DA_PASTA, SCHEMA_CONTA_DO_CHAT, SCHEMA_CONTAS } from './contas/banco-contas.ts';
 import { emTransacao } from './transacao.ts';
 
-export const VERSAO_SCHEMA = 8;
+export const VERSAO_SCHEMA = 9;
 
 const COLUNAS_TERMINAIS = 'PRAGMA table_info(terminais)';
 const COLUNAS_MENSAGENS = 'PRAGMA table_info(chat_mensagens)';
 const COLUNAS_CONTAS = 'PRAGMA table_info(contas)';
-function temColuna(db: DatabaseSync, colunas: typeof COLUNAS_TERMINAIS | typeof COLUNAS_MENSAGENS, nome: string): boolean {
+function temColuna(db: DatabaseSync, colunas: typeof COLUNAS_TERMINAIS | typeof COLUNAS_MENSAGENS | typeof COLUNAS_CONTAS, nome: string): boolean {
   return (db.prepare(colunas).all() as { name: string }[]).some((c) => c.name === nome);
 }
 
@@ -78,6 +78,11 @@ function acrescentarContaDaPasta(db: DatabaseSync): void {
   db.exec(`${SCHEMA_CONTA_DA_PASTA} DELETE FROM projeto_contas;`);
 }
 
+/** Se a conta extra do Claude usa as pastas da .claude da pessoa (contas/atalhos.ts). As que já existem ficam sem: 0. */
+function acrescentarClaudeDoUsuario(db: DatabaseSync): void {
+  if (!temColuna(db, COLUNAS_CONTAS, 'compartilha_claude')) db.exec('ALTER TABLE contas ADD COLUMN compartilha_claude INTEGER NOT NULL DEFAULT 0');
+}
+
 const copiaAntesDaV6 = (arquivo: string): string => `${arquivo}.antes-da-v6.bak`;
 function apagarCopia(arquivo: string): void {
   try { rmSync(copiaAntesDaV6(arquivo), { force: true }); } catch { /* presa por outro programa: tenta na próxima abertura */ }
@@ -113,6 +118,7 @@ function migrarDesde(db: DatabaseSync, versao: number): void {
     if (versao < 6) acrescentarContas(db);
     if (versao < 7) acrescentarContaDaPasta(db);
     if (versao < 8) db.exec(SCHEMA_CONTA_DO_CHAT);
+    if (versao < 9) acrescentarClaudeDoUsuario(db);
     db.exec(`PRAGMA user_version = ${VERSAO_SCHEMA}`);
   });
 }

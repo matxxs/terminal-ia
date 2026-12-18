@@ -1,15 +1,26 @@
 // Canais da tela "CLIs e modelos". O que vem da tela é conferido aqui, e nenhum erro leva o que a IA escreveu: pode ter o e-mail da pessoa.
+// O atalho de pasta que não pôde ser criado ou tirado vai com o texto do sistema, que diz o porquê.
 import { randomUUID } from 'node:crypto';
 import type { Resp } from '../../shared/api.ts';
-import { ehEsforco, ehIaDaTela, ehIdDeConta, temContas } from '../../shared/contas.ts';
+import { ehEsforco, ehExtraDoClaude, ehIaDaTela, ehIdDeConta, temContas, type AtalhoDaClaude } from '../../shared/contas.ts';
 import { canais, type JanelaChat, type ReceptorIpc } from '../chat/ipc.ts';
-import { ContaRecusada, type BancoContas } from './banco-contas.ts';
+import { desligarAtalhos, ligarAtalhos, type FeitoNoAtalho } from './atalhos.ts';
+import { ContaRecusada, SO_EXTRA_DO_CLAUDE, type BancoContas } from './banco-contas.ts';
+import { garantirPasta, pastaDaConta } from './pasta.ts';
 import type { LeitorDeIas } from './situacao.ts';
 
 const ok = <T>(dados: T): Resp<T> => ({ ok: true, dados });
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 const INVALIDO = falha('Pedido inválido.');
 const SUMIU = falha('Esta conta não existe mais.');
+
+/** Onde ficam as pastas das contas e a .claude da pessoa (a origem dos atalhos; pode lançar). */
+export interface ClaudeDasContas { raiz: string; origem: () => string }
+/** O primeiro atalho que não pôde ser criado ou tirado, no texto da tela; null: nenhum. */
+function textoDaFalha(feitos: readonly FeitoNoAtalho[], verbo: 'ligar' | 'desligar'): string | null {
+  const f = feitos.find((x) => x.resultado === 'erro');
+  return f && 'mensagem' in f ? `Não deu para ${verbo} ${f.item}: ${f.mensagem.replace(/\.+$/, '')}.` : null;
+}
 
 /** O que o banco recusou chega à tela com o texto dele; null: a conta não existe. */
 function gravar<T>(fazer: () => T | null): Resp<T> {
@@ -23,7 +34,10 @@ function gravar<T>(fazer: () => T | null): Resp<T> {
 }
 
 export function registrarIpcContas(
-  ipc: ReceptorIpc, contas: Pick<BancoContas, 'listar' | 'obter' | 'criar' | 'renomear' | 'definirModelo' | 'definirEsforco' | 'dasPastas' | 'definirDoProjeto' | 'dosChats' | 'definirDoChat'>, leitor: LeitorDeIas, janela: () => JanelaChat | null,
+  ipc: ReceptorIpc,
+  contas: Pick<BancoContas, 'listar' | 'obter' | 'criar' | 'renomear' | 'definirModelo' | 'definirEsforco' | 'dasPastas' | 'definirDoProjeto' | 'dosChats' | 'definirDoChat'
+    | 'usaClaudeDoUsuario' | 'definirClaudeDoUsuario'>,
+  leitor: LeitorDeIas, janela: () => JanelaChat | null, claude: ClaudeDasContas,
 ): void {
   const canal = canais(ipc, 'contas', janela);
 
@@ -64,6 +78,37 @@ export function registrarIpcContas(
   canal('definirDoChat', 'Não deu para gravar a conta do Chat.', (ia, id, ...mais) => {
     if (typeof ia !== 'string' || !temContas(ia) || !ehIdDeConta(id) || mais.length > 0) return INVALIDO;
     return contas.definirDoChat(ia, id) ? ok(null) : SUMIU;
+  });
+  canal('claudeDoUsuario', 'Não deu para ler esta opção.', (id, ...mais) => {
+    if (!ehIdDeConta(id) || mais.length > 0) return INVALIDO;
+    const conta = contas.obter(id);
+    if (!conta) return SUMIU;
+    if (!ehExtraDoClaude(conta)) return falha(SO_EXTRA_DO_CLAUDE);
+    return ok({ usar: contas.usaClaudeDoUsuario(id), origem: claude.origem() });
+  });
+  // Aplica antes de gravar: a escolha gravada é a que está no disco. Só a pasta da conta muda (atalhos.ts).
+  canal('usarClaudeDoUsuario', 'Não deu para gravar esta opção.', (id, usar, ...mais) => {
+    if (!ehIdDeConta(id) || typeof usar !== 'boolean' || mais.length > 0) return INVALIDO;
+    const conta = contas.obter(id);
+    if (!conta) return SUMIU;
+    if (!ehExtraDoClaude(conta)) return falha(SO_EXTRA_DO_CLAUDE);
+    const origem = claude.origem();
+    let feitos: FeitoNoAtalho[];
+    if (usar) {
+      const pasta = garantirPasta(claude.raiz, conta)!;
+      feitos = ligarAtalhos(origem, pasta);
+      const motivo = textoDaFalha(feitos, 'ligar');
+      if (motivo !== null) {
+        if (!contas.usaClaudeDoUsuario(id)) desligarAtalhos(origem, pasta); // desligada: os que este pedido criou saem de novo
+        return falha(motivo);
+      }
+    } else {
+      feitos = desligarAtalhos(origem, pastaDaConta(claude.raiz, conta)!);
+      const motivo = textoDaFalha(feitos, 'desligar');
+      if (motivo !== null) return falha(motivo);
+    }
+    const itens = feitos.filter((f): f is AtalhoDaClaude => f.resultado !== 'erro');
+    return gravar(() => (contas.definirClaudeDoUsuario(id, usar) === null ? null : itens));
   });
   canal('sair', 'Não deu para sair desta conta. Tente de novo.', async (id) => {
     if (!ehIdDeConta(id)) return INVALIDO;
