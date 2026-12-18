@@ -28,10 +28,7 @@ const EXPANDIR = (id) => `#ct-${id}-corpo .ct-expandir`;
 const RESTAURAR = (raiz = LADO(0)) => `${raiz} .tt-restaurar`;
 /** Quantas faixas de parte estão à vista numa tela de projeto. */
 const faixasAVista = (j, raiz = LADO(0)) => j.js(`[...document.querySelectorAll(${JSON.stringify(`${raiz} .ct-faixa`)})].filter((f) => f.checkVisibility({ visibilityProperty: true })).length`);
-/**
- * Fecha o único terminal à vista (o terminal já encerrado, pelo × da aba). Com os outros recolhidos, é assim que se chega a "todos
- * recolhidos": o Recolher some da tela com o último, mas fechar o que sobrou deixa só os recolhidos.
- */
+/** Fecha o único terminal à vista (o terminal já encerrado, pelo × da aba): com os outros recolhidos, um deles volta no lugar dele. */
 async function fecharOUnico(j, id) {
   await j.estado(id, 'encerrado');
   await j.clicar(X(id));
@@ -696,43 +693,19 @@ const cenarios = {
     assert.deepEqual([await recolhidos(j), (await forma(j)).linhas.flat().includes('t3')], [[], true]);
   },
 
-  async 'grade: fechar o único terminal à vista, com os outros recolhidos, deixa a área "Todos os terminais estão recolhidos"; o foco vai para a aba marcada e clicar numa aba traz o terminal'(abre) {
+  async 'grade: fechar o único terminal à vista, com os outros recolhidos, traz o recolhido usado por último, ativo, sem faixa e sem área vazia; o outro continua recolhido'(abre) {
     const j = await abre(comuns(3), { config: LIGADA }); // 1280x800: cabem os 3, [2, 1]
-    const CARTAO = `${LADO(0)} .tt-recolhidos`;
-    const visivel = () => j.js(`document.querySelector(${JSON.stringify(CARTAO)}).checkVisibility()`);
-    assert.equal(await j.js(`!!document.querySelector('.tt-recolher-todos')`), false, 'o botão saiu da barra');
-    assert.equal(await visivel(), false);
+    assert.equal(await j.js(`!!document.querySelector('.tt-recolhidos')`), false, 'a área "todos recolhidos" não existe mais');
+    await j.clicar(aba('t2'));
+    await j.clicar(aba('t3'));
+    await j.clicar(aba('t1')); // ordem de uso: t1, t3, t2 (o t3 foi usado depois do t2, que é o vizinho de aba do t1)
     await j.clicar(RECOLHER('t3'));
     await j.clicar(RECOLHER('t2'));
-    assert.deepEqual([(await forma(j)).linhas, await faixasAVista(j), await visivel()], [[['t1']], 0, false]);
+    assert.deepEqual([(await forma(j)).linhas, await faixasAVista(j), await recolhidos(j)], [[['t1']], 0, ['t2', 't3']]);
     await fecharOUnico(j, 't1');
-    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await visivel()], [[], ['t2', 't3'], true]);
-    assert.deepEqual(await j.js(`[...document.querySelectorAll(${JSON.stringify(`${CARTAO} :is(h2, p, button)`)})].map((e) => e.textContent)`),
-      ['Todos os terminais estão recolhidos. Clique numa aba para mostrar.']);
-    const [cartao, pilha] = [await j.caixa(CARTAO), await j.caixa(`${LADO(0)} .tt-pilha`)];
-    assert.ok(['x', 'y', 'largura', 'altura'].every((k) => Math.abs(cartao[k] - pilha[k]) <= 1), JSON.stringify([cartao, pilha]));
-    assert.equal(await j.js(`(() => { const a = document.activeElement; return a.matches('.ab-aba') && a.getAttribute('aria-selected') === 'true'; })()`), true,
-      'o foco fica na aba marcada');
-    await j.tecla('Enter'); // Enter na aba marcada: traz o terminal dela
-    assert.deepEqual([(await forma(j)).linhas.length, await visivel(), (await recolhidos(j)).length], [1, false, 1]);
-    assert.equal(await teclado(j) !== 'BODY', true);
-  },
-
-  async 'grade: com todos recolhidos, Ctrl+Tab traz o seguinte e o atalho de fechar não fecha nenhum; sem a grade, não há Restaurar'(abre) {
-    let j = await abre(comuns(3), { config: LIGADA });
-    await j.clicar(RECOLHER('t3'));
-    await j.clicar(RECOLHER('t2'));
-    await fecharOUnico(j, 't1');
-    await j.tecla('W', ['control', 'shift']);
-    await j.assentar();
-    assert.deepEqual([await j.modal(), (await j.pedidos()).fechar.length, (await j.abas()).length], [null, 1, 2], 'só o t1 foi fechado; os escondidos não');
-    const marcada = await j.js(`document.querySelector('.ab-aba[aria-selected="true"]').id.slice(3, -4)`);
-    const outro = marcada === 't2' ? 't3' : 't2';
-    await j.tecla('Tab', ['control']); // da aba marcada para a outra
-    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j), await teclado(j)], [[[outro]], [marcada], outro, outro]);
-    j.fechar();
-    j = await abre(comuns(2));
-    assert.equal(await j.js(`[...document.querySelectorAll('.tt-restaurar')].some((b) => b.checkVisibility())`), false);
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await faixasAVista(j)], [[['t3']], ['t2'], 0]);
+    assert.equal(await teclado(j), 't3', 'o foco de teclado vai para o terminal que voltou');
+    assert.equal((await j.abas()).length, 2);
   },
 
   async 'grade: Expandir faz o terminal ocupar a área inteira, com o foco; os outros ficam escondidos, sem a marca e sem mudar de tamanho; Restaurar devolve a grade'(abre) {
@@ -887,9 +860,6 @@ const cenarios = {
       const r = await j.caixa(RESTAURAR());
       assert.ok(r.largura >= 32 && r.altura >= 32, `${tema}: o Restaurar da barra ${r.largura}x${r.altura}`);
       await j.clicar(RESTAURAR());
-      await j.clicar(RECOLHER('t2'));
-      await fecharOUnico(j, 't1');
-      assert.deepEqual(await ruins(j, '.tt-recolhidos, .tt-recolhidos *'), [], `${tema}: todos recolhidos`);
       j.fechar();
     }
   },
@@ -898,7 +868,7 @@ const cenarios = {
 // Fotos para conferir a olho com o desenho (.superpowers/documentos/desenho/terminais.png): TELA_FOTOS=<pasta>, TELA_SO="grade: fotos".
 if (process.env.TELA_FOTOS) {
   Object.assign(cenarios, {
-    async 'grade: fotos da grade, de um recolhido, do expandido e de todos recolhidos, em Grafite e em Claro'(abre) {
+    async 'grade: fotos da grade, de um recolhido, do expandido e de depois de fechar o único à vista, em Grafite e em Claro'(abre) {
       for (const tema of ['grafite', 'claro']) {
         const um = await abre([term(1, 'claude', { nome: 'Corrigir login' })], { ...GRANDE, tema, config: LIGADA });
         assert.equal(await faixasAVista(um), 0);
@@ -919,8 +889,8 @@ if (process.env.TELA_FOTOS) {
         await j.clicar(RECOLHER('t3'));
         await j.clicar(RECOLHER('t2'));
         await fecharOUnico(j, 't1');
-        assert.deepEqual((await forma(j)).linhas, []);
-        await j.foto(`grade-todos-recolhidos-${tema}`);
+        assert.deepEqual((await forma(j)).linhas, [['t2']]);
+        await j.foto(`grade-depois-de-fechar-${tema}`);
         j.fechar();
       }
     },

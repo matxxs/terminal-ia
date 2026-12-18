@@ -28,7 +28,7 @@ import { opcaoGrade } from '../opcao-grade.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
 import {
   alternarExpandido, areaDaParte, comFaixas, comNovo, focoAposFechar, focoNaGrade, montarGrade, ordemDeUso, quantosNaGrade,
-  recolher, SEM_RECOLHA, tirarDaRecolha, todosRecolhidos, trazer, trocarNaRecolha, type Area, type Recolha,
+  recolher, SEM_RECOLHA, tirarDaRecolha, trazer, trocarNaRecolha, type Area, type Recolha,
 } from './grade-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
 import { contasDoApp } from '../contas-estado.ts';
@@ -164,11 +164,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     (id) => terminais.get(id)!.retomada(), contaDaAba, (id) => grade && recolha.recolhidos.includes(id));
   const abaDe = (id: string): Aba => modelo().find((a) => a.id === id)!;
   const vista = (): string | null => vistaLembrada(modelo().map((a) => a.id), vistos.get(projeto.id));
-  // Com uma aba de arquivo à vista (painel Arquivos), nenhum terminal está à vista; vista() é o que volta ao fechá-la. Na grade
-  // com todos recolhidos, também nenhum: vista() é só a aba marcada na barra.
-  const nenhumNaGrade = (): boolean => grade && todosRecolhidos([...terminais.keys()], recolha);
-  const naVista = (): CorpoTerminal | undefined => (arq.vista() === null && !nenhumNaGrade() ? terminais.get(vista() ?? '') : undefined);
-  const terminalVisto = (): string | null => (arq.vista() === null && !nenhumNaGrade() ? vista() : null);
+  // Com uma aba de arquivo à vista (painel Arquivos), nenhum terminal está à vista; vista() é o que volta ao fechá-la.
+  const naVista = (): CorpoTerminal | undefined => (arq.vista() === null ? terminais.get(vista() ?? '') : undefined);
+  const terminalVisto = (): string | null => (arq.vista() === null ? vista() : null);
   /** A aba à vista na barra: a de arquivo ou a do terminal. */
   const abaVista = (): string | null => arq.vista() ?? vista();
   const todasAbas = (): string[] => [...modelo().map((a) => a.id), ...arq.abas().map((a) => a.id)];
@@ -275,16 +273,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   cartaoFalha.append(h2Falha, btnTentar);
   vazio.append(cartao, cartaoFalha);
   area.append(pilha, vazio, arq.painel, arq.painelCommit);
-  // Grade com todos recolhidos (acontece ao fechar o único terminal à vista, com os outros recolhidos): a área manda clicar numa aba. Fica na pilha, no lugar da grade, como a vista de arquivo.
-  const cartaoRecolhidos = el('div', 'tt-recolhidos');
-  cartaoRecolhidos.hidden = true;
-  const secaoRecolhidos = el('section', 'tt-recolhidos-cartao');
-  secaoRecolhidos.setAttribute('aria-labelledby', `${lugar.prefixo}-recolhidos-titulo`);
-  const h2Recolhidos = el('h2', '', 'Todos os terminais estão recolhidos. Clique numa aba para mostrar.');
-  h2Recolhidos.id = `${lugar.prefixo}-recolhidos-titulo`;
-  secaoRecolhidos.append(h2Recolhidos);
-  cartaoRecolhidos.append(secaoRecolhidos);
-  pilha.append(cartaoRecolhidos);
 
   // Faltando espaço, o nome do projeto e o ramo encolhem; as contagens ficam sempre inteiras.
   const rodape = el('footer', 'tt-rodape');
@@ -385,8 +373,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     cartao.hidden = listaFalhou;
     cartaoFalha.hidden = !listaFalhou;
     pilha.hidden = abas.length === 0 && arquivo === null; // só abas de arquivo escondidas: o cartão ocupa a área toda
-    // Grade: com todos recolhidos, a área diz isso; com um expandido, a barra tem o botão que restaura a divisão.
-    cartaoRecolhidos.hidden = !nenhumNaGrade() || arquivo !== null;
+    // Grade: com um expandido, a barra tem o botão que restaura a divisão.
     btnRestaurar.hidden = !grade || recolha.expandido === null || arquivo !== null; // com um arquivo por cima, a tecla também não faz nada
     // A ordem de uso é guardada também sem a grade (ligada depois, ela começa pelos usados de verdade), mas só com a lista dos
     // terminais carregada: antes não há nenhum, e a ordem lembrada se perderia.
@@ -490,7 +477,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   }
 
   const focarSemTerminais = (): void => {
-    if (nenhumNaGrade()) { barra.focar(); return; } // todos recolhidos: na aba marcada, que traz o terminal de volta
     const primeira = opcoesVazio.botoes.find((b) => b.getAttribute('aria-disabled') !== 'true');
     (vazio.hidden ? btnNovo : listaFalhou ? btnTentar : primeira ?? btnNovo).focus();
   };
@@ -616,12 +602,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const ativo = document.activeElement;
     const naAba = barra.contem(id, ativo);
     const perdido = naAba || fechado.el.contains(ativo) || focoPerdido();
-    // Na grade, o foco vai para o usado mais recentemente que ficou; um por vez, para a vizinha na barra.
+    // Na grade, o foco vai para o usado mais recentemente que ficou à vista e, se só sobraram recolhidos, para o usado por último
+    // deles, que volta à grade; um por vez, para a vizinha na barra.
     const ids = modelo().map((a) => a.id);
     const seguinte = grade
       ? focoAposFechar(ordemDeUso(ids, usos.get(projeto.id) ?? [], vista()), vista()!, id, recolha.recolhidos)
       : vistaAposFechar(ids, vista()!, id);
     recolha = tirarDaRecolha(recolha, id);
+    if (grade && seguinte !== null && recolha.recolhidos.includes(seguinte)) recolha = trazer(recolha, seguinte); // era recolhido: volta à grade, no lugar do que fechou
     tirar(id, fechado);
     if (seguinte === null) vistos.delete(projeto.id); else vistos.set(projeto.id, seguinte);
     atualizar();
@@ -787,12 +775,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       const [comFoco, ...aoLado] = comTexto();
       // Aba de arquivo à vista: valem os atalhos de aba (fechar, próxima, anterior); renomear não faz nada.
       return {
-        // Com todos recolhidos não há terminal à vista, mas há abas: Ctrl+Tab traz o seguinte (e fechar e renomear não fazem nada).
         vista: t?.reg().tipo ?? (arq.vista() !== null ? 'comum' : terminais.get(vista() ?? '')?.reg().tipo ?? null),
         foco: foco(), vivo: t !== undefined && aceitaEntrada(t.estado()),
         selecao: comFoco?.temSelecao() ?? false, selecaoAoLado: aoLado.some((x) => x.temSelecao()),
         mudancas: arq.contem(document.activeElement) && arq.temMudancas(),
-        grade: grade && terminalVisto() !== null, // com uma aba de arquivo ou todos recolhidos, não há o que expandir
+        grade: grade && terminalVisto() !== null, // com uma aba de arquivo, não há o que expandir
       };
     },
     fazer: {
@@ -806,7 +793,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
         if (t) { const { tipo, conta } = t.reg(); void criar(tipo, contaDaOpcao(tipo, conta)); return; }
         if (!menuNovo.matches(':popover-open')) menuNovo.showPopover({ source: btnNovo }); // aba de arquivo: escolhe-se qual
       },
-      fechar: () => { const id = arq.vista() ?? terminalVisto(); if (id !== null) fechar(id); }, // todos recolhidos: nenhum escondido
+      fechar: () => { const id = arq.vista() ?? terminalVisto(); if (id !== null) fechar(id); },
       renomear: () => { renomear(terminalVisto()); },
       expandir: () => { const id = terminalVisto(); if (id !== null) expandirOuRestaurar(id); },
       avisarNomeAutomatico: () => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   alternarExpandido, areaDaParte, cabe, comFaixas, comNovo, focoAposFechar, focoNaGrade, MAX_A_VISTA, montarGrade, ordemDeUso,
   PARTE_MIN_ALTURA, PARTE_MIN_LARGURA, quantosAVista, quantosNaGrade, recolher, SEM_RECOLHA, tirarDaRecolha,
-  todosRecolhidos, trazer, trocarNaRecolha, type Area, type Grade,
+  trazer, trocarNaRecolha, type Area, type Grade,
 } from '../src/renderer/telas/grade-logica.ts';
 
 /** A área dos terminais numa janela de 1920x1080 (sem a barra lateral, a barra de abas e o rodapé). */
@@ -92,6 +92,21 @@ test('fechar: o foco vai para o usado mais recentemente que ficou; fechar outro 
   assert.equal(focoAposFechar(['c', 'a', 'b'], 'c', 'c'), 'a');
   assert.equal(focoAposFechar(['c', 'a', 'b'], 'c', 'b'), 'c');
   assert.equal(focoAposFechar(['c'], 'c', 'c'), null);
+  // com outro à vista, os recolhidos não entram, mesmo usados depois
+  assert.equal(focoAposFechar(['c', 'a', 'b', 'd'], 'c', 'c', ['a', 'b']), 'd');
+});
+
+test('fechar o único à vista: volta o recolhido usado por último, e não o vizinho de aba', () => {
+  // abas a, b, c, d; o d estava à vista e os outros recolhidos: o b foi usado por último, e o vizinho de aba do d é o c
+  assert.equal(focoAposFechar(['d', 'b', 'c', 'a'], 'd', 'd', ['a', 'b', 'c']), 'b');
+  assert.equal(focoAposFechar(['d', 'a', 'c', 'b'], 'd', 'd', ['a', 'b', 'c']), 'a');
+  // sem registro de uso (a ordem de uso traz os que nunca tiveram o foco na ordem das abas): o vizinho de aba
+  const abas = ['a', 'b', 'c'];
+  assert.equal(focoAposFechar(ordemDeUso(abas, [], 'c'), 'c', 'c', ['a', 'b']), 'a');
+  // um recolhido que não é o primeiro das abas e foi usado antes dos outros
+  assert.equal(focoAposFechar(ordemDeUso(['a', 'b', 'c', 'd'], ['c', 'a'], 'd'), 'd', 'd', ['a', 'b', 'c']), 'c');
+  // fechar um recolhido enquanto outro está à vista: o foco fica onde estava
+  assert.equal(focoAposFechar(['d', 'b'], 'd', 'b', ['b']), 'd');
 });
 
 test('terminal novo sem o foco: entra como o segundo mais recente, à vista, sem tirar o lugar de quem tem o foco', () => {
@@ -164,13 +179,6 @@ test('trazer pela aba: tira a marca, no lugar do usado há mais tempo; com um ex
   assert.deepEqual(linhas(montarGrade(ids(7), uso, GRANDE, trazer(r7, 't2'))), [['t1', 't2', 't3'], ['t4', 't5', 't7']]);
 });
 
-test('todosRecolhidos: só com terminais e todos recolhidos', () => {
-  const todos = ['t1', 't2', 't3'];
-  assert.equal(todosRecolhidos(todos, recolherTodos(todos)), true);
-  assert.equal(todosRecolhidos([], SEM_RECOLHA), false);
-  assert.equal(todosRecolhidos(todos, recolher(SEM_RECOLHA, 't1')), false);
-});
-
 test('faixa de cada parte: só com 2 ou mais terminais na tela', () => {
   const um = montarGrade(['t1'], [], GRANDE);
   const dois = montarGrade(['t1', 't2'], [], GRANDE);
@@ -194,7 +202,7 @@ test('o foco na grade: nunca num recolhido (vai para o usado mais recentemente q
 
 test('fechar: o foco pula os recolhidos; o fechado sai da recolha; "Começar uma nova" fica no lugar da antiga', () => {
   assert.equal(focoAposFechar(['c', 'a', 'b'], 'c', 'c', ['a']), 'b');
-  assert.equal(focoAposFechar(['c', 'a'], 'c', 'c', ['a']), null);
+  assert.equal(focoAposFechar(['c', 'a'], 'c', 'c', ['a']), 'a', 'só recolhidos: volta o usado por último');
   assert.equal(focoAposFechar(['c', 'a', 'b'], 'a', 'c', ['b']), 'a');
   const r = { recolhidos: ['t1', 't2'], expandido: null };
   assert.deepEqual(tirarDaRecolha(r, 't1'), { recolhidos: ['t2'], expandido: null });

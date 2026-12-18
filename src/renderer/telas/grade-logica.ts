@@ -87,12 +87,14 @@ export function areaDaParte(p: Parte): string {
 }
 
 /**
- * Quem fica com o foco depois de fechar `fechado`: o mesmo, se era outro; senão o usado mais recentemente que ficou, fora dos
- * `recolhidos` (null: não sobrou nenhum na grade).
+ * Quem fica com o foco depois de fechar `fechado`: o mesmo, se era outro; senão o usado mais recentemente que ficou à vista, fora
+ * dos `recolhidos`. Se só sobraram recolhidos, o usado mais recentemente entre eles (quem nunca teve o foco vem na ordem das abas,
+ * em `uso`), que sai da recolha. null: não sobrou nenhum terminal.
  */
 export function focoAposFechar(uso: readonly string[], foco: string, fechado: string, recolhidos: readonly string[] = []): string | null {
   if (foco !== fechado) return foco;
-  return uso.find((id) => id !== fechado && !recolhidos.includes(id)) ?? null;
+  const outros = uso.filter((id) => id !== fechado);
+  return outros.find((id) => !recolhidos.includes(id)) ?? outros[0] ?? null;
 }
 
 /** A ordem de uso com um terminal que acabou de ser criado sem receber o foco: ele aparece, e o com o foco continua na frente. */
@@ -124,11 +126,6 @@ export function alternarExpandido(r: Recolha, id: string): Recolha {
   return { recolhidos: r.recolhidos, expandido: r.expandido === id ? null : id };
 }
 
-/** Há terminais e todos estão recolhidos: a área diz "Todos os terminais estão recolhidos". */
-export function todosRecolhidos(ids: readonly string[], r: Recolha): boolean {
-  return ids.length > 0 && ids.every((id) => r.recolhidos.includes(id));
-}
-
 /** A faixa de cada parte (nome e botões) só aparece com 2 ou mais terminais na tela; com 1 só, ele ocupa a altura toda. */
 export function comFaixas(g: Grade): boolean {
   return g.partes.length >= 2;
@@ -148,7 +145,7 @@ export function trocarNaRecolha(r: Recolha, antigo: string, novo: string): Recol
 
 /**
  * Com quem fica o foco na grade: o expandido, se há; `foco`, se não está recolhido; senão o usado mais recentemente que não está.
- * Com todos recolhidos, `foco` mesmo: a aba dele continua a marcada na barra.
+ * Sem nenhum à vista (não acontece: o último a sair da tela deixa outro à vista), `foco` mesmo.
  */
 export function focoNaGrade(ids: readonly string[], uso: readonly string[], foco: string | null, r: Recolha): string | null {
   const expandido = expandidoEm(ids, r);
