@@ -281,7 +281,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* A palavra à vista, além do rótulo: "pausada" (a conversa volta ao abrir a aba). */
 .ab-pausa { flex: none; margin-left: 6px; padding: 0 4px; border: 1px solid var(--borda-campo); border-radius: 4px; color: var(--texto); font-size: var(--fs-xs); line-height: 16px; }
 /* Recolhido (grade): o traço do botão Recolher no fim da aba, na cor de texto secundário, antes do X. */
-.ab-recolhido { flex: none; display: inline-grid; place-items: center; margin-left: 6px; color: var(--suave); }
+.ab-recolhido { flex: none; display: inline-grid; place-items: center; margin-left: auto; padding-left: 6px; color: var(--suave); } /* na ponta direita da aba, antes do X */
 .ab-recolhido .icone { width: 16px; height: 16px; }
 
 /* Menus "+" e "⋯": presos abaixo do botão; sem espaço à direita, abrem para a esquerda. */
@@ -352,7 +352,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt-pilha.tt-grade { --grade-linhas: 1; grid-template: repeat(var(--grade-linhas), minmax(0, 1fr)) / repeat(6, minmax(0, 1fr)); gap: 1px; overflow: clip; }
 .tt-grade > .ct-corpo { background: var(--painel); box-shadow: 0 0 0 1px var(--borda); }
 .tt-grade > :is(.aq-vista, .tt-recolhidos) { grid-area: 1 / 1 / -1 / -1; } /* a aba de arquivo, e a área com todos recolhidos, ocupam a área toda; as partes ficam escondidas, do mesmo tamanho */
-.tt-grade .ct-corpo > :is(.ct-capa, .ct-retomada) { top: 34px; } /* a faixa fica à vista em cima da capa e do aviso */
+.tt-grade .ct-faixa:not([hidden]) ~ :is(.ct-capa, .ct-retomada) { top: 34px; } /* a faixa, quando está à vista, fica em cima da capa e do aviso */
 /* A faixa de cada parte: o nome, o sinal e a conta da aba (e, à direita, os botões da parte). A com o foco não se distingue só pela
    cor: tem a barra em cima e o negrito. 34px: cabem os botões de 32px e a linha de baixo. */
 .ct-faixa { flex: none; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 1px 0 10px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--suave); font-size: var(--fs-sm); white-space: nowrap; }
@@ -372,7 +372,6 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* Restaurar a divisão (só com um terminal expandido): na ponta direita da barra, antes de Arquivos. */
 .tt-barra > .tt-restaurar { margin-left: auto; }
 .tt-barra > .tt-restaurar:not([hidden]) + .tt-arquivos { margin-left: 0; }
-.tt-barra > .tt-restaurar:is(:hover, :focus-visible) { background: var(--principal); color: var(--texto); }
 .ct-linha { flex: 1; min-height: 0; display: flex; }
 /* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
 .ct-xterm-caixa { flex: 1; min-width: 0; min-height: 0; padding: 4px 2px 2px 8px; overflow: hidden; background: var(--fundo); contain: size; }

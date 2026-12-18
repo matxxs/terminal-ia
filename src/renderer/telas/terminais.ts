@@ -249,6 +249,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const { 'terminal.novo': novo, 'terminal.renomear': trocarNome } = atalhos.mapa();
     btnNovo.title = comTecla('Novo terminal', novo);
     teclaRenomear.textContent = trocarNome === null ? '' : textoCombinacao(trocarNome);
+    btnRestaurar.title = comTecla('Restaurar a divisão', atalhos.mapa()['terminal.expandir']);
   };
   pintarDicas();
   const pararDicas = atalhos.aoMudar(pintarDicas);
@@ -274,14 +275,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   cartaoFalha.append(h2Falha, btnTentar);
   vazio.append(cartao, cartaoFalha);
   area.append(pilha, vazio, arq.painel, arq.painelCommit);
-  // Grade com todos recolhidos: a área diz isso e manda clicar numa aba. Fica na pilha, no lugar da grade, como a vista de arquivo.
+  // Grade com todos recolhidos (acontece ao fechar o único terminal à vista, com os outros recolhidos): a área manda clicar numa aba. Fica na pilha, no lugar da grade, como a vista de arquivo.
   const cartaoRecolhidos = el('div', 'tt-recolhidos');
   cartaoRecolhidos.hidden = true;
   const secaoRecolhidos = el('section', 'tt-recolhidos-cartao');
   secaoRecolhidos.setAttribute('aria-labelledby', `${lugar.prefixo}-recolhidos-titulo`);
   const h2Recolhidos = el('h2', '', 'Todos os terminais estão recolhidos. Clique numa aba para mostrar.');
   h2Recolhidos.id = `${lugar.prefixo}-recolhidos-titulo`;
-  secaoRecolhidos.append(h2Recolhidos, el('p', 'tt-vazio-texto', 'Eles continuam rodando.'));
+  secaoRecolhidos.append(h2Recolhidos);
   cartaoRecolhidos.append(secaoRecolhidos);
   pilha.append(cartaoRecolhidos);
 
@@ -386,8 +387,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     pilha.hidden = abas.length === 0 && arquivo === null; // só abas de arquivo escondidas: o cartão ocupa a área toda
     // Grade: com todos recolhidos, a área diz isso; com um expandido, a barra tem o botão que restaura a divisão.
     cartaoRecolhidos.hidden = !nenhumNaGrade() || arquivo !== null;
-    btnRestaurar.hidden = !grade || recolha.expandido === null;
-    btnRestaurar.title = comTecla('Restaurar a divisão', atalhos.mapa()['terminal.expandir']);
+    btnRestaurar.hidden = !grade || recolha.expandido === null || arquivo !== null; // com um arquivo por cima, a tecla também não faz nada
     // A ordem de uso é guardada também sem a grade (ligada depois, ela começa pelos usados de verdade), mas só com a lista dos
     // terminais carregada: antes não há nenhum, e a ordem lembrada se perderia.
     const uso = ordemDeUso(ids, usos.get(projeto.id) ?? [], id);
@@ -462,7 +462,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
 
   /**
    * Recolher (botão da faixa): o terminal sai da grade e fica só na aba, marcada "recolhido". Se o foco estava nele (ou perdido),
-   * vai para o usado mais recentemente que ficou à vista; com todos recolhidos, para o que traz a grade de volta.
+   * vai para o usado mais recentemente que ficou à vista.
    */
   function recolherParte(id: string): void {
     const t = terminais.get(id);

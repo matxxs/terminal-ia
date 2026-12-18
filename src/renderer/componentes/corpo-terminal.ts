@@ -190,7 +190,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   const linha = document.createElement('div');
   linha.className = 'ct-linha';
   linha.append(caixaXterm);
-  // Na grade, em cima de cada parte: o nome e o sinal da aba (sem a grade, escondida). A faixa não é botão nem parada do Tab:
+  // Na grade, em cima de cada parte com 2 ou mais na tela: o nome e o sinal da aba (sem a grade, ou com 1 só, escondida). A faixa não é botão nem parada do Tab:
   // clicar nela, como em qualquer ponto da parte, leva o teclado ao terminal (o mousedown do corpo, mais abaixo). O que se repinta
   // fica em `faixaInfo`; os botões da parte ficam ao lado dele.
   const faixa = document.createElement('div');
@@ -277,6 +277,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     comFaixa = p.faixa;
     faixa.hidden = !p.faixa;
     if (tinha !== comFaixa) agendarAjuste(); // a faixa saiu ou voltou: o xterm ganha ou perde a altura dela e se ajusta
+    if (tinha && !comFaixa && faixa.contains(document.activeElement)) focarCorpo(); // o foco não fica num botão que sumiu
     if (p.foco) faixa.dataset.foco = ''; else delete faixa.dataset.foco;
     pintarFaixa(p.aba);
     pintarBotoes(p);
