@@ -591,11 +591,12 @@ const apiAtualizacao = {
 // modelo de cada Principal; `contas.caminhos`: onde cada IA instalada foi achada (sem nada: C:\<ia>.cmd).
 // demorar('situacao:<id>', ms) e demorar('versao:<ia>', ms) valem para as próximas leituras; falhar('contas.<canal>'): responde com erro.
 // `contas.pastas`: [{ projetoId, ia, conta }], as pastas que não usam a Principal. `contas.chat`: { claude?, codex? }, a conta do Chat.
-// `contas.claude`: a .claude da pessoa, { origem, ligadas: [ids], conflitos: { id: ['agents'] } } (as pastas que a conta já tem). Nada
-// toca no disco: os atalhos são só a resposta. falhar('claude.ligar'): o atalho não pôde ser criado (o texto do main).
+// `contas.claude`: a .claude da pessoa, { origem, ligadas: [ids], conflitos: { id: ['agents'] }, outroLugar: { id: ['skills'] } }: as
+// pastas que a conta já tem e os atalhos dela para outro lugar, que desmarcar não tira. Nada toca no disco: os atalhos são só a
+// resposta. falhar('claude.ligar'): o atalho não pôde ser criado (o texto do main).
 const { extras = [], situacoes = {}, versoes = {}, modelos: modelosDoCodex = ['gpt-5.1-codex', 'gpt-5.1'], escolhidos = {}, caminhos = {}, pastas: dasPastas = [], chat: doChat = {},
   claude: daPessoa = {} } = contas;
-const { origem: claudeDaPessoa = 'C:\\Users\\Teste\\.claude', ligadas: claudeLigadas = [], conflitos: claudeConflitos = {} } = daPessoa;
+const { origem: claudeDaPessoa = 'C:\\Users\\Teste\\.claude', ligadas: claudeLigadas = [], conflitos: claudeConflitos = {}, outroLugar: claudeOutroLugar = {} } = daPessoa;
 const comClaude = new Set(claudeLigadas);
 const extraDoClaude = (id) => acharConta(id)?.ia === 'claude' && id !== 'claude';
 const SO_EXTRA = { ok: false, erro: 'Esta opção é só das contas extras do Claude.' };
@@ -664,14 +665,17 @@ const apiContas = {
     if (id === ia) delete doChat[ia]; else doChat[ia] = id;
     return ok(null);
   }),
-  // Como o main: só a conta extra do Claude; o que a conta já tem é conflito; a falha não grava.
+  // Como o main: só a conta extra do Claude; o que a conta já tem é conflito; o atalho para outro lugar não sai; a falha não grava.
   claudeDoUsuario: canalDeContas('claudeDoUsuario', (id) => (extraDoClaude(id) ? ok({ usar: comClaude.has(id), origem: claudeDaPessoa }) : SO_EXTRA)),
   usarClaudeDoUsuario: canalDeContas('usarClaudeDoUsuario', (id, usar) => {
     if (!extraDoClaude(id)) return SO_EXTRA;
-    if (usar && falhas.has('claude.ligar')) return { ok: false, erro: 'Não deu para ligar skills: EPERM: operation not permitted.' };
+    if (usar && falhas.has('claude.ligar')) return { ok: false, erro: 'Não deu para ligar skills: o Windows não deixou criar o atalho.' };
     if (usar) comClaude.add(id); else comClaude.delete(id);
     const proprias = claudeConflitos[id] ?? [];
-    return ok(['agents', 'skills', 'commands'].map((item) => ({ item, resultado: proprias.includes(item) ? (usar ? 'conflito' : 'intocado') : usar ? 'ligado' : 'desligado' })));
+    const deOutroLugar = claudeOutroLugar[id] ?? [];
+    const resultado = (item) => (usar ? (proprias.includes(item) ? 'conflito' : 'ligado')
+      : proprias.includes(item) ? 'intocado' : deOutroLugar.includes(item) ? 'outro-lugar' : 'desligado');
+    return ok(['agents', 'skills', 'commands'].map((item) => ({ item, resultado: resultado(item) })));
   }),
 };
 

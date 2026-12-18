@@ -1,10 +1,11 @@
 // Canais da tela "CLIs e modelos". O que vem da tela é conferido aqui, e nenhum erro leva o que a IA escreveu: pode ter o e-mail da pessoa.
-// O atalho de pasta que não pôde ser criado ou tirado vai com o texto do sistema, que diz o porquê.
+// O atalho de pasta que não pôde ser criado ou tirado chega à tela pelo código do sistema, em português e sem caminho; o texto do
+// sistema vai só para o registro.
 import { randomUUID } from 'node:crypto';
 import type { Resp } from '../../shared/api.ts';
 import { ehEsforco, ehExtraDoClaude, ehIaDaTela, ehIdDeConta, temContas, type AtalhoDaClaude } from '../../shared/contas.ts';
 import { canais, type JanelaChat, type ReceptorIpc } from '../chat/ipc.ts';
-import { desligarAtalhos, ligarAtalhos, type FeitoNoAtalho } from './atalhos.ts';
+import { desfazerAtalhos, desligarAtalhos, ligarAtalhos, type FeitoNoAtalho } from './atalhos.ts';
 import { ContaRecusada, SO_EXTRA_DO_CLAUDE, type BancoContas } from './banco-contas.ts';
 import { garantirPasta, pastaDaConta } from './pasta.ts';
 import type { LeitorDeIas } from './situacao.ts';
@@ -14,13 +15,31 @@ const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro 
 const INVALIDO = falha('Pedido inválido.');
 const SUMIU = falha('Esta conta não existe mais.');
 
-/** Onde ficam as pastas das contas e a .claude da pessoa (a origem dos atalhos; pode lançar). */
-export interface ClaudeDasContas { raiz: string; origem: () => string }
-/** O primeiro atalho que não pôde ser criado ou tirado, no texto da tela; null: nenhum. */
-function textoDaFalha(feitos: readonly FeitoNoAtalho[], verbo: 'ligar' | 'desligar'): string | null {
-  const f = feitos.find((x) => x.resultado === 'erro');
-  return f && 'mensagem' in f ? `Não deu para ${verbo} ${f.item}: ${f.mensagem.replace(/\.+$/, '')}.` : null;
+/** Onde ficam as pastas das contas, a .claude da pessoa (a origem dos atalhos; pode lançar) e o registro do app. */
+export interface ClaudeDasContas { raiz: string; origem: () => string; log: (mensagem: string) => void }
+
+type Verbo = 'ligar' | 'desligar' | 'desfazer';
+type FalhaNoAtalho = Extract<FeitoNoAtalho, { resultado: 'erro' }>;
+/** O porquê, pelo código do sistema. */
+function motivoDe(codigo: string | null, verbo: 'ligar' | 'desligar'): string {
+  if (codigo === 'EPERM' || codigo === 'EACCES') return `o Windows não deixou ${verbo === 'ligar' ? 'criar' : 'tirar'} o atalho`;
+  if (codigo === 'ENOENT') return 'a pasta não foi encontrada';
+  return 'erro inesperado';
 }
+/** Cada atalho que não pôde ser criado ou tirado vai para o registro, com o texto do sistema; devolve o primeiro. */
+function registrarFalhas(feitos: readonly FeitoNoAtalho[], verbo: Verbo, contaId: string, log: (m: string) => void): FalhaNoAtalho | undefined {
+  const falhas = feitos.filter((f): f is FalhaNoAtalho => f.resultado === 'erro');
+  for (const f of falhas) log(`não deu para ${verbo} ${f.item} na conta ${contaId}: ${f.mensagem}`);
+  return falhas[0];
+}
+/** O primeiro atalho que não pôde ser criado ou tirado, no texto da tela; null: nenhum. */
+function textoDaFalha(feitos: readonly FeitoNoAtalho[], verbo: 'ligar' | 'desligar', contaId: string, log: (m: string) => void): string | null {
+  const f = registrarFalhas(feitos, verbo, contaId, log);
+  return f ? `Não deu para ${verbo} ${f.item}: ${motivoDe(f.codigo, verbo)}.` : null;
+}
+/** O que vai para a tela: item e resultado. */
+const paraATela = (feitos: readonly FeitoNoAtalho[]): AtalhoDaClaude[] =>
+  feitos.flatMap((f) => (f.resultado === 'erro' ? [] : [{ item: f.item, resultado: f.resultado }]));
 
 /** O que o banco recusou chega à tela com o texto dele; null: a conta não existe. */
 function gravar<T>(fazer: () => T | null): Resp<T> {
@@ -93,22 +112,31 @@ export function registrarIpcContas(
     if (!conta) return SUMIU;
     if (!ehExtraDoClaude(conta)) return falha(SO_EXTRA_DO_CLAUDE);
     const origem = claude.origem();
-    let feitos: FeitoNoAtalho[];
-    if (usar) {
-      const pasta = garantirPasta(claude.raiz, conta)!;
-      feitos = ligarAtalhos(origem, pasta);
-      const motivo = textoDaFalha(feitos, 'ligar');
-      if (motivo !== null) {
-        if (!contas.usaClaudeDoUsuario(id)) desligarAtalhos(origem, pasta); // desligada: os que este pedido criou saem de novo
-        return falha(motivo);
-      }
-    } else {
-      feitos = desligarAtalhos(origem, pastaDaConta(claude.raiz, conta)!);
-      const motivo = textoDaFalha(feitos, 'desligar');
-      if (motivo !== null) return falha(motivo);
+    if (!usar) {
+      const feitos = desligarAtalhos(origem, pastaDaConta(claude.raiz, conta)!);
+      const motivo = textoDaFalha(feitos, 'desligar', id, claude.log);
+      return motivo !== null ? falha(motivo) : gravar(() => (contas.definirClaudeDoUsuario(id, false) === null ? null : paraATela(feitos)));
     }
-    const itens = feitos.filter((f): f is AtalhoDaClaude => f.resultado !== 'erro');
-    return gravar(() => (contas.definirClaudeDoUsuario(id, usar) === null ? null : itens));
+    const jaLigada = contas.usaClaudeDoUsuario(id);
+    const pasta = garantirPasta(claude.raiz, conta)!;
+    const feitos = ligarAtalhos(origem, pasta);
+    // Desligada no banco, o pedido que não vinga tira de novo os atalhos que ele criou. Já ligada, nada sai: o banco continua dizendo
+    // ligada, e o próximo terminal criaria os atalhos de novo.
+    const desfazer = (): void => { if (!jaLigada) registrarFalhas(desfazerAtalhos(origem, pasta, feitos), 'desfazer', id, claude.log); };
+    const motivo = textoDaFalha(feitos, 'ligar', id, claude.log);
+    if (motivo !== null) {
+      desfazer();
+      return falha(motivo);
+    }
+    let r: Resp<AtalhoDaClaude[]>;
+    try {
+      r = gravar(() => (contas.definirClaudeDoUsuario(id, true) === null ? null : paraATela(feitos)));
+    } catch (e) {
+      desfazer(); // o banco falhou: o canal responde o texto dele
+      throw e;
+    }
+    if (!r.ok) desfazer();
+    return r;
   });
   canal('sair', 'Não deu para sair desta conta. Tente de novo.', async (id) => {
     if (!ehIdDeConta(id)) return INVALIDO;

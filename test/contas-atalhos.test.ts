@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { desligarAtalhos, ligarAtalhos, mesmoCaminho } from '../src/main/contas/atalhos.ts';
+import { desfazerAtalhos, desligarAtalhos, ligarAtalhos, mesmoCaminho } from '../src/main/contas/atalhos.ts';
 import { criarServicoContas } from '../src/main/contas/servico.ts';
 import { Banco } from '../src/main/db.ts';
 
@@ -129,8 +129,47 @@ test('desligar não mexe na pasta própria da conta nem no atalho para outro lug
   writeFileSync(path.join(outro, 'x.md'), 'de outro lugar');
   symlinkSync(outro, path.join(conta, 'commands'), 'junction');
   const [daConta, deOutro, daOrigem] = [retrato(conta), retrato(outro), retrato(origem)];
-  assert.deepEqual(resultados(desligarAtalhos(origem, conta)), [['agents', 'intocado'], ['skills', 'intocado'], ['commands', 'intocado']]);
+  assert.deepEqual(resultados(desligarAtalhos(origem, conta)), [['agents', 'intocado'], ['skills', 'intocado'], ['commands', 'outro-lugar']]);
   assert.deepEqual([retrato(conta), retrato(outro), retrato(origem)], [daConta, deOutro, daOrigem]);
+});
+
+test('ligado com uma origem e desligado com outra (a pessoa passou a usar CLAUDE_CONFIG_DIR): os atalhos ficam e cada um diz outro-lugar', (t) => {
+  const { base, origem, conta } = montar(t);
+  ligarAtalhos(origem, conta);
+  const nova = path.join(base, 'outra .claude');
+  for (const item of ['agents', 'skills', 'commands']) mkdirSync(path.join(nova, item), { recursive: true });
+  const [daConta, daOrigem, daNova] = [retrato(conta), retrato(origem), retrato(nova)];
+  assert.deepEqual(resultados(desligarAtalhos(nova, conta)), [['agents', 'outro-lugar'], ['skills', 'outro-lugar'], ['commands', 'outro-lugar']]);
+  assert.deepEqual([retrato(conta), retrato(origem), retrato(nova)], [daConta, daOrigem, daNova]);
+});
+
+test('origem relativa (CLAUDE_CONFIG_DIR=cfg): o atalho aponta para ela a partir de onde o app roda, nunca para dentro da pasta da conta', (t) => {
+  const { origem, conta } = montar(t);
+  const relativa = path.relative(process.cwd(), origem);
+  assert.ok(!path.isAbsolute(relativa), relativa);
+  assert.deepEqual(resultados(ligarAtalhos(relativa, conta)), TODOS_LIGADOS);
+  for (const item of ['agents', 'skills', 'commands']) {
+    assert.ok(path.isAbsolute(readlinkSync(path.join(conta, item))), item);
+    assert.ok(mesmoCaminho(readlinkSync(path.join(conta, item)), path.join(origem, item)), item);
+  }
+  assert.equal(readFileSync(path.join(conta, 'agents', 'a.md'), 'utf8'), 'agente a');
+  assert.deepEqual(resultados(ligarAtalhos(relativa, conta)), TODOS_LIGADOS, 'na segunda vez reconhece os atalhos');
+  assert.deepEqual(resultados(desligarAtalhos(relativa, conta)), [['agents', 'desligado'], ['skills', 'desligado'], ['commands', 'desligado']]);
+  assert.deepEqual(readdirSync(conta), []);
+});
+
+test('desfazer tira só os atalhos que aquele ligar criou: o que já estava ligado e a pasta própria da conta ficam', (t) => {
+  const { origem, conta } = montar(t);
+  symlinkSync(path.join(origem, 'agents'), path.join(conta, 'agents'), 'junction'); // de antes deste pedido
+  mkdirSync(path.join(conta, 'commands'));
+  const feitos = ligarAtalhos(origem, conta);
+  assert.deepEqual(resultados(feitos), [['agents', 'ligado'], ['skills', 'ligado'], ['commands', 'conflito']]);
+  const daOrigem = retrato(origem);
+  assert.deepEqual(resultados(desfazerAtalhos(origem, conta, feitos)), [['agents', 'intocado'], ['skills', 'desligado'], ['commands', 'intocado']]);
+  assert.deepEqual([ehAtalho(path.join(conta, 'agents')), existsSync(path.join(conta, 'skills')), lstatSync(path.join(conta, 'commands')).isDirectory()], [true, false, true]);
+  assert.deepEqual(retrato(origem), daOrigem);
+  // De novo, o atalho já saiu: nada a fazer.
+  assert.deepEqual(resultados(desfazerAtalhos(origem, conta, feitos)).map(([, r]) => r), ['intocado', 'intocado', 'intocado']);
 });
 
 test('a chamada que tira o atalho recusa uma pasta de verdade: nem trocada no meio a pasta da conta sairia', { skip: process.platform !== 'win32' }, (t) => {
@@ -153,7 +192,8 @@ test('pasta da conta que não existe: ligar dá erro em cada pasta, sem lançar 
   const sumida = path.join(base, 'dados', 'contas', 'claude-sumida');
   const antes = retrato(base);
   const feitos = ligarAtalhos(origem, sumida);
-  assert.deepEqual(feitos.map((f) => [f.item, f.resultado, 'mensagem' in f && f.mensagem.length > 0]), [['agents', 'erro', true], ['skills', 'erro', true], ['commands', 'erro', true]]);
+  assert.deepEqual(feitos.map((f) => [f.item, f.resultado, 'mensagem' in f && f.mensagem.length > 0, 'codigo' in f && f.codigo]),
+    [['agents', 'erro', true, 'ENOENT'], ['skills', 'erro', true, 'ENOENT'], ['commands', 'erro', true, 'ENOENT']], 'com o código do sistema, para a tela');
   assert.deepEqual(resultados(desligarAtalhos(origem, sumida)).map(([, r]) => r), ['intocado', 'intocado', 'intocado']);
   assert.deepEqual(retrato(base), antes);
 });
@@ -213,10 +253,12 @@ test('lançamento: sem dar para saber a origem ou criar o atalho, o terminal abr
 });
 
 test('lançamento: a Principal, o Codex e o terminal comum nunca ganham atalhos', (t) => {
-  const { b, s, raiz, daPessoa } = comServico(t, () => { throw new Error('não deve perguntar a origem'); });
+  const { b, s, raiz, daPessoa, registro } = comServico(t, () => { throw new Error('não deve perguntar a origem'); });
   const codex = b.contas.criar({ id: randomUUID(), ia: 'codex', nome: 'Trabalho' }).id;
   for (const [tipo, conta] of [['claude', null], ['claude', 'claude'], ['codex', codex], ['comum', null]] as const) assert.ok(s.lancamento(tipo, conta).ok, `${tipo} ${conta}`);
+  for (const conta of [{ id: 'claude', ia: 'claude' }, { id: codex, ia: 'codex' }] as const) s.prepararClaude(conta);
   assert.deepEqual(readdirSync(path.join(raiz, 'contas')), [`codex-${codex}`]);
   assert.deepEqual(readdirSync(path.join(raiz, 'contas', `codex-${codex}`)), ['config.toml']);
   assert.ok(existsSync(path.join(daPessoa, 'agents', 'a.md')));
+  assert.deepEqual(registro, [], 'nem perguntou a origem: ela lançaria, e o erro iria para o registro');
 });

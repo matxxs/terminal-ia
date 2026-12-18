@@ -177,6 +177,27 @@ Function un.onUninstSuccess
   ${If} $APPDATA == ""
     Return
   ${EndIf}
+  ; As contas extras do Claude podem ter atalhos de pasta (junções) para a .claude da pessoa (src/main/contas/atalhos.ts), e a pessoa
+  ; pode ter criado outros à mão. O RMDir /r entra no atalho e apagaria o que está do outro lado. Por isso, antes, cada subpasta de
+  ; cada pasta de conta passa por um RMDir sem /r: o atalho sai sem que se entre nele; numa pasta de verdade com conteúdo ele falha
+  ; sem estrago, e o RMDir /r de baixo a apaga.
+  FindFirst $R2 $R3 "$APPDATA\terminal-ia-v2\contas\*"
+  ${DoWhile} $R3 != ""
+    ${If} $R3 != "."
+    ${AndIf} $R3 != ".."
+      FindFirst $R4 $R5 "$APPDATA\terminal-ia-v2\contas\$R3\*"
+      ${DoWhile} $R5 != ""
+        ${If} $R5 != "."
+        ${AndIf} $R5 != ".."
+          RMDir "$APPDATA\terminal-ia-v2\contas\$R3\$R5"
+        ${EndIf}
+        FindNext $R4 $R5
+      ${Loop}
+      FindClose $R4
+    ${EndIf}
+    FindNext $R2 $R3
+  ${Loop}
+  FindClose $R2
   RMDir /r "$APPDATA\terminal-ia-v2"
   RMDir /r "$APPDATA\terminal-ia"
 FunctionEnd

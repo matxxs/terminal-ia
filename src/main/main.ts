@@ -72,8 +72,11 @@ function raizDoClaude(pastaConta: string | null): string {
   }
 }
 
-/** Os atalhos das contas extras do Claude levam a esta .claude, a da Principal. Lança se o sistema não diz qual é a pasta da pessoa. */
-const claudeDoUsuario = (): string => pastaClaudeDoUsuario(process.env, homedir());
+/**
+ * Os atalhos das contas extras do Claude levam a esta .claude, a da Principal. Sem CLAUDE_CONFIG_DIR, lança se o sistema não diz qual é a
+ * pasta da pessoa.
+ */
+const claudeDoUsuario = (): string => pastaClaudeDoUsuario(process.env, homedir);
 
 function criarJanela(gerenciador: GerenciadorPty): BrowserWindow {
   const w = new BrowserWindow({
@@ -174,7 +177,8 @@ if (!app.requestSingleInstanceLock()) {
     let importadas = importarPastas01(b, path.join(app.getPath('appData'), 'terminal-ia', 'terminal-ia.db'), Date.now(),
       (m) => console.warn(`[importacao] ${m}`))?.importadas ?? 0;
     const cb = criarCallbacks(b, () => win);
-    const contas = criarServicoContas(b, app.getPath('userData'), { origem: claudeDoUsuario, log: (m) => console.warn(`[contas] ${m}`) });
+    const logContas = (m: string): void => { console.warn(`[contas] ${m}`); };
+    const contas = criarServicoContas(b, app.getPath('userData'), { origem: claudeDoUsuario, log: logContas });
     const nomes = new NomesDoClaude({ gravar: (id, nome) => { b.renomearTerminal(id, nome); }, avisar: cb.aoEvento });
     // Painéis de subagente do Claude: se algo faltar (ex.: node fora do PATH), o app segue sem eles.
     const sub = criarServicoSubagentes({
@@ -216,7 +220,7 @@ if (!app.requestSingleInstanceLock()) {
     const leitor = criarLeitorDeIas(b.contas, { raiz: app.getPath('userData'), aoPreparar: (conta) => { contas.prepararClaude(conta); } });
     ias = leitor;
     void g.prepararCodex(); // já ao abrir: o primeiro Codex não espera a ajuda dele (sem o Codex instalado, nada abre)
-    registrarIpcContas(ipcMain, b.contas, leitor, () => win, { raiz: app.getPath('userData'), origem: claudeDoUsuario });
+    registrarIpcContas(ipcMain, b.contas, leitor, () => win, { raiz: app.getPath('userData'), origem: claudeDoUsuario, log: logContas });
     registrarIpcAdm(ipcMain, () => b.listarProjetos(), () => win);
     // Painel Commit e menu do ramo: o mesmo git do PATH, com o login da pessoa; a sugestão e o "Resolver" usam a IA do Chat.
     let rodarGit: RodarGit | null | undefined;

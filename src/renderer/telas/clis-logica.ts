@@ -186,7 +186,14 @@ export const AVISO_DO_NAVEGADOR = 'O navegador pode entrar direto na conta que j
 export const ROTULO_CLAUDE_DO_USUARIO = 'Usar meus agentes, skills e comandos da .claude';
 /** `origem`: a .claude da pessoa, como o main a encontrou. */
 export const ajudaDoClaudeDoUsuario = (origem: string): string =>
-  `Os terminais novos desta conta passam a ver as pastas agents, skills e commands de ${origem}. O login e as conversas continuam separados.`;
-/** Uma linha por pasta que a conta já tinha e que não foi trocada; a que falta na .claude da pessoa não precisa de aviso. */
-export const avisosDosAtalhos = (feitos: readonly AtalhoDaClaude[]): string[] =>
-  feitos.filter((f) => f.resultado === 'conflito').map((f) => `A conta já tem a pasta ${f.item} própria; ela não foi trocada.`);
+  `Os terminais novos desta conta passam a ver as pastas agents, skills e commands de ${origem}. O login e as conversas continuam separados. `
+  + 'O que esta conta mudar nessas pastas muda também na sua .claude.';
+/**
+ * Uma linha por pasta que a conta já tinha e que não foi trocada (ao marcar), e por atalho para outro lugar que não foi tirado (ao
+ * desmarcar). A que falta na .claude da pessoa não precisa de aviso.
+ */
+export const avisosDosAtalhos = (feitos: readonly AtalhoDaClaude[]): string[] => feitos.flatMap((f) => {
+  if (f.resultado === 'conflito') return [`A conta já tem a pasta ${f.item} própria; ela não foi trocada.`];
+  if (f.resultado === 'outro-lugar') return [`A pasta ${f.item} aponta para outro lugar e não foi tirada.`];
+  return [];
+});

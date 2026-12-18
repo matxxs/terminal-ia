@@ -5,15 +5,18 @@ import { ID_AGENTE, ID_SESSAO } from '../../shared/eventos.ts';
 // Fato do spike (Claude 2.1.341): <pasta do projeto>/<session_id>/subagents/agent-<agent_id>.jsonl,
 // com <pasta do projeto> = dirname(transcript_path da sessão pai).
 
-/** A .claude da pessoa, a pasta que a conta Principal usa: CLAUDE_CONFIG_DIR ou ~/.claude. */
-export function pastaClaudeDoUsuario(env: NodeJS.ProcessEnv, home: string): string {
+/**
+ * A .claude da pessoa, a pasta que a conta Principal usa: CLAUDE_CONFIG_DIR, como caminho completo (o relativo vale a partir de onde o
+ * app roda), ou ~/.claude. `home` só é chamada sem CLAUDE_CONFIG_DIR (o homedir() lança se o sistema não diz qual é a pasta da pessoa).
+ */
+export function pastaClaudeDoUsuario(env: NodeJS.ProcessEnv, home: () => string): string {
   const cfg = env.CLAUDE_CONFIG_DIR?.trim();
-  return cfg ? cfg : path.join(home, '.claude');
+  return cfg ? path.resolve(cfg) : path.join(home(), '.claude');
 }
 
 /** Onde o Claude guarda as conversas: na pasta da conta extra do terminal; sem ela (a Principal), na .claude da pessoa. */
 export function raizProjetosClaude(env: NodeJS.ProcessEnv, home: string, pastaConta: string | null = null): string {
-  return path.join(pastaConta || pastaClaudeDoUsuario(env, home), 'projects');
+  return path.join(pastaConta || pastaClaudeDoUsuario(env, () => home), 'projects');
 }
 
 export function pastaProjetoClaude(raiz: string, cwd: string): string {

@@ -169,9 +169,9 @@ const testes = {
     assert.deepEqual(await caixas(j), [['claude', true], [TRABALHO, false], ['codex', false], [NO_CODEX, true], ['gemini', null], ['opencode', null]]);
   },
 
-  async 'CLIs: "Usar meus agentes, skills e comandos da .claude": só no "Gerenciar" da conta extra do Claude; marcar grava e reabrir mostra marcada; a pasta própria é avisada; a falha volta ao que valia'(abre) {
+  async 'CLIs: "Usar meus agentes, skills e comandos da .claude": só no "Gerenciar" da conta extra do Claude; marcar grava e reabrir mostra marcada; a pasta própria e o atalho para outro lugar são avisados; a falha volta ao que valia'(abre) {
     const ORIGEM = 'C:\\Users\\Ana\\.claude';
-    const j = await pronta(abre, { contas: { extras: [conta(TRABALHO, 'Trabalho'), conta(FAMILIA, 'Família'), conta(NO_CODEX, 'Pessoal', 'codex')], claude: { origem: ORIGEM, conflitos: { [TRABALHO]: ['agents'] } } } });
+    const j = await pronta(abre, { contas: { extras: [conta(TRABALHO, 'Trabalho'), conta(FAMILIA, 'Família'), conta(NO_CODEX, 'Pessoal', 'codex')], claude: { origem: ORIGEM, conflitos: { [TRABALHO]: ['agents'] }, outroLugar: { [TRABALHO]: ['skills'] } } } });
     // Na Principal (ela já usa a .claude) e no Codex, nem a caixa nem a leitura.
     for (const id of ['claude', 'codex', NO_CODEX, 'gemini']) {
       await abrirGerenciar(j, id);
@@ -183,7 +183,8 @@ const testes = {
     // Na extra do Claude: desmarcada, com a pasta de verdade na ajuda.
     await abrirGerenciar(j, TRABALHO);
     await j.ate(CAIXA_CLAUDE_VISTA, 'caixa');
-    const AJUDA = `Os terminais novos desta conta passam a ver as pastas agents, skills e commands de ${ORIGEM}. O login e as conversas continuam separados.`;
+    const AJUDA = `Os terminais novos desta conta passam a ver as pastas agents, skills e commands de ${ORIGEM}. O login e as conversas continuam separados. `
+      + 'O que esta conta mudar nessas pastas muda também na sua .claude.';
     assert.deepEqual(await caixaClaude(j), { texto: 'Usar meus agentes, skills e comandos da .claude', marcada: false, ajuda: AJUDA, avisos: [] });
     // Marcar grava na hora; a pasta agents que a conta já tinha é avisada, uma linha por pasta.
     await j.js(`document.querySelector('#cl-claude').focus()`);
@@ -207,16 +208,17 @@ const testes = {
     await j.falhar('claude.ligar');
     await j.clicar('#cl-claude');
     await j.ate(`document.querySelector('#modal .cl-claude-aviso') !== null`, 'aviso da falha');
-    assert.deepEqual([(await caixaClaude(j)).marcada, (await caixaClaude(j)).avisos], [false, ['erro: Não deu para ligar skills: EPERM: operation not permitted.']]);
+    assert.deepEqual([(await caixaClaude(j)).marcada, (await caixaClaude(j)).avisos], [false, ['erro: Não deu para ligar skills: o Windows não deixou criar o atalho.']]);
     assert.deepEqual(await ruins(j, '#modal *'), []);
     await j.falhar('claude.ligar', false);
-    // Desmarcar grava, e o aviso de antes some.
+    // Desmarcar grava; o aviso de antes some, e o atalho que aponta para outro lugar fica e é avisado.
     await j.tecla('Escape');
     await abrirGerenciar(j, TRABALHO);
     await j.ate(CAIXA_CLAUDE_VISTA, 'caixa');
     await j.clicar('#cl-claude');
     await status(j, 'Salvo. Vale para os próximos terminais.');
-    assert.deepEqual([(await chamadas(j, 'usarClaudeDoUsuario')).at(-1), (await caixaClaude(j)).avisos], [[TRABALHO, false], []]);
+    assert.deepEqual([(await chamadas(j, 'usarClaudeDoUsuario')).at(-1), (await caixaClaude(j)).avisos], [[TRABALHO, false], ['A pasta skills aponta para outro lugar e não foi tirada.']]);
+    assert.deepEqual(await ruins(j, '#modal *'), []);
     await j.tecla('Escape');
     await abrirGerenciar(j, TRABALHO);
     await j.ate(CAIXA_CLAUDE_VISTA, 'caixa');

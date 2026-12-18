@@ -58,13 +58,14 @@ test('Reparar baixa a última release do mesmo repositório das atualizações e
 });
 
 test('apagar tudo: só as duas pastas por extenso, só depois de a pessoa escolher, e nunca em silêncio ou numa atualização', () => {
-  // Nenhuma remoção fora de un.onUninstSuccess, e nenhuma pelo nome do app (a do 0.1 apagava $APPDATA\${APP_FILENAME}).
+  // Nenhuma remoção fora de un.onUninstSuccess, e nenhuma pelo nome do app (a do 0.1 apagava $APPDATA\${APP_FILENAME}). A primeira, sem
+  // /r, só tira os atalhos de dentro das pastas das contas (o teste de baixo).
   const remocoes = [...codigo.matchAll(/^\s*(RMDir|Delete)\b.*$/gm)].map((m) => m[0].trim());
-  assert.deepEqual(remocoes, ['RMDir /r "$APPDATA\\terminal-ia-v2"', 'RMDir /r "$APPDATA\\terminal-ia"']);
+  assert.deepEqual(remocoes, ['RMDir "$APPDATA\\terminal-ia-v2\\contas\\$R3\\$R5"', 'RMDir /r "$APPDATA\\terminal-ia-v2"', 'RMDir /r "$APPDATA\\terminal-ia"']);
   assert.doesNotMatch(codigo, /\$\{(APP_FILENAME|APP_PACKAGE_NAME|PRODUCT_NAME|APP_PRODUCT_FILENAME)\}/);
   const fim = funcao('un.onUninstSuccess');
   const pos = (re: RegExp): number => { const m = fim.match(re); assert.ok(m, String(re)); return m.index!; };
-  const apagar = pos(/RMDir \/r/);
+  const apagar = pos(/FindFirst|RMDir/); // o primeiro passo que mexe nas pastas
   const guardas = [
     pos(/\$\{If\} \$AcaoDesinstalar != "apagar"\n\s+Return/),
     pos(/\$\{If\} \$\{Silent\}\n\s+Return/),
@@ -73,9 +74,41 @@ test('apagar tudo: só as duas pastas por extenso, só depois de a pessoa escolh
   ];
   for (const g of guardas) assert.ok(g < apagar, 'a guarda vem antes de apagar');
   // $APPDATA vazio viraria "\terminal-ia", na raiz do disco: depois de escolher o contexto do usuário, confere e não apaga.
-  assert.match(fim, /SetShellVarContext current\n\s+\$\{If\} \$APPDATA == ""\n\s+Return\n\s+\$\{EndIf\}\n\s+RMDir \/r "\$APPDATA\\terminal-ia-v2"/);
+  assert.match(fim, /SetShellVarContext current\n\s+\$\{If\} \$APPDATA == ""\n\s+Return\n\s+\$\{EndIf\}\n\s+FindFirst \$R2 \$R3 "\$APPDATA\\terminal-ia-v2\\contas\\\*"/);
   // "apagar" só é escolhido pela página, que não roda em silêncio.
   assert.deepEqual([...codigo.matchAll(/StrCpy \$AcaoDesinstalar "(\w+)"/g)].map((m) => m[1]), ['apagar', 'manter', 'reparar']);
+});
+
+// O RMDir /r do NSIS entra nos atalhos de pasta (junções) e apaga o que está do outro lado, e a conta extra do Claude tem atalhos para a
+// .claude da pessoa (src/main/contas/atalhos.ts). O RMDir sem /r tira só o atalho, e numa pasta de verdade com conteúdo falha sem estrago.
+test('apagar tudo: antes do RMDir /r, cada subpasta de cada pasta de conta passa por um RMDir sem /r, que tira o atalho sem entrar nele', () => {
+  const linhas = funcao('un.onUninstSuccess').split('\n').map((l) => l.trim()).filter((l) => l !== '');
+  const inicio = linhas.indexOf('FindFirst $R2 $R3 "$APPDATA\\terminal-ia-v2\\contas\\*"');
+  assert.ok(inicio > 0, 'percorre as pastas das contas');
+  assert.deepEqual(linhas.slice(inicio), [
+    'FindFirst $R2 $R3 "$APPDATA\\terminal-ia-v2\\contas\\*"',
+    '${DoWhile} $R3 != ""',
+    '${If} $R3 != "."',
+    '${AndIf} $R3 != ".."',
+    'FindFirst $R4 $R5 "$APPDATA\\terminal-ia-v2\\contas\\$R3\\*"',
+    '${DoWhile} $R5 != ""',
+    '${If} $R5 != "."',
+    '${AndIf} $R5 != ".."',
+    'RMDir "$APPDATA\\terminal-ia-v2\\contas\\$R3\\$R5"',
+    '${EndIf}',
+    'FindNext $R4 $R5',
+    '${Loop}',
+    'FindClose $R4',
+    '${EndIf}',
+    'FindNext $R2 $R3',
+    '${Loop}',
+    'FindClose $R2',
+    'RMDir /r "$APPDATA\\terminal-ia-v2"',
+    'RMDir /r "$APPDATA\\terminal-ia"',
+  ]);
+  // As pastas percorridas são as do app: <dados>\contas\<ia>-<id>, com os atalhos logo dentro (pasta.ts e atalhos.ts).
+  assert.match(ler('src/main/contas/pasta.ts'), /path\.join\(raiz, 'contas', `\$\{conta\.ia\}-\$\{conta\.id\}`\)/);
+  assert.match(ler('src/main/contas/atalhos.ts'), /const lugar = path\.join\(pastaConta, item\);/);
 });
 
 test('o electron-builder não apaga dados sozinho: deleteAppDataOnUninstall nunca ligado', () => {

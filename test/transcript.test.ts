@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  caminhoTranscriptSubagente, criarFormatadorTranscript, formatarLinhaTranscript, MAX_RESULTADO, pastaProjetoClaude, raizProjetosClaude, resumoArgumentos, textoSeguro,
+  caminhoTranscriptSubagente, criarFormatadorTranscript, formatarLinhaTranscript, MAX_RESULTADO, pastaClaudeDoUsuario, pastaProjetoClaude, raizProjetosClaude, resumoArgumentos,
+  textoSeguro,
 } from '../src/main/subagentes/transcript.ts';
 
 const fx = (n: string) => readFileSync(new URL(`./fixtures/subagente/${n}`, import.meta.url), 'utf8');
@@ -13,11 +14,21 @@ const RAIZ = 'C:\\Users\\usuario\\.claude\\projects';
 const j = (o: unknown) => JSON.stringify(o);
 
 test('raizProjetosClaude respeita CLAUDE_CONFIG_DIR', () => {
-  assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: path.join('x', 'cfg') }, 'h'), path.join('x', 'cfg', 'projects'));
+  assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: path.join('x', 'cfg') }, 'h'), path.resolve('x', 'cfg', 'projects'));
   assert.equal(raizProjetosClaude({}, 'h'), path.join('h', '.claude', 'projects'));
   assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: '  ' }, 'h'), path.join('h', '.claude', 'projects'));
-  assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: path.join('x', 'cfg') }, 'h', null), path.join('x', 'cfg', 'projects'));
+  assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: path.join('x', 'cfg') }, 'h', null), path.resolve('x', 'cfg', 'projects'));
   assert.equal(raizProjetosClaude({ CLAUDE_CONFIG_DIR: path.join('x', 'cfg') }, 'h', path.join('contas', 'claude-1')), path.join('contas', 'claude-1', 'projects'), 'a da conta extra do terminal vale mais');
+});
+
+test('pastaClaudeDoUsuario: CLAUDE_CONFIG_DIR vira caminho completo, sem perguntar a pasta da pessoa; sem ele, ~/.claude', () => {
+  const semCasa = (): string => { throw new Error('não devia perguntar a pasta da pessoa'); };
+  assert.equal(pastaClaudeDoUsuario({ CLAUDE_CONFIG_DIR: 'cfg' }, semCasa), path.resolve('cfg'));
+  assert.equal(pastaClaudeDoUsuario({ CLAUDE_CONFIG_DIR: ' C:\\Dados\\claude ' }, semCasa), 'C:\\Dados\\claude');
+  assert.ok(path.isAbsolute(pastaClaudeDoUsuario({ CLAUDE_CONFIG_DIR: path.join('..', 'cfg') }, semCasa)));
+  assert.equal(pastaClaudeDoUsuario({}, () => 'C:\\Users\\Ana'), path.join('C:\\Users\\Ana', '.claude'));
+  assert.equal(pastaClaudeDoUsuario({ CLAUDE_CONFIG_DIR: '  ' }, () => 'C:\\Users\\Ana'), path.join('C:\\Users\\Ana', '.claude'));
+  assert.throws(() => pastaClaudeDoUsuario({}, semCasa), /não devia perguntar/, 'sem CLAUDE_CONFIG_DIR, a falha de saber a pasta da pessoa chega a quem chamou');
 });
 
 test('pastaProjetoClaude codifica o cwd como o Claude', () => {

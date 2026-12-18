@@ -2,7 +2,7 @@
 // Nenhuma CLI de verdade roda, e as pastas da pessoa são temporárias (test/ligacao/app-falso.ts).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Banco } from '../src/main/db.ts';
@@ -134,6 +134,47 @@ test('sair do app no meio da leitura de uma conta: a IA acaba, o banco fecha, a 
   assert.deepEqual(app.encerrou, ['trava solta', 'SIGKILL'], 'com o banco já fechado');
   if (durou >= ESPERA_DA_SAIDA_MS) { t.skip(`a máquina estava cheia: a saída levou ${durou} ms, e o limite da espera venceu antes de a IA acabar`); return; }
   assert.deepEqual(vivas, [false]);
+});
+
+test('.claude da pessoa nas contas extras: o terminal, o Chat e a leitura da conta ligam os atalhos para <casa>\\.claude, a origem que a tela lê', NO_WINDOWS, async (t) => {
+  const FAMILIA = '5b4d0e3c-7f60-4b8c-9d9e-23456789abcd';
+  const daPessoa = (p: Pastas): string => path.dirname(p.projetosClaude); // <casa>\.claude, sem CLAUDE_CONFIG_DIR no ambiente
+  const app = await abrirApp(t, construido, {
+    antes: (p) => {
+      semear(p);
+      for (const item of ['agents', 'skills', 'commands']) mkdirSync(path.join(daPessoa(p), item), { recursive: true });
+      writeFileSync(path.join(daPessoa(p), 'agents', 'a.md'), 'agente da pessoa');
+      const b = new Banco(path.join(p.dados, 'terminal-ia.db'));
+      try {
+        b.contas.criar({ id: FAMILIA, ia: 'claude', nome: 'Família' });
+        for (const id of [TRABALHO, PESSOAL, FAMILIA]) b.contas.definirClaudeDoUsuario(id, true);
+        b.contas.definirDoChat('claude', PESSOAL);
+      } finally { b.fechar(); }
+      mkdirSync(pastaDa(p, FAMILIA), { recursive: true }); // a leitura só prepara a pasta que já existe
+    },
+  });
+  const origem = daPessoa(app.pastas);
+  const ligada = (id: string): boolean => ['agents', 'skills', 'commands'].every((item) => {
+    const lugar = path.join(pastaDa(app.pastas, id), item);
+    return lstatSync(lugar, { throwIfNoEntry: false })?.isSymbolicLink() === true && realpathSync(lugar) === realpathSync(path.join(origem, item));
+  });
+  assert.deepEqual(await app.api.contas.claudeDoUsuario(TRABALHO), { ok: true, dados: { usar: true, origem } });
+  assert.equal(existsSync(pastaDa(app.pastas, TRABALHO)), false, 'ler a opção não cria nada');
+  // O terminal novo na conta: os atalhos já estão lá quando o Claude abre.
+  const [projeto] = await app.api.projetos.listar();
+  assert.ok(projeto);
+  const r = await app.api.terminais.criar(projeto.id, 'claude', { conta: TRABALHO });
+  assert.ok(r.ok, JSON.stringify(r));
+  await ate('o Claude abrir', () => abertura(app, r.dados.id) !== undefined, contexto(app));
+  assert.equal(ligada(TRABALHO), true, 'terminal');
+  assert.equal(readFileSync(path.join(pastaDa(app.pastas, TRABALHO), 'agents', 'a.md'), 'utf8'), 'agente da pessoa');
+  // O Chat na conta Pessoal e a leitura da situação da Família.
+  assert.ok((await app.api.chat.disponivel()).ok);
+  assert.equal(ligada(PESSOAL), true, 'Chat');
+  assert.ok((await app.api.contas.situacao(FAMILIA)).ok);
+  assert.equal(ligada(FAMILIA), true, 'leitura da conta');
+  assert.deepEqual(readdirSync(path.join(origem, 'agents')), ['a.md'], 'a origem não muda');
+  assert.deepEqual(app.avisos.filter((a) => a.startsWith('[contas]')), []);
 });
 
 test('o painel mostra o subagente de um Claude da conta extra, lido da pasta dela', NO_WINDOWS, async (t) => {

@@ -28,10 +28,11 @@ function montar(t: TestContext, trocar: (l: LeitorDeIas) => Partial<LeitorDeIas>
   t.after(() => { leitor.parar(); banco.fechar(); });
   const canais = new Map<string, Handler>();
   const pagina = {};
+  const registro: string[] = [];
   registrarIpcContas({ handle: (c, f) => { assert.ok(!canais.has(c)); canais.set(c, f); } }, banco.contas, { ...leitor, ...trocar(leitor) },
-    () => ({ isDestroyed: () => false, webContents: pagina }), { raiz: ias.raiz, origem: origem ?? (() => daPessoa) });
+    () => ({ isDestroyed: () => false, webContents: pagina }), { raiz: ias.raiz, origem: origem ?? (() => daPessoa), log: (m) => { registro.push(m); } });
   const pedir = <T = unknown>(canal: string, ...args: unknown[]): Promise<Resp<T>> => Promise.resolve(canais.get(`contas:${canal}`)!({ sender: pagina }, ...args) as Resp<T>);
-  return { ias, banco, canais, pedir, daPessoa };
+  return { ias, banco, canais, pedir, daPessoa, registro };
 }
 const dados = <T>(r: Resp<T>): T => { assert.ok(r.ok, JSON.stringify(r)); return r.dados; };
 const erro = (r: Resp<unknown>): string => { assert.ok(!r.ok, JSON.stringify(r)); return r.erro; };
@@ -216,36 +217,104 @@ test('.claude da pessoa: a Principal, o Codex e as outras IAs são recusados sem
   assert.deepEqual(['claude', 'codex', x, a].map((id) => banco.contas.usaClaudeDoUsuario(id)), [false, false, false, false]);
 });
 
-/** O fs.<nome> de verdade, menos no item `item`, em que lança `mensagem`. */
-function falharNo(t: TestContext, nome: 'symlinkSync' | 'unlinkSync', item: string, mensagem: string): void {
+/**
+ * O fs.<nome> de verdade, menos no item `item`, em que lança como o Node: o código (`codigo`; null: sem código) e o caminho, em inglês.
+ * Devolve o texto lançado.
+ */
+function falharNo(t: TestContext, nome: 'symlinkSync' | 'unlinkSync', item: string, codigo: string | null): string {
   const deVerdade = fs[nome] as (...a: unknown[]) => unknown;
+  const mensagem = `${codigo ?? 'Unknown'}: something went wrong, ${nome === 'symlinkSync' ? 'symlink' : 'unlink'} 'C:\\Users\\Ana\\${item}'`;
   t.mock.method(fs, nome, (...args: unknown[]) => {
-    if (String(args[nome === 'symlinkSync' ? 1 : 0]).endsWith(item)) throw new Error(mensagem);
+    if (String(args[nome === 'symlinkSync' ? 1 : 0]).endsWith(item)) throw Object.assign(new Error(mensagem), codigo === null ? {} : { code: codigo });
     return deVerdade(...args);
   });
   syncBuiltinESMExports(); // o import { symlinkSync } de atalhos.ts passa a ver a troca
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  return mensagem;
 }
+const voltarFs = (t: TestContext): void => { t.mock.restoreAll(); syncBuiltinESMExports(); };
 
 test('.claude da pessoa: o atalho que não pôde ser criado volta tudo como estava e diz qual; o que não pôde ser tirado deixa a opção ligada', async (t) => {
-  const { pedir, banco, ias, daPessoa } = montar(t);
+  const { pedir, banco, ias, daPessoa, registro } = montar(t);
   const a = dados(await pedir<Conta>('criar', { ia: 'claude', nome: 'Trabalho' })).id;
   const pasta = path.join(ias.raiz, 'contas', `claude-${a}`);
   const antes = retrato(daPessoa);
-  falharNo(t, 'symlinkSync', 'skills', 'EPERM: operation not permitted.');
-  assert.equal(erro(await pedir('usarClaudeDoUsuario', a, true)), 'Não deu para ligar skills: EPERM: operation not permitted.');
+  const cru = falharNo(t, 'symlinkSync', 'skills', 'EPERM');
+  assert.equal(erro(await pedir('usarClaudeDoUsuario', a, true)), 'Não deu para ligar skills: o Windows não deixou criar o atalho.');
   assert.deepEqual([readdirSync(pasta), banco.contas.usaClaudeDoUsuario(a), retrato(daPessoa)], [[], false, antes], 'o agents que tinha ligado saiu de novo');
-  t.mock.restoreAll();
-  syncBuiltinESMExports();
+  assert.deepEqual(registro, [`não deu para ligar skills na conta ${a}: ${cru}`], 'o texto do sistema vai só para o registro');
+  voltarFs(t);
   dados(await pedir('usarClaudeDoUsuario', a, true));
-  falharNo(t, 'symlinkSync', 'skills', 'EPERM: operation not permitted');
+  falharNo(t, 'symlinkSync', 'skills', 'EPERM');
   fs.unlinkSync(path.join(pasta, 'skills'));
-  assert.equal(erro(await pedir('usarClaudeDoUsuario', a, true)), 'Não deu para ligar skills: EPERM: operation not permitted.');
+  assert.equal(erro(await pedir('usarClaudeDoUsuario', a, true)), 'Não deu para ligar skills: o Windows não deixou criar o atalho.');
   assert.deepEqual([readdirSync(pasta).sort(), banco.contas.usaClaudeDoUsuario(a)], [['agents', 'commands'], true], 'já ligada: os atalhos que estavam ficam');
-  t.mock.restoreAll();
-  falharNo(t, 'unlinkSync', 'commands', 'EBUSY: resource busy or locked');
-  assert.equal(erro(await pedir('usarClaudeDoUsuario', a, false)), 'Não deu para desligar commands: EBUSY: resource busy or locked.');
+  voltarFs(t);
+  falharNo(t, 'unlinkSync', 'commands', 'EBUSY');
+  assert.equal(erro(await pedir('usarClaudeDoUsuario', a, false)), 'Não deu para desligar commands: erro inesperado.');
   assert.deepEqual([readdirSync(pasta), banco.contas.usaClaudeDoUsuario(a), retrato(daPessoa)], [['commands'], true, antes]);
+});
+
+test('.claude da pessoa: a falha chega à tela pelo código, em português e sem caminho; o texto do sistema fica no registro', async (t) => {
+  const { pedir, banco, ias, registro } = montar(t);
+  const a = dados(await pedir<Conta>('criar', { ia: 'claude', nome: 'Trabalho' })).id;
+  const pasta = path.join(ias.raiz, 'contas', `claude-${a}`);
+  const LIGAR: [string | null, string][] = [['EPERM', 'o Windows não deixou criar o atalho'], ['EACCES', 'o Windows não deixou criar o atalho'],
+    ['ENOENT', 'a pasta não foi encontrada'], ['EBUSY', 'erro inesperado'], [null, 'erro inesperado']];
+  for (const [codigo, motivo] of LIGAR) {
+    registro.length = 0;
+    const cru = falharNo(t, 'symlinkSync', 'agents', codigo);
+    assert.equal(erro(await pedir('usarClaudeDoUsuario', a, true)), `Não deu para ligar agents: ${motivo}.`, String(codigo));
+    assert.deepEqual(registro, [`não deu para ligar agents na conta ${a}: ${cru}`], String(codigo));
+    voltarFs(t);
+  }
+  dados(await pedir('usarClaudeDoUsuario', a, true));
+  for (const [codigo, motivo] of [['EPERM', 'o Windows não deixou tirar o atalho'], ['ENOENT', 'a pasta não foi encontrada'], ['EBUSY', 'erro inesperado']] as const) {
+    falharNo(t, 'unlinkSync', 'skills', codigo);
+    assert.equal(erro(await pedir('usarClaudeDoUsuario', a, false)), `Não deu para desligar skills: ${motivo}.`, codigo);
+    voltarFs(t);
+    assert.equal(banco.contas.usaClaudeDoUsuario(a), true);
+  }
+  assert.deepEqual(readdirSync(pasta).sort(), ['skills'], 'só o que não pôde ser tirado ficou');
+});
+
+test('.claude da pessoa: ligada com uma .claude e desligada com outra, os atalhos antigos ficam, a escolha grava e a resposta diz quais', async (t) => {
+  let origem = '';
+  const { pedir, banco, ias, daPessoa } = montar(t, undefined, () => origem);
+  origem = daPessoa;
+  const a = dados(await pedir<Conta>('criar', { ia: 'claude', nome: 'Trabalho' })).id;
+  const pasta = path.join(ias.raiz, 'contas', `claude-${a}`);
+  dados(await pedir('usarClaudeDoUsuario', a, true));
+  origem = path.join(ias.base, 'outra .claude'); // a pessoa passou a usar CLAUDE_CONFIG_DIR
+  for (const item of ['agents', 'skills']) mkdirSync(path.join(origem, item), { recursive: true });
+  const antes = [retrato(pasta), retrato(daPessoa)];
+  assert.deepEqual(itens(dados(await pedir<AtalhoDaClaude[]>('usarClaudeDoUsuario', a, false))), [['agents', 'outro-lugar'], ['skills', 'outro-lugar'], ['commands', 'outro-lugar']]);
+  assert.deepEqual([retrato(pasta), retrato(daPessoa), banco.contas.usaClaudeDoUsuario(a)], [...antes, false]);
+});
+
+test('.claude da pessoa: o banco falha depois de criar os atalhos e eles saem de novo; o que não sair fica no registro', async (t) => {
+  const { pedir, banco, ias, daPessoa, registro } = montar(t);
+  const a = dados(await pedir<Conta>('criar', { ia: 'claude', nome: 'Trabalho' })).id;
+  const pasta = path.join(ias.raiz, 'contas', `claude-${a}`);
+  const antes = retrato(daPessoa);
+  const definir = banco.contas.definirClaudeDoUsuario.bind(banco.contas);
+  t.mock.method(banco.contas, 'definirClaudeDoUsuario', () => { throw new Error('SQLITE_BUSY: database is locked'); });
+  assert.equal(erro(await pedir('usarClaudeDoUsuario', a, true)), 'Não deu para gravar esta opção.');
+  assert.deepEqual([readdirSync(pasta), banco.contas.usaClaudeDoUsuario(a), retrato(daPessoa)], [[], false, antes]);
+  // O desfazer que não consegue tirar um atalho segue com os outros e conta no registro.
+  const cru = falharNo(t, 'unlinkSync', 'skills', 'EBUSY'); // o banco continua falhando
+  assert.equal(erro(await pedir('usarClaudeDoUsuario', a, true)), 'Não deu para gravar esta opção.');
+  assert.deepEqual(readdirSync(pasta), ['skills']);
+  assert.deepEqual(registro, [`não deu para desfazer skills na conta ${a}: ${cru}`]);
+  voltarFs(t);
+  fs.unlinkSync(path.join(pasta, 'skills'));
+  // Já ligada no banco, nada sai: o banco continua dizendo ligada, e o próximo terminal criaria os atalhos de novo.
+  definir(a, true);
+  fs.symlinkSync(path.join(daPessoa, 'agents'), path.join(pasta, 'agents'), 'junction');
+  t.mock.method(banco.contas, 'definirClaudeDoUsuario', () => { throw new Error('SQLITE_BUSY: database is locked'); });
+  assert.equal(erro(await pedir('usarClaudeDoUsuario', a, true)), 'Não deu para gravar esta opção.');
+  assert.deepEqual(readdirSync(pasta).sort(), ['agents', 'commands', 'skills']);
+  assert.deepEqual(retrato(daPessoa), antes);
 });
 
 test('.claude da pessoa: sem saber onde fica a .claude, os canais dão o texto deles, sem detalhe, e nada muda', async (t) => {

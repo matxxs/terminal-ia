@@ -156,9 +156,14 @@ test('.claude da pessoa: a caixa só na conta extra do Claude; o texto, a ajuda 
     [false, true, false, false, false, false]);
   assert.equal(ROTULO_CLAUDE_DO_USUARIO, 'Usar meus agentes, skills e comandos da .claude');
   assert.equal(ajudaDoClaudeDoUsuario('C:\\Users\\Ana\\.claude'),
-    'Os terminais novos desta conta passam a ver as pastas agents, skills e commands de C:\\Users\\Ana\\.claude. O login e as conversas continuam separados.');
+    'Os terminais novos desta conta passam a ver as pastas agents, skills e commands de C:\\Users\\Ana\\.claude. O login e as conversas continuam separados. '
+    + 'O que esta conta mudar nessas pastas muda também na sua .claude.');
   assert.deepEqual(avisosDosAtalhos([{ item: 'agents', resultado: 'conflito' }, { item: 'skills', resultado: 'sem-origem' }, { item: 'commands', resultado: 'conflito' }]), [
     'A conta já tem a pasta agents própria; ela não foi trocada.', 'A conta já tem a pasta commands própria; ela não foi trocada.',
   ]);
+  assert.deepEqual(avisosDosAtalhos([{ item: 'agents', resultado: 'outro-lugar' }, { item: 'skills', resultado: 'desligado' }, { item: 'commands', resultado: 'outro-lugar' }]), [
+    'A pasta agents aponta para outro lugar e não foi tirada.', 'A pasta commands aponta para outro lugar e não foi tirada.',
+  ]);
   assert.deepEqual(avisosDosAtalhos([{ item: 'agents', resultado: 'ligado' }, { item: 'skills', resultado: 'sem-origem' }, { item: 'commands', resultado: 'desligado' }]), []);
+  assert.deepEqual(avisosDosAtalhos([{ item: 'agents', resultado: 'intocado' }]), []);
 });

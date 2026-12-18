@@ -36,14 +36,19 @@ export interface SituacaoConta { contaId: string; conexao: Conexao; email: strin
 export interface ContaDaPasta { projetoId: number; ia: IaComConta; conta: string }
 /** O id da conta em que o Chat abre em cada IA; o da Principal ('claude') quando não há escolha. */
 export type ContasDoChat = Record<IaComConta, string>;
-/** As pastas da .claude da pessoa que uma conta extra do Claude pode usar, por atalho de pasta dentro da pasta dela. */
+/**
+ * As pastas da .claude da pessoa que uma conta extra do Claude pode usar, por atalho de pasta logo dentro da pasta dela. O "apagar tudo"
+ * do desinstalador (build/installer.nsh, un.onUninstSuccess) tira os atalhos antes do RMDir /r, que entraria neles e apagaria a .claude:
+ * ele percorre toda subpasta de cada pasta de conta, então um item novo aqui já vale lá, desde que fique logo dentro da pasta da conta.
+ */
 export const ITENS_DA_CLAUDE = ['agents', 'skills', 'commands'] as const;
 export type ItemDaClaude = (typeof ITENS_DA_CLAUDE)[number];
 /**
  * Ao ligar: 'ligado' (o atalho está lá), 'sem-origem' (a .claude não tem a pasta) ou 'conflito' (a conta já tem uma pasta, ou um atalho
- * para outro lugar, com esse nome, e ela fica como está). Ao desligar: 'desligado' (o atalho saiu) ou 'intocado' (não era atalho do app).
+ * para outro lugar, com esse nome, e ela fica como está). Ao desligar: 'desligado' (o atalho saiu), 'outro-lugar' (é um atalho, mas para
+ * outro lugar, e fica) ou 'intocado' (não há atalho).
  */
-export type ResultadoDoAtalho = 'ligado' | 'sem-origem' | 'conflito' | 'desligado' | 'intocado';
+export type ResultadoDoAtalho = 'ligado' | 'sem-origem' | 'conflito' | 'desligado' | 'outro-lugar' | 'intocado';
 export interface AtalhoDaClaude { item: ItemDaClaude; resultado: ResultadoDoAtalho }
 /** `usar`: a conta usa as pastas da .claude da pessoa; `origem`: essa pasta (a que a Principal usa). */
 export interface ClaudeDoUsuario { usar: boolean; origem: string }
