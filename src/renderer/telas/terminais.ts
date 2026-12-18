@@ -15,7 +15,7 @@ import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { montarCpuRodape } from '../componentes/cpu-rodape.ts';
 import { montarBarra } from '../componentes/barra-abas.ts';
-import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
+import { ICONE_RESTAURAR, montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
 import { el, trocarConteudo } from '../componentes/dom.ts';
 import { montarMenu, trocarItens } from '../componentes/menu.ts';
 import { modalAberto } from '../componentes/modal.ts';
@@ -27,8 +27,8 @@ import { esquecerArquivos, montarArquivos } from '../arquivos/arquivos-tela.ts';
 import { opcaoGrade } from '../opcao-grade.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
 import {
-  alternarExpandido, alternarTodos, areaDaParte, comNovo, focoAposFechar, focoNaGrade, montarGrade, ordemDeUso, quantosNaGrade,
-  recolher, rotuloDeTodos, SEM_RECOLHA, tirarDaRecolha, todosRecolhidos, trazer, trocarNaRecolha, type Area, type Recolha,
+  alternarExpandido, areaDaParte, comFaixas, comNovo, focoAposFechar, focoNaGrade, montarGrade, ordemDeUso, quantosNaGrade,
+  recolher, SEM_RECOLHA, tirarDaRecolha, todosRecolhidos, trazer, trocarNaRecolha, type Area, type Recolha,
 } from './grade-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
 import { contasDoApp } from '../contas-estado.ts';
@@ -201,10 +201,11 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   // O terminal de administrador só existe com um projeto aberto: esta tela é sempre de um projeto.
   const opcoesAdm = montarOpcoesAdm((shell) => { void abrirAdm(shell); });
   const menuNovo = montarMenu(btnNovo, [...opcoesMenu.botoes, ...opcoesAdm], { id: `${lugar.prefixo}-menu-novo`, aoAbrir: () => { void detectar(); } });
-  // Grade: "Recolher todos" enquanto há algum na grade; "Mostrar todos" com todos recolhidos (grade-logica.ts). Sem a grade, escondido.
-  const btnTodos = botao('btn tt-recolher-todos', 'Recolher todos');
-  btnTodos.hidden = true;
-  btnTodos.addEventListener('click', () => { alternarTodosNaGrade(); });
+  // Grade, com um terminal expandido: sem a faixa da parte (um só na tela), é aqui que se desfaz o expandir. Escondido nos outros casos.
+  const btnRestaurar = botao('btn-icone tt-restaurar', '', ICONE_RESTAURAR);
+  rotular(btnRestaurar, 'Restaurar a divisão');
+  btnRestaurar.hidden = true;
+  btnRestaurar.addEventListener('click', () => { if (recolha.expandido !== null) expandirOuRestaurar(recolha.expandido); });
 
   const itemRenomear = botao('menu-item', 'Renomear terminal');
   itemRenomear.addEventListener('click', () => { renomear(terminalVisto()); });
@@ -240,7 +241,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     },
   });
   const faixa = el('div', 'tt-barra');
-  faixa.append(barra.el, btnNovo, menuNovo, btnTodos, arq.botao, arq.botaoCommit, btnProjeto, menuProjeto);
+  faixa.append(barra.el, btnNovo, menuNovo, btnRestaurar, arq.botao, arq.botaoCommit, btnProjeto, menuProjeto);
   // Dicas com as teclas configuradas.
   const teclaRenomear = el('span', 'menu-tecla');
   itemRenomear.append(teclaRenomear);
@@ -273,16 +274,14 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   cartaoFalha.append(h2Falha, btnTentar);
   vazio.append(cartao, cartaoFalha);
   area.append(pilha, vazio, arq.painel, arq.painelCommit);
-  // Grade com todos recolhidos: a área diz isso e oferece "Mostrar todos". Fica na pilha, no lugar da grade, como a vista de arquivo.
+  // Grade com todos recolhidos: a área diz isso e manda clicar numa aba. Fica na pilha, no lugar da grade, como a vista de arquivo.
   const cartaoRecolhidos = el('div', 'tt-recolhidos');
   cartaoRecolhidos.hidden = true;
   const secaoRecolhidos = el('section', 'tt-recolhidos-cartao');
   secaoRecolhidos.setAttribute('aria-labelledby', `${lugar.prefixo}-recolhidos-titulo`);
-  const h2Recolhidos = el('h2', '', 'Todos os terminais estão recolhidos');
+  const h2Recolhidos = el('h2', '', 'Todos os terminais estão recolhidos. Clique numa aba para mostrar.');
   h2Recolhidos.id = `${lugar.prefixo}-recolhidos-titulo`;
-  const btnMostrarTodos = botao('btn btn-primario', 'Mostrar todos');
-  btnMostrarTodos.addEventListener('click', () => { alternarTodosNaGrade(); });
-  secaoRecolhidos.append(h2Recolhidos, el('p', 'tt-vazio-texto', 'Eles continuam rodando. Clique numa aba acima ou em Mostrar todos.'), btnMostrarTodos);
+  secaoRecolhidos.append(h2Recolhidos, el('p', 'tt-vazio-texto', 'Eles continuam rodando.'));
   cartaoRecolhidos.append(secaoRecolhidos);
   pilha.append(cartaoRecolhidos);
 
@@ -385,11 +384,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     cartao.hidden = listaFalhou;
     cartaoFalha.hidden = !listaFalhou;
     pilha.hidden = abas.length === 0 && arquivo === null; // só abas de arquivo escondidas: o cartão ocupa a área toda
-    // Grade: com todos recolhidos, a área diz isso; o botão da barra alterna entre recolher e mostrar todos.
+    // Grade: com todos recolhidos, a área diz isso; com um expandido, a barra tem o botão que restaura a divisão.
     cartaoRecolhidos.hidden = !nenhumNaGrade() || arquivo !== null;
-    btnTodos.hidden = !grade || abas.length === 0;
-    const rotuloTodos = rotuloDeTodos(ids, recolha);
-    if (btnTodos.textContent !== rotuloTodos) btnTodos.textContent = rotuloTodos;
+    btnRestaurar.hidden = !grade || recolha.expandido === null;
+    btnRestaurar.title = comTecla('Restaurar a divisão', atalhos.mapa()['terminal.expandir']);
     // A ordem de uso é guardada também sem a grade (ligada depois, ela começa pelos usados de verdade), mas só com a lista dos
     // terminais carregada: antes não há nenhum, e a ordem lembrada se perderia.
     const uso = ordemDeUso(ids, usos.get(projeto.id) ?? [], id);
@@ -404,7 +402,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     for (const a of abas) {
       const t = terminais.get(a.id)!;
       t.definirTitulo(a.titulo);
-      t.definirParte(g ? { area: partes.get(a.id) ?? fora, aba: a, foco: a.id === id, expandido: recolha.expandido === a.id } : null);
+      t.definirParte(g ? { area: partes.get(a.id) ?? fora, aba: a, foco: a.id === id, expandido: recolha.expandido === a.id, faixa: comFaixas(g) } : null);
     }
     // Quem entra se mede (pausar) e aparece (definirAVista) na mesma tarefa: o primeiro quadro já sai certo.
     for (const a of abas) {
@@ -477,20 +475,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   }
 
   /**
-   * "Recolher todos" / "Mostrar todos" (o botão da barra, ou o da área com todos recolhidos). O foco que estava na grade, ou no
-   * botão da área, segue o que fica à vista; no botão da barra, fica nele.
-   */
-  function alternarTodosNaGrade(): void {
-    if (!grade || terminais.size === 0) return;
-    const ativo = document.activeElement;
-    const leva = (ativo !== null && pilha.contains(ativo)) || focoPerdido();
-    pararDeEsperar();
-    recolha = alternarTodos([...terminais.keys()], recolha);
-    atualizar();
-    if (leva) focarConteudo();
-  }
-
-  /**
    * Expandir ou restaurar (botão da faixa, Ctrl+Shift+Enter): o terminal ocupa a área inteira do projeto, e os outros ficam
    * escondidos (vivos, do último tamanho, sem a marca "recolhido"); restaurar devolve a grade. O foco fica nele.
    */
@@ -501,11 +485,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     recolha = alternarExpandido(recolha, id);
     vistos.set(projeto.id, id);
     atualizar();
-    if (!t.el.contains(document.activeElement)) t.focar();
+    const ativo = document.activeElement;
+    if (!t.el.contains(ativo) || ativo?.closest('.ct-faixa')) t.focar(); // a faixa pode ter saído da vista com o foco nela
   }
 
   const focarSemTerminais = (): void => {
-    if (nenhumNaGrade()) { btnMostrarTodos.focus(); return; } // todos recolhidos: no "Mostrar todos" da área
+    if (nenhumNaGrade()) { barra.focar(); return; } // todos recolhidos: na aba marcada, que traz o terminal de volta
     const primeira = opcoesVazio.botoes.find((b) => b.getAttribute('aria-disabled') !== 'true');
     (vazio.hidden ? btnNovo : listaFalhou ? btnTentar : primeira ?? btnNovo).focus();
   };

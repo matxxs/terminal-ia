@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  alternarExpandido, alternarTodos, areaDaParte, cabe, comNovo, focoAposFechar, focoNaGrade, MAX_A_VISTA, montarGrade, ordemDeUso,
-  PARTE_MIN_ALTURA, PARTE_MIN_LARGURA, quantosAVista, quantosNaGrade, recolher, rotuloDeTodos, SEM_RECOLHA, tirarDaRecolha,
+  alternarExpandido, areaDaParte, cabe, comFaixas, comNovo, focoAposFechar, focoNaGrade, MAX_A_VISTA, montarGrade, ordemDeUso,
+  PARTE_MIN_ALTURA, PARTE_MIN_LARGURA, quantosAVista, quantosNaGrade, recolher, SEM_RECOLHA, tirarDaRecolha,
   todosRecolhidos, trazer, trocarNaRecolha, type Area, type Grade,
 } from '../src/renderer/telas/grade-logica.ts';
 
@@ -15,6 +15,8 @@ const linhas = (g: Grade): string[][] => {
   for (const p of g.partes) (r[p.linha - 1] ??= []).push(p.id);
   return r;
 };
+
+const recolherTodos = (todos: string[]) => ({ recolhidos: [...todos], expandido: null });
 
 test('grade: até 6 à vista, cada parte com pelo menos 360x180', () => {
   assert.deepEqual([MAX_A_VISTA, PARTE_MIN_LARGURA, PARTE_MIN_ALTURA], [6, 360, 180]);
@@ -162,16 +164,21 @@ test('trazer pela aba: tira a marca, no lugar do usado há mais tempo; com um ex
   assert.deepEqual(linhas(montarGrade(ids(7), uso, GRANDE, trazer(r7, 't2'))), [['t1', 't2', 't3'], ['t4', 't5', 't7']]);
 });
 
-test('"Recolher todos" e "Mostrar todos": o rótulo, a troca e o expandido desfeito', () => {
+test('todosRecolhidos: só com terminais e todos recolhidos', () => {
   const todos = ['t1', 't2', 't3'];
-  assert.equal(rotuloDeTodos(todos, SEM_RECOLHA), 'Recolher todos');
-  assert.equal(rotuloDeTodos(todos, recolher(recolher(SEM_RECOLHA, 't1'), 't2')), 'Recolher todos');
-  const r = alternarTodos(todos, alternarExpandido(recolher(SEM_RECOLHA, 't1'), 't2'));
-  assert.deepEqual(r, { recolhidos: ['t1', 't2', 't3'], expandido: null });
-  assert.deepEqual([todosRecolhidos(todos, r), rotuloDeTodos(todos, r)], [true, 'Mostrar todos']);
-  assert.deepEqual(alternarTodos(todos, r), SEM_RECOLHA);
+  assert.equal(todosRecolhidos(todos, recolherTodos(todos)), true);
   assert.equal(todosRecolhidos([], SEM_RECOLHA), false);
   assert.equal(todosRecolhidos(todos, recolher(SEM_RECOLHA, 't1')), false);
+});
+
+test('faixa de cada parte: só com 2 ou mais terminais na tela', () => {
+  const um = montarGrade(['t1'], [], GRANDE);
+  const dois = montarGrade(['t1', 't2'], [], GRANDE);
+  assert.deepEqual([comFaixas(um), comFaixas(dois)], [false, true]);
+  assert.equal(comFaixas(montarGrade(ids(3), [], GRANDE, recolher(recolher(SEM_RECOLHA, 't1'), 't2'))), false, 'sobrou um: sem faixa');
+  assert.equal(comFaixas(montarGrade(ids(3), [], GRANDE, recolher(SEM_RECOLHA, 't1'))), true, 'mostrar outro: as faixas voltam');
+  assert.equal(comFaixas(montarGrade(ids(3), [], GRANDE, alternarExpandido(SEM_RECOLHA, 't2'))), false, 'expandido: sem faixa');
+  assert.equal(comFaixas(montarGrade(ids(3), [], GRANDE, recolherTodos(ids(3)))), false, 'nenhum: sem faixa');
 });
 
 test('o foco na grade: nunca num recolhido (vai para o usado mais recentemente que ficou); com um expandido, ele', () => {
@@ -180,7 +187,7 @@ test('o foco na grade: nunca num recolhido (vai para o usado mais recentemente q
   assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'b', r), 'c');
   assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'a', r), 'a');
   assert.equal(focoNaGrade(abas, [], 'b', r), 'a'); // sem histórico: a ordem das abas
-  assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'b', alternarTodos(abas, SEM_RECOLHA)), 'b', 'todos recolhidos: a aba dele continua a marcada');
+  assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'b', recolherTodos(abas)), 'b', 'todos recolhidos: a aba dele continua a marcada');
   assert.equal(focoNaGrade(abas, ['a'], 'a', alternarExpandido(SEM_RECOLHA, 'c')), 'c');
   assert.equal(focoNaGrade(abas, [], null, SEM_RECOLHA), null);
 });
@@ -202,6 +209,6 @@ test('quantosNaGrade: as partes que a grade teria, sem os recolhidos; com um exp
   assert.equal(quantosNaGrade(ids(8), GRANDE), 6);
   assert.equal(quantosNaGrade(ids(8), { largura: 1048, altura: 732 }, recolher(SEM_RECOLHA, 't1')), 4);
   assert.equal(quantosNaGrade(ids(3), GRANDE, recolher(recolher(SEM_RECOLHA, 't1'), 't2')), 1);
-  assert.equal(quantosNaGrade(ids(3), GRANDE, alternarTodos(ids(3), SEM_RECOLHA)), 0);
+  assert.equal(quantosNaGrade(ids(3), GRANDE, recolherTodos(ids(3))), 0);
   assert.equal(quantosNaGrade(ids(5), GRANDE, alternarExpandido(SEM_RECOLHA, 't4')), 1);
 });

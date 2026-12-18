@@ -129,14 +129,9 @@ export function todosRecolhidos(ids: readonly string[], r: Recolha): boolean {
   return ids.length > 0 && ids.every((id) => r.recolhidos.includes(id));
 }
 
-/** O botão da barra do projeto: "Mostrar todos" com todos recolhidos; senão "Recolher todos". */
-export function rotuloDeTodos(ids: readonly string[], r: Recolha): 'Recolher todos' | 'Mostrar todos' {
-  return todosRecolhidos(ids, r) ? 'Mostrar todos' : 'Recolher todos';
-}
-
-/** "Recolher todos" recolhe todos e desfaz o expandido; "Mostrar todos" tira a marca de todos (a grade mostra até 6, pela ordem de uso). */
-export function alternarTodos(ids: readonly string[], r: Recolha): Recolha {
-  return todosRecolhidos(ids, r) ? SEM_RECOLHA : { recolhidos: [...ids], expandido: null };
+/** A faixa de cada parte (nome e botões) só aparece com 2 ou mais terminais na tela; com 1 só, ele ocupa a altura toda. */
+export function comFaixas(g: Grade): boolean {
+  return g.partes.length >= 2;
 }
 
 /** O terminal fechou: sai dos recolhidos e, se era o expandido, a grade volta. */

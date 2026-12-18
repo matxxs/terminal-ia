@@ -278,8 +278,11 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ab-status[data-estado="pergunta"]::before { content: "!" / ""; --forma: none; width: 14px; height: 14px; border-radius: 50%; background: var(--amarelo); color: var(--fundo); font-size: var(--fs-xs); font-weight: 600; line-height: 14px; text-align: center; }
 /* Aba pausada (a conversa da IA volta quando ela for aberta): duas barras no lugar do status, e a palavra à vista. */
 .ab-status[data-estado="pausada"] { --forma: polygon(0 0, 3px 0, 3px 100%, 0 100%, 0 0, 5px 0, 100% 0, 100% 100%, 5px 100%, 5px 0); color: var(--suave); } /* pausa */
-/* A palavra à vista, além do rótulo: "pausada" (a conversa volta ao abrir a aba) e "recolhido" (grade: o botão Recolher da faixa). */
-.ab-pausa, .ab-recolhido { flex: none; margin-left: 6px; padding: 0 4px; border: 1px solid var(--borda-campo); border-radius: 4px; color: var(--texto); font-size: var(--fs-xs); line-height: 16px; }
+/* A palavra à vista, além do rótulo: "pausada" (a conversa volta ao abrir a aba). */
+.ab-pausa { flex: none; margin-left: 6px; padding: 0 4px; border: 1px solid var(--borda-campo); border-radius: 4px; color: var(--texto); font-size: var(--fs-xs); line-height: 16px; }
+/* Recolhido (grade): o traço do botão Recolher no fim da aba, na cor de texto secundário, antes do X. */
+.ab-recolhido { flex: none; display: inline-grid; place-items: center; margin-left: 6px; color: var(--suave); }
+.ab-recolhido .icone { width: 16px; height: 16px; }
 
 /* Menus "+" e "⋯": presos abaixo do botão; sem espaço à direita, abrem para a esquerda. */
 .menu { position: fixed; position-area: bottom span-right; position-try-fallbacks: flip-inline; inset: auto; margin: 4px 0; min-width: 240px; max-width: 360px; max-height: calc(100vh - 56px); overflow: auto; padding: 4px; border: 1px solid var(--borda-campo); border-radius: var(--raio-btn); background: var(--painel); color: var(--texto); }
@@ -366,9 +369,10 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 /* Grade com todos os terminais recolhidos: um cartão no lugar da grade, como o de "Nenhum terminal neste projeto". */
 .tt-recolhidos { position: relative; min-width: 0; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 20px; }
 .tt-recolhidos-cartao { width: min(360px, 100%); display: flex; flex-direction: column; gap: 8px; }
-/* "Recolher todos" / "Mostrar todos" (só com a grade): na ponta direita da barra, antes de Arquivos. */
-.tt-barra > .tt-recolher-todos { flex: none; margin-left: auto; white-space: nowrap; }
-.tt-barra > .tt-recolher-todos:not([hidden]) + .tt-arquivos { margin-left: 0; }
+/* Restaurar a divisão (só com um terminal expandido): na ponta direita da barra, antes de Arquivos. */
+.tt-barra > .tt-restaurar { margin-left: auto; }
+.tt-barra > .tt-restaurar:not([hidden]) + .tt-arquivos { margin-left: 0; }
+.tt-barra > .tt-restaurar:is(:hover, :focus-visible) { background: var(--principal); color: var(--texto); }
 .ct-linha { flex: 1; min-height: 0; display: flex; }
 /* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
 .ct-xterm-caixa { flex: 1; min-width: 0; min-height: 0; padding: 4px 2px 2px 8px; overflow: hidden; background: var(--fundo); contain: size; }

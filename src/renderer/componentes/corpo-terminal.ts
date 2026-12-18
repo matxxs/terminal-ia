@@ -16,7 +16,7 @@ import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
 import { copiarTexto } from './copiar.ts';
 import { idDaAba, idDoCorpo } from './barra-abas.ts';
-import { botao, rotular } from './pecas.ts';
+import { botao, ICONES, rotular } from './pecas.ts';
 import { logoCli } from './logo-cli.ts';
 import { situacaoDaAba, temStatus, type Aba, type Retomada } from '../telas/abas-logica.ts';
 import { atalhos } from '../atalhos-registro.ts';
@@ -58,6 +58,8 @@ export interface ParteDoCorpo {
   foco: boolean;
   /** É o expandido (ocupa a área inteira do projeto): o botão diz "Restaurar". */
   expandido: boolean;
+  /** A faixa aparece: só com 2 ou mais terminais na tela (telas/grade-logica.ts, comFaixas); com 1 só, ele ocupa a altura toda. */
+  faixa: boolean;
 }
 
 export interface CorpoTerminal {
@@ -136,9 +138,9 @@ export function temaAtual() {
 }
 
 /** Os botões da faixa (grade), como no desenho: o traço do Recolher e os cantos do Expandir (para fora) e do Restaurar (para dentro). */
-const ICONE_RECOLHER = 'M5 12h14';
+const ICONE_RECOLHER = ICONES.recolher;
 const ICONE_EXPANDIR = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
-const ICONE_RESTAURAR = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
+export const ICONE_RESTAURAR = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
 
 export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): CorpoTerminal {
   let estadoAtual: EstadoTerminal | null = ganchos.estadoInicial ?? null;
@@ -153,6 +155,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pausado = false; // a tela do projeto está guardada, ou o terminal não cabe na grade
   let naGrade = false; // o último definirParte deu um lugar a ele
+  let comFaixa = false; // e a faixa dele está à vista
   let medido = false; // já saiu dos 80x24 com que o xterm nasce
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
@@ -253,6 +256,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     if (p === null) {
       if (!naGrade) return;
       naGrade = false;
+      comFaixa = false;
       faixaPintada = '';
       faixa.hidden = true;
       faixaInfo.replaceChildren();
@@ -269,7 +273,10 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     el.setAttribute('role', 'group');
     el.removeAttribute('aria-labelledby');
     el.setAttribute('aria-label', p.aba.titulo);
-    faixa.hidden = false;
+    const tinha = comFaixa;
+    comFaixa = p.faixa;
+    faixa.hidden = !p.faixa;
+    if (tinha !== comFaixa) agendarAjuste(); // a faixa saiu ou voltou: o xterm ganha ou perde a altura dela e se ajusta
     if (p.foco) faixa.dataset.foco = ''; else delete faixa.dataset.foco;
     pintarFaixa(p.aba);
     pintarBotoes(p);
@@ -600,9 +607,9 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (!term || term.textarea !== document.activeElement) pintarDica();
     },
     focar: focarCorpo,
-    temFaixa: () => naGrade,
-    focoNaFaixa: () => naGrade && faixa.contains(document.activeElement),
-    focarFaixa() { if (naGrade) btnRecolher.focus(); },
+    temFaixa: () => naGrade && comFaixa,
+    focoNaFaixa: () => naGrade && comFaixa && faixa.contains(document.activeElement),
+    focarFaixa() { if (naGrade && comFaixa) btnRecolher.focus(); },
     temSelecao,
     copiar() { if (term && copiarTexto(term.getSelection())) term.clearSelection(); },
     limparSelecao() { term?.clearSelection(); },

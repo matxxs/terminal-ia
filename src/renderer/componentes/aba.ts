@@ -42,8 +42,10 @@ export function criarAbaTerminal(a: Aba): AbaMontada {
   // Aba pausada: a palavra à vista, além do sinal (o leitor de tela ouve o rótulo da aba).
   const pausa = temStatus(a.tipo) ? el('span', 'ab-pausa', 'pausada') : null;
   if (pausa) pausa.hidden = true;
-  // Recolhido na grade (botão Recolher da faixa): a palavra à vista, em qualquer terminal; o rótulo da aba também diz.
-  const recolhido = el('span', 'ab-recolhido', 'recolhido');
+  // Recolhido na grade (botão Recolher da faixa): o traço do botão, no fim da aba, em qualquer terminal; o rótulo da aba diz "recolhido".
+  const recolhido = el('span', 'ab-recolhido');
+  recolhido.title = 'Recolhido: clique para mostrar';
+  recolhido.append(icone(ICONES.recolher));
   recolhido.hidden = true;
   aba.append(logoCli(a.tipo, 'ab-logo'), ...(status ? [status] : []), inicio, nome, numero, conta, ...(pausa ? [pausa] : []), recolhido);
   const x = botao('ab-x', '', ICONES.fechar);
