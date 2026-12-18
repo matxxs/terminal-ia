@@ -89,24 +89,27 @@ test('quais ficam à vista: os usados mais recentemente, na ordem das abas; traz
 });
 
 test('fechar: o foco vai para o usado mais recentemente que ficou; fechar outro não muda o foco', () => {
-  assert.equal(focoAposFechar(['c', 'a', 'b'], 'c', 'c'), 'a');
-  assert.equal(focoAposFechar(['c', 'a', 'b'], 'c', 'b'), 'c');
-  assert.equal(focoAposFechar(['c'], 'c', 'c'), null);
+  const abc = ['a', 'b', 'c'];
+  assert.equal(focoAposFechar(abc, ['c', 'a', 'b'], 'c', 'c'), 'a');
+  assert.equal(focoAposFechar(abc, ['c', 'a', 'b'], 'c', 'b'), 'c');
+  assert.equal(focoAposFechar(['c'], ['c'], 'c', 'c'), null);
   // com outro à vista, os recolhidos não entram, mesmo usados depois
-  assert.equal(focoAposFechar(['c', 'a', 'b', 'd'], 'c', 'c', ['a', 'b']), 'd');
+  assert.equal(focoAposFechar(['a', 'b', 'c', 'd'], ['c', 'a', 'b', 'd'], 'c', 'c', ['a', 'b']), 'd');
 });
 
-test('fechar o único à vista: volta o recolhido usado por último, e não o vizinho de aba', () => {
-  // abas a, b, c, d; o d estava à vista e os outros recolhidos: o b foi usado por último, e o vizinho de aba do d é o c
-  assert.equal(focoAposFechar(['d', 'b', 'c', 'a'], 'd', 'd', ['a', 'b', 'c']), 'b');
-  assert.equal(focoAposFechar(['d', 'a', 'c', 'b'], 'd', 'd', ['a', 'b', 'c']), 'a');
-  // sem registro de uso (a ordem de uso traz os que nunca tiveram o foco na ordem das abas): o vizinho de aba
-  const abas = ['a', 'b', 'c'];
-  assert.equal(focoAposFechar(ordemDeUso(abas, [], 'c'), 'c', 'c', ['a', 'b']), 'a');
-  // um recolhido que não é o primeiro das abas e foi usado antes dos outros
-  assert.equal(focoAposFechar(ordemDeUso(['a', 'b', 'c', 'd'], ['c', 'a'], 'd'), 'd', 'd', ['a', 'b', 'c']), 'c');
+test('fechar o único à vista: volta o recolhido usado por último; sem uso, o vizinho de aba (direita, senão esquerda)', () => {
+  const abcd = ['a', 'b', 'c', 'd'];
+  // o d estava à vista e os outros recolhidos: o a foi usado por último, e o vizinho de aba do d é o c
+  assert.equal(focoAposFechar(abcd, ['d', 'a', 'c', 'b'], 'd', 'd', ['a', 'b', 'c']), 'a');
+  assert.equal(focoAposFechar(abcd, ['d', 'b', 'c', 'a'], 'd', 'd', ['a', 'b', 'c']), 'b');
+  // fechando o b: o usado por último foi o d (nem o vizinho da direita, c, nem o da esquerda, a)
+  assert.equal(focoAposFechar(abcd, ['b', 'd', 'a', 'c'], 'b', 'b', ['a', 'c', 'd']), 'd');
+  // sem registro de uso: o vizinho da direita; sem ele, o da esquerda
+  assert.equal(focoAposFechar(['a', 'b', 'c'], [], 'b', 'b', ['a', 'c']), 'c');
+  assert.equal(focoAposFechar(['a', 'b', 'c'], [], 'c', 'c', ['a', 'b']), 'b');
+  assert.equal(focoAposFechar(['a', 'b', 'c'], ['c'], 'a', 'a', ['b', 'c']), 'c', 'o único com uso vale mais que o vizinho');
   // fechar um recolhido enquanto outro está à vista: o foco fica onde estava
-  assert.equal(focoAposFechar(['d', 'b'], 'd', 'b', ['b']), 'd');
+  assert.equal(focoAposFechar(['b', 'd'], ['d', 'b'], 'd', 'b', ['b']), 'd');
 });
 
 test('terminal novo sem o foco: entra como o segundo mais recente, à vista, sem tirar o lugar de quem tem o foco', () => {
@@ -195,15 +198,15 @@ test('o foco na grade: nunca num recolhido (vai para o usado mais recentemente q
   assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'b', r), 'c');
   assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'a', r), 'a');
   assert.equal(focoNaGrade(abas, [], 'b', r), 'a'); // sem histórico: a ordem das abas
-  assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'b', recolherTodos(abas)), 'b', 'todos recolhidos: a aba dele continua a marcada');
+  assert.equal(focoNaGrade(abas, ['b', 'c', 'a'], 'b', recolherTodos(abas)), 'b', 'nenhum à vista (não acontece na tela): devolve o foco que já tinha');
   assert.equal(focoNaGrade(abas, ['a'], 'a', alternarExpandido(SEM_RECOLHA, 'c')), 'c');
   assert.equal(focoNaGrade(abas, [], null, SEM_RECOLHA), null);
 });
 
 test('fechar: o foco pula os recolhidos; o fechado sai da recolha; "Começar uma nova" fica no lugar da antiga', () => {
-  assert.equal(focoAposFechar(['c', 'a', 'b'], 'c', 'c', ['a']), 'b');
-  assert.equal(focoAposFechar(['c', 'a'], 'c', 'c', ['a']), 'a', 'só recolhidos: volta o usado por último');
-  assert.equal(focoAposFechar(['c', 'a', 'b'], 'a', 'c', ['b']), 'a');
+  assert.equal(focoAposFechar(['a', 'b', 'c'], ['c', 'a', 'b'], 'c', 'c', ['a']), 'b');
+  assert.equal(focoAposFechar(['a', 'c'], ['c', 'a'], 'c', 'c', ['a']), 'a', 'só recolhidos: volta o usado por último');
+  assert.equal(focoAposFechar(['a', 'b', 'c'], ['c', 'a', 'b'], 'a', 'c', ['b']), 'a');
   const r = { recolhidos: ['t1', 't2'], expandido: null };
   assert.deepEqual(tirarDaRecolha(r, 't1'), { recolhidos: ['t2'], expandido: null });
   assert.equal(tirarDaRecolha(r, 't3'), r);

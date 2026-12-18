@@ -693,19 +693,23 @@ const cenarios = {
     assert.deepEqual([await recolhidos(j), (await forma(j)).linhas.flat().includes('t3')], [[], true]);
   },
 
-  async 'grade: fechar o único terminal à vista, com os outros recolhidos, traz o recolhido usado por último, ativo, sem faixa e sem área vazia; o outro continua recolhido'(abre) {
-    const j = await abre(comuns(3), { config: LIGADA }); // 1280x800: cabem os 3, [2, 1]
-    assert.equal(await j.js(`!!document.querySelector('.tt-recolhidos')`), false, 'a área "todos recolhidos" não existe mais');
+  async 'grade: fechar o único terminal à vista, com os outros recolhidos, traz o recolhido usado por último, ativo, sem faixa e sem área vazia; os outros continuam recolhidos'(abre) {
+    const j = await abre(comuns(4), { config: LIGADA }); // 1280x800: cabem os 4, [2, 2]
     await j.clicar(aba('t2'));
+    await j.clicar(aba('t4'));
     await j.clicar(aba('t3'));
-    await j.clicar(aba('t1')); // ordem de uso: t1, t3, t2 (o t3 foi usado depois do t2, que é o vizinho de aba do t1)
+    await j.clicar(aba('t1')); // ordem de uso: t1, t3, t4, t2: o usado por último não é o primeiro recolhido (t2) nem o vizinho de aba do t1 (t2)
+    await j.clicar(RECOLHER('t4'));
     await j.clicar(RECOLHER('t3'));
     await j.clicar(RECOLHER('t2'));
-    assert.deepEqual([(await forma(j)).linhas, await faixasAVista(j), await recolhidos(j)], [[['t1']], 0, ['t2', 't3']]);
+    assert.deepEqual([(await forma(j)).linhas, await faixasAVista(j), await recolhidos(j)], [[['t1']], 0, ['t2', 't3', 't4']]);
     await fecharOUnico(j, 't1');
-    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await faixasAVista(j)], [[['t3']], ['t2'], 0]);
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await faixasAVista(j)], [[['t3']], ['t2', 't4'], 0]);
+    const [corpo, pilha] = [await j.caixa('#ct-t3-corpo'), await j.caixa(`${LADO(0)} .tt-pilha`)];
+    assert.equal(await j.js("document.querySelector('#ct-t3-corpo').checkVisibility()"), true, 'o terminal que voltou está à vista');
+    assert.ok(['x', 'y', 'largura', 'altura'].every((c) => Math.abs(corpo[c] - pilha[c]) <= 1), JSON.stringify([corpo, pilha]));
     assert.equal(await teclado(j), 't3', 'o foco de teclado vai para o terminal que voltou');
-    assert.equal((await j.abas()).length, 2);
+    assert.equal((await j.abas()).length, 3);
   },
 
   async 'grade: Expandir faz o terminal ocupar a área inteira, com o foco; os outros ficam escondidos, sem a marca e sem mudar de tamanho; Restaurar devolve a grade'(abre) {

@@ -606,7 +606,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     // deles, que volta à grade; um por vez, para a vizinha na barra.
     const ids = modelo().map((a) => a.id);
     const seguinte = grade
-      ? focoAposFechar(ordemDeUso(ids, usos.get(projeto.id) ?? [], vista()), vista()!, id, recolha.recolhidos)
+      ? focoAposFechar(ids, usos.get(projeto.id) ?? [], vista()!, id, recolha.recolhidos)
       : vistaAposFechar(ids, vista()!, id);
     recolha = tirarDaRecolha(recolha, id);
     if (grade && seguinte !== null && recolha.recolhidos.includes(seguinte)) recolha = trazer(recolha, seguinte); // era recolhido: volta à grade, no lugar do que fechou
@@ -775,7 +775,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       const [comFoco, ...aoLado] = comTexto();
       // Aba de arquivo à vista: valem os atalhos de aba (fechar, próxima, anterior); renomear não faz nada.
       return {
-        vista: t?.reg().tipo ?? (arq.vista() !== null ? 'comum' : terminais.get(vista() ?? '')?.reg().tipo ?? null),
+        vista: t?.reg().tipo ?? (arq.vista() !== null ? 'comum' : null),
         foco: foco(), vivo: t !== undefined && aceitaEntrada(t.estado()),
         selecao: comFoco?.temSelecao() ?? false, selecaoAoLado: aoLado.some((x) => x.temSelecao()),
         mudancas: arq.contem(document.activeElement) && arq.temMudancas(),

@@ -88,13 +88,17 @@ export function areaDaParte(p: Parte): string {
 
 /**
  * Quem fica com o foco depois de fechar `fechado`: o mesmo, se era outro; senão o usado mais recentemente que ficou à vista, fora
- * dos `recolhidos`. Se só sobraram recolhidos, o usado mais recentemente entre eles (quem nunca teve o foco vem na ordem das abas,
- * em `uso`), que sai da recolha. null: não sobrou nenhum terminal.
+ * dos `recolhidos` (`usados`: a ordem de uso lembrada; quem nunca teve o foco vem depois, na ordem das abas `ids`). Se só sobraram
+ * recolhidos, o usado mais recentemente entre eles, que sai da recolha; se nenhum tem registro de uso, o vizinho de aba (o da direita
+ * ou, sem ele, o da esquerda). null: não sobrou nenhum terminal.
  */
-export function focoAposFechar(uso: readonly string[], foco: string, fechado: string, recolhidos: readonly string[] = []): string | null {
+export function focoAposFechar(ids: readonly string[], usados: readonly string[], foco: string, fechado: string, recolhidos: readonly string[] = []): string | null {
   if (foco !== fechado) return foco;
-  const outros = uso.filter((id) => id !== fechado);
-  return outros.find((id) => !recolhidos.includes(id)) ?? outros[0] ?? null;
+  const restantes = ids.filter((id) => id !== fechado);
+  const conhecidos = [...new Set(usados)].filter((id) => restantes.includes(id));
+  const ordem = ordemDeUso(restantes, usados, null);
+  const i = ids.indexOf(fechado);
+  return ordem.find((id) => !recolhidos.includes(id)) ?? conhecidos[0] ?? ids[i + 1] ?? ids[i - 1] ?? null;
 }
 
 /** A ordem de uso com um terminal que acabou de ser criado sem receber o foco: ele aparece, e o com o foco continua na frente. */
