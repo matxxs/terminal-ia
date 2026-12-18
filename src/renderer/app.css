@@ -193,9 +193,9 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .tt { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .tt [hidden] { display: none; }
 /* A tela de um projeto fora da vista, ou com outra tela do app aberta, fica montada (telas/lados.ts): invisível, inerte e fora
-   do fluxo, sobre a área toda. O X da aba à vista se mostraria (visibility: visible) por cima do que está na tela. */
+   do fluxo, sobre a área toda. Os botões da aba à vista se mostrariam (visibility: visible) por cima do que está na tela. */
 #principal > .tt.tt-guardada { position: absolute; inset: 0; visibility: hidden; }
-#principal > .tt[inert] .ab-x { visibility: hidden; }
+#principal > .tt[inert] .ab-botao { visibility: hidden; }
 /* Dois projetos lado a lado: uma tela de terminais inteira em cada lado, a divisória entre elas e, embaixo, na largura toda, só o
    rodapé do lado em uso. Trocar o lado em uso não muda o tamanho de nada. As medidas são as de telas/lados-logica.ts. */
 #principal.ld { --ld-esquerda: 1fr; --ld-direita: 1fr; position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(400px, var(--ld-esquerda)) 4px minmax(400px, var(--ld-direita)); padding: 0 0 28px; overflow: hidden; }
@@ -240,7 +240,7 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ab-aba { display: flex; align-items: center; width: 100%; height: 100%; padding: 0 10px; border: 0; border-right: 1px solid var(--borda); background: transparent; color: var(--suave); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .ab-item:hover > .ab-aba { background: var(--principal); color: var(--texto); }
 .ab-item > .ab-aba[aria-selected="true"] { background: var(--fundo); box-shadow: inset 0 2px var(--acento-texto); color: var(--texto); }
-.ab-aba:focus-visible, .ab-x:focus-visible { outline-offset: -2px; }
+.ab-aba:focus-visible, .ab-botao:focus-visible { outline-offset: -2px; }
 .ab-logo { display: block; flex: none; width: 16px; height: 16px; margin-right: 6px; }
 .logo-mono { background: currentColor; color: var(--texto); -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain; }
 .logo-comum { width: auto; height: auto; font-family: var(--fonte-mono); font-size: var(--fs-xs); font-weight: 600; color: var(--texto); }
@@ -257,13 +257,24 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
   .ab-aba { padding-left: 8px; }
   .ab-logo, .ab-status { margin-right: 4px; }
 }
-/* O X aparece na aba à vista e, nas outras, com o mouse ou o foco: toma o lugar do fim do nome, sem mudar a largura da aba. */
-.ab-x { position: absolute; top: 4px; right: 2px; display: grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); cursor: pointer; visibility: hidden; }
-.ab-x .icone { width: 20px; height: 20px; padding: 3px; border-radius: 4px; }
-.ab-x:hover { color: var(--texto); }
-.ab-x:hover .icone { background: var(--borda); }
-.ab-item:is(:hover, :focus-within) > .ab-x, .ab-aba[aria-selected="true"] + .ab-x { visibility: visible; }
+/* Os botões da aba, com os desenhos dos botões de janela do Windows: o X e, na grade (aba.ts), Recolher e Expandir antes dele, nessa
+   ordem; no expandido, Restaurar no lugar do Expandir. Aparecem na aba à vista e, nas outras, com o mouse ou o foco: tomam o lugar
+   do fim do nome, sem mudar a largura da aba. O Restaurar do expandido fica sempre à vista. Na cor do texto da aba; apagados (a
+   cor secundária) fora da aba à vista e do mouse. */
+.ab-botao { position: absolute; top: 4px; right: 2px; display: grid; place-items: center; width: var(--alvo-min); height: var(--alvo-min); padding: 0; border: 0; border-radius: var(--raio-btn); background: transparent; color: var(--suave); cursor: pointer; visibility: hidden; }
+.ab-expandir { right: 34px; }
+.ab-recolher { right: 66px; }
+.ab-botao .icone { width: 20px; height: 20px; padding: 2px; border-radius: 4px; }
+.ab-botao:hover { color: var(--texto); }
+.ab-botao:hover .icone { background: var(--borda); }
+.ab-item:hover > .ab-botao, .ab-aba[aria-selected="true"] ~ .ab-botao { color: var(--texto); }
+.ab-item:is(:hover, :focus-within) > .ab-botao, .ab-aba[aria-selected="true"] ~ .ab-botao, .ab-item[data-botoes="expandido"] > .ab-expandir { visibility: visible; }
 .ab-item:is(:hover, :focus-within) > .ab-aba, .ab-aba[aria-selected="true"] { padding-right: 28px; }
+.ab-item[data-botoes="parte"]:is(:hover, :focus-within) > .ab-aba, .ab-item[data-botoes="parte"] > .ab-aba[aria-selected="true"] { padding-right: 92px; }
+.ab-item[data-botoes="expandido"] > .ab-aba { padding-right: 60px; }
+/* O desenho de 16x16 com traço de 1px, nítido, como o do Windows; o X, em diagonal, suavizado. */
+.icone-janela { stroke-width: 1; stroke-linecap: butt; stroke-linejoin: miter; shape-rendering: crispEdges; }
+.ab-x .icone-janela { shape-rendering: geometricPrecision; }
 .ab-antes::before, .ab-depois::after { position: absolute; z-index: 1; top: 0; bottom: 1px; width: 20px; font-size: var(--fs-base); line-height: 37px; color: var(--texto); pointer-events: none; }
 .ab-antes::before { content: "‹" / ""; left: 0; padding-left: 3px; background: linear-gradient(to right, var(--painel) 60%, transparent); }
 .ab-depois::after { content: "›" / ""; right: 0; padding-right: 3px; background: linear-gradient(to left, var(--painel) 60%, transparent); text-align: right; }
@@ -348,27 +359,15 @@ input, select, textarea { min-height: var(--alvo-min); padding: 6px 10px; border
 .ct-corpo[inert] .ct-pausa, .tt[inert] .ct-pausa { clip-path: polygon(-9px -9px, -8px -9px, -8px -8px); }
 /* Grade (Parâmetros › "Dividir a tela entre os terminais do projeto"): 6 colunas, para cada linha ter 1, 2 ou 3 partes iguais.
    Quantas linhas e onde fica cada parte vêm de telas/grade-logica.ts. Quem não cabe fica no lugar da primeira, fora da vista pelas
-   regras acima. A linha entre as partes é a sombra de 1px de cada uma, no vão; a da beirada fica cortada. */
+   regras acima. Entre as partes, um vão de 1px. */
 .tt-pilha.tt-grade { --grade-linhas: 1; grid-template: repeat(var(--grade-linhas), minmax(0, 1fr)) / repeat(6, minmax(0, 1fr)); gap: 1px; overflow: clip; }
-.tt-grade > .ct-corpo { background: var(--painel); box-shadow: 0 0 0 1px var(--borda); }
+.tt-grade > .ct-corpo { background: var(--painel); }
 .tt-grade > .aq-vista { grid-area: 1 / 1 / -1 / -1; } /* a aba de arquivo ocupa a área toda; as partes ficam escondidas, do mesmo tamanho */
-.tt-grade .ct-faixa:not([hidden]) ~ :is(.ct-capa, .ct-retomada) { top: 34px; } /* a faixa, quando está à vista, fica em cima da capa e do aviso */
-/* A faixa de cada parte: o nome, o sinal e a conta da aba (e, à direita, os botões da parte). A com o foco não se distingue só pela
-   cor: tem a barra em cima e o negrito. 34px: cabem os botões de 32px e a linha de baixo. */
-.ct-faixa { flex: none; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 1px 0 10px; border-bottom: 1px solid var(--borda); background: var(--painel); color: var(--suave); font-size: var(--fs-sm); white-space: nowrap; }
-.ct-faixa[data-foco] { background: var(--acento-suave); box-shadow: inset 0 3px var(--acento-texto); color: var(--texto); }
-.ct-faixa-info { flex: 1; min-width: 0; display: flex; align-items: center; }
-.ct-faixa-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-.ct-faixa[data-foco] .ct-faixa-nome { font-weight: 600; }
-.ct-faixa[data-foco] .ab-conta { color: var(--texto); } /* sobre a mancha de acento, só --texto */
-/* Os botões da parte (Recolher; Expandir e Restaurar), à direita da faixa: botões de ícone de 32px, como os da barra. */
-.ct-faixa-botoes { flex: none; display: flex; }
-.ct-faixa .btn-icone:hover { background: var(--principal); color: var(--texto); }
-.ct-faixa .btn-icone:focus-visible { outline-offset: -2px; }
-.ct-faixa[data-foco] .btn-icone { color: var(--texto); }
-/* Restaurar a divisão (só com um terminal expandido): na ponta direita da barra, antes de Arquivos. */
-.tt-barra > .tt-restaurar { margin-left: auto; }
-.tt-barra > .tt-restaurar:not([hidden]) + .tt-arquivos { margin-left: 0; }
+/* Com 2 ou mais terminais na tela, cada parte tem uma borda fina, e a com o foco, a de acento (corpo-terminal.ts, definirParte). Ela
+   é desenhada por cima da margem do xterm, sem ocupar lugar: o terminal tem o mesmo tamanho com ou sem ela. Por cima da capa e do
+   aviso de retomada também. Com 1 só na tela, nenhuma: ele ocupa a área toda. */
+.ct-corpo[data-borda]::after { content: ""; position: absolute; z-index: 20; inset: 0; border: 1px solid var(--borda); pointer-events: none; }
+.ct-corpo[data-borda][data-ativa]::after { border-color: var(--acento-texto); }
 .ct-linha { flex: 1; min-height: 0; display: flex; }
 /* O xterm nunca empurra a área: só ocupa o espaço que sobra. Até ele se ajustar a um espaço menor, o resto fica cortado. */
 .ct-xterm-caixa { flex: 1; min-width: 0; min-height: 0; padding: 4px 2px 2px 8px; overflow: hidden; background: var(--fundo); contain: size; }

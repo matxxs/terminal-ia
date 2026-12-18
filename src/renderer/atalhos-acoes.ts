@@ -22,6 +22,8 @@ export interface SituacaoTerminais {
   mudancas?: boolean;
   /** A tela está dividida (grade) e há um terminal à vista nela: o atalho de expandir age. */
   grade?: boolean;
+  /** Na tela dividida, 2 ou mais terminais estão na tela (nenhum expandido): o atalho de recolher age no que tem o foco. */
+  podeRecolher?: boolean;
 }
 
 export interface Situacao {
@@ -38,7 +40,7 @@ export interface Situacao {
 /** Feito pela tela de terminais. */
 export type EfeitoTerminais =
   | 'abrirMenuNovo' | 'criarIgual' | 'fechar' | 'renomear' | 'avisarNomeAutomatico' | 'proximaAba' | 'abaAnterior'
-  | 'sairProximo' | 'sairAnterior' | 'copiar' | 'colar' | 'proximaMudanca' | 'mudancaAnterior' | 'expandir';
+  | 'sairProximo' | 'sairAnterior' | 'copiar' | 'colar' | 'proximaMudanca' | 'mudancaAnterior' | 'expandir' | 'recolher';
 /** Feito pelo app, em qualquer tela. 'nada': a tecla é do app, mas não há o que fazer. */
 export type EfeitoApp = 'irAoOutroLado' | 'irParaNovo' | 'avisarSemProjeto' | 'abrirPasta' | 'novaConversa' | 'alternarLateral' | 'abrirConfiguracoes' | 'nada';
 export type Efeito = EfeitoTerminais | EfeitoApp;
@@ -65,6 +67,7 @@ export function efeitoDoAtalho(id: IdAcao, s: Situacao): Efeito | null {
     case 'terminal.fechar': return comAba('fechar');
     case 'terminal.renomear': return comAba(t?.vista && nomeAutomatico(t.vista) ? 'avisarNomeAutomatico' : 'renomear');
     case 'terminal.expandir': return t?.grade ? 'expandir' : null; // sem a grade, a tecla segue para o terminal
+    case 'terminal.recolher': return t?.podeRecolher ? 'recolher' : null; // com 1 só na tela, a tecla segue o caminho normal
     case 'aba.proxima': return comAba('proximaAba');
     case 'aba.anterior': return comAba('abaAnterior');
     case 'projeto.outro': return t && s.doisLados ? 'irAoOutroLado' : null;

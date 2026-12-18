@@ -31,7 +31,8 @@ const aba = (id) => `#ct-${id}-aba`;
 const UM = (seletor) => `([...document.querySelectorAll(${JSON.stringify(seletor)})].find((e) => !e.closest('.tt-guardada')) ?? null)`;
 /** Os elementos do seletor fora das telas de projeto guardadas. */
 const TODOS = (seletor) => `[...document.querySelectorAll(${JSON.stringify(seletor)})].filter((e) => !e.closest('.tt-guardada'))`;
-const X = (id) => `${aba(id)} + .ab-x`;
+/** O X da aba de um terminal: na grade, Recolher e Expandir ficam entre a aba e ele. */
+const X = (id) => `${aba(id)} ~ .ab-x`;
 const MAIS = '[aria-label="Novo terminal"].btn-icone';
 const PROJETO = '.tt-projeto';
 

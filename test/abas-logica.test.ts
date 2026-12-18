@@ -97,7 +97,7 @@ test('rotuloDaAba: nome completo e status; o terminal comum, só o nome', () => 
   for (const e of ['ocupado', 'ocioso', 'pergunta', 'encerrado', 'indisponivel', null] as const) assert.equal(rotulo(reg('t', 'comum', 1), e), 'Terminal');
 });
 
-test('situacaoDaAba: o que a aba (e a faixa da grade) diz depois do nome; o terminal comum não tem', () => {
+test('situacaoDaAba: o que a aba diz depois do nome; o terminal comum não tem', () => {
   const de = (t: TerminalReg, e: EstadoTerminal | null): string | null => situacaoDaAba(abas([t], e)[0]!);
   const claude = reg('a', 'claude', 2, 'Corrigir login');
   assert.equal(de(claude, 'ocioso'), 'Aguardando');

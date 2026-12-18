@@ -8,7 +8,6 @@ import type { Api } from '../../shared/api.ts';
 import type { EstadoTerminal } from '../../shared/eventos.ts';
 import type { TerminalReg } from '../../main/db.ts';
 import { nomeAutomatico, tituloCompleto } from '../../shared/nome-terminal.ts';
-import { comTecla } from '../../shared/atalhos.ts';
 import { definirInerte, prepararPausa } from './xterm-pausa.ts';
 import { temaXterm } from './xterm-tema.ts';
 import { confirmar } from './confirmar.ts';
@@ -16,9 +15,8 @@ import { abrirRenomear } from './renomear-terminal.ts';
 import { avisar } from './avisos.ts';
 import { copiarTexto } from './copiar.ts';
 import { idDaAba, idDoCorpo } from './barra-abas.ts';
-import { botao, ICONES, rotular } from './pecas.ts';
-import { logoCli } from './logo-cli.ts';
-import { situacaoDaAba, temStatus, type Aba, type Retomada } from '../telas/abas-logica.ts';
+import { botao } from './pecas.ts';
+import type { Retomada } from '../telas/abas-logica.ts';
 import { atalhos } from '../atalhos-registro.ts';
 import { EVENTO_TEMA } from '../tema.ts';
 import { opcaoHistorico } from '../opcao-historico.ts';
@@ -43,23 +41,18 @@ export interface GanchosCorpo {
   pausada?: boolean;
   /** "Começar uma nova", no aviso da conversa que não voltou. */
   aoComecarNova?: () => void;
-  /** Na grade: o botão Recolher da faixa. Quem decide o que fica à vista e para onde vai o foco é a tela (terminais.ts). */
-  aoRecolher?: () => void;
-  /** Na grade: o botão Expandir (ou Restaurar) da faixa. Também aqui, quem decide é a tela. */
-  aoExpandir?: () => void;
 }
 
-/** Na grade (Parâmetros › "Dividir a tela…"): o lugar do terminal e o que a faixa dele mostra. */
+/** Na grade (Parâmetros › "Dividir a tela…"): o lugar do terminal e a borda dele. Os botões da parte ficam na aba (aba.ts). */
 export interface ParteDoCorpo {
   /** O `grid-area` da parte (telas/grade-logica.ts, areaDaParte). */
   area: string;
-  aba: Aba;
-  /** É o terminal com o foco: a faixa fica destacada. */
+  /** O nome do terminal: a parte é um grupo com ele. */
+  titulo: string;
+  /** Com 2 ou mais terminais na tela, a parte tem uma borda fina; com 1 só, nenhuma (ele ocupa a área toda). */
+  borda: boolean;
+  /** É o terminal com o foco: a borda fica na cor de acento. */
   foco: boolean;
-  /** É o expandido (ocupa a área inteira do projeto): o botão diz "Restaurar". */
-  expandido: boolean;
-  /** A faixa aparece: só com 2 ou mais terminais na tela (telas/grade-logica.ts, comFaixas); com 1 só, ele ocupa a altura toda. */
-  faixa: boolean;
 }
 
 export interface CorpoTerminal {
@@ -77,8 +70,8 @@ export interface CorpoTerminal {
   /** Fora da vista: invisível e inerte (sem teclado, clique, Tab nem leitor de tela), com o mesmo tamanho. */
   definirAVista(v: boolean): void;
   /**
-   * Grade ligada: o lugar do terminal, com a faixa do nome em cima; vale também para o que não cabe e está fora da vista.
-   * null, sem a grade: o corpo ocupa a área toda, sem faixa, e volta a ser o painel da aba.
+   * Grade ligada: o lugar do terminal e a borda; vale também para o que não cabe e está fora da vista.
+   * null, sem a grade: o corpo ocupa a área toda, sem borda, e volta a ser o painel da aba.
    */
   definirParte(p: ParteDoCorpo | null): void;
   /**
@@ -90,12 +83,6 @@ export interface CorpoTerminal {
   pausar(v: boolean, depois?: boolean): void;
   /** Foco no xterm; se ainda carrega, assim que abrir; com falha, na aba. */
   focar(): void;
-  /** Na grade: a faixa da parte tem botões (grade ligada). Sem a grade, está escondida e não é parada do F6. */
-  temFaixa(): boolean;
-  /** O foco está num botão da faixa. */
-  focoNaFaixa(): boolean;
-  /** Foco no botão Recolher da faixa (parada do F6 entre o terminal e os painéis). */
-  focarFaixa(): void;
   /** Com painéis de subagente ao lado, "Sair do terminal" passa por eles antes da aba: muda a dica falada. */
   definirPaineis(v: boolean): void;
   /** Com algum texto: arrastar ou dar um clique duplo no vazio também marca, mas não há o que copiar. */
@@ -137,11 +124,6 @@ export function temaAtual() {
   return temaXterm((token) => css.getPropertyValue(token), document.documentElement.style.colorScheme === 'light');
 }
 
-/** Os botões da faixa (grade), como no desenho: o traço do Recolher e os cantos do Expandir (para fora) e do Restaurar (para dentro). */
-const ICONE_RECOLHER = ICONES.recolher;
-const ICONE_EXPANDIR = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
-export const ICONE_RESTAURAR = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
-
 export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): CorpoTerminal {
   let estadoAtual: EstadoTerminal | null = ganchos.estadoInicial ?? null;
   let destruido = false;
@@ -155,7 +137,6 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pausado = false; // a tela do projeto está guardada, ou o terminal não cabe na grade
   let naGrade = false; // o último definirParte deu um lugar a ele
-  let comFaixa = false; // e a faixa dele está à vista
   let medido = false; // já saiu dos 80x24 com que o xterm nasce
   let ignorarRespostas = false;
   let esperaFoco: Element | null = null; // onde o foco espera o xterm abrir
@@ -190,77 +171,15 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   const linha = document.createElement('div');
   linha.className = 'ct-linha';
   linha.append(caixaXterm);
-  // Na grade, em cima de cada parte com 2 ou mais na tela: o nome e o sinal da aba (sem a grade, ou com 1 só, escondida). A faixa não é botão nem parada do Tab:
-  // clicar nela, como em qualquer ponto da parte, leva o teclado ao terminal (o mousedown do corpo, mais abaixo). O que se repinta
-  // fica em `faixaInfo`; os botões da parte ficam ao lado dele.
-  const faixa = document.createElement('div');
-  faixa.className = 'ct-faixa';
-  faixa.hidden = true;
-  const faixaInfo = document.createElement('div');
-  faixaInfo.className = 'ct-faixa-info';
-  // Os botões da parte, à direita: botões comuns (paradas do Tab), com o nome do terminal. Só avisam a tela (terminais.ts).
-  const botoesFaixa = document.createElement('div');
-  botoesFaixa.className = 'ct-faixa-botoes';
-  const btnRecolher = botao('btn-icone ct-recolher', '', ICONE_RECOLHER);
-  btnRecolher.addEventListener('click', () => { ganchos.aoRecolher?.(); });
-  const btnExpandir = botao('btn-icone ct-expandir', '', ICONE_EXPANDIR);
-  btnExpandir.addEventListener('click', () => { ganchos.aoExpandir?.(); });
-  botoesFaixa.append(btnRecolher, btnExpandir);
-  faixa.append(faixaInfo, botoesFaixa);
-  let faixaPintada = '';
-  /** O nome de cada botão diz de qual terminal ele é ("Recolher Claude Code"): no aria-label e, igual, na dica do mouse. */
-  let parteAtual: ParteDoCorpo | null = null; // a dica do Expandir se repinta quando a tecla muda na tela Atalhos
-  const pintarBotoes = (p: ParteDoCorpo): void => {
-    parteAtual = p;
-    rotular(btnRecolher, `Recolher ${p.aba.titulo}`);
-    const nome = `${p.expandido ? 'Restaurar' : 'Expandir'} ${p.aba.titulo}`;
-    btnExpandir.setAttribute('aria-label', nome);
-    btnExpandir.title = comTecla(nome, atalhos.mapa()['terminal.expandir']); // a tecla, só na dica do mouse
-    btnExpandir.querySelector('path')?.setAttribute('d', p.expandido ? ICONE_RESTAURAR : ICONE_EXPANDIR);
-  };
-  el.append(faixa, nota, linha);
-  /** Refeita só quando o texto, a conta ou o sinal muda: o clique nela passa por aqui (o foco muda) e não pode perder o alvo. */
-  const pintarFaixa = (aba: Aba): void => {
-    const situacao = situacaoDaAba(aba);
-    const sinal = aba.retomada === 'pausada' ? 'pausada' : aba.estado ?? 'nenhum';
-    const chave = JSON.stringify([aba.titulo, aba.texto, aba.tipo, aba.conta, situacao, sinal]);
-    if (chave === faixaPintada) return;
-    faixaPintada = chave;
-    const nome = document.createElement('span');
-    nome.className = 'ct-faixa-nome';
-    nome.textContent = `${aba.texto.inicio}${aba.texto.nome}${aba.texto.numero}`;
-    const partes: HTMLElement[] = [logoCli(aba.tipo, 'ab-logo')];
-    if (temStatus(aba.tipo)) {
-      const status = document.createElement('span');
-      status.className = 'ab-status'; // o mesmo sinal da aba (forma e cor, app.css)
-      status.dataset.estado = sinal;
-      partes.push(status);
-    }
-    partes.push(nome);
-    if (aba.conta !== null) {
-      const conta = document.createElement('span');
-      conta.className = 'ab-conta'; // como na aba: só com duas ou mais contas daquela IA
-      conta.dir = 'auto';
-      conta.textContent = aba.conta;
-      partes.push(conta);
-    }
-    if (situacao !== null) {
-      const leitor = document.createElement('span');
-      leitor.className = 'so-leitor';
-      leitor.textContent = `, ${situacao}`;
-      partes.push(leitor);
-    }
-    faixaInfo.replaceChildren(...partes);
-  };
+  el.append(nota, linha);
+  // A borda da parte (com 2 ou mais na tela) é desenhada por cima da margem do xterm (app.css, .ct-corpo[data-borda]): ela não ocupa
+  // lugar, e o terminal tem o mesmo tamanho com ou sem ela, com ou sem o foco.
   const definirParte = (p: ParteDoCorpo | null): void => {
     if (p === null) {
       if (!naGrade) return;
       naGrade = false;
-      comFaixa = false;
-      faixaPintada = '';
-      faixa.hidden = true;
-      faixaInfo.replaceChildren();
-      delete faixa.dataset.foco;
+      el.toggleAttribute('data-borda', false);
+      el.toggleAttribute('data-ativa', false);
       el.style.gridArea = '';
       el.setAttribute('role', 'tabpanel');
       el.setAttribute('aria-labelledby', idDaAba(t.id));
@@ -272,15 +191,9 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     // A parte é um grupo com o nome do terminal (no lugar do painel da aba, que é o que se vê sem a grade).
     el.setAttribute('role', 'group');
     el.removeAttribute('aria-labelledby');
-    el.setAttribute('aria-label', p.aba.titulo);
-    const tinha = comFaixa;
-    comFaixa = p.faixa;
-    faixa.hidden = !p.faixa;
-    if (tinha !== comFaixa) agendarAjuste(); // a faixa saiu ou voltou: o xterm ganha ou perde a altura dela e se ajusta
-    if (tinha && !comFaixa && faixa.contains(document.activeElement)) focarCorpo(); // o foco não fica num botão que sumiu
-    if (p.foco) faixa.dataset.foco = ''; else delete faixa.dataset.foco;
-    pintarFaixa(p.aba);
-    pintarBotoes(p);
+    el.setAttribute('aria-label', p.titulo);
+    el.toggleAttribute('data-borda', p.borda);
+    el.toggleAttribute('data-ativa', p.borda && p.foco);
   };
   // Conversa que volta ao reabrir o app: a capa cobre o xterm enquanto a CLI redesenha; o aviso, quando ela não volta. Os dois
   // ficam por cima do corpo, que não muda de tamanho: o PTY nunca é redimensionado por eles. A capa nunca mostra o comando.
@@ -341,7 +254,7 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
     if (term) term.options.disableStdin = !vivo;
   };
   pintarEstado();
-  const pararDicas = atalhos.aoMudar(() => { pintarEstado(); if (parteAtual) pintarBotoes(parteAtual); });
+  const pararDicas = atalhos.aoMudar(pintarEstado);
 
   /** Falhou a retomada: no "Começar uma nova". Coberto pela capa ou sem o xterm ainda: na aba, esperando por ele. */
   function focarCorpo(): void {
@@ -383,8 +296,6 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
   el.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
     const alvo = e.target instanceof Element ? e.target : null;
-    // Os botões da faixa (grade) agem no clique e não levam o foco: ele fica onde estava, e a tela decide para onde vai.
-    if (alvo?.closest('.ct-faixa button')) { e.preventDefault(); return; }
     if (retomada !== null) {
       if (alvo?.closest('button, .ct-retomada-linha')) return;
       e.preventDefault();
@@ -608,9 +519,6 @@ export function montarCorpo(t: TerminalReg, api: Api, ganchos: GanchosCorpo): Co
       if (!term || term.textarea !== document.activeElement) pintarDica();
     },
     focar: focarCorpo,
-    temFaixa: () => naGrade && comFaixa,
-    focoNaFaixa: () => naGrade && comFaixa && faixa.contains(document.activeElement),
-    focarFaixa() { if (naGrade && comFaixa) btnRecolher.focus(); },
     temSelecao,
     copiar() { if (term && copiarTexto(term.getSelection())) term.clearSelection(); },
     limparSelecao() { term?.clearSelection(); },

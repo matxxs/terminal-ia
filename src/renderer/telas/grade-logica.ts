@@ -111,7 +111,7 @@ export function quantosNaGrade(ids: readonly string[], area: Area, recolha: Reco
   return montarGrade(ids, [], area, recolha).partes.length;
 }
 
-/** Recolher (botão da faixa): sai da grade e, se era o expandido, a grade volta com os outros. */
+/** Recolher (botão da aba, Ctrl+Shift+M): sai da grade e, se era o expandido, a grade volta com os outros. */
 export function recolher(r: Recolha, id: string): Recolha {
   if (r.recolhidos.includes(id)) return r;
   return { recolhidos: [...r.recolhidos, id], expandido: r.expandido === id ? null : r.expandido };
@@ -124,15 +124,22 @@ export function trazer(r: Recolha, id: string): Recolha {
   return { recolhidos: r.recolhidos.filter((x) => x !== id), expandido };
 }
 
-/** Expandir ou restaurar (botão da faixa, Ctrl+Shift+Enter): o expandido volta à grade; outro passa a ser o expandido. Recolhido: nada. */
+/** Expandir ou restaurar (botão da aba, Ctrl+Shift+Enter): o expandido volta à grade; outro passa a ser o expandido. Recolhido: nada. */
 export function alternarExpandido(r: Recolha, id: string): Recolha {
   if (r.recolhidos.includes(id)) return r;
   return { recolhidos: r.recolhidos, expandido: r.expandido === id ? null : id };
 }
 
-/** A faixa de cada parte (nome e botões) só aparece com 2 ou mais terminais na tela; com 1 só, ele ocupa a altura toda. */
-export function comFaixas(g: Grade): boolean {
-  return g.partes.length >= 2;
+/**
+ * Os botões que a aba de um terminal tem antes do X, na grade: 'parte', Recolher e Expandir (cada um dos que estão na tela, com 2 ou
+ * mais nela; a parte dele também tem a borda); 'expandido', Restaurar a divisão; null, nenhum (1 só na tela, recolhido, sem lugar
+ * na grade ou sem a grade, `g` null).
+ */
+export type BotoesDaAba = 'parte' | 'expandido' | null;
+export function botoesDaAba(g: Grade | null, r: Recolha, id: string): BotoesDaAba {
+  if (g === null || !g.partes.some((p) => p.id === id)) return null;
+  if (r.expandido === id) return 'expandido';
+  return g.partes.length >= 2 ? 'parte' : null;
 }
 
 /** O terminal fechou: sai dos recolhidos e, se era o expandido, a grade volta. */

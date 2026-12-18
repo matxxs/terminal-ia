@@ -15,7 +15,7 @@ import { atalhos } from '../atalhos-registro.ts';
 import { avisar } from '../componentes/avisos.ts';
 import { montarCpuRodape } from '../componentes/cpu-rodape.ts';
 import { montarBarra } from '../componentes/barra-abas.ts';
-import { ICONE_RESTAURAR, montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
+import { montarCorpo, type CorpoTerminal } from '../componentes/corpo-terminal.ts';
 import { el, trocarConteudo } from '../componentes/dom.ts';
 import { montarMenu, trocarItens } from '../componentes/menu.ts';
 import { modalAberto } from '../componentes/modal.ts';
@@ -27,7 +27,7 @@ import { esquecerArquivos, montarArquivos } from '../arquivos/arquivos-tela.ts';
 import { opcaoGrade } from '../opcao-grade.ts';
 import { abaVizinha, contagensDoRodape, modeloAbas, temStatus, vistaAposFechar, vistaLembrada, type Aba } from './abas-logica.ts';
 import {
-  alternarExpandido, areaDaParte, comFaixas, comNovo, focoAposFechar, focoNaGrade, montarGrade, ordemDeUso, quantosNaGrade,
+  alternarExpandido, areaDaParte, botoesDaAba, comNovo, focoAposFechar, focoNaGrade, montarGrade, ordemDeUso, quantosNaGrade,
   recolher, SEM_RECOLHA, tirarDaRecolha, trazer, trocarNaRecolha, type Area, type Recolha,
 } from './grade-logica.ts';
 import { montarSubagentes } from './subagentes.ts';
@@ -181,6 +181,8 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     aoMostrar: (id, levarFoco) => { mostrar(id, levarFoco, !levarFoco); }, // sem levar o foco: as setas
     aoFechar: fechar,
     aoRenomear: (id) => { if (arq.ehArquivo(id)) arq.fixar(id); else renomear(id); },
+    aoRecolher: (id) => { recolherParte(id); },
+    aoExpandir: (id) => { expandirOuRestaurar(id); },
   });
   // Uma opção por conta, a da pasta primeiro, quando a IA tem mais de uma.
   const opcoesAgora = (): OpcaoTerminal[] =>
@@ -199,11 +201,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   // O terminal de administrador só existe com um projeto aberto: esta tela é sempre de um projeto.
   const opcoesAdm = montarOpcoesAdm((shell) => { void abrirAdm(shell); });
   const menuNovo = montarMenu(btnNovo, [...opcoesMenu.botoes, ...opcoesAdm], { id: `${lugar.prefixo}-menu-novo`, aoAbrir: () => { void detectar(); } });
-  // Grade, com um terminal expandido: sem a faixa da parte (um só na tela), é aqui que se desfaz o expandir. Escondido nos outros casos.
-  const btnRestaurar = botao('btn-icone tt-restaurar', '', ICONE_RESTAURAR);
-  rotular(btnRestaurar, 'Restaurar a divisão');
-  btnRestaurar.hidden = true;
-  btnRestaurar.addEventListener('click', () => { if (recolha.expandido !== null) expandirOuRestaurar(recolha.expandido); });
 
   const itemRenomear = botao('menu-item', 'Renomear terminal');
   itemRenomear.addEventListener('click', () => { renomear(terminalVisto()); });
@@ -239,7 +236,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     },
   });
   const faixa = el('div', 'tt-barra');
-  faixa.append(barra.el, btnNovo, menuNovo, btnRestaurar, arq.botao, arq.botaoCommit, btnProjeto, menuProjeto);
+  faixa.append(barra.el, btnNovo, menuNovo, arq.botao, arq.botaoCommit, btnProjeto, menuProjeto);
   // Dicas com as teclas configuradas.
   const teclaRenomear = el('span', 'menu-tecla');
   itemRenomear.append(teclaRenomear);
@@ -247,10 +244,10 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     const { 'terminal.novo': novo, 'terminal.renomear': trocarNome } = atalhos.mapa();
     btnNovo.title = comTecla('Novo terminal', novo);
     teclaRenomear.textContent = trocarNome === null ? '' : textoCombinacao(trocarNome);
-    btnRestaurar.title = comTecla('Restaurar a divisão', atalhos.mapa()['terminal.expandir']);
   };
   pintarDicas();
-  const pararDicas = atalhos.aoMudar(pintarDicas);
+  // Os botões das abas (aba.ts) também dizem a tecla: a barra se repinta.
+  const pararDicas = atalhos.aoMudar(() => { pintarDicas(); atualizar(); });
   // Um clique fora fecha o menu com o foco dentro dele: se onde se clicou não recebe o foco, ele se perderia.
   for (const m of [menuNovo, menuProjeto]) m.addEventListener('toggle', segurarFoco);
 
@@ -297,9 +294,9 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     });
   }
 
-  // Grade: clicar em qualquer ponto de uma parte (a faixa, o terminal, um painel), ou pôr o foco nela, faz dela a com o foco: a
-  // faixa destacada, a aba ativa e o terminal gravado em terminais.ativo. Na captura, antes de o corpo levar o foco ao xterm
-  // (ou, coberto pela capa, à aba, que já será a dele).
+  // Grade: clicar em qualquer ponto de uma parte (o terminal, um painel), ou pôr o foco nela, faz dela a com o foco: a borda de
+  // acento, a aba ativa e o terminal gravado em terminais.ativo. Na captura, antes de o corpo levar o foco ao xterm (ou, coberto
+  // pela capa, à aba, que já será a dele).
   const tocarParte = (alvo: EventTarget | null): void => {
     if (!grade) return;
     const corpo = alvo instanceof Element ? alvo.closest('.ct-corpo') : null;
@@ -309,10 +306,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     vistos.set(projeto.id, id);
     atualizar();
   };
-  // Os botões da faixa (Recolher, Expandir) não mudam a parte com o foco ao serem apertados: quem decide é o botão.
-  pilha.addEventListener('mousedown', (e) => {
-    if (e.button === 0 && !(e.target instanceof Element && e.target.closest('.ct-faixa button'))) tocarParte(e.target);
-  }, true);
+  pilha.addEventListener('mousedown', (e) => { if (e.button === 0) tocarParte(e.target); }, true);
   pilha.addEventListener('focusin', (e) => { tocarParte(e.target); });
 
   secao.append(titulo, faixa, area, rodape, arq.menuRamo); // o menu do ramo do rodapé fica fora dele (git-tela.ts)
@@ -373,8 +367,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     cartao.hidden = listaFalhou;
     cartaoFalha.hidden = !listaFalhou;
     pilha.hidden = abas.length === 0 && arquivo === null; // só abas de arquivo escondidas: o cartão ocupa a área toda
-    // Grade: com um expandido, a barra tem o botão que restaura a divisão.
-    btnRestaurar.hidden = !grade || recolha.expandido === null || arquivo !== null; // com um arquivo por cima, a tecla também não faz nada
     // A ordem de uso é guardada também sem a grade (ligada depois, ela começa pelos usados de verdade), mas só com a lista dos
     // terminais carregada: antes não há nenhum, e a ordem lembrada se perderia.
     const uso = ordemDeUso(ids, usos.get(projeto.id) ?? [], id);
@@ -386,10 +378,12 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     // Todos no lugar antes de medir e de mostrar. Quem não está na grade fica, fora da vista, no lugar da primeira parte: havendo
     // alguém de fora, as partes são todas iguais, e ele já fica do tamanho que terá ao entrar. Sem parte nenhuma, a área toda.
     const fora = partes.get(emGrade[0] ?? '') ?? '1 / 1 / -1 / -1';
+    // Os botões de cada aba (Recolher e Expandir, ou Restaurar); com Recolher e Expandir, a parte tem também a borda.
+    const botoes = new Map(abas.map((a) => [a.id, botoesDaAba(g, recolha, a.id)]));
     for (const a of abas) {
       const t = terminais.get(a.id)!;
       t.definirTitulo(a.titulo);
-      t.definirParte(g ? { area: partes.get(a.id) ?? fora, aba: a, foco: a.id === id, expandido: recolha.expandido === a.id, faixa: comFaixas(g) } : null);
+      t.definirParte(g ? { area: partes.get(a.id) ?? fora, titulo: a.titulo, borda: botoes.get(a.id) === 'parte', foco: a.id === id } : null);
     }
     // Quem entra se mede (pausar) e aparece (definirAVista) na mesma tarefa: o primeiro quadro já sai certo.
     for (const a of abas) {
@@ -399,7 +393,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       t.definirAVista(arquivo === null && dentro);
     }
     subagentes.definirTitulos(abas);
-    barra.pintar(abas, arquivo ?? id, arq.abas());
+    barra.pintar(abas, arquivo ?? id, arq.abas(), (x) => botoes.get(x) ?? null);
     cpuRodape.pintar();
     if (!carregado && abas.length === 0) {
       if (listaFalhou) total.hidden = trabalhando.hidden = pedindo.hidden = true; // nem "Carregando" nem uma conta
@@ -448,32 +442,40 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
   }
 
   /**
-   * Recolher (botão da faixa): o terminal sai da grade e fica só na aba, marcada "recolhido". Se o foco estava nele (ou perdido),
-   * vai para o usado mais recentemente que ficou à vista.
+   * Recolher (botão da aba, atalho): com 2 ou mais na tela, o terminal sai da grade e fica só na aba, com o traço. Se o foco estava
+   * nele (ou perdido), vai para o usado mais recentemente que ficou à vista; se estava no botão da aba (teclado), para a aba dele.
    */
   function recolherParte(id: string): void {
     const t = terminais.get(id);
-    if (!grade || !t) return;
-    const leva = t.el.contains(document.activeElement) || focoPerdido();
+    if (!grade || !t || emGrade.length < 2 || !emGrade.includes(id)) return;
+    const ativo = document.activeElement;
+    const naAba = barra.contem(id, ativo);
+    const leva = naAba || t.el.contains(ativo) || focoPerdido();
     pararDeEsperar();
     recolha = recolher(recolha, id);
     atualizar();
-    if (leva) focarConteudo();
+    if (!leva) return;
+    if (naAba) barra.focar(); else focarConteudo();
   }
 
   /**
-   * Expandir ou restaurar (botão da faixa, Ctrl+Shift+Enter): o terminal ocupa a área inteira do projeto, e os outros ficam
-   * escondidos (vivos, do último tamanho, sem a marca "recolhido"); restaurar devolve a grade. O foco fica nele.
+   * Expandir ou restaurar (botão da aba, Ctrl+Shift+Enter): o terminal ocupa a área inteira do projeto, e os outros ficam
+   * escondidos (vivos, do último tamanho, sem a marca "recolhido"); restaurar devolve a grade. O foco vai para ele; apertado pelo
+   * teclado na aba, fica no botão, que continua no mesmo lugar (Expandir vira Restaurar, e o contrário). O Restaurar da aba
+   * expandida aparece também com uma aba de arquivo à vista: a grade volta para a frente dela.
    */
   function expandirOuRestaurar(id: string): void {
     const t = terminais.get(id);
     if (!grade || !t || recolha.recolhidos.includes(id)) return;
+    const noBotao = barra.noBotao(id, document.activeElement);
     pararDeEsperar();
+    arq.esconder();
     recolha = alternarExpandido(recolha, id);
     vistos.set(projeto.id, id);
     atualizar();
     const ativo = document.activeElement;
-    if (!t.el.contains(ativo) || ativo?.closest('.ct-faixa')) t.focar(); // a faixa pode ter saído da vista com o foco nela
+    if (noBotao && ativo instanceof HTMLElement && ativo.checkVisibility()) return;
+    if (!t.el.contains(ativo)) t.focar();
   }
 
   const focarSemTerminais = (): void => {
@@ -641,8 +643,6 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       },
       aoFechar: () => { if (montada) remover(reg.id); else avisarQuantidade(); },
       aoComecarNova: () => { void comecarNova(reg.id); },
-      aoRecolher: () => { recolherParte(reg.id); },
-      aoExpandir: () => { expandirOuRestaurar(reg.id); },
       focarAba: barra.focar,
     });
     // A conversa não voltou enquanto a tela estava fora (ou antes de sair dela): a aba volta com o aviso.
@@ -759,7 +759,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
     if (arq.vista() !== null) { if (arq.contem(ativo)) barra.focar(); else arq.focar(); return; }
     const t = naVista();
     if (!t) { focarSemTerminais(); return; }
-    const destino = subagentes.aoF6(t, passo === -1); // 'faixa' e 'painel': o foco já foi para lá
+    const destino = subagentes.aoF6(t, passo === -1); // 'painel': o foco já foi para lá
     if (destino === 'terminal') t.focar(); else if (destino === 'aba') barra.focar();
   };
   const andar = (passo: 1 | -1): void => { mostrar(abaVizinha(todasAbas(), abaVista()!, passo), true, true); };
@@ -780,6 +780,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
         selecao: comFoco?.temSelecao() ?? false, selecaoAoLado: aoLado.some((x) => x.temSelecao()),
         mudancas: arq.contem(document.activeElement) && arq.temMudancas(),
         grade: grade && terminalVisto() !== null, // com uma aba de arquivo, não há o que expandir
+        podeRecolher: grade && terminalVisto() !== null && emGrade.length >= 2, // o que tem o foco está sempre na grade (focoNaGrade)
       };
     },
     fazer: {
@@ -796,6 +797,7 @@ export function montarTerminais(raiz: HTMLElement, projeto: Projeto, ctx: Contex
       fechar: () => { const id = arq.vista() ?? terminalVisto(); if (id !== null) fechar(id); },
       renomear: () => { renomear(terminalVisto()); },
       expandir: () => { const id = terminalVisto(); if (id !== null) expandirOuRestaurar(id); },
+      recolher: () => { const id = terminalVisto(); if (id !== null) recolherParte(id); },
       avisarNomeAutomatico: () => {
         if (terminalVisto() !== null) avisar('O nome do terminal do Claude Code vem da própria conversa e não pode ser digitado.');
       },

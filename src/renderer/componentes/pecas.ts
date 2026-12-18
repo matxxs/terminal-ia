@@ -6,7 +6,6 @@ export const ICONES = {
   mais: 'M12 5v14M5 12h14',
   opcoes: 'M5 12h.01M12 12h.01M19 12h.01',
   fechar: 'M6 6l12 12M18 6L6 18',
-  recolher: 'M5 12h14',
 };
 
 export function botao(classe: string, texto = '', d?: string): HTMLButtonElement {

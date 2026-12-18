@@ -15,10 +15,10 @@ export function trocarConteudo(raiz: HTMLElement, ...novos: Node[]): void {
 }
 
 const NS = 'http://www.w3.org/2000/svg';
-/** Ícone de traço 24x24, decorativo (o texto ao lado dá o nome). */
-export function icone(d: string): SVGElement {
+/** Ícone de traço, decorativo (o texto ao lado dá o nome). `lado`: a caixa do desenho, 24x24 ou, nos de traço de 1px, 16x16. */
+export function icone(d: string, lado = 24): SVGElement {
   const s = document.createElementNS(NS, 'svg');
-  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('viewBox', `0 0 ${lado} ${lado}`);
   s.setAttribute('aria-hidden', 'true');
   s.setAttribute('class', 'icone');
   const p = document.createElementNS(NS, 'path');

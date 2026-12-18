@@ -76,12 +76,11 @@ export function focoAposFecharSubagente(tinhaFoco: boolean): 'pai' | null {
 }
 
 /**
- * Volta do F6: 'terminal', (na grade) 'faixa', os painéis à vista, 'aba'. `atual` também pode ser 'mais', o botão "+N subagentes",
- * que vem depois dos painéis; qualquer outro lugar da tela conta como a aba. `comFaixa`: a parte tem a faixa com botões (grade
- * ligada); sem ela, o círculo é o de sempre.
+ * Volta do F6: 'terminal', os painéis à vista, 'aba'. `atual` também pode ser 'mais', o botão "+N subagentes", que vem depois dos
+ * painéis; qualquer outro lugar da tela conta como a aba.
  */
-export function destinoF6(paineis: string[], atual: string, voltando: boolean, comFaixa = false): string {
-  const volta = ['terminal', ...(comFaixa ? ['faixa'] : []), ...paineis, 'aba'];
+export function destinoF6(paineis: string[], atual: string, voltando: boolean): string {
+  const volta = ['terminal', ...paineis, 'aba'];
   if (atual === 'mais') return volta.at(voltando ? -2 : -1)!;
   const i = volta.includes(atual) ? volta.indexOf(atual) : volta.length - 1;
   return volta.at((i + (voltando ? -1 : 1)) % volta.length)!;

@@ -17,17 +17,48 @@ const doOutro = (n) => term(n, 'comum', { projetoId: 2 });
 /** Os dois projetos lado a lado, meio a meio, com a grade ligada. */
 const LADOS = { ...LIGADA, 'projetos.ladoALado': true, 'projetos.lados': { ids: [1, 2], proporcao: 0.5, emUso: 0 } };
 const TELA = (id) => `#ct-${id}-corpo .xterm-screen`;
-const FAIXA = (id) => `#ct-${id}-corpo .ct-faixa`;
 /** A tela de projeto na posição i, da esquerda para a direita. As guardadas (montadas, fora da vista) não contam. */
 const LADO = (i) => `#principal > :nth-child(${i + 1} of section.tt:not(.tt-guardada))`;
-/** O botão Recolher da faixa de uma parte. */
-const RECOLHER = (id) => `#ct-${id}-corpo .ct-recolher`;
-/** O botão Expandir (ou Restaurar) da faixa de uma parte. */
-const EXPANDIR = (id) => `#ct-${id}-corpo .ct-expandir`;
-/** O botão Restaurar a divisão, no fim da barra de abas (só com um terminal expandido). */
-const RESTAURAR = (raiz = LADO(0)) => `${raiz} .tt-restaurar`;
-/** Quantas faixas de parte estão à vista numa tela de projeto. */
-const faixasAVista = (j, raiz = LADO(0)) => j.js(`[...document.querySelectorAll(${JSON.stringify(`${raiz} .ct-faixa`)})].filter((f) => f.checkVisibility({ visibilityProperty: true })).length`);
+/** O botão Recolher (—) da aba de um terminal. */
+const RECOLHER = (id) => `${aba(id)} ~ .ab-recolher`;
+/** O botão Expandir (□) da aba de um terminal; no expandido, Restaurar a divisão (❐). */
+const EXPANDIR = (id) => `${aba(id)} ~ .ab-expandir`;
+/**
+ * Os botões que se veem na aba de um terminal, na ordem da tela: — (Recolher), □ (Expandir), ❐ (Restaurar a divisão) e × (Fechar).
+ * O de Expandir é □ ou ❐ pelo desenho: o Restaurar tem os dois quadrados (dois traços no caminho).
+ */
+const botoes = (j, id) => j.js(`[...document.querySelectorAll(${JSON.stringify(`${aba(id)} ~ .ab-botao`)})]
+  .filter((b) => b.checkVisibility({ visibilityProperty: true })).sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+  .map((b) => b.classList.contains('ab-recolher') ? '—' : b.classList.contains('ab-x') ? '×'
+    : b.querySelector('path').getAttribute('d').split('M').length === 3 ? '❐' : '□').join(' ')`);
+/** Tira o mouse de cima das abas (para o meio da parte do terminal): os botões das abas que não estão à vista somem. */
+const longeDasAbas = async (j, id) => { await j.mouse(TELA(id)); await j.assentar(); };
+/** O mouse em cima da aba (e a tela redesenhada: na janela oculta, o :hover só vale no quadro seguinte). */
+const sobreAAba = async (j, id) => { await j.mouse(aba(id)); await j.assentar(); };
+/** Recolher pela aba, com o mouse, como a pessoa: passa por cima da aba (nas outras, os botões só aparecem assim) e clica no —. */
+const recolherPelaAba = async (j, id) => { await j.mouse(aba(id)); await j.clicar(RECOLHER(id)); };
+/** Expandir (ou Restaurar a divisão) pela aba, com o mouse: o □ (ou o ❐). */
+const expandirPelaAba = async (j, id) => { await j.mouse(aba(id)); await j.clicar(EXPANDIR(id)); };
+/** Quantas partes com a borda estão à vista numa tela de projeto. */
+const bordasAVista = (j, raiz = LADO(0)) => j.js(`[...document.querySelectorAll(${JSON.stringify(`${raiz} .ct-corpo`)})]
+  .filter((c) => c.checkVisibility({ visibilityProperty: true }) && getComputedStyle(c, '::after').borderTopStyle === 'solid').length`);
+/** Não sobrou nada da faixa que ficava em cima de cada parte. */
+const semFaixa = async (j) => assert.equal(await j.js(`document.querySelectorAll('.ct-faixa, .ct-recolher, .ct-expandir, .tt-restaurar').length`), 0, 'sem faixa');
+/**
+ * A borda de cada parte à vista: 'acento' (--acento-texto), 'comum' (--borda) ou 'sem'; e se o xterm fica inteiro dentro dela.
+ * Pelo ::after de cada parte, que é desenhado por cima da margem do xterm.
+ */
+const bordas = (j, raiz = LADO(0)) => j.js(`(() => {
+  const cor = (v) => { const i = document.createElement('i'); i.style.color = 'var(' + v + ')'; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c; };
+  const [acento, comum] = [cor('--acento-texto'), cor('--borda')];
+  return Object.fromEntries([...document.querySelectorAll(${JSON.stringify(`${raiz} .ct-corpo`)})].filter((c) => c.checkVisibility({ visibilityProperty: true })).map((c) => {
+    const s = getComputedStyle(c, '::after');
+    const tipo = s.borderTopStyle !== 'solid' ? 'sem' : s.borderTopColor === acento ? 'acento' : s.borderTopColor === comum ? 'comum' : s.borderTopColor;
+    const [p, t] = [c.getBoundingClientRect(), c.querySelector('.xterm-screen').getBoundingClientRect()];
+    const dentro = t.left >= p.left + 1 && t.top >= p.top + 1 && t.right <= p.right - 1 && t.bottom <= p.bottom - 1;
+    return [c.id.slice(3, -6), tipo + (s.borderTopStyle === 'solid' ? ' ' + s.borderTopWidth : '') + (dentro ? '' : ' (o xterm passa da borda)')];
+  }));
+})()`);
 /** Fecha o único terminal à vista (o terminal já encerrado, pelo × da aba): com os outros recolhidos, um deles volta no lugar dele. */
 async function fecharOUnico(j, id) {
   await j.estado(id, 'encerrado');
@@ -65,8 +96,8 @@ const forma = (j, raiz = LADO(0)) => j.js(`(() => {
   }
   return { linhas: ordem.map((l) => l.map((x) => x.id)), tortas };
 })()`);
-/** O terminal da faixa destacada. */
-const comFoco = (j, raiz = LADO(0)) => j.js(`document.querySelector(${JSON.stringify(`${raiz} .ct-faixa[data-foco]`)})?.closest('.ct-corpo').id.slice(3, -6) ?? null`);
+/** O terminal com o foco na grade: o da aba selecionada (a parte dele tem a borda de acento, com 2 ou mais na tela). */
+const comFoco = (j, raiz = LADO(0)) => j.js(`document.querySelector(${JSON.stringify(`${raiz} .ab-aba[aria-selected="true"]`)})?.id.slice(3, -4) ?? null`);
 /** O terminal em que está o teclado (fora deles, a classe do que tem o foco). */
 const teclado = (j) => j.js(`document.activeElement.closest('.ct-corpo')?.id.slice(3, -6) ?? document.activeElement.className`);
 /** Quem pediu tamanho ao PTY desde a última chamada, em ordem alfabética, com as repetições. */
@@ -79,6 +110,33 @@ async function contador(j) {
     antes = todos.length;
     return novos.map(([id]) => id).sort();
   };
+}
+/**
+ * De cada terminal: o último tamanho que mandou ao PTY, as linhas que o xterm mostra e o que sobra da parte, na altura e na largura,
+ * em px e em células.
+ */
+async function tamanhos(j, ids) {
+  await j.assentar(); await esperar(250); await j.assentar();
+  const r = (await j.pedidos()).redimensionar;
+  const tela = await j.js(`${JSON.stringify(ids)}.map((id) => { const c = document.getElementById('ct-' + id + '-corpo');
+    const [a, t] = [c.querySelector('.ct-xterm').getBoundingClientRect(), c.querySelector('.xterm-screen').getBoundingClientRect()];
+    return [c.querySelectorAll('.xterm-rows > div').length, a.width, a.height, t.width, t.height]; })`);
+  return ids.map((id, i) => {
+    const [, cols, rows] = r.filter(([x]) => x === id).at(-1) ?? [];
+    const [linhas, largura, altura, usadaL, usadaA] = tela[i];
+    return { id, cols, rows, linhas, sobra: altura - usadaA, celula: usadaA / linhas, sobraL: largura - usadaL, celulaL: usadaL / cols };
+  });
+}
+/**
+ * Sem perder linha nem coluna: cada um mandou ao PTY as linhas que mostra e ocupa a parte toda (sobra menos de uma célula na altura
+ * e, na largura, menos de uma além dos 14px que o xterm guarda para a barra de rolagem).
+ */
+function conferirTamanhos(m, quando) {
+  for (const x of m) {
+    assert.equal(x.rows, x.linhas, `${quando}: ${x.id} mandou ao PTY as linhas que mostra`);
+    assert.ok(x.sobra > -1 && x.sobra < x.celula + 1, `${quando}: ${x.id} ocupa a altura da parte (sobram ${x.sobra}px)`);
+    assert.ok(x.sobraL > -1 && x.sobraL < x.celulaL + 15, `${quando}: ${x.id} ocupa a largura da parte (sobram ${x.sobraL}px)`);
+  }
 }
 /** Nenhum PTY recebeu tamanho 0 nem o mesmo tamanho duas vezes seguidas. */
 async function semSobra(j) {
@@ -141,8 +199,9 @@ const cenarios = {
     ];
     for (const [i, linhas] of esperadas.entries()) {
       assert.deepEqual(await forma(j), { linhas, tortas: [] }, `${6 - i} terminais`);
-      // a faixa de cada parte diz o mesmo que a aba
-      assert.deepEqual(await j.js(`[...document.querySelectorAll('.ct-corpo:not([inert]) .ct-faixa-nome')].map((n) => n.textContent)`), await j.abas());
+      // Com 2 ou mais na tela, cada parte tem a borda; com 1 só, nenhuma. Nunca a faixa em cima.
+      assert.equal(await bordasAVista(j), 6 - i > 1 ? 6 - i : 0, `${6 - i} terminais: as bordas`);
+      await semFaixa(j);
       if (i === esperadas.length - 1) break;
       const fechar = `t${6 - i}`;
       await j.clicar(X(fechar));
@@ -152,56 +211,41 @@ const cenarios = {
     assert.deepEqual((await j.pedidos()).fechar, ['t6', 't5', 't4', 't3', 't2']);
   },
 
-  async 'grade: a parte com o foco tem a faixa destacada, não só pela cor; o teclado vai para ela, e clicar em outra parte muda o foco'(abre) {
+  async 'grade: a parte com o foco tem a borda de acento, e as outras a borda comum, sem faixa em cima; o teclado vai para ela, e clicar em outra parte muda o foco sem mudar o tamanho de ninguém'(abre) {
     const j = await abre(comuns(3), { config: LIGADA }); // 1280x800: cabem os 3, [2, 1]
     assert.deepEqual(await forma(j), { linhas: [['t1', 't2'], ['t3']], tortas: [] });
     assert.equal(await comFoco(j), 't3'); // o criado por último, como hoje
-    const estilo = (id) => j.js(`(() => { const f = document.querySelector('${FAIXA(id)}'); const s = getComputedStyle(f);
-      return [s.backgroundColor, s.boxShadow !== 'none', getComputedStyle(f.querySelector('.ct-faixa-nome')).fontWeight]; })()`);
-    const [com, sem] = [await estilo('t3'), await estilo('t1')];
-    assert.deepEqual([com[1], com[2], sem[1], sem[2]], [true, '600', false, '400'], 'a barra em cima e o negrito, além da cor');
-    assert.notEqual(com[0], sem[0], 'e a cor de destaque');
-    // Cada parte é um grupo com o nome do terminal; a faixa não é parada do Tab.
+    assert.deepEqual(await bordas(j), { t1: 'comum 1px', t2: 'comum 1px', t3: 'acento 1px' });
+    await semFaixa(j);
+    // Cada parte é um grupo com o nome do terminal; a borda não é parada do Tab.
     assert.deepEqual(await j.js(`['t1', 't2', 't3'].map((id) => { const c = document.getElementById('ct-' + id + '-corpo'); return [c.getAttribute('role'), c.getAttribute('aria-label')]; })`),
       [['group', await j.rotulo('t1')], ['group', await j.rotulo('t2')], ['group', await j.rotulo('t3')]]);
-    // A faixa em si não é parada do Tab nem tem papel (os botões que ela ganha na Task 8 são botões comuns).
-    assert.equal(await j.js(`document.querySelectorAll('.ct-faixa[tabindex], .ct-faixa[role], .ct-faixa [tabindex]').length`), 0);
-    for (const id of ['t1', 't2', 't3']) assert.ok((await j.caixa(FAIXA(id))).altura >= 32, id);
+    // O xterm começa logo abaixo da barra de abas, sem nada em cima dele.
+    const [corpo, linha] = [await j.caixa('#ct-t1-corpo'), await j.caixa('#ct-t1-corpo .ct-linha')];
+    assert.ok(Math.abs(corpo.y - linha.y) <= 1 && Math.abs(corpo.altura - linha.altura) <= 1, JSON.stringify([corpo, linha]));
     const medir = await contador(j);
-    // Clicar no terminal de uma parte: a faixa e a aba passam para ela, e o que se digita vai para o PTY dela.
+    // Clicar no terminal de uma parte: a borda e a aba passam para ela, e o que se digita vai para o PTY dela.
     await j.clicar(TELA('t1'));
-    assert.deepEqual([await comFoco(j), await teclado(j), await j.js(`document.querySelector('${aba('t1')}').ariaSelected`)], ['t1', 't1', 'true']);
+    assert.deepEqual([await comFoco(j), await teclado(j), await bordas(j)], ['t1', 't1', { t1: 'acento 1px', t2: 'comum 1px', t3: 'comum 1px' }]);
     await j.tecla('a');
-    // Clicar na faixa de outra parte também.
-    await j.clicar(FAIXA('t2'));
-    assert.deepEqual([await comFoco(j), await teclado(j)], ['t2', 't2']);
+    // Clicar na margem de outra parte também.
+    const t2 = await j.caixa('#ct-t2-corpo');
+    j.apertar({ x: Math.round(t2.x + 4), y: Math.round(t2.y + t2.altura / 2) });
+    await esperar(150);
+    assert.deepEqual([await comFoco(j), await teclado(j), await bordas(j)], ['t2', 't2', { t1: 'comum 1px', t2: 'acento 1px', t3: 'comum 1px' }]);
     await j.tecla('b');
     assert.deepEqual((await j.pedidos()).escrever, [['t1', 'a'], ['t2', 'b']]);
     assert.deepEqual((await forma(j)).linhas, [['t1', 't2'], ['t3']], 'clicar não muda a grade');
-    assert.deepEqual(await medir(), [], 'nem o tamanho de ninguém');
+    assert.deepEqual(await medir(), [], 'nem o tamanho de ninguém: a borda não ocupa lugar');
   },
 
   async 'grade: cada PTY à vista recebe o tamanho da sua parte, e de novo quando a janela muda'(abre) {
     const j = await abre(comuns(4), { ...GRANDE, config: LIGADA });
     const ids = ['t1', 't2', 't3', 't4'];
     assert.deepEqual(await forma(j), { linhas: [['t1', 't2'], ['t3', 't4']], tortas: [] });
-    /** O último tamanho que cada um mandou ao PTY, as linhas que o xterm dele mostra e a altura que sobra na parte. */
-    const medir = async () => {
-      const r = (await j.pedidos()).redimensionar;
-      const tela = await j.js(`${JSON.stringify(ids)}.map((id) => { const c = document.getElementById('ct-' + id + '-corpo');
-        return [c.querySelectorAll('.xterm-rows > div').length, c.querySelector('.ct-xterm').getBoundingClientRect().height,
-          c.querySelector('.xterm-screen').getBoundingClientRect().height]; })`);
-      return ids.map((id, i) => {
-        const [, cols, rows] = r.filter(([x]) => x === id).at(-1) ?? [];
-        const [linhas, area, usada] = tela[i];
-        return { id, cols, rows, linhas, sobra: area - usada, celula: usada / linhas };
-      });
-    };
+    const medir = () => tamanhos(j, ids);
     const conferir = (m, quando) => {
-      for (const x of m) {
-        assert.equal(x.rows, x.linhas, `${quando}: ${x.id} mandou ao PTY as linhas que mostra`);
-        assert.ok(x.sobra > -1 && x.sobra < x.celula + 1, `${quando}: ${x.id} ocupa a altura da parte (sobram ${x.sobra}px)`);
-      }
+      conferirTamanhos(m, quando);
       assert.equal(new Set(m.map((x) => `${x.cols}x${x.rows}`)).size, 1, `${quando}: partes iguais, tamanhos iguais`);
     };
     const grande = await medir();
@@ -294,9 +338,9 @@ const cenarios = {
     assert.deepEqual([await medir(), await j.vista()], [['t8', 't9'], 't8'], 'desligada: fica o que tinha o foco');
     await irAo(j, 1, 7);
     assert.deepEqual([await medir(), await j.vista()], [['t1', 't2', 't3', 't4', 't5', 't7'], 't7'], 'o t6 nunca mudou de tamanho');
-    // Cada corpo volta a ser o painel da aba, na área toda e sem faixa.
+    // Cada corpo volta a ser o painel da aba, na área toda e sem borda.
     assert.deepEqual(await j.js(`[...document.querySelectorAll('.ct-corpo')].filter((c) => c.getAttribute('role') !== 'tabpanel' || c.hasAttribute('aria-label')
-      || c.getAttribute('aria-labelledby') !== c.id.replace(/corpo$/, 'aba') || c.style.gridArea !== '' || !c.querySelector('.ct-faixa').hidden).map((c) => c.id)`), []);
+      || c.getAttribute('aria-labelledby') !== c.id.replace(/corpo$/, 'aba') || c.style.gridArea !== '' || c.hasAttribute('data-borda') || c.hasAttribute('data-ativa')).map((c) => c.id)`), []);
     assert.equal(await j.js(`window.marcados.length === 9 && window.marcados.every((c) => c.isConnected)`), true, 'nenhum terminal foi refeito');
     const p = await j.pedidos();
     assert.equal(p.reproduzir.length, reproduzidos, 'nem reproduzido de novo');
@@ -486,7 +530,7 @@ const cenarios = {
     assert.deepEqual([(await forma(j)).linhas, await comFoco(j)], [[['t1', 't2'], ['t3']], 't2']);
   },
 
-  async 'grade: com 1 só na tela, a capa da retomada e o aviso de falha ocupam o corpo todo, sem a faixa vazia em cima'(abre) {
+  async 'grade: com 1 só na tela, a capa da retomada e o aviso de falha ocupam o corpo todo, sem nada em cima'(abre) {
     const j = await abre([pausada(1)], { config: LIGADA });
     await j.ate(`window.falso.pedidos().criar.length === 1`, 'retoma');
     const corpo = await j.caixa('#ct-t1-corpo');
@@ -498,13 +542,15 @@ const cenarios = {
     assert.ok(Math.abs(aviso.y - corpo.y) <= 1, JSON.stringify([corpo, aviso]));
   },
 
-  async 'grade: as abas pausadas à vista retomam juntas, com a faixa em cima da capa; "Começar uma nova" fica na mesma parte'(abre) {
+  async 'grade: as abas pausadas à vista retomam juntas, com a capa no corpo todo, dentro da borda; "Começar uma nova" fica na mesma parte'(abre) {
     const j = await abre([pausada(1), pausada(2)], { config: { ...LIGADA, 'terminais.ativo': 't1' } });
     await j.ate(`window.falso.pedidos().criar.length === 2`, 'as duas retomam');
     assert.deepEqual((await j.pedidos()).criar.map(([, , o]) => o.retomar).sort(), ['t1', 't2']);
     assert.deepEqual([(await forma(j)).linhas, await comFoco(j)], [[['t1', 't2']], 't1']);
-    const [faixa, capa] = [await j.caixa(FAIXA('t2')), await j.caixa('#ct-t2-corpo .ct-capa')];
-    assert.ok(capa.y >= faixa.baixo - 1, JSON.stringify([faixa, capa]));
+    const [corpo, capa] = [await j.caixa('#ct-t2-corpo'), await j.caixa('#ct-t2-corpo .ct-capa')];
+    assert.ok(Math.abs(capa.y - corpo.y) <= 1, JSON.stringify([corpo, capa]));
+    assert.deepEqual(await j.js(`[getComputedStyle(document.getElementById('ct-t2-corpo'), '::after').zIndex, getComputedStyle(document.querySelector('#ct-t2-corpo .ct-capa')).zIndex]`)
+      .then(([b, c]) => Number(b) > (Number(c) || 0)), true, 'a borda fica por cima da capa');
     await j.js(`window.falso.retomadaFalhou('t2', null)`);
     await j.ate(`document.querySelector('#ct-t2-corpo .ct-retomada').checkVisibility()`, 'o aviso');
     await j.clicar('#ct-t2-corpo .ct-retomada-nova');
@@ -550,72 +596,121 @@ const cenarios = {
     const [parte, xterm, coluna] = [await j.caixa('#ct-t1-corpo'), await j.caixa('#ct-t1-corpo .ct-xterm-caixa'), await j.caixa('#ct-t1-corpo .sa')];
     assert.ok(coluna.y >= xterm.baixo - 1 && coluna.x >= parte.x - 1 && coluna.direita <= parte.direita + 1, JSON.stringify([parte, xterm, coluna]));
     const onde = () => j.js(`(() => { const a = document.activeElement; const p = a.closest('.sa-painel'); const c = a.closest('.ct-corpo');
-      return p ? p.id.split(':')[2] : a.closest('.ct-faixa') ? 'faixa ' + c.id.slice(3, -6) : c ? 'terminal ' + c.id.slice(3, -6) : a.matches('.ab-aba') ? 'aba ' + a.id.slice(3, -4) : a.tagName; })()`);
+      return p ? p.id.split(':')[2] : c ? 'terminal ' + c.id.slice(3, -6) : a.matches('.ab-aba') ? 'aba ' + a.id.slice(3, -4) : a.tagName; })()`);
     const caminho = [];
     for (let i = 0; i < 4; i++) { await j.tecla('F6'); caminho.push(await onde()); }
-    assert.deepEqual(caminho, ['faixa t1', 'a', 'aba t1', 'terminal t1']);
+    assert.deepEqual(caminho, ['a', 'aba t1', 'terminal t1', 'a']);
     assert.equal(await comFoco(j), 't1');
   },
-  async 'grade: F6 e Shift+F6 levam ao Recolher de qualquer parte (terminal, Recolher, painéis, aba); Enter recolhe, sem a CLI saber; sem a grade o F6 não para na faixa'(abre) {
+  async 'grade: F6 e Shift+F6 não passam por faixa (terminal, aba, terminal); da aba, o Tab passa por Recolher, Expandir e o X, e Enter no Recolher recolhe sem a CLI saber'(abre) {
     const j = await abre(comuns(3), { config: LIGADA });
     await j.clicar(TELA('t1'));
     await j.tecla('Tab', ['control']); // para a 2ª parte
     assert.equal(await comFoco(j), 't2');
-    const onde = () => j.js(`(() => { const a = document.activeElement; return a.closest('.ct-faixa') ? a.getAttribute('aria-label') : a.matches('.ab-aba') ? 'aba' : a.closest('.ct-corpo') ? 'terminal' : a.tagName; })()`);
+    const onde = () => j.js(`(() => { const a = document.activeElement; return a.matches('.ab-botao') ? a.getAttribute('aria-label') : a.matches('.ab-aba') ? 'aba' : a.closest('.ct-corpo') ? 'terminal' : a.tagName; })()`);
+    const caminho = [];
+    for (const shift of [false, false, true, true]) { await j.tecla('F6', shift ? ['shift'] : []); caminho.push(await onde()); }
+    assert.deepEqual(caminho, ['aba', 'terminal', 'aba', 'terminal']);
+    await semFaixa(j);
     await j.tecla('F6');
-    assert.equal(await onde(), 'Recolher Terminal #2');
-    await j.tecla('F6');
-    assert.equal(await onde(), 'aba');
-    await j.tecla('F6', ['shift']);
-    assert.equal(await onde(), 'Recolher Terminal #2', 'Shift+F6 da aba volta à faixa');
+    for (const nome of ['Recolher (Ctrl+Shift+M)', 'Expandir (Ctrl+Shift+Enter)', 'Fechar Terminal #2']) { await j.tecla('Tab'); assert.equal(await onde(), nome); }
+    await j.tecla('Tab', ['shift']);
+    await j.tecla('Tab', ['shift']);
+    assert.equal(await onde(), 'Recolher (Ctrl+Shift+M)');
     await j.tecla('Enter');
     assert.deepEqual([await recolhidos(j), (await forma(j)).linhas.flat()], [['t2'], ['t1', 't3']], 'o terminal sai da grade');
+    assert.deepEqual([await comFoco(j), await onde()], ['t1', 'aba'], 'pelo teclado na aba, o foco continua nas abas: na do usado mais recentemente que ficou');
     assert.deepEqual((await j.pedidos()).escrever, [], 'o Enter não chega à CLI');
     await semSobra(j);
   },
 
-  async 'grade: com a grade desligada, o F6 não passa pela faixa'(abre) {
-    const j = await abre(comuns(2));
-    await j.clicar(TELA('t1'));
-    const onde = () => j.js(`(() => { const a = document.activeElement; return a.closest('.ct-faixa') ? 'faixa' : a.matches('.ab-aba') ? 'aba' : a.closest('.ct-corpo') ? 'terminal' : a.tagName; })()`);
+  async 'grade: com a grade desligada, o F6 vai do terminal à aba, e a aba não tem Recolher nem Expandir; o X, como sempre'(abre) {
+    const j = await abre(comuns(2)); // sem a grade, à vista só o t2, o criado por último
+    await j.clicar(TELA('t2'));
+    const onde = () => j.js(`(() => { const a = document.activeElement; return a.matches('.ab-aba') ? 'aba' : a.closest('.ct-corpo') ? 'terminal' : a.tagName; })()`);
     const caminho = [];
     for (let i = 0; i < 3; i++) { await j.tecla('F6'); caminho.push(await onde()); }
     assert.deepEqual(caminho, ['aba', 'terminal', 'aba']);
+    await longeDasAbas(j, 't2');
+    assert.deepEqual([await botoes(j, 't1'), await botoes(j, 't2')], ['', '×']);
+    await sobreAAba(j, 't1');
+    assert.deepEqual([await botoes(j, 't1'), await botoes(j, 't2')], ['×', '×']);
+    assert.equal(await j.js(`document.querySelectorAll('.ab-recolher:not([hidden]), .ab-expandir:not([hidden])').length`), 0);
+    await semFaixa(j);
   },
 
-  async 'grade: Recolher tira o terminal da grade; a aba diz "recolhido" (no texto e no nome) e o foco vai para o usado mais recentemente que ficou'(abre) {
+  async 'grade: com 4 na tela, a aba selecionada tem —, □ e ×, e as outras só com o mouse; com 1 só na tela, nem — nem □'(abre) {
+    const j = await abre(comuns(4), { config: LIGADA }); // 1280x800: cabem os 4, [2, 2]
+    await j.clicar(TELA('t2'));
+    await longeDasAbas(j, 't2');
+    assert.deepEqual(await Promise.all(['t1', 't2', 't3', 't4'].map((id) => botoes(j, id))), ['', '— □ ×', '', '']);
+    await sobreAAba(j, 't3');
+    assert.deepEqual(await Promise.all(['t1', 't2', 't3', 't4'].map((id) => botoes(j, id))), ['', '— □ ×', '— □ ×', ''], 'com o mouse em cima');
+    // Os nomes e as dicas trazem as teclas da tabela de atalhos; os desenhos não são lidos.
+    assert.deepEqual(await j.js(`[...document.querySelectorAll(${JSON.stringify(`${aba('t2')} ~ .ab-botao`)})].map((b) => [b.tagName, b.getAttribute('aria-label'), b.title, b.querySelector('svg').getAttribute('aria-hidden'), b.parentElement === document.querySelector('${aba('t2')}').parentElement])`),
+      [['BUTTON', 'Recolher (Ctrl+Shift+M)', 'Recolher (Ctrl+Shift+M)', 'true', true], ['BUTTON', 'Expandir (Ctrl+Shift+Enter)', 'Expandir (Ctrl+Shift+Enter)', 'true', true],
+        ['BUTTON', 'Fechar Terminal #2', 'Fechar Terminal #2', 'true', true]]);
+    // Do mesmo tamanho, de 32px, em fila, sem passar da aba; o nome não fica embaixo deles.
+    const [b, nome] = [await j.js(`[...document.querySelectorAll(${JSON.stringify(`${aba('t2')} ~ .ab-botao`)})].map((e) => { const r = e.getBoundingClientRect(); const i = e.querySelector('svg').getBoundingClientRect(); return [r.left, r.right, r.width, r.height, i.width, i.height]; })`),
+      await j.caixa(`${aba('t2')} .ab-nome`)];
+    const item = await j.caixa(`.ab-item:has(> ${aba('t2')})`);
+    assert.ok(b.every(([, , l, a, il, ia]) => l >= 32 && a >= 32 && il === b[0][4] && ia === b[0][5]), JSON.stringify(b));
+    assert.ok(b[0][1] <= b[1][0] && b[1][1] <= b[2][0] && b[2][1] <= item.direita && nome.direita <= b[0][0], JSON.stringify([b, nome, item]));
+    // Recolher até sobrar 1 na tela: nem — nem □, só o × de sempre.
+    await recolherPelaAba(j, 't4');
+    await recolherPelaAba(j, 't3');
+    await recolherPelaAba(j, 't1');
+    await longeDasAbas(j, 't2');
+    assert.deepEqual([(await forma(j)).linhas, await botoes(j, 't2')], [[['t2']], '×']);
+    assert.equal(await j.js(`document.querySelectorAll('.ab-recolher:not([hidden]), .ab-expandir:not([hidden])').length`), 0);
+    await semFaixa(j);
+  },
+
+  async 'grade: Recolher pela aba tira o terminal da grade; a aba diz "recolhido" (no texto e no nome) e o foco vai para o usado mais recentemente que ficou'(abre) {
     const j = await abre(comuns(4), { ...GRANDE, config: LIGADA });
     await j.clicar(TELA('t2'));
     await j.clicar(TELA('t3'));
     const medir = await contador(j);
-    await j.clicar(RECOLHER('t3'));
+    await recolherPelaAba(j, 't3');
     assert.deepEqual([await forma(j), await comFoco(j), await teclado(j)], [{ linhas: [['t1', 't2'], ['t4']], tortas: [] }, 't2', 't2']);
-    assert.deepEqual([await recolhidos(j), await j.rotulo('t3'), await j.js(`(() => { const r = document.querySelector('#ct-t3-aba .ab-recolhido'); return [r.textContent, r.title, !!r.querySelector('svg'), r.compareDocumentPosition(document.querySelector('#ct-t3-aba').nextElementSibling) & 4 ? 'antes do X' : 'depois do X']; })()`)],
+    assert.deepEqual([await recolhidos(j), await j.rotulo('t3'), await j.js(`(() => { const r = document.querySelector('#ct-t3-aba .ab-recolhido'); return [r.textContent, r.title, !!r.querySelector('svg'), r.compareDocumentPosition(document.querySelector('#ct-t3-aba ~ .ab-x')) & 4 ? 'antes do X' : 'depois do X']; })()`)],
       [['t3'], 'Terminal #3, recolhido', ['', 'Recolhido: clique para mostrar', true, 'antes do X']]);
     assert.deepEqual(await medir(), ['t4'], 'o recolhido guarda o tamanho; pede quem mudou de forma');
-    // Recolher um que não tem o foco: o foco fica onde estava.
-    await j.clicar(RECOLHER('t4'));
+    // Recolher um que não tem o foco: a aba ativa e o foco ficam onde estavam (o clique no botão não ativa a aba dele).
+    await recolherPelaAba(j, 't4');
     assert.deepEqual([await forma(j), await comFoco(j), await teclado(j), await recolhidos(j)],
       [{ linhas: [['t1', 't2']], tortas: [] }, 't2', 't2', ['t3', 't4']]);
     assert.deepEqual(await medir(), ['t1', 't2']);
     assert.deepEqual((await j.pedidos()).escrever, []);
+    conferirTamanhos(await tamanhos(j, ['t1', 't2']), 'depois de recolher');
     await semSobra(j);
+  },
+
+  async 'grade: clicar em Recolher ou Expandir de outra aba não muda a aba ativa nem tira o foco do terminal; o Expandir da própria aba deixa o foco no terminal'(abre) {
+    const j = await abre(comuns(4), { config: LIGADA }); // 1280x800: [2, 2]
+    await j.clicar(TELA('t1'));
+    await recolherPelaAba(j, 't3');
+    assert.deepEqual([await comFoco(j), await teclado(j), await recolhidos(j)], ['t1', 't1', ['t3']]);
+    await expandirPelaAba(j, 't1');
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t1']], 't1', 't1'], 'o foco nunca saiu do terminal');
+    await j.tecla('a');
+    assert.deepEqual((await j.pedidos()).escrever, [['t1', 'a']]);
   },
 
   async 'grade: a aba, Ctrl+Tab e Ctrl+Shift+Tab trazem o recolhido de volta, com o foco, no lugar do usado há mais tempo'(abre) {
     const j = await abre(comuns(7), { ...GRANDE, config: LIGADA });
     const ver = async () => [(await forma(j)).linhas, await recolhidos(j), await comFoco(j), await teclado(j)];
     await j.clicar(TELA('t7'));
-    await j.clicar(RECOLHER('t2'));
+    await recolherPelaAba(j, 't2');
     // 7 terminais, 1 recolhido: os outros 6 cabem (o t6, que estava só na aba, entra sem a marca)
     assert.deepEqual(await ver(), [[['t1', 't3', 't4'], ['t5', 't6', 't7']], ['t2'], 't7', 't7']);
     await j.clicar(aba('t2'));
     assert.deepEqual(await ver(), [[['t1', 't2', 't3'], ['t4', 't5', 't7']], [], 't2', 't2'], 'a aba: sai o t6, usado há mais tempo');
-    await j.clicar(RECOLHER('t3'));
+    await recolherPelaAba(j, 't3');
     assert.deepEqual((await forma(j)).linhas, [['t1', 't2', 't4'], ['t5', 't6', 't7']]);
     await j.tecla('Tab', ['control']); // do t2 para o t3
     assert.deepEqual(await ver(), [[['t1', 't2', 't3'], ['t4', 't5', 't7']], [], 't3', 't3'], 'Ctrl+Tab');
-    await j.clicar(RECOLHER('t2'));
+    await recolherPelaAba(j, 't2');
     await j.tecla('Tab', ['control', 'shift']); // do t3 para o t2
     assert.deepEqual(await ver(), [[['t1', 't2', 't3'], ['t4', 't5', 't7']], [], 't2', 't2'], 'Ctrl+Shift+Tab');
     assert.deepEqual((await j.pedidos()).escrever, []);
@@ -624,68 +719,82 @@ const cenarios = {
   async 'grade: os recolhidos não contam no limite de 6; quem fica de fora por falta de lugar não tem a marca'(abre) {
     const j = await abre(comuns(8), { ...GRANDE, config: LIGADA });
     assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await j.rotulo('t6')], [[['t1', 't2', 't3'], ['t4', 't5', 't8']], [], 'Terminal #6']);
-    await j.clicar(RECOLHER('t1')); // 7 sem marca: cabem 6, e o t7 continua de fora
+    await recolherPelaAba(j, 't1'); // 7 sem marca: cabem 6, e o t7 continua de fora
     assert.deepEqual([(await forma(j)).linhas, await recolhidos(j)], [[['t2', 't3', 't4'], ['t5', 't6', 't8']], ['t1']]);
-    await j.clicar(RECOLHER('t2')); // 6 sem marca: todos à vista
+    await recolherPelaAba(j, 't2'); // 6 sem marca: todos à vista
     assert.deepEqual([await forma(j), await recolhidos(j)], [{ linhas: [['t3', 't4', 't5'], ['t6', 't7', 't8']], tortas: [] }, ['t1', 't2']]);
   },
 
-  async 'grade: o Recolher é um botão de 32px com o nome do terminal e parada do Tab depois da barra; sem a grade, não aparece'(abre) {
-    let j = await abre([term(1, 'claude'), term(2, 'comum')], { config: LIGADA });
-    assert.deepEqual(await j.js(`['t1', 't2'].map((id) => { const b = document.querySelector('#ct-' + id + '-corpo .ct-recolher');
-      return [b.tagName, b.getAttribute('aria-label'), b.title, b.querySelector('svg').getAttribute('aria-hidden')]; })`),
-    [['BUTTON', 'Recolher Claude Code', 'Recolher Claude Code', 'true'], ['BUTTON', 'Recolher Terminal', 'Recolher Terminal', 'true']]);
-    for (const id of ['t1', 't2']) { const b = await j.caixa(RECOLHER(id)); assert.ok(b.largura >= 32 && b.altura >= 32, `${id}: ${b.largura}x${b.altura}`); }
-    await j.focar('.tt-projeto');
+  async 'grade: pelo teclado, Enter no Expandir da aba expande e o foco fica no botão, que vira Restaurar a divisão; Enter de novo restaura; nada chega ao terminal'(abre) {
+    const j = await abre([term(1, 'claude'), term(2, 'comum')], { config: LIGADA });
+    await j.clicar(TELA('t1'));
+    await j.focar(aba('t1'));
     await j.tecla('Tab');
-    assert.equal(await j.foco(), 'Recolher Claude Code');
+    await j.tecla('Tab');
+    assert.equal(await j.foco(), 'Expandir (Ctrl+Shift+Enter)');
     await j.tecla('Enter');
-    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j), await teclado(j)], [[['t2']], ['t1'], 't2', 't2']);
-    assert.deepEqual((await j.pedidos()).escrever, [], 'o Enter que apertou o botão não chega ao terminal que recebeu o foco');
-    j.fechar();
-    j = await abre([term(1, 'claude'), term(2, 'comum')]);
-    assert.deepEqual(await j.js(`[[...document.querySelectorAll('.ct-faixa')].every((f) => f.hidden), [...document.querySelectorAll('.ct-recolher')].some((b) => b.checkVisibility())]`),
-      [true, false]);
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await j.foco(), await botoes(j, 't1')],
+      [[['t1']], 't1', 'Restaurar a divisão (Ctrl+Shift+Enter)', '❐ ×']);
+    await j.tecla('Enter');
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await j.foco(), await botoes(j, 't1')],
+      [[['t1', 't2']], 't1', 'Expandir (Ctrl+Shift+Enter)', '— □ ×']);
+    assert.deepEqual((await j.pedidos()).escrever, [], 'o Enter que apertou o botão não chega ao terminal');
+    conferirTamanhos(await tamanhos(j, ['t1', 't2']), 'depois de restaurar');
   },
 
-  async 'grade: com 1 só terminal na tela a faixa não aparece e ele ocupa a altura toda; recolher até sobrar 1 tira as faixas, mostrar outro as devolve'(abre) {
+  async 'grade: com 1 só terminal na tela, sem borda e ele ocupa a área toda; recolher até sobrar 1 tira as bordas e ele fica do tamanho de quem está sozinho desde o começo; mostrar outro as devolve'(abre) {
     // O tamanho de um terminal que está sozinho desde o começo: o que o que sobrou tem de ter, sem uma coluna ou linha a menos.
     const ref = await abre(comuns(1), { config: LIGADA });
-    assert.equal(await faixasAVista(ref), 0, 'um só: sem faixa desde o começo');
+    assert.deepEqual([await bordasAVista(ref), await bordas(ref)], [0, { t1: 'sem' }], 'um só: sem borda desde o começo');
     await ref.assentar(); await esperar(250); await ref.assentar();
     const sozinho = await ultimoTamanho(ref, 't1');
+    conferirTamanhos(await tamanhos(ref, ['t1']), 'sozinho');
     ref.fechar();
     const j = await abre(comuns(3), { config: LIGADA }); // 1280x800: [2, 1]
-    assert.equal(await faixasAVista(j), 3);
-    await j.clicar(RECOLHER('t3'));
-    assert.equal(await faixasAVista(j), 2, 'dois na tela: as faixas ficam');
+    assert.equal(await bordasAVista(j), 3);
+    await recolherPelaAba(j, 't3');
+    assert.equal(await bordasAVista(j), 2, 'dois na tela: as bordas ficam');
+    await j.assentar(); await esperar(250); await j.assentar(); // os dois que ficaram já se ajustaram
     const medir = await contador(j);
-    await j.clicar(RECOLHER('t2'));
-    assert.deepEqual([(await forma(j)).linhas, await faixasAVista(j), await recolhidos(j)], [[['t1']], 0, ['t2', 't3']]);
+    await recolherPelaAba(j, 't2');
+    assert.deepEqual([(await forma(j)).linhas, await bordasAVista(j), await recolhidos(j)], [[['t1']], 0, ['t2', 't3']]);
     const [corpo, linha] = [await j.caixa('#ct-t1-corpo'), await j.caixa('#ct-t1-corpo .ct-linha')];
     assert.ok(Math.abs(corpo.altura - linha.altura) <= 1 && Math.abs(corpo.y - linha.y) <= 1, `o xterm ocupa a altura toda: ${JSON.stringify([corpo, linha])}`);
-    assert.deepEqual(await medir(), ['t1'], 'ao perder a faixa, o que sobrou se ajusta uma vez');
+    assert.deepEqual(await medir(), ['t1'], 'sozinho na tela, o que sobrou se ajusta uma vez');
     assert.equal(await ultimoTamanho(j, 't1'), sozinho, 'o mesmo tamanho de quem está sozinho desde o começo');
-    // O F6 não passa pela faixa: terminal, aba, terminal.
+    conferirTamanhos(await tamanhos(j, ['t1']), 'o que sobrou');
+    // O F6: terminal, aba, terminal.
     await j.clicar(TELA('t1'));
-    const onde = () => j.js(`(() => { const a = document.activeElement; return a.closest('.ct-faixa') ? 'faixa' : a.matches('.ab-aba') ? 'aba' : a.closest('.ct-corpo') ? 'terminal' : a.tagName; })()`);
+    const onde = () => j.js(`(() => { const a = document.activeElement; return a.matches('.ab-aba') ? 'aba' : a.closest('.ct-corpo') ? 'terminal' : a.tagName; })()`);
     const caminho = [];
     for (let i = 0; i < 3; i++) { await j.tecla('F6'); caminho.push(await onde()); }
     assert.deepEqual(caminho, ['aba', 'terminal', 'aba']);
-    // Mostrar outro: as faixas voltam, e o terminal se ajusta de novo.
+    // Mostrar outro: as bordas voltam, e o terminal se ajusta de novo.
     await j.clicar(aba('t2'));
-    assert.deepEqual([(await forma(j)).linhas, await faixasAVista(j), await recolhidos(j)], [[['t1', 't2']], 2, ['t3']]);
+    assert.deepEqual([(await forma(j)).linhas, await bordasAVista(j), await recolhidos(j)], [[['t1', 't2']], 2, ['t3']]);
     await j.assentar(); await esperar(250); await j.assentar();
-    assert.notEqual(await ultimoTamanho(j, 't1'), sozinho, 'com as faixas e a metade da largura, outro tamanho');
+    assert.notEqual(await ultimoTamanho(j, 't1'), sozinho, 'com a metade da largura, outro tamanho');
+    conferirTamanhos(await tamanhos(j, ['t1', 't2']), 'dois de novo');
     await semSobra(j);
+    await semFaixa(j);
   },
 
-  async 'grade: a aba recolhida só tem o traço no fim, sem a palavra, com a dica; clicar nela traz o terminal de volta'(abre) {
+  async 'grade: a aba recolhida só tem o traço no fim, apagado e com o desenho do Recolher, sem a palavra e sem — nem □, com a dica; clicar nela traz o terminal de volta'(abre) {
     const j = await abre(comuns(3), { config: LIGADA });
-    await j.clicar(RECOLHER('t3'));
+    await recolherPelaAba(j, 't3');
     assert.deepEqual(await j.js(`(() => { const a = document.querySelector('#ct-t3-aba'); const r = a.querySelector('.ab-recolhido');
       return [a.textContent.includes('recolhido'), r.hidden, r.title, a.getAttribute('aria-label'), r === a.lastElementChild, document.querySelector('#ct-t1-aba .ab-recolhido').hidden]; })()`),
     [false, false, 'Recolhido: clique para mostrar', 'Terminal #3, recolhido', true, true]);
+    // O traço é o mesmo desenho do Recolher, na cor apagada (a secundária).
+    assert.deepEqual(await j.js(`(() => { const r = document.querySelector('#ct-t3-aba .ab-recolhido'); const s = document.createElement('i'); s.style.color = 'var(--suave)'; document.body.append(s);
+      const suave = getComputedStyle(s).color; s.remove();
+      return [r.querySelector('path').getAttribute('d') === document.querySelector('.ab-recolher path').getAttribute('d'), getComputedStyle(r).color === suave]; })()`), [true, true]);
+    // Longe do mouse, nenhum botão; com o mouse em cima, só o × de sempre (o Recolher e o Expandir não aparecem nela).
+    await longeDasAbas(j, 't1');
+    assert.equal(await botoes(j, 't3'), '');
+    await sobreAAba(j, 't3');
+    assert.equal(await botoes(j, 't3'), '×');
+    await longeDasAbas(j, 't1');
     // Na tela, o traço está na ponta direita da aba (e não colado no nome).
     const [ab, ic, nome] = [await j.caixa('#ct-t3-aba'), await j.caixa('#ct-t3-aba .ab-recolhido svg'), await j.caixa('#ct-t3-aba .ab-nome')];
     assert.ok(ab.x + ab.largura - (ic.x + ic.largura) <= 30 && ic.x - (nome.x + nome.largura) > 40, JSON.stringify([ab, ic, nome]));
@@ -693,18 +802,18 @@ const cenarios = {
     assert.deepEqual([await recolhidos(j), (await forma(j)).linhas.flat().includes('t3')], [[], true]);
   },
 
-  async 'grade: fechar o único terminal à vista, com os outros recolhidos, traz o recolhido usado por último, ativo, sem faixa e sem área vazia; os outros continuam recolhidos'(abre) {
+  async 'grade: fechar o único terminal à vista, com os outros recolhidos, traz o recolhido usado por último, ativo, sem borda e sem área vazia; os outros continuam recolhidos'(abre) {
     const j = await abre(comuns(4), { config: LIGADA }); // 1280x800: cabem os 4, [2, 2]
     await j.clicar(aba('t2'));
     await j.clicar(aba('t4'));
     await j.clicar(aba('t3'));
     await j.clicar(aba('t1')); // ordem de uso: t1, t3, t4, t2: o usado por último não é o primeiro recolhido (t2) nem o vizinho de aba do t1 (t2)
-    await j.clicar(RECOLHER('t4'));
-    await j.clicar(RECOLHER('t3'));
-    await j.clicar(RECOLHER('t2'));
-    assert.deepEqual([(await forma(j)).linhas, await faixasAVista(j), await recolhidos(j)], [[['t1']], 0, ['t2', 't3', 't4']]);
+    await recolherPelaAba(j, 't4');
+    await recolherPelaAba(j, 't3');
+    await recolherPelaAba(j, 't2');
+    assert.deepEqual([(await forma(j)).linhas, await bordasAVista(j), await recolhidos(j)], [[['t1']], 0, ['t2', 't3', 't4']]);
     await fecharOUnico(j, 't1');
-    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await faixasAVista(j)], [[['t3']], ['t2', 't4'], 0]);
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await bordasAVista(j)], [[['t3']], ['t2', 't4'], 0]);
     const [corpo, pilha] = [await j.caixa('#ct-t3-corpo'), await j.caixa(`${LADO(0)} .tt-pilha`)];
     assert.equal(await j.js("document.querySelector('#ct-t3-corpo').checkVisibility()"), true, 'o terminal que voltou está à vista');
     assert.ok(['x', 'y', 'largura', 'altura'].every((c) => Math.abs(corpo[c] - pilha[c]) <= 1), JSON.stringify([corpo, pilha]));
@@ -718,74 +827,88 @@ const cenarios = {
     const medir = await contador(j);
     await medir();
     const nomeDoBotao = (id) => j.js(`document.querySelector('${EXPANDIR(id)}').getAttribute('aria-label')`);
-    assert.equal(await j.js(`document.querySelector(${JSON.stringify(RESTAURAR())}).checkVisibility()`), false, 'sem expandido, sem o botão Restaurar');
-    await j.clicar(EXPANDIR('t2'));
-    assert.deepEqual([await faixasAVista(j), await j.js(`(() => { const b = document.querySelector(${JSON.stringify(RESTAURAR())});
-      return [b.checkVisibility(), b.getAttribute('aria-label'), b.title, b === b.parentElement.querySelector('.btn-icone.tt-restaurar')]; })()`)],
-    [0, [true, 'Restaurar a divisão', 'Restaurar a divisão (Ctrl+Shift+Enter)', true]], 'expandido: sem faixa, e o Restaurar na barra');
+    await expandirPelaAba(j, 't2');
+    await longeDasAbas(j, 't2');
+    // Na aba do expandido, o ❐ e o ×, sem o —; nas outras, nenhum (com o mouse, só o ×).
+    assert.deepEqual([await bordasAVista(j), await Promise.all(['t1', 't2', 't3', 't4'].map((id) => botoes(j, id))), await nomeDoBotao('t2'), await j.dica(EXPANDIR('t2'))],
+      [0, ['', '❐ ×', '', ''], 'Restaurar a divisão (Ctrl+Shift+Enter)', 'Restaurar a divisão (Ctrl+Shift+Enter)'], 'expandido: sem borda, e o Restaurar na aba');
     const [parte, pilha] = [await j.caixa('#ct-t2-corpo'), await j.caixa(`${LADO(0)} .tt-pilha`)];
     assert.ok(['x', 'y', 'largura', 'altura'].every((k) => Math.abs(parte[k] - pilha[k]) <= 1), JSON.stringify([parte, pilha]));
-    assert.deepEqual([await forma(j), await comFoco(j), await teclado(j), await recolhidos(j), await nomeDoBotao('t2')],
-      [{ linhas: [['t2']], tortas: [] }, 't2', 't2', [], 'Restaurar Terminal #2']);
+    assert.deepEqual([await forma(j), await comFoco(j), await teclado(j), await recolhidos(j)],
+      [{ linhas: [['t2']], tortas: [] }, 't2', 't2', []]);
     assert.equal(await j.js(`['t1', 't3', 't4'].every((id) => { const c = document.getElementById('ct-' + id + '-corpo');
       return c.inert && !c.checkVisibility({ visibilityProperty: true }); })`), true, 'os outros: escondidos e inertes, ainda no layout');
     assert.deepEqual(await medir(), ['t2'], 'só o expandido muda de tamanho');
-    await j.clicar(RESTAURAR()); // o Restaurar da barra: a faixa do expandido não aparece
-    assert.deepEqual([await faixasAVista(j), await j.js(`document.querySelector(${JSON.stringify(RESTAURAR())}).checkVisibility()`)], [4, false]);
-    assert.deepEqual([await forma(j), await comFoco(j), await teclado(j), await nomeDoBotao('t2')],
-      [{ linhas: [['t1', 't2'], ['t3', 't4']], tortas: [] }, 't2', 't2', 'Expandir Terminal #2']);
+    conferirTamanhos(await tamanhos(j, ['t2']), 'expandido');
+    // O ❐ da aba restaura.
+    await expandirPelaAba(j, 't2');
+    await longeDasAbas(j, 't2');
+    assert.deepEqual([await bordas(j), await botoes(j, 't2'), await nomeDoBotao('t2')],
+      [{ t1: 'comum 1px', t2: 'acento 1px', t3: 'comum 1px', t4: 'comum 1px' }, '— □ ×', 'Expandir (Ctrl+Shift+Enter)']);
+    assert.deepEqual([await forma(j), await comFoco(j), await teclado(j)],
+      [{ linhas: [['t1', 't2'], ['t3', 't4']], tortas: [] }, 't2', 't2']);
     assert.deepEqual(await medir(), ['t2'], 'ele volta ao tamanho da parte; os outros nem se mexeram');
+    conferirTamanhos(await tamanhos(j, ['t1', 't2', 't3', 't4']), 'restaurado');
     assert.deepEqual((await j.pedidos()).escrever, []);
     await semSobra(j);
+    await semFaixa(j);
   },
 
-  async 'grade: com um expandido, a aba de outro terminal troca o expandido; a aba de arquivo o esconde e a do terminal o traz; fechar o expandido devolve a grade'(abre) {
+  async 'grade: com um expandido, a aba de outro terminal troca o expandido; com a aba de arquivo à vista, o ❐ continua na aba e traz a grade de volta; fechar o expandido devolve a grade'(abre) {
     const arquivos = { 1: { git: false, escondidas: {}, arquivos: { 'leia.md': { texto: 'oi\r\n' } } } };
     const j = await abre(comuns(3), { ...GRANDE, config: LIGADA, arquivos });
-    const nomeDoBotao = (id) => j.js(`document.querySelector('${EXPANDIR(id)}').getAttribute('aria-label')`);
     await j.clicar(TELA('t1'));
-    await j.clicar(EXPANDIR('t2'));
+    await expandirPelaAba(j, 't2');
     await j.clicar(aba('t3'));
-    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j), await nomeDoBotao('t3'), await nomeDoBotao('t2')],
-      [[['t3']], 't3', 't3', 'Restaurar Terminal #3', 'Expandir Terminal #2']);
+    await longeDasAbas(j, 't3');
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j), await botoes(j, 't3'), await botoes(j, 't2')],
+      [[['t3']], 't3', 't3', '❐ ×', '']);
     await j.clicar('.tt-arquivos');
     await j.ate(`!!document.querySelector('.aq-item[data-caminho="leia.md"]')`, 'a árvore');
     await j.clicar('.aq-item[data-caminho="leia.md"]');
     await j.ate(`!!document.querySelector('.aq-vista:not([hidden])')`, 'o arquivo');
     await j.assentar();
-    assert.deepEqual([(await forma(j)).linhas, await j.js(`document.querySelector(${JSON.stringify(RESTAURAR())}).checkVisibility()`)], [[], false], 'o arquivo esconde o expandido e o Restaurar');
+    // O arquivo esconde o expandido; a aba dele fica com o ❐ à vista (e sem o ×, que é da aba à vista ou do mouse).
+    assert.deepEqual([(await forma(j)).linhas, await botoes(j, 't3')], [[], '❐'], 'o arquivo esconde o expandido');
     await j.clicar(aba('t3'));
     await j.assentar();
-    assert.equal(await j.js(`document.querySelector(${JSON.stringify(RESTAURAR())}).checkVisibility()`), true, 'a aba do terminal traz o Restaurar de volta');
-    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t3']], 't3', 't3']);
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t3']], 't3', 't3'], 'a aba do terminal o traz de volta');
+    // De novo o arquivo; o ❐ da aba do expandido restaura a divisão e traz a grade para a frente dele.
+    await j.clicar('.ab-item-arquivo .ab-aba');
+    await j.ate(`!!document.querySelector('.aq-vista:not([hidden])')`, 'o arquivo de novo');
+    await j.assentar();
+    await expandirPelaAba(j, 't3');
+    await j.assentar();
+    assert.deepEqual([(await forma(j)).linhas.flat().sort(), await comFoco(j), await teclado(j)], [['t1', 't2', 't3'], 't3', 't3']);
+    await expandirPelaAba(j, 't3');
     // Fechar o expandido: a grade volta, com o foco no usado mais recentemente que ficou (o t2).
     await j.estado('t3', 'encerrado');
     await j.clicar(X('t3'));
     await j.ate(`!document.getElementById('ct-t3-corpo')`, 'fechou');
     await j.assentar();
-    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j), await nomeDoBotao('t2')],
-      [[['t1', 't2']], 't2', 't2', 'Expandir Terminal #2']);
+    await longeDasAbas(j, 't2');
+    assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j), await botoes(j, 't2')],
+      [[['t1', 't2']], 't2', 't2', '— □ ×']);
   },
 
   async 'grade: Ctrl+Shift+Enter expande e restaura o terminal com o foco, e a dica do Expandir diz a tecla (também a trocada); sem a grade, a tecla chega ao terminal'(abre) {
     let j = await abre(comuns(3), { config: LIGADA }); // 1280x800: [2, 1]
     await j.clicar(TELA('t2'));
-    assert.equal(await j.dica(EXPANDIR('t2')), 'Expandir Terminal #2 (Ctrl+Shift+Enter)');
+    assert.equal(await j.dica(EXPANDIR('t2')), 'Expandir (Ctrl+Shift+Enter)');
     await j.tecla('Enter', ['control', 'shift']);
     assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j), await j.dica(EXPANDIR('t2'))],
-      [[['t2']], 't2', 't2', 'Restaurar Terminal #2 (Ctrl+Shift+Enter)']);
-    assert.equal(await j.dica(RESTAURAR()), 'Restaurar a divisão (Ctrl+Shift+Enter)');
+      [[['t2']], 't2', 't2', 'Restaurar a divisão (Ctrl+Shift+Enter)']);
     await j.tecla('Enter', ['control', 'shift']);
     assert.deepEqual([(await forma(j)).linhas, await comFoco(j), await teclado(j)], [[['t1', 't2'], ['t3']], 't2', 't2']);
     assert.deepEqual((await j.pedidos()).escrever, [], 'a tecla não chega ao terminal');
     j.fechar();
     // Trocada na tela Atalhos: a dica diz a tecla nova, e é ela que expande.
-    j = await abre(comuns(3), { config: { ...LIGADA, atalhos: { 'terminal.expandir': 'F8' } } });
+    j = await abre(comuns(3), { config: { ...LIGADA, atalhos: { 'terminal.expandir': 'F8', 'terminal.recolher': 'F9' } } });
     await j.clicar(TELA('t2'));
-    assert.equal(await j.dica(EXPANDIR('t2')), 'Expandir Terminal #2 (F8)');
+    assert.deepEqual([await j.dica(EXPANDIR('t2')), await j.dica(RECOLHER('t2'))], ['Expandir (F8)', 'Recolher (F9)']);
     await j.tecla('F8');
     assert.deepEqual((await forma(j)).linhas, [['t2']]);
-    assert.equal(await j.dica(RESTAURAR()), 'Restaurar a divisão (F8)');
+    assert.equal(await j.dica(EXPANDIR('t2')), 'Restaurar a divisão (F8)');
     j.fechar();
     // Sem a grade, a tecla é da CLI, como hoje.
     j = await abre(comuns(2));
@@ -794,11 +917,37 @@ const cenarios = {
     assert.deepEqual((await j.pedidos()).escrever, [['t2', '\r']]);
   },
 
+  async 'grade: Ctrl+Shift+M recolhe o terminal com o foco, com 2 ou mais na tela; com 1 só, expandido ou sem a grade, não faz nada; nada chega ao terminal'(abre) {
+    let j = await abre(comuns(3), { config: LIGADA }); // 1280x800: [2, 1]
+    await j.clicar(TELA('t2'));
+    const medir = await contador(j);
+    await j.tecla('M', ['control', 'shift']);
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j), await teclado(j)], [[['t1', 't3']], ['t2'], 't3', 't3'],
+      'o foco vai para o usado mais recentemente que ficou');
+    assert.deepEqual(await medir(), ['t1', 't3'], 'o recolhido guarda o tamanho');
+    await j.tecla('M', ['control', 'shift']);
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j), await teclado(j)], [[['t1']], ['t2', 't3'], 't1', 't1']);
+    await j.tecla('M', ['control', 'shift']); // 1 só na tela: nada
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await teclado(j)], [[['t1']], ['t2', 't3'], 't1']);
+    await j.clicar(aba('t2'));
+    await j.tecla('Enter', ['control', 'shift']); // expandido: nada
+    await j.tecla('M', ['control', 'shift']);
+    assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await teclado(j)], [[['t2']], ['t3'], 't2']);
+    assert.deepEqual((await j.pedidos()).escrever, [], 'a tecla não chega ao terminal');
+    conferirTamanhos(await tamanhos(j, ['t2']), 'expandido');
+    j.fechar();
+    // Sem a grade, a tecla não faz nada no app, e a CLI não recebe nada (o xterm não manda Ctrl+Shift+letra).
+    j = await abre(comuns(2));
+    await j.clicar(TELA('t2'));
+    await j.tecla('M', ['control', 'shift']);
+    assert.deepEqual([await j.vista(), await j.abas(), (await j.pedidos()).escrever], ['t2', ['Terminal #1', 'Terminal #2'], []]);
+  },
+
   async 'grade: recolher e expandir: desligar a grade desfaz os dois; ligar de novo começa pela grade inteira, com o foco onde estava'(abre) {
     const j = await abre(comuns(4), { ...GRANDE, config: LIGADA });
     await j.clicar(TELA('t1'));
-    await j.clicar(RECOLHER('t3'));
-    await j.clicar(EXPANDIR('t2'));
+    await recolherPelaAba(j, 't3');
+    await expandirPelaAba(j, 't2');
     assert.deepEqual([(await forma(j)).linhas, await recolhidos(j)], [[['t2']], ['t3']]);
     const trocar = async () => {
       await j.configuracoes('parametros');
@@ -809,7 +958,9 @@ const cenarios = {
     };
     await trocar(); // desligada
     assert.deepEqual([await j.vista(), await recolhidos(j), await j.rotulo('t3')], ['t2', [], 'Terminal #3']);
-    assert.equal(await j.js(`[...document.querySelectorAll('.ct-faixa button, .tt-restaurar')].some((b) => b.checkVisibility())`), false, 'sem a grade, nenhum botão');
+    assert.equal(await j.js(`document.querySelectorAll('.ab-recolher:not([hidden]), .ab-expandir:not([hidden]), .ab-item[data-botoes]').length`), 0, 'sem a grade, só o ×');
+    assert.equal(await bordasAVista(j), 0, 'nem borda');
+    await semFaixa(j);
     await trocar(); // ligada de novo
     assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j)], [[['t1', 't2'], ['t3', 't4']], [], 't2']);
   },
@@ -823,8 +974,8 @@ const cenarios = {
     await j.assentar();
     await j.clicar(TELA('t2'));
     await j.ate(`window.falso.pedidos().salvar.some(([k, v]) => k === 'terminais.ativo' && v === 't2')`, 't2 gravado como ativo');
-    await j.clicar(RECOLHER('t1'));
-    await j.clicar(EXPANDIR('t2'));
+    await recolherPelaAba(j, 't1');
+    await expandirPelaAba(j, 't2');
     assert.deepEqual([(await forma(j)).linhas, await recolhidos(j)], [[['t2']], ['t1']]);
     const pronta = new Promise((r) => { j.pagina.once('did-finish-load', r); });
     j.pagina.reload();
@@ -834,36 +985,71 @@ const cenarios = {
     assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await comFoco(j)], [[['t1', 't2'], ['t3']], [], 't2']);
   },
 
-  async 'grade: recolher e expandir: dois projetos lado a lado, cada um com os seus recolhidos, o seu expandido e o seu botão Restaurar'(abre) {
+  async 'grade: recolher e expandir: dois projetos lado a lado, cada um com os seus recolhidos, o seu expandido e o seu Restaurar na aba'(abre) {
     const j = await abre([...comuns(3), ...[4, 5, 6].map(doOutro)], { ...GRANDE, projetos, config: LADOS, xterms: 6 });
     const formas = async () => [(await forma(j, LADO(0))).linhas, (await forma(j, LADO(1))).linhas];
     const marcados = async () => [await recolhidos(j, LADO(0)), await recolhidos(j, LADO(1))];
     assert.deepEqual(await formas(), [[['t1', 't2'], ['t3']], [['t4', 't5'], ['t6']]]);
-    await j.clicar(RECOLHER('t1'));
-    await j.clicar(EXPANDIR('t5'));
+    await recolherPelaAba(j, 't1');
+    await expandirPelaAba(j, 't5');
+    await longeDasAbas(j, 't5');
     assert.deepEqual([await formas(), await marcados()], [[[['t2', 't3']], [['t5']]], [['t1'], []]]);
-    assert.deepEqual(await j.js(`[${JSON.stringify(RESTAURAR(LADO(0)))}, ${JSON.stringify(RESTAURAR(LADO(1)))}].map((s) => document.querySelector(s).checkVisibility())`), [false, true]);
-    assert.deepEqual([await faixasAVista(j, LADO(0)), await faixasAVista(j, LADO(1))], [2, 0]);
-    await j.clicar(RESTAURAR(LADO(1)));
+    assert.deepEqual([await bordasAVista(j, LADO(0)), await bordasAVista(j, LADO(1))], [2, 0]);
+    assert.deepEqual(await j.js(`[...document.querySelectorAll('.ab-item[data-botoes="expandido"] > .ab-aba')].map((a) => a.id.slice(3, -4))`), ['t5'], 'só um Restaurar, na aba do t5');
+    assert.equal(await botoes(j, 't5'), '❐ ×');
+    await expandirPelaAba(j, 't5');
     assert.deepEqual([await formas(), await marcados()], [[[['t2', 't3']], [['t4', 't5'], ['t6']]], [['t1'], []]]);
-    assert.deepEqual([await faixasAVista(j, LADO(0)), await faixasAVista(j, LADO(1))], [2, 3]);
+    assert.deepEqual([await bordasAVista(j, LADO(0)), await bordasAVista(j, LADO(1))], [2, 3]);
+    conferirTamanhos(await tamanhos(j, ['t4', 't5', 't6']), 'restaurado'); // e espera o t5 voltar ao tamanho da parte
+    // A borda de acento: a da parte com o foco do lado em uso; o outro lado guarda a dele.
+    assert.deepEqual([await bordas(j, LADO(1)), Object.values(await bordas(j, LADO(0))).filter((b) => b.startsWith('acento')).length],
+      [{ t4: 'comum 1px', t5: 'acento 1px', t6: 'comum 1px' }, 1]);
+    await semFaixa(j);
   },
 
-  async 'grade: faixas, botões da faixa e a marca "recolhido" com contraste AA nos 13 temas, texto de 12px ou mais e alvos de 32px'(abre) {
+  async 'grade: os botões da aba e o traço do recolhido com 3:1 sobre o fundo nos 13 temas, e alvos de 32px; a borda de acento com 3:1 sobre o terminal'(abre) {
+    /** Os desenhos (sem texto) à vista que ficam abaixo de 3:1 sobre o fundo de trás deles. */
+    const fracos = (j, seletor) => j.js(`(() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true });
+      const cor = (c, sobre) => { g.clearRect(0, 0, 1, 1); if (sobre) { g.fillStyle = 'rgb(' + sobre.join() + ')'; g.fillRect(0, 0, 1, 1); } g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data]; };
+      const fundo = (e) => { const pilha = []; for (let p = e; p; p = p.parentElement) pilha.unshift(getComputedStyle(p).backgroundColor); return pilha.reduce((s, c) => cor(c, s).slice(0, 3), [255, 255, 255]); };
+      const lum = (c) => { const [r, v, b] = c.map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * v + .0722 * b; };
+      const razao = (c, f) => { const [a, b] = [lum(cor(c, f).slice(0, 3)), lum(f)].sort((x, y) => y - x); return (a + .05) / (b + .05); };
+      const fracos = [];
+      for (const e of document.querySelectorAll(${JSON.stringify(seletor)})) {
+        if (!e.checkVisibility({ visibilityProperty: true })) continue;
+        const icone = e.querySelector('svg') ?? e;
+        // O botão fica por cima da aba, que é irmã dele: o fundo de trás é o dela.
+        const atras = e.matches('.ab-botao') ? e.parentElement.querySelector(':scope > .ab-aba') : icone;
+        const r = razao(getComputedStyle(icone).color, fundo(atras));
+        if (r < 3) fracos.push(e.className + ' ' + r.toFixed(2));
+      }
+      return fracos;
+    })()`);
     for (const tema of TEMAS) {
       const j = await abre([term(1, 'claude'), term(2, 'comum'), term(3, 'codex')], { tema, config: LIGADA }); // 1280x800: [2, 1]
-      await j.clicar(RECOLHER('t3'));
+      await j.clicar(TELA('t1'));
+      await recolherPelaAba(j, 't3');
+      await longeDasAbas(j, 't1');
       assert.deepEqual([await comFoco(j), await recolhidos(j)], ['t1', ['t3']]);
-      assert.deepEqual(await ruins(j, '.ct-faixa, .ct-faixa *, .ab-recolhido'), [], `${tema}: faixas com e sem o foco, e a aba recolhida`);
-      for (const id of ['t1', 't2']) {
-        assert.ok((await j.caixa(FAIXA(id))).altura >= 32, `${tema}: a faixa de ${id}`);
-        for (const sel of [RECOLHER(id), EXPANDIR(id)]) { const b = await j.caixa(sel); assert.ok(b.largura >= 32 && b.altura >= 32, `${tema}: ${sel}`); }
-      }
-      await j.clicar(EXPANDIR('t1'));
-      assert.deepEqual(await ruins(j, '.tt-restaurar'), [], `${tema}: Restaurar a divisão`);
-      const r = await j.caixa(RESTAURAR());
-      assert.ok(r.largura >= 32 && r.altura >= 32, `${tema}: o Restaurar da barra ${r.largura}x${r.altura}`);
-      await j.clicar(RESTAURAR());
+      assert.deepEqual(await fracos(j, '.ab-botao, .ab-recolhido'), [], `${tema}: os botões da aba à vista e o traço do recolhido`);
+      await sobreAAba(j, 't2');
+      assert.deepEqual(await fracos(j, '.ab-botao'), [], `${tema}: os botões de outra aba, com o mouse`);
+      for (const sel of [RECOLHER('t2'), EXPANDIR('t2'), X('t2')]) { const b = await j.caixa(sel); assert.ok(b.largura >= 32 && b.altura >= 32, `${tema}: ${sel}`); }
+      // A borda de acento sobre o fundo do terminal, ao lado dela.
+      assert.ok(await j.js(`(() => {
+        const cv = document.createElement('canvas'); cv.width = cv.height = 1; const g = cv.getContext('2d', { willReadFrequently: true });
+        const rgb = (c) => { g.clearRect(0, 0, 1, 1); g.fillStyle = c; g.fillRect(0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+        const lum = (c) => { const [r, v, b] = c.map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * v + .0722 * b; };
+        const c = document.getElementById('ct-t1-corpo');
+        const [a, b] = [lum(rgb(getComputedStyle(c, '::after').borderTopColor)), lum(rgb(getComputedStyle(c.querySelector('.ct-xterm-caixa')).backgroundColor))].sort((x, y) => y - x);
+        return (a + .05) / (b + .05) >= 3;
+      })()`), `${tema}: a borda de acento`);
+      await expandirPelaAba(j, 't1');
+      await longeDasAbas(j, 't1');
+      assert.deepEqual(await fracos(j, '.ab-botao'), [], `${tema}: Restaurar a divisão`);
+      const r = await j.caixa(EXPANDIR('t1'));
+      assert.ok(r.largura >= 32 && r.altura >= 32, `${tema}: o Restaurar da aba ${r.largura}x${r.altura}`);
       j.fechar();
     }
   },
@@ -872,29 +1058,26 @@ const cenarios = {
 // Fotos para conferir a olho com o desenho (.superpowers/documentos/desenho/terminais.png): TELA_FOTOS=<pasta>, TELA_SO="grade: fotos".
 if (process.env.TELA_FOTOS) {
   Object.assign(cenarios, {
-    async 'grade: fotos da grade, de um recolhido, do expandido e de depois de fechar o único à vista, em Grafite e em Claro'(abre) {
+    async 'grade: fotos das abas com os botões (4 na tela, expandido, recolhido e 1 só), em Grafite e em Claro'(abre) {
       for (const tema of ['grafite', 'claro']) {
         const um = await abre([term(1, 'claude', { nome: 'Corrigir login' })], { ...GRANDE, tema, config: LIGADA });
-        assert.equal(await faixasAVista(um), 0);
-        await um.foto(`grade-um-${tema}`);
+        await longeDasAbas(um, 't1');
+        assert.deepEqual([await bordasAVista(um), await botoes(um, 't1')], [0, '×']);
+        await um.foto(`abas-um-${tema}`);
         um.fechar();
         const j = await abre([term(1, 'claude', { nome: 'Corrigir login' }), term(2, 'codex'), term(3, 'claude', { estado: 'ocupado' }), term(4, 'comum')],
           { ...GRANDE, tema, config: LIGADA });
         await j.clicar(TELA('t2'));
-        assert.deepEqual((await forma(j)).linhas, [['t1', 't2'], ['t3', 't4']]);
-        await j.foto(`grade-quatro-${tema}`);
-        await j.clicar(RECOLHER('t4'));
-        assert.deepEqual([(await forma(j)).linhas, await recolhidos(j)], [[['t1', 't2'], ['t3']], ['t4']]);
-        await j.foto(`grade-recolhido-${tema}`);
-        await j.clicar(EXPANDIR('t2'));
-        assert.deepEqual((await forma(j)).linhas, [['t2']]);
-        await j.foto(`grade-expandido-${tema}`);
-        await j.clicar(RESTAURAR());
-        await j.clicar(RECOLHER('t3'));
-        await j.clicar(RECOLHER('t2'));
-        await fecharOUnico(j, 't1');
-        assert.deepEqual((await forma(j)).linhas, [['t2']]);
-        await j.foto(`grade-depois-de-fechar-${tema}`);
+        assert.deepEqual([(await forma(j)).linhas, await botoes(j, 't2'), (await bordas(j)).t2], [[['t1', 't2'], ['t3', 't4']], '— □ ×', 'acento 1px']);
+        await j.foto(`abas-quatro-${tema}`);
+        await recolherPelaAba(j, 't4');
+        await longeDasAbas(j, 't2');
+        assert.deepEqual([(await forma(j)).linhas, await recolhidos(j), await botoes(j, 't4')], [[['t1', 't2'], ['t3']], ['t4'], '']);
+        await j.foto(`abas-recolhido-${tema}`);
+        await expandirPelaAba(j, 't2');
+        await longeDasAbas(j, 't2');
+        assert.deepEqual([(await forma(j)).linhas, await botoes(j, 't2')], [[['t2']], '❐ ×']);
+        await j.foto(`abas-expandido-${tema}`);
         j.fechar();
       }
     },

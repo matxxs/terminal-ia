@@ -126,6 +126,17 @@ test('expandir (Ctrl+Shift+Enter): só com a tela dividida e um terminal à vist
   }
 });
 
+test('recolher (Ctrl+Shift+M): só com 2 ou mais terminais na tela, de qualquer foco; com 1 só, sem a grade ou em outra tela, a tecla segue o caminho normal', () => {
+  for (const foco of ['xterm', 'painel', 'tela', 'fora'] as const) {
+    assert.equal(efeitoDoAtalho('terminal.recolher', naTela({ foco, grade: true, podeRecolher: true })), 'recolher', foco);
+    assert.equal(efeitoDoAtalho('terminal.recolher', naTela({ foco, grade: true, podeRecolher: false })), null, `${foco}: 1 só na tela (ou o expandido)`);
+    assert.equal(efeitoDoAtalho('terminal.recolher', naTela({ foco })), null, `${foco}: sem a grade`);
+  }
+  for (const tela of ['inicio', 'configuracoes', 'chat'] satisfies Tela[]) {
+    assert.equal(efeitoDoAtalho('terminal.recolher', { tela, projeto: true, copiaComCtrlC: false, terminais: null }), null, tela);
+  }
+});
+
 test('ligarAcoes: toda ação é registrada, a condição segue a situação da hora, e só o efeito dela roda', () => {
   let s: Situacao = naTela();
   const registradas = new Map<IdAcao, { agir: (e: KeyboardEvent) => void; quando: () => boolean }>();

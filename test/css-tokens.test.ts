@@ -71,11 +71,11 @@ function corDoTexto(seletor: string): keyof Tema {
 }
 
 // tema-derivado.test.ts prova que --texto é legível sobre a mancha de acento em qualquer tema aceito.
-test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso", linha aberta dos atalhos, achado da busca, faixa da parte com o foco) só vai --texto', () => {
+test('sobre a mancha de acento (área de soltar, filtro marcado, "Em uso", linha aberta dos atalhos, achado da busca) só vai --texto', () => {
   for (const s of ['.bv-zona p', '.pilula:has(:checked)', '.ap-selo-uso', '.at-aberta :is(.ap-selo, .at-nota, .at-mais, .at-sem)', '.ed-achado',
-    '.ed-achado-atual', '.ed-achado > span', '.ct-faixa[data-foco]']) assert.equal(corDoTexto(s), 'texto', s);
+    '.ed-achado-atual', '.ed-achado > span']) assert.equal(corDoTexto(s), 'texto', s);
   const manchas = [...ler('app.css').matchAll(/([^{}\n]+) \{[^}]*background: var\(--acento-(?:suave|forte)\)/g)].map((m) => m[1]!.trim());
-  assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.at-aberta', '.bv-zona', '.bv-zona-sobre', '.ct-faixa[data-foco]', '.ed-achado', '.ed-achado-atual', '.pilula:has(:checked)']);
+  assert.deepEqual(manchas.sort(), ['.ap-selo-uso', '.at-aberta', '.bv-zona', '.bv-zona-sobre', '.ed-achado', '.ed-achado-atual', '.pilula:has(:checked)']);
 });
 
 test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre a cor de borda (que não tem mínimo)', () => {
@@ -86,11 +86,11 @@ test('avatar e selo bloqueado: texto sobre a superfície principal, nunca sobre 
     assert.equal(corDoTexto(s), 'texto', s);
   }
   const sobreBorda = [...css.matchAll(/([^{}\n]+) \{[^}]*background(?:-color)?: var\(--borda(?:-campo)?\)/g)].map((m) => m[1]!.trim());
-  assert.deepEqual(sobreBorda, ['nav::-webkit-scrollbar-thumb', '.ab-x:hover .icone', '.aq-texto::-webkit-scrollbar-thumb, .ed-texto::-webkit-scrollbar-thumb']); // nenhum deles tem texto
+  assert.deepEqual(sobreBorda, ['nav::-webkit-scrollbar-thumb', '.ab-botao:hover .icone', '.aq-texto::-webkit-scrollbar-thumb, .ed-texto::-webkit-scrollbar-thumb']); // nenhum deles tem texto
 });
 
-test('X da aba com o mouse: é um ícone, sem texto, e tem 3:1 sobre o quadrado na cor de borda em todos os temas', () => {
-  assert.equal(corDoTexto('.ab-x:hover'), 'texto');
+test('botões da aba com o mouse (o X, Recolher, Expandir): são ícones, sem texto, e têm 3:1 sobre o quadrado na cor de borda em todos os temas', () => {
+  assert.equal(corDoTexto('.ab-botao:hover'), 'texto');
   for (const t of TEMAS) assert.ok(razaoContraste(t.texto, t.borda) >= 3, t.id);
 });
 
@@ -147,7 +147,7 @@ test('status da aba: uma forma por status, não só uma cor, sempre na mesma cai
 });
 
 test('alvos da barra e dos menus com pelo menos 32px', () => {
-  for (const s of ['.ab-x', '.btn-icone']) assert.match(regra(s), /[ ;]width:\s*var\(--alvo-min\);\s*height:\s*var\(--alvo-min\)/, s);
+  for (const s of ['.ab-botao', '.btn-icone']) assert.match(regra(s), /[ ;]width:\s*var\(--alvo-min\);\s*height:\s*var\(--alvo-min\)/, s);
   assert.ok(Number(/min-height:\s*(\d+)px/.exec(regra('.menu-item, .op'))?.[1]) >= 32);
   assert.match(ler('tokens.css'), /--alvo-min:\s*32px/);
 });

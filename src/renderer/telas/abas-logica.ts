@@ -18,7 +18,7 @@ export interface Aba {
   retomada: Retomada;
   /** O nome da conta, ao lado do nome da aba e no rótulo; null: a IA tem uma conta só (ou nenhuma). */
   conta: string | null;
-  /** Na grade, a pessoa recolheu o terminal (botão Recolher da faixa): a aba mostra o traço do Recolher e o rótulo diz "recolhido". */
+  /** Na grade, a pessoa recolheu o terminal (o — da aba ou o atalho): a aba mostra o traço do Recolher e o rótulo diz "recolhido". */
   recolhido: boolean;
 }
 

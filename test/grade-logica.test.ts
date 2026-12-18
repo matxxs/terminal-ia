@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  alternarExpandido, areaDaParte, cabe, comFaixas, comNovo, focoAposFechar, focoNaGrade, MAX_A_VISTA, montarGrade, ordemDeUso,
+  alternarExpandido, areaDaParte, botoesDaAba, cabe, comNovo, focoAposFechar, focoNaGrade, MAX_A_VISTA, montarGrade, ordemDeUso,
   PARTE_MIN_ALTURA, PARTE_MIN_LARGURA, quantosAVista, quantosNaGrade, recolher, SEM_RECOLHA, tirarDaRecolha,
   trazer, trocarNaRecolha, type Area, type Grade,
 } from '../src/renderer/telas/grade-logica.ts';
@@ -182,14 +182,23 @@ test('trazer pela aba: tira a marca, no lugar do usado há mais tempo; com um ex
   assert.deepEqual(linhas(montarGrade(ids(7), uso, GRANDE, trazer(r7, 't2'))), [['t1', 't2', 't3'], ['t4', 't5', 't7']]);
 });
 
-test('faixa de cada parte: só com 2 ou mais terminais na tela', () => {
-  const um = montarGrade(['t1'], [], GRANDE);
-  const dois = montarGrade(['t1', 't2'], [], GRANDE);
-  assert.deepEqual([comFaixas(um), comFaixas(dois)], [false, true]);
-  assert.equal(comFaixas(montarGrade(ids(3), [], GRANDE, recolher(recolher(SEM_RECOLHA, 't1'), 't2'))), false, 'sobrou um: sem faixa');
-  assert.equal(comFaixas(montarGrade(ids(3), [], GRANDE, recolher(SEM_RECOLHA, 't1'))), true, 'mostrar outro: as faixas voltam');
-  assert.equal(comFaixas(montarGrade(ids(3), [], GRANDE, alternarExpandido(SEM_RECOLHA, 't2'))), false, 'expandido: sem faixa');
-  assert.equal(comFaixas(montarGrade(ids(3), [], GRANDE, recolherTodos(ids(3)))), false, 'nenhum: sem faixa');
+test('botões da aba: Recolher e Expandir em cada uma das 2 ou mais na tela; Restaurar só no expandido; nenhum com 1 só, no recolhido e em quem está fora', () => {
+  /** Os botões de cada aba, na ordem das abas. */
+  const botoes = (todos: string[], r = SEM_RECOLHA, area: Area = GRANDE) => {
+    const g = montarGrade(todos, [], area, r);
+    return todos.map((id) => botoesDaAba(g, r, id));
+  };
+  assert.deepEqual(botoes(ids(4)), ['parte', 'parte', 'parte', 'parte'], '4 na tela');
+  assert.deepEqual(botoes(ids(1)), [null], '1 só: ele ocupa a área toda');
+  assert.deepEqual(botoes(ids(3), recolher(SEM_RECOLHA, 't1')), [null, 'parte', 'parte'], 'o recolhido não tem botões');
+  assert.deepEqual(botoes(ids(3), recolher(recolher(SEM_RECOLHA, 't1'), 't2')), [null, null, null], 'sobrou 1 na tela: nenhum');
+  assert.deepEqual(botoes(ids(3), alternarExpandido(SEM_RECOLHA, 't2')), [null, 'expandido', null], 'expandido: só o Restaurar dele');
+  assert.deepEqual(botoes(ids(3), trazer(alternarExpandido(SEM_RECOLHA, 't2'), 't3')), [null, null, 'expandido'], 'a aba de outro troca o expandido');
+  assert.deepEqual(botoes(ids(7)), ['parte', 'parte', 'parte', 'parte', 'parte', 'parte', null], 'o 7º, sem lugar, fica só na aba: sem botões');
+  assert.deepEqual(botoes(ids(3), SEM_RECOLHA, { largura: 600, altura: 400 }), [null, null, null], 'cabe 1 só: nenhum');
+  assert.deepEqual(botoes(ids(3), recolherTodos(ids(3))), [null, null, null], 'nenhum na tela');
+  assert.equal(botoesDaAba(null, SEM_RECOLHA, 't1'), null, 'sem a grade');
+  assert.equal(botoesDaAba(null, alternarExpandido(SEM_RECOLHA, 't1'), 't1'), null, 'sem a grade, nem o expandido que ficou lembrado');
 });
 
 test('o foco na grade: nunca num recolhido (vai para o usado mais recentemente que ficou); com um expandido, ele', () => {

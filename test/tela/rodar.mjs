@@ -23,7 +23,7 @@ import { construirRenderer } from '../../scripts/build.mjs';
 // correções da 0.2.5 no painel Commit, com o cancelar de puxar e enviar (+100 s: os 6 levam uns 50 s) e da seleção e da rolagem do
 // terminal (+220 s: os 16 levam uns 110 s) e das correções da 0.2.7 na saída do app, na pasta sumida, no conflito, no terminal e nos
 // avisos da gravação (+100 s: são 7) e da tela "CLIs e modelos" (+110 s: os 16 levam uns 50 s) e da grade de terminais, com o
-// recolher e o expandir (+420 s: são 33, e o das faixas abre os 13 temas).
+// recolher e o expandir nas abas (+420 s: são 40, e o do contraste dos botões da aba abre os 13 temas).
 const LIMITE_MS = 3_520_000;
 const aqui = (p) => fileURLToPath(new URL(p, import.meta.url));
 

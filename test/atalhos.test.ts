@@ -6,6 +6,8 @@ import {
   valorParaGravar,
   type IdAcao, type MapaAtalhos, type TeclaEvento,
 } from '../src/shared/atalhos.ts';
+import { decompor } from '../src/shared/teclas.ts';
+import { motivoRecusa, perdaNaCli, usoNoEditor } from '../src/shared/teclas-uso.ts';
 
 // Evento como o Chromium entrega no Windows. mods: c = Ctrl, s = Shift, a = Alt, w = Windows, g = AltGr.
 function ev(key: string, code: string, mods = '', extra: Partial<TeclaEvento> = {}): TeclaEvento {
@@ -27,6 +29,7 @@ test('padrões: a tabela do desenho, uma tecla por ação e nenhum padrão que p
     'Fechar o terminal à vista': 'Ctrl+Shift+W',
     'Renomear o terminal à vista': 'F2',
     'Expandir ou restaurar o terminal (tela dividida)': 'Ctrl+Shift+Enter',
+    'Recolher terminal': 'Ctrl+Shift+M',
     'Próxima aba': 'Ctrl+Tab',
     'Aba anterior': 'Ctrl+Shift+Tab',
     'Ir para o outro projeto à vista': 'Ctrl+Shift+P',
@@ -50,6 +53,18 @@ test('padrões: a tabela do desenho, uma tecla por ação e nenhum padrão que p
     assert.equal(validarCombinacao(a.padrao), a.padrao, a.id);
     assert.equal(classificar(a.padrao).classe, 'livre', a.id);
   }
+});
+
+test('Recolher terminal (Ctrl+Shift+M): de nenhuma outra ação nem do editor, e nada se perde no Windows, nas CLIs nem nos campos', () => {
+  const c = acaoDe('terminal.recolher').padrao;
+  assert.equal(c, 'Ctrl+Shift+M');
+  assert.deepEqual(ACOES.filter((a) => a.id !== 'terminal.recolher' && mesmaCombinacao(a.padrao, c)).map((a) => a.id), []);
+  assert.equal(TECLAS_DO_EDITOR.some((t) => t.teclas.some((x) => mesmaCombinacao(x, c))), false);
+  const p = decompor(c);
+  // Os padrões nunca pedem confirmação (classificar não olha a CLI para eles): aqui, o que cada lugar faz com a tecla.
+  assert.deepEqual([motivoRecusa(p), perdaNaCli(c, p), usoNoEditor(p)], [null, null, null]);
+  assert.equal(cedeParaInterface(c, 'texto'), false, 'num campo de texto, Ctrl+Shift+M não edita nada');
+  assert.equal(acaoDe('terminal.recolher').grupo, 'Terminais');
 });
 
 // ---------- leitura do teclado ----------
